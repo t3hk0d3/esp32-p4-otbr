@@ -154,3 +154,6 @@ CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # (the common set: Sectigo, USERTrust and ISRG cover github.com and its asset host). No pinning.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+
+# USB hubs behind the host port (the kits' CH334F hub); heap is used per attached hub only.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

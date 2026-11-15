@@ -1,7 +1,13 @@
 {
     "default": {"board": "ESP32-P4-WIFI6-POE-ETH", "chip": "ESP32-P4-rev1.3"},
+    "radios": {
+        "esp32c6": {"short": "c6", "name": "ESP32-C6"}
+    },
     "boards": {
-        "ESP32-P4-WIFI6-POE-ETH": {"name": "Waveshare ESP32-P4-WIFI6-POE-ETH"}
+        "ESP32-P4-WIFI6-POE-ETH": {"name": "Waveshare ESP32-P4-WIFI6-POE-ETH", "flash_mb": 32, "radio_chip": "esp32c6", "usb_full_speed": false},
+        "ESP32-P4-WIFI6-DEV-KIT": {"name": "Waveshare ESP32-P4-WIFI6-DEV-KIT", "flash_mb": 16, "radio_chip": "esp32c6", "usb_full_speed": true},
+        "ESP32-P4-Module-DEV-KIT": {"name": "Waveshare ESP32-P4-Module-DEV-KIT", "flash_mb": 16, "radio_chip": "esp32c6", "usb_full_speed": true},
+        "ESP32-P4-NANO": {"name": "Waveshare ESP32-P4-NANO", "flash_mb": 16, "radio_chip": "esp32c6", "usb_full_speed": false}
     },
     "chips": {
         "ESP32-P4-rev1.3": {"name": "ESP32-P4 revision v1.x", "min_rev": 0, "max_rev": 199},
@@ -9,6 +15,12 @@
     },
     "targets": [
         {"board": "ESP32-P4-WIFI6-POE-ETH", "chip": "ESP32-P4-rev1.3"},
-        {"board": "ESP32-P4-WIFI6-POE-ETH", "chip": "ESP32-P4-rev3.0"}
+        {"board": "ESP32-P4-WIFI6-POE-ETH", "chip": "ESP32-P4-rev3.0"},
+        {"board": "ESP32-P4-WIFI6-DEV-KIT", "chip": "ESP32-P4-rev1.3"},
+        {"board": "ESP32-P4-WIFI6-DEV-KIT", "chip": "ESP32-P4-rev3.0"},
+        {"board": "ESP32-P4-Module-DEV-KIT", "chip": "ESP32-P4-rev1.3"},
+        {"board": "ESP32-P4-Module-DEV-KIT", "chip": "ESP32-P4-rev3.0"},
+        {"board": "ESP32-P4-NANO", "chip": "ESP32-P4-rev1.3"},
+        {"board": "ESP32-P4-NANO", "chip": "ESP32-P4-rev3.0"}
     ]
 }

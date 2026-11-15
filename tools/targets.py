@@ -4,7 +4,8 @@
 Usage: tools/targets.py [--registry FILE] resolve [<board_id> <chip_id>]
        tools/targets.py [--registry FILE] list
 resolve  prints key=value lines for a target (the default target without ids): board_id, chip_id, build_dir, sdkconfig
-         and defaults (';'-separated, in the order they are applied), paths relative to the repository root. The default
+         and defaults (';'-separated, in the order they are applied), paths relative to the repository root, then the
+         board's facts: radio_chip, flash_mb and usb_full_speed (0|1). The default
          target builds into p4/build and p4/sdkconfig, every other one into p4/build_<board_id>_<chip_id> and
          p4/sdkconfig_<board_id>_<chip_id>. Exits 2 for an unknown id or a pair that is not a listed target.
 list     prints every target as <board_id>/<chip_id>, one per line.
@@ -12,17 +13,50 @@ list     prints every target as <board_id>/<chip_id>, one per line.
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "p4" / "targets" / "targets.json"
 COMMON_DEFAULTS = "p4/sdkconfig.defaults"
-FILE_NAME_MAX = 64  # the longest release file name a board accepts: FILE_MAX in self_update_core.c
+FLASH_SIZE = re.compile(r"^CONFIG_ESPTOOLPY_FLASHSIZE_(\d+)MB=y$", re.MULTILINE)
+FILE_NAME_MAX = (
+    64  # the longest release file name a board accepts: FILE_MAX in self_update_core.c
+)
+
+
+class FactError(ValueError):
+    """A board fact that is missing or disagrees with its overlay; the command line exits 2 for it."""
+
+
+def check_board_facts(data, boards_dir):
+    for ident, board in data["boards"].items():
+        for key in ("flash_mb", "radio_chip", "usb_full_speed"):
+            if key not in board:
+                raise FactError(f"board '{ident}' has no {key}")
+        if board["radio_chip"] not in data["radios"]:
+            raise FactError(
+                f"board '{ident}' has radio_chip '{board['radio_chip']}', "
+                f"which is not in radios: {' '.join(data['radios'])}"
+            )
+        overlay = Path(boards_dir) / f"{ident}.defaults"
+        if not overlay.is_file():
+            raise FactError(f"board '{ident}' has no overlay {overlay}")
+        sizes = FLASH_SIZE.findall(overlay.read_text())
+        if len(sizes) != 1:
+            raise FactError(
+                f"{overlay.name} does not set exactly one CONFIG_ESPTOOLPY_FLASHSIZE_<n>MB"
+            )
+        if int(sizes[0]) != board["flash_mb"]:
+            raise FactError(
+                f"board '{ident}': {overlay.name} says {sizes[0]} MB, "
+                f"flash_mb says {board['flash_mb']}"
+            )
 
 
 def load(path=REGISTRY):
-    """Read and check the registry; ValueError names what is wrong."""
+    """Read and check the registry; ValueError names what is wrong (FactError for a board fact)."""
     data = json.loads(Path(path).read_text())
     for kind in ("boards", "chips"):
         for ident in data[kind]:
@@ -40,6 +74,7 @@ def load(path=REGISTRY):
             )
     if data["default"] not in data["targets"]:
         raise ValueError("the default target is not in the target list")
+    check_board_facts(data, Path(path).parent / "boards")
     return data
 
 
@@ -71,6 +106,9 @@ def resolve(data, board, chip):
         "chip_id": chip,
         "build_dir": f"p4/build{suffix}",
         "sdkconfig": f"p4/sdkconfig{suffix}",
+        "radio_chip": data["boards"][board]["radio_chip"],
+        "flash_mb": data["boards"][board]["flash_mb"],
+        "usb_full_speed": int(data["boards"][board]["usb_full_speed"]),
         "defaults": ";".join(
             [
                 COMMON_DEFAULTS,
@@ -98,7 +136,7 @@ def main(argv):
         data = load(args.registry)
     except ValueError as error:
         print(f"targets.py: {error}", file=sys.stderr)
-        return 1
+        return 2 if isinstance(error, FactError) else 1
     if args.command == "list":
         print("\n".join(pairs(data)))
         return 0

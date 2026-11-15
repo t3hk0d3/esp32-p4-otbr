@@ -9,7 +9,8 @@
 #                  switching rebuilds everything, as OTBR_TEST_BUILD alone already does.
 #   --target       build p4 for that firmware target (tools/targets.py list) instead of the default one: its own build
 #                  dir and sdkconfig (p4/build_<board_id>_<chip_id>, p4/sdkconfig_<board_id>_<chip_id>), the defaults
-#                  of its board and chip, and the ids as -DOTBR_BOARD_ID and -DOTBR_CHIP_ID. The C6 projects do not
+#                  of its board and chip, and the ids as -DOTBR_BOARD_ID and -DOTBR_CHIP_ID, and
+#                  its board facts as -DOTBR_RADIO_CHIP and -DOTBR_USB_FULL_SPEED. The C6 projects do not
 #                  depend on the target: they are built once.
 #   --all-targets  build p4 for every target, all with the same OTBR_BUILD_STAMP (tools/version.cmake), so that their
 #                  versions are equal. A run for one target passes an empty stamp, so a stamp never sticks in the cache.
@@ -48,7 +49,7 @@ fi
 
 # Build p4 once for board_id/chip_id ("" is the default target) with the given OTBR_BUILD_STAMP ("" is the configure time).
 build_p4() {
-    local info key value board_id chip_id build_dir sdkconfig defaults_list stamp="$2"
+    local info key value board_id chip_id radio_chip usb_full_speed build_dir sdkconfig defaults_list stamp="$2"
     # shellcheck disable=SC2086
     info="$("$root/tools/targets.py" resolve ${1/\// })"
     while IFS='=' read -r key value; do
@@ -58,6 +59,8 @@ build_p4() {
             build_dir) build_dir="$root/$value" ;;
             sdkconfig) sdkconfig="$root/$value" ;;
             defaults) defaults_list="$value" ;;
+            radio_chip) radio_chip="$value" ;;
+            usb_full_speed) usb_full_speed="$value" ;;
         esac
     done <<<"$info"
     local defaults=() file
@@ -77,7 +80,8 @@ build_p4() {
     done
     echo "building p4 $board_id/$chip_id (${sdkconfig##*/})"
     idf.py -C "$root/p4" -B "$build_dir" -DOTBR_TEST_BUILD=$test_build -DOTBR_BUILD_STAMP="$stamp" \
-        -DOTBR_BOARD_ID="$board_id" -DOTBR_CHIP_ID="$chip_id" -DSDKCONFIG="$sdkconfig" \
+        -DOTBR_BOARD_ID="$board_id" -DOTBR_CHIP_ID="$chip_id" \
+        -DOTBR_RADIO_CHIP="$radio_chip" -DOTBR_USB_FULL_SPEED="$usb_full_speed" -DSDKCONFIG="$sdkconfig" \
         -DSDKCONFIG_DEFAULTS="$(IFS=';'; echo "${defaults[*]}")" build
 }
 

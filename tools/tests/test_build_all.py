@@ -77,6 +77,16 @@ def test_no_option_builds_the_default_target(tree):
     assert "-DOTBR_CHIP_ID=ESP32-P4-rev1.3 " in call
 
 
+def test_p4_configure_gets_the_radio_chip_and_usb_speed_from_resolve(tree):
+    _, lines = run(tree, "--target", "ESP32-P4-WIFI6-DEV-KIT/ESP32-P4-rev3.0")
+    (call,) = calls_for(tree, lines, "p4")
+    assert "-DOTBR_RADIO_CHIP=esp32c6 " in call
+    assert "-DOTBR_USB_FULL_SPEED=1 " in call
+    _, lines = run(tree)
+    (call,) = calls_for(tree, lines, "p4")
+    assert "-DOTBR_USB_FULL_SPEED=0 " in call
+
+
 def test_target_builds_p4_with_its_build_dir_sdkconfig_defaults_and_ids(tree):
     result, lines = run(tree, "--target", "ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev3.0")
     assert result.returncode == 0, result.stderr
@@ -146,7 +156,7 @@ def test_all_targets_builds_every_target_with_one_stamp(tree):
     result, lines = run(tree, "--all-targets")
     assert result.returncode == 0, result.stderr
     calls = calls_for(tree, lines, "p4")
-    assert len(calls) == 2
+    assert len(calls) == 8
     assert f"-B {tree / DEFAULT_BUILD} " in calls[0]
     assert f"-B {tree / REV3_BUILD} " in calls[1]
     stamps = {STAMP.search(call).group(1) for call in calls}

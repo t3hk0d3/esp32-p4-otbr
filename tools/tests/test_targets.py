@@ -10,7 +10,21 @@ import pytest
 TOOL = Path(__file__).resolve().parent.parent / "targets.py"
 REGISTRY = {
     "default": {"board": "B1", "chip": "C1"},
-    "boards": {"B1": {"name": "Board one"}, "B2": {"name": "Board two"}},
+    "radios": {"r6": {"short": "6", "name": "Radio six"}},
+    "boards": {
+        "B1": {
+            "name": "Board one",
+            "flash_mb": 32,
+            "radio_chip": "r6",
+            "usb_full_speed": False,
+        },
+        "B2": {
+            "name": "Board two",
+            "flash_mb": 16,
+            "radio_chip": "r6",
+            "usb_full_speed": True,
+        },
+    },
     "chips": {
         "C1": {"name": "Chip one", "min_rev": 0, "max_rev": 199},
         "C2": {"name": "Chip two", "min_rev": 301, "max_rev": 399},
@@ -23,11 +37,31 @@ REGISTRY = {
 }
 
 
+def write_registry(tmp_path, data):
+    """targets.json plus a boards/<id>.defaults overlay with the flash size each board states."""
+    boards = tmp_path / "boards"
+    boards.mkdir(exist_ok=True)
+    for ident, board in data["boards"].items():
+        (boards / f"{ident}.defaults").write_text(
+            f"CONFIG_ESPTOOLPY_FLASHSIZE_{board['flash_mb']}MB=y\n"
+        )
+    path = tmp_path / "targets.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def import_targets():
+    sys.path.insert(0, str(TOOL.parent))
+    try:
+        import targets
+    finally:
+        sys.path.pop(0)
+    return targets
+
+
 @pytest.fixture
 def registry(tmp_path):
-    path = tmp_path / "targets.json"
-    path.write_text(json.dumps(REGISTRY))
-    return path
+    return write_registry(tmp_path, REGISTRY)
 
 
 def run(registry, *args):
@@ -98,31 +132,21 @@ def test_list_prints_every_target(registry):
 
 
 def test_load_rejects_an_id_with_an_underscore(tmp_path):
-    sys.path.insert(0, str(TOOL.parent))
-    try:
-        import targets
-    finally:
-        sys.path.pop(0)
+    targets = import_targets()
     bad = json.loads(json.dumps(REGISTRY))
-    bad["boards"]["B_3"] = {"name": "Bad"}
-    path = tmp_path / "targets.json"
-    path.write_text(json.dumps(bad))
+    bad["boards"]["B_3"] = {**bad["boards"]["B1"], "name": "Bad"}
+    path = write_registry(tmp_path, bad)
     with pytest.raises(ValueError, match="B_3"):
         targets.load(path)
 
 
 def test_load_rejects_a_target_whose_file_name_a_board_would_refuse(tmp_path):
-    sys.path.insert(0, str(TOOL.parent))
-    try:
-        import targets
-    finally:
-        sys.path.pop(0)
+    targets = import_targets()
     bad = json.loads(json.dumps(REGISTRY))
     long_board = "B" * 60
-    bad["boards"][long_board] = {"name": "Long"}
+    bad["boards"][long_board] = {**bad["boards"]["B1"], "name": "Long"}
     bad["targets"].append({"board": long_board, "chip": "C1"})
-    path = tmp_path / "targets.json"
-    path.write_text(json.dumps(bad))
+    path = write_registry(tmp_path, bad)
     with pytest.raises(ValueError, match="longer than 64"):
         targets.load(path)
 
@@ -136,3 +160,98 @@ def test_the_real_registry_is_consistent():
     )
     assert result.returncode == 0, result.stderr
     assert "build_dir=p4/build\n" in result.stdout
+
+
+def real_registry():
+    return json.loads(
+        (TOOL.parent.parent / "p4" / "targets" / "targets.json").read_text()
+    )
+
+
+def test_real_registry_lists_the_c6_boards_with_both_chips():
+    pairs = {(t["board"], t["chip"]) for t in real_registry()["targets"]}
+    for board in ("ESP32-P4-WIFI6-DEV-KIT", "ESP32-P4-Module-DEV-KIT", "ESP32-P4-NANO"):
+        assert (board, "ESP32-P4-rev1.3") in pairs
+        assert (board, "ESP32-P4-rev3.0") in pairs
+
+
+def test_every_board_has_flash_mb_radio_chip_and_usb_speed():
+    data = real_registry()
+    for ident, board in data["boards"].items():
+        assert isinstance(board["flash_mb"], int), ident
+        assert board["radio_chip"] in data["radios"], ident
+        assert isinstance(board["usb_full_speed"], bool), ident
+    assert data["radios"]["esp32c6"] == {"short": "c6", "name": "ESP32-C6"}
+
+
+def test_board_without_flash_mb_exits_2_naming_it(tmp_path):
+    bad = json.loads(json.dumps(REGISTRY))
+    del bad["boards"]["B2"]["flash_mb"]
+    (tmp_path / "boards").mkdir()
+    (tmp_path / "boards" / "B1.defaults").write_text(
+        "CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y\n"
+    )
+    (tmp_path / "boards" / "B2.defaults").write_text(
+        "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y\n"
+    )
+    path = tmp_path / "targets.json"
+    path.write_text(json.dumps(bad))
+    result = run(path, "list")
+    assert result.returncode == 2
+    assert "B2" in result.stderr
+    assert "flash_mb" in result.stderr
+
+
+def test_radio_chip_not_in_radios_exits_2_naming_board_and_value(tmp_path):
+    bad = json.loads(json.dumps(REGISTRY))
+    bad["boards"]["B2"]["radio_chip"] = "nope"
+    result = run(write_registry(tmp_path, bad), "list")
+    assert result.returncode == 2
+    assert "B2" in result.stderr
+    assert "nope" in result.stderr
+
+
+def test_overlay_without_flash_size_exits_2_naming_it(tmp_path):
+    path = write_registry(tmp_path, REGISTRY)
+    (tmp_path / "boards" / "B2.defaults").write_text("# nothing\n")
+    result = run(path, "list")
+    assert result.returncode == 2
+    assert "B2.defaults" in result.stderr
+
+
+def test_overlay_flash_size_disagreeing_with_flash_mb_exits_2(tmp_path):
+    path = write_registry(tmp_path, REGISTRY)
+    (tmp_path / "boards" / "B2.defaults").write_text(
+        "CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y\n"
+    )
+    result = run(path, "list")
+    assert result.returncode == 2
+    assert "B2" in result.stderr
+    assert "32" in result.stderr
+    assert "flash_mb" in result.stderr
+
+
+def test_resolve_prints_the_board_facts():
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TOOL),
+            "resolve",
+            "ESP32-P4-WIFI6-DEV-KIT",
+            "ESP32-P4-rev3.0",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    info = dict(line.split("=", 1) for line in result.stdout.splitlines())
+    assert info["build_dir"] == "p4/build_ESP32-P4-WIFI6-DEV-KIT_ESP32-P4-rev3.0"
+    assert info["defaults"].split(";") == [
+        "p4/sdkconfig.defaults",
+        "p4/targets/boards/ESP32-P4-WIFI6-DEV-KIT.defaults",
+        "p4/targets/chips/ESP32-P4-rev3.0.defaults",
+    ]
+    assert info["radio_chip"] == "esp32c6"
+    assert info["flash_mb"] == "16"
+    assert info["usb_full_speed"] == "1"
