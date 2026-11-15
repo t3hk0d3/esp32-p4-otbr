@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import targets  # noqa: E402
+import targets
 
 IDF_PATH = os.environ.get("IDF_PATH") or str(Path.home() / "esp" / "esp-idf-v6.1")
 GEN = Path(IDF_PATH) / "components" / "partition_table" / "gen_esp32part.py"
@@ -59,6 +59,8 @@ def test_every_board_selects_a_table_that_fits_its_flash(board):
         for line in overlay.read_text().splitlines()
         if line.startswith("CONFIG_PARTITION_TABLE_FILENAME=")
     ]
-    name = chosen[-1] if chosen else "partitions.csv"  # sdkconfig.defaults picks partitions.csv
+    name = (
+        chosen[-1] if chosen else "partitions.csv"
+    )  # sdkconfig.defaults picks partitions.csv
     end = max(e.offset + e.size for e in parse(name).values())
     assert end <= targets.load()["boards"][board]["flash_mb"] * MB

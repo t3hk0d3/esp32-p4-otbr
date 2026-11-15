@@ -157,7 +157,9 @@ def collected(tmp_path, registry):
 def test_collects_every_target_build(tmp_path):
     registry = fake_registry(tmp_path, ("B1", "C1"), ("B2", "C1"), ("B2", "C2"))
     for build in ("build", "build_B2_C1", "build_B2_C2"):
-        write_build(tmp_path, "p4", {"p4.bin": b"a" * 100}, [("ota_0", 8 << 20)], build=build)
+        write_build(
+            tmp_path, "p4", {"p4.bin": b"a" * 100}, [("ota_0", 8 << 20)], build=build
+        )
     (tmp_path / "p4" / "build_B2_C2" / "p4.bin").write_bytes(b"a" * 200)
 
     images = collected(tmp_path, registry)
