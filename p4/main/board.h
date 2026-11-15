@@ -1,6 +1,7 @@
 #pragma once
 
-// Fixed hardware facts of the Waveshare ESP32-P4-WIFI6-POE-ETH (spec 2.1, 2.2).
+// Fixed hardware facts of the Waveshare ESP32-P4 boards: the WIFI6-POE-ETH, WIFI6-DEV-KIT, Module-DEV-KIT, NANO and
+// NANO-WIFI6-DB. Their P4 pins were checked equal from the schematics (spec 2.1, 2.2).
 
 // Ethernet: IP101GRI on the internal EMAC, RMII, 50 MHz reference clock input from the PHY.
 // The RMII data pins are the P4 defaults (TX_EN 49, TXD0 34, TXD1 35, CRS_DV 28, RXD0 29, RXD1 30).

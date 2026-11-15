@@ -13,6 +13,8 @@ import struct
 import sys
 from pathlib import Path
 
+import targets
+
 ENTRY = struct.Struct(
     "<HBBII16sI"
 )  # magic, type, subtype, offset, size, label, flags (32 bytes)
@@ -78,34 +80,46 @@ def image_size(path):
     return SPIFFS_PAGE * used
 
 
-def collect(root):
+def collect(root, registry=targets.REGISTRY):
+    """The images of every target's P4 build (the default target's names plain, the others' tagged) and the C6 builds."""
+    data = json.loads(Path(registry).read_text())
+    builds = []  # (project, build directory, tag)
+    for pair in targets.pairs(data):
+        board, chip = pair.split("/")
+        default = data["default"] == {"board": board, "chip": chip}
+        directory = targets.resolve(data, board, chip)["build_dir"]
+        builds.append(("p4", root / directory, "" if default else f" ({pair})"))
+    builds += [("c6_rcp", root / "c6_rcp" / "build", ""), ("c6_updater", root / "c6_updater" / "build", ""), ("c6_installer", root / "c6_installer" / "build", "")]
     images = []
     for name, project, image, where in IMAGES:
-        build = root / project / "build"
-        path = build / image
-        if not path.is_file():
-            print(f"image_sizes: {path} missing, skipped", file=sys.stderr)
-            continue
-        limit = None
-        if where == "bootloader":
-            limit = bootloader_limit(build)
-        elif where:
-            limit = partitions(build / "partition_table" / "partition-table.bin").get(
-                where
+        for build_project, build, tag in builds:
+            if build_project != project:
+                continue
+            path = build / image
+            if not path.is_file():
+                print(f"image_sizes: {path} missing, skipped", file=sys.stderr)
+                continue
+            limit = None
+            if where == "bootloader":
+                limit = bootloader_limit(build)
+            elif where:
+                limit = partitions(
+                    build / "partition_table" / "partition-table.bin"
+                ).get(where)
+                if limit is None:
+                    print(
+                        f"image_sizes: no partition {where} in {build}",
+                        file=sys.stderr,
+                    )
+            images.append(
+                {
+                    "name": name + tag,
+                    "file": f"{build.relative_to(root)}/{image}",
+                    "size": image_size(path),
+                    "limit": limit,
+                    "region": where,
+                }
             )
-            if limit is None:
-                print(
-                    f"image_sizes: no partition {where} in {project}", file=sys.stderr
-                )
-        images.append(
-            {
-                "name": name,
-                "file": f"{project}/{image}",
-                "size": image_size(path),
-                "limit": limit,
-                "region": where,
-            }
-        )
     return {"images": images}
 
 
@@ -165,6 +179,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect")
     c.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    c.add_argument("--registry", type=Path, default=targets.REGISTRY)
     c.add_argument("--out", type=Path, required=True)
     r = sub.add_parser("report")
     r.add_argument("head", type=Path)
@@ -175,7 +190,7 @@ def main():
     args = parser.parse_args()
 
     if args.cmd == "collect":
-        sizes = collect(args.root)
+        sizes = collect(args.root, args.registry)
         if not sizes["images"]:
             print("image_sizes: no images found; run make build first", file=sys.stderr)
             return 1

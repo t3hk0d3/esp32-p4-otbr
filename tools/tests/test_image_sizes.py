@@ -26,8 +26,8 @@ def spiffs_image():
     return block(b"lookup", b"", b"data", b"more") + block(b"lookup magic") + block()
 
 
-def write_build(root, project, images, parts, boot_offset="0x2000"):
-    build = root / project / "build"
+def write_build(root, project, images, parts, boot_offset="0x2000", build="build"):
+    build = root / project / build
     (build / "partition_table").mkdir(parents=True)
     (build / "bootloader").mkdir()
     (build / "partition_table" / "partition-table.bin").write_bytes(table(*parts))
@@ -127,3 +127,56 @@ def test_report_without_base(tmp_path):
     text = run("report", head, "--base", tmp_path / "missing.json")
     assert "| x | 0.0 KiB |  | – | – | – |" in text
     assert "No base build to compare against." in text
+
+
+def fake_registry(tmp_path, *pairs):
+    path = tmp_path / "targets.json"
+    path.write_text(
+        json.dumps(
+            {
+                "default": {"board": pairs[0][0], "chip": pairs[0][1]},
+                "boards": {
+                    b: {"flash_mb": 16, "radio_chip": "r", "usb_full_speed": False}
+                    for b, _c in pairs
+                },
+                "chips": {c: {} for _b, c in pairs},
+                "radios": {"r": {}},
+                "targets": [{"board": b, "chip": c} for b, c in pairs],
+            }
+        )
+    )
+    return path
+
+
+def collected(tmp_path, registry):
+    out = tmp_path / "sizes.json"
+    run("collect", "--root", tmp_path, "--registry", registry, "--out", out)
+    return {i["name"]: i for i in json.loads(out.read_text())["images"]}
+
+
+def test_collects_every_target_build(tmp_path):
+    registry = fake_registry(tmp_path, ("B1", "C1"), ("B2", "C1"), ("B2", "C2"))
+    for build in ("build", "build_B2_C1", "build_B2_C2"):
+        write_build(tmp_path, "p4", {"p4.bin": b"a" * 100}, [("ota_0", 8 << 20)], build=build)
+    (tmp_path / "p4" / "build_B2_C2" / "p4.bin").write_bytes(b"a" * 200)
+
+    images = collected(tmp_path, registry)
+
+    assert {n: i["size"] for n, i in images.items()} == {
+        "P4 app": 100,
+        "P4 app (B2/C1)": 100,
+        "P4 app (B2/C2)": 200,
+    }
+
+
+def test_16mb_target_reports_ota_0_as_the_app_limit(tmp_path):
+    registry = fake_registry(tmp_path, ("B1", "C1"), ("B2", "C1"))
+    write_build(tmp_path, "p4", {"p4.bin": b"a"}, [("ota_0", 8 << 20)])
+    write_build(
+        tmp_path, "p4", {"p4.bin": b"a"}, [("ota_0", 6 << 20)], build="build_B2_C1"
+    )
+
+    images = collected(tmp_path, registry)
+
+    assert images["P4 app"]["limit"] == 8 << 20
+    assert images["P4 app (B2/C1)"]["limit"] == 6 << 20
