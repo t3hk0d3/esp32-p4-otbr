@@ -997,9 +997,11 @@ TEST_CASE("On a C6 push or recovery while rcp-proxy on the C6 has a peer: 409 c6
 
     TEST_ASSERT_EQUAL(409, e.http_status);
     TEST_ASSERT_EQUAL_STRING("c6_busy", e.code);
+    TEST_ASSERT_NOT_NULL(strstr(e.detail, "the built-in radio"));
     e = device_api_map_recover_error(RADIO_MUX_ERR_PEER_CONNECTED);
     TEST_ASSERT_EQUAL(409, e.http_status);
     TEST_ASSERT_EQUAL_STRING("c6_busy", e.code);
+    TEST_ASSERT_NOT_NULL(strstr(e.detail, "the built-in radio"));
 
     char out[160];
     int status = 0;

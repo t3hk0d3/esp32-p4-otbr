@@ -1332,7 +1332,7 @@ static esp_err_t send_update_state(httpd_req_t *req)
     self_update_get(&snap);
     builtin_rcp_get_status(&rs);
     if (device_api_update_json(body, UPDATE_BODY_MAX, &snap, self_update_base(), esp_app_get_description()->version,
-                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID) < 0) {
+                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID, RADIO_CHIP_ID) < 0) {
         err = send_error(req, 500, "internal", "update state does not fit its buffer", false);
     } else {
         err = send_json(req, body);
@@ -1456,12 +1456,12 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     return err;
 }
 
-// RCP step: the release's c6_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
+// RCP step: the release's <short>_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
 // (as POST /device/radio/firmware?from_url gives it) is in *error and job->detail says why.
 static esp_err_t update_rcp(update_job_t *job, device_api_error_t *error)
 {
     url_source_t src = {0};
-    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, "c6_rcp.bin", job->url, sizeof(job->url));
+    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, device_api_radio_asset("rcp"), job->url, sizeof(job->url));
 
     if (err != ESP_OK) {
         *error = (device_api_error_t) {

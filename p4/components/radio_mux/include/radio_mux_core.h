@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "radio_board.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,10 +14,12 @@ extern "C" {
 
 // "usb-" + vid + "-" + pid + "-" + serial is cut to 47 characters; the buffer adds the NUL.
 #define RADIO_MUX_ID_MAX 48
-// The id of the board's built-in RCP channel: "builtin-<chip>" (radio_mux.h documents it with the API).
-#define RADIO_MUX_BUILTIN_ID "builtin-c6"
+// The id of the board's built-in RCP channel: "builtin-<short>" of its radio chip (radio_board.h; radio_mux.h documents
+// it with the API).
+#define RADIO_MUX_BUILTIN_ID RADIO_BUILTIN_ID
 // What the built-in channel is stored under in NVS (its key, and its id in the index and the blob): its id before the
-// orchestrator, so a board updated from an older build, or back to one, reads its settings.
+// orchestrator, so a board updated from an older build, or back to one, reads its settings. "c6" on every board: an
+// internal storage name, and a board never changes its radio chip.
 #define RADIO_MUX_BUILTIN_NVS_ID "c6"
 #define RADIO_MUX_CP210X_FLOW_LEN 16
 #define RADIO_MUX_RULES_MAX 4

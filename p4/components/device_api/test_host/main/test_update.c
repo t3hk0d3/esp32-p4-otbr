@@ -3,6 +3,7 @@
 #include "unity.h"
 #include "unity_test_runner.h"
 #include "update_json.h"
+#include "radio_board.h"
 
 #define BASE "https://github.com/t3hk0d3/esp32-p4-otbr/releases"
 #define RUNNING "20261105T120000Z-abc1234"
@@ -11,6 +12,7 @@
 #define RCP_NEW "20261106T120000Z-def5678"
 #define BOARD "ESP32-P4-WIFI6-POE-ETH"
 #define CHIP "ESP32-P4-rev3.0"
+#define RADIO RADIO_CHIP_ID /* the radio chip this project is built for */
 
 typedef struct {
     device_api_error_t error;
@@ -43,9 +45,9 @@ static self_update_snapshot_t snapshot(self_update_state_t state, const char *ta
 
 static const char *render(char *buf, size_t cap, const self_update_snapshot_t *s, bool rcp_known, const char *rcp)
 {
-    TEST_ASSERT_GREATER_THAN(0, device_api_update_json(buf, cap, s, BASE, RUNNING, rcp_known, rcp, BOARD, CHIP));
+    TEST_ASSERT_GREATER_THAN(0, device_api_update_json(buf, cap, s, BASE, RUNNING, rcp_known, rcp, BOARD, CHIP, RADIO));
     TEST_ASSERT_EQUAL(strlen(buf),
-                      (size_t)device_api_update_json(buf, cap, s, BASE, RUNNING, rcp_known, rcp, BOARD, CHIP));
+                      (size_t)device_api_update_json(buf, cap, s, BASE, RUNNING, rcp_known, rcp, BOARD, CHIP, RADIO));
     return buf;
 }
 
@@ -183,9 +185,9 @@ TEST_CASE("Done, newer release with a tag: release.url <base>/tag/<tag>, app new
     TEST_ASSERT_EQUAL_STRING("{\"state\":\"done\",\"checked_age_s\":42,\"error\":null,"
                              "\"release\":{\"tag\":\"v0.4.0\",\"app\":\"" NEWER "\",\"rcp\":\"" RCP_OLD "\","
                              "\"url\":\"" BASE "/tag/v0.4.0\","
-                             "\"installer_url\":\"" BASE "/download/v0.4.0/c6_installer.bin\"},"
+                             "\"installer_url\":\"" BASE "/download/v0.4.0/" RADIO_SHORT "_installer.bin\"},"
                              "\"repo_url\":\"https://github.com/t3hk0d3/esp32-p4-otbr\","
-                             "\"board_id\":\"" BOARD "\",\"chip_id\":\"" CHIP "\","
+                             "\"board_id\":\"" BOARD "\",\"chip_id\":\"" CHIP "\",\"radio_chip\":\"" RADIO "\","
                              "\"bundle\":\"" BOARD "_" CHIP ".ota\","
                              "\"running\":{\"app\":\"" RUNNING "\",\"rcp\":\"" RCP_OLD "\"},"
                              "\"app\":\"newer\",\"rcp_differs\":false,\"available\":true}", buf);
@@ -245,7 +247,7 @@ TEST_CASE("Release without a tag: release.tag null, release.url <base>/latest, i
 
     render(buf, sizeof(buf), &s, true, RCP_OLD);
     assert_has(buf, "\"release\":{\"tag\":null,\"app\":\"" NEWER "\",\"rcp\":null,\"url\":\"" BASE "/latest\","
-               "\"installer_url\":\"" BASE "/latest/download/c6_installer.bin\"}");
+               "\"installer_url\":\"" BASE "/latest/download/" RADIO_SHORT "_installer.bin\"}");
     assert_has(buf, "\"rcp_differs\":false"); // no c6_rcp line: nothing to compare
 }
 
@@ -289,8 +291,8 @@ TEST_CASE("Never checked, other target: board_id, chip_id and bundle name that t
     const self_update_snapshot_t s = snapshot(SELF_UPDATE_NEVER, NULL, NULL, NULL);
 
     TEST_ASSERT_GREATER_THAN(0, device_api_update_json(buf, sizeof(buf), &s, BASE, RUNNING, true, RCP_OLD, BOARD,
-                                                       "ESP32-P4-rev1.3"));
-    assert_has(buf, "\"board_id\":\"" BOARD "\",\"chip_id\":\"ESP32-P4-rev1.3\","
+                                                       "ESP32-P4-rev1.3", RADIO));
+    assert_has(buf, "\"board_id\":\"" BOARD "\",\"chip_id\":\"ESP32-P4-rev1.3\",\"radio_chip\":\"" RADIO "\","
                "\"bundle\":\"" BOARD "_ESP32-P4-rev1.3.ota\"");
 }
 
@@ -299,7 +301,7 @@ TEST_CASE("Ids that do not make a bundle name: -1", "[device_api]")
     char buf[1024];
     const self_update_snapshot_t s = snapshot(SELF_UPDATE_NEVER, NULL, NULL, NULL);
 
-    TEST_ASSERT_EQUAL(-1, device_api_update_json(buf, sizeof(buf), &s, BASE, RUNNING, true, RCP_OLD, "", CHIP));
+    TEST_ASSERT_EQUAL(-1, device_api_update_json(buf, sizeof(buf), &s, BASE, RUNNING, true, RCP_OLD, "", CHIP, RADIO));
 }
 
 TEST_CASE("Buffer too small: -1", "[device_api]")
@@ -307,7 +309,38 @@ TEST_CASE("Buffer too small: -1", "[device_api]")
     char buf[64];
     const self_update_snapshot_t s = snapshot(SELF_UPDATE_DONE, "v0.4.0", NEWER, RCP_OLD);
 
-    TEST_ASSERT_EQUAL(-1, device_api_update_json(buf, sizeof(buf), &s, BASE, RUNNING, true, RCP_OLD, BOARD, CHIP));
+    TEST_ASSERT_EQUAL(-1, device_api_update_json(buf, sizeof(buf), &s, BASE, RUNNING, true, RCP_OLD, BOARD, CHIP, RADIO));
+}
+
+TEST_CASE("Any state: radio_chip is the board's radio chip id, between chip_id and bundle", "[device_api]")
+{
+    char buf[1024];
+    const self_update_snapshot_t s = snapshot(SELF_UPDATE_NEVER, NULL, NULL, NULL);
+
+    render(buf, sizeof(buf), &s, true, RCP_OLD);
+    assert_has(buf, "\"chip_id\":\"" CHIP "\",\"radio_chip\":\"" RADIO "\",\"bundle\":");
+#if OTBR_RADIO_CHIP_ESP32C5
+    assert_has(buf, "\"radio_chip\":\"esp32c5\"");
+#else
+    assert_has(buf, "\"radio_chip\":\"esp32c6\"");
+#endif
+}
+
+TEST_CASE("Radio file name of the radio chip: <short>_rcp.bin and <short>_installer.bin", "[device_api]")
+{
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_EQUAL_STRING("c5_rcp.bin", device_api_radio_asset("rcp"));
+    TEST_ASSERT_EQUAL_STRING("c5_installer.bin", device_api_radio_asset("installer"));
+#else
+    TEST_ASSERT_EQUAL_STRING("c6_rcp.bin", device_api_radio_asset("rcp"));
+    TEST_ASSERT_EQUAL_STRING("c6_installer.bin", device_api_radio_asset("installer"));
+#endif
+}
+
+TEST_CASE("Radio file name of an unknown role: NULL", "[device_api]")
+{
+    TEST_ASSERT_NULL(device_api_radio_asset("base"));
+    TEST_ASSERT_NULL(device_api_radio_asset(NULL));
 }
 
 /* ---- device_api_update_reply_json ---- */

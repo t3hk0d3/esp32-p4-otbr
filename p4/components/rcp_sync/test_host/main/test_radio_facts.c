@@ -16,6 +16,7 @@ TEST_CASE("On an esp32c5 board: names the chip", "[rcp_sync][radio_board]")
     TEST_ASSERT_EQUAL_STRING("builtin-c5", RADIO_BUILTIN_ID);
     TEST_ASSERT_EQUAL_STRING("ESP32-C5 (built-in)", RADIO_LABEL);
     TEST_ASSERT_EQUAL_STRING("ESP32-C5", RADIO_CHIP_NAME);
+    TEST_ASSERT_EQUAL_STRING("esp32c5", RADIO_CHIP_ID);
 }
 
 TEST_CASE("On an esp32c5 board: gives the SPI pins and the update pin", "[rcp_sync][radio_board]")
@@ -54,6 +55,7 @@ TEST_CASE("On an esp32c6 board: names the chip", "[rcp_sync][radio_board]")
     TEST_ASSERT_EQUAL_STRING("builtin-c6", RADIO_BUILTIN_ID);
     TEST_ASSERT_EQUAL_STRING("ESP32-C6 (built-in)", RADIO_LABEL);
     TEST_ASSERT_EQUAL_STRING("ESP32-C6", RADIO_CHIP_NAME);
+    TEST_ASSERT_EQUAL_STRING("esp32c6", RADIO_CHIP_ID);
 }
 
 TEST_CASE("On an esp32c6 board: gives the SPI pins and the update pin", "[rcp_sync][radio_board]")

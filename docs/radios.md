@@ -183,5 +183,5 @@ A dongle's firmware is updated with its own tools, not through the board.
 ## More
 
 - The API: `GET /device/usb`, `GET /device/channels`, `PUT /device/channels/{id}` ([HTTP API](api.md#radio-channels)). The API calls a
-  radio a **channel**: `builtin-c6` for the C6, `usb-<vid>-<pid>[-<serial>]` for a dongle.
+  radio a **channel**: `builtin-c6` for the C6 (`builtin-c5` for the C5), `usb-<vid>-<pid>[-<serial>]` for a dongle.
 - How detection, moves, unplugs and the proxy work in detail: [Internals](reference/internals.md#radios).

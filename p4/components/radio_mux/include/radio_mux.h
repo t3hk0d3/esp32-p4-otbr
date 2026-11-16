@@ -45,7 +45,7 @@ extern "C" {
 #define RADIO_MUX_PEER_MAX 64
 // The rcp-proxy's last open or connect failure, as text (rcp_proxy fills it, device_api renders it).
 #define RADIO_MUX_PROXY_ERROR_MAX 48
-// RADIO_MUX_BUILTIN_ID ("builtin-c6", radio_mux_core.h): the id of the built-in RCP's channel, kind
+// RADIO_MUX_BUILTIN_ID ("builtin-c6" or "builtin-c5", radio_mux_core.h): the id of the built-in RCP's channel, kind
 // RADIO_MUX_KIND_BUILTIN; USB channels are "usb-<vid>-<pid>[-serial]".
 
 /* ---- events ---- */

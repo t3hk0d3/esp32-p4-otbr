@@ -4,6 +4,7 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "radio_board.h"
 #include "self_update_priv.h"
 
 #define BASE_MAX 128
@@ -98,7 +99,7 @@ static esp_err_t fetch_and_parse(self_update_release_t *out, char *detail, size_
     if (err != ESP_OK) {
         return err;
     }
-    err = self_update_parse_versions(buf, len, out);
+    err = self_update_parse_versions(buf, len, RADIO_SHORT, out);
     if (err != ESP_OK) {
         snprintf(detail, cap, "versions.txt not valid (%s): %s", url, esp_err_to_name(err));
     }

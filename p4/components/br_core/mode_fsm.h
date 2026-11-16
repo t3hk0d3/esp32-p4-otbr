@@ -8,6 +8,7 @@
 #include "openthread/link_raw.h"
 #include "br_core_mode.h"
 #include "radio_mux_orch_core.h"
+#include "radio_board.h"
 #include "rcp_sync.h"
 
 #ifdef __cplusplus
@@ -22,7 +23,7 @@ extern "C" {
  * this long before it counts as failed. */
 #define MODE_FSM_RESET_RETRY_MS 100
 /** The built-in channel's id (RADIO_MUX_BUILTIN_ID; mode_fsm stays free of the mux). */
-#define MODE_FSM_BUILTIN_ID "builtin-c6"
+#define MODE_FSM_BUILTIN_ID RADIO_BUILTIN_ID
 /** mode_fsm_move_otbr results besides ESP_OK and ESP_ERR_INVALID_STATE (busy). */
 #define MODE_FSM_ERR_PROBE_FAILED ESP_ERR_INVALID_RESPONSE /**< the target's probe failed; nothing changed */
 #define MODE_FSM_ERR_DRAIN_TIMEOUT ESP_ERR_TIMEOUT        /**< the OpenThread sessions did not end; nothing changed */

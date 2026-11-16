@@ -35,7 +35,7 @@ typedef struct {
 // A change of the layout above (or of a type in it) is a new blob version: the old blobs would be read wrongly.
 _Static_assert(sizeof(chan_blob_t) == 336, "chan_blob_t changed: bump BLOB_VERSION (and read the old one) first");
 
-#define C6_LABEL "ESP32-C6 (built-in)" // without a built-in RCP described (radio_mux_set_builtin)
+#define C6_LABEL RADIO_LABEL // without a built-in RCP described (radio_mux_set_builtin)
 
 // The built-in channel's label: its descriptor's.
 static const char *builtin_label(void)

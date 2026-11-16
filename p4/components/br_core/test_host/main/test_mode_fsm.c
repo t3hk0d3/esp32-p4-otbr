@@ -734,7 +734,7 @@ void app_main(void)
 
 /* ---- moving OpenThread to another channel ---- */
 
-#define SRC "builtin-c6"
+#define SRC MODE_FSM_BUILTIN_ID
 #define DST "usb-1a86-55d4"
 
 TEST_CASE("On a probe failure of the target: refuses with probe_failed and the probe's reason", "[mode_fsm]")
@@ -1093,9 +1093,14 @@ TEST_CASE("On boot with a dongle in otbr: NO_RADIO until it attaches, nothing st
     TEST_ASSERT_EQUAL(0, fake.count);
 }
 
-TEST_CASE("On the built-in channel's id: builtin-c6 (the stored c6 is mapped by the radio mux)", "[mode_fsm]")
+TEST_CASE("On the built-in channel's id: builtin-<short> of the radio chip (the stored c6 is mapped by the radio mux)",
+          "[mode_fsm]")
 {
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_EQUAL_STRING("builtin-c5", MODE_FSM_BUILTIN_ID);
+#else
     TEST_ASSERT_EQUAL_STRING("builtin-c6", MODE_FSM_BUILTIN_ID);
+#endif
     TEST_ASSERT_FALSE(mode_fsm_probe_fault_incompatible("c6", ESP_FAIL)); /* no channel has that id any more */
 }
 
@@ -1231,7 +1236,7 @@ TEST_CASE("On Thread bound and waiting for the C6's boot steps, push or ROM reco
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.chan_state = RADIO_MUX_CS_REINIT;
     for (size_t i = 0; i < sizeof(works) / sizeof(works[0]); i++) {
         v.work = works[i];
@@ -1289,7 +1294,7 @@ TEST_CASE("On Thread's channel in a firmware fault: RADIO_FAULT with the channel
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.chan_state = RADIO_MUX_CS_FAULT;
     v.kind = RADIO_MUX_FAULT_FIRMWARE;
     v.chan_reason = "no rcp firmware";
@@ -1305,7 +1310,7 @@ TEST_CASE("On Thread in fault on a ready channel: RADIO_FAULT with the start's r
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.thread = BR_MODE_RADIO_FAULT;
     v.thread_reason = MODE_FSM_FAULT_INCOMPATIBLE;
     TEST_ASSERT_EQUAL(BR_MODE_RADIO_FAULT, mode_for(&v, reason));

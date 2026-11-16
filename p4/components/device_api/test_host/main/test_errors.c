@@ -3,6 +3,7 @@
 #include "unity_test_runner.h"
 #include "device_api_priv.h"
 #include "rcp_sync.h"
+#include "radio_board.h"
 #include "br_core_mode.h"
 #include "ota_bundle.h"
 
@@ -382,7 +383,7 @@ TEST_CASE("On a recovery that worked without RCP firmware while Thread runs on a
     int status = 0;
 
     device_api_recover_reply(ESP_OK, "", BR_MODE_BR_RUNNING, false, "", true, "", buf, sizeof(buf), &status);
-    TEST_ASSERT_NOT_NULL(strstr(buf, "upload c6_rcp.bin"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "upload " RADIO_SHORT "_rcp.bin"));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"rcp\":\"no rcp firmware\""));
 }
 
@@ -408,7 +409,7 @@ TEST_CASE("On a recovery that worked without RCP firmware: detail tells to uploa
     int status = 0;
 
     device_api_recover_reply(ESP_OK, "", BR_MODE_RADIO_FAULT, true, "no rcp firmware", true, "", buf, sizeof(buf), &status);
-    TEST_ASSERT_NOT_NULL(strstr(buf, "upload c6_rcp.bin"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "upload " RADIO_SHORT "_rcp.bin"));
 }
 
 TEST_CASE("On a capture without channel and an unreadable OpenThread state: 503 busy (retry)", "[device_api]")

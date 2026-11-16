@@ -123,8 +123,8 @@ static esp_err_t c6_rom_recover(char *detail, size_t cap)
 }
 
 const builtin_rcp_board_t builtin_rcp_board = {
-    .chip = "esp32c6",
-    .label = "ESP32-C6 (built-in)",
+    .chip = RADIO_CHIP_ID,
+    .label = RADIO_LABEL,
     .present = c6_present,
     .boot_steps = c6_boot_steps,
     .push = c6_push,

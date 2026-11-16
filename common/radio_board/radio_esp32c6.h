@@ -5,6 +5,7 @@
 #define RADIO_BUILTIN_ID "builtin-c6"
 #define RADIO_LABEL      "ESP32-C6 (built-in)"
 #define RADIO_CHIP_NAME  "ESP32-C6"
+#define RADIO_CHIP_ID    "esp32c6" /* the radio chip id of the registry (GET /device/update radio_chip, the channel firmware chip) */
 
 /* SPI link and update pin (Waveshare ESP32-P4-WIFI6-POE-ETH on-board C6), shared by radio_rcp and radio_updater. */
 #define RADIO_PIN_SCLK   19
