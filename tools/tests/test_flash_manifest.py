@@ -32,6 +32,9 @@ IMAGES = [
 V1_ENTRY = {
     "board": BOARD,
     "board_name": f"Waveshare {BOARD}",
+    "flash_mb": 32,
+    "radio_chip": "esp32c6",
+    "radio_name": "ESP32-C6",
     "chip": V1,
     "chip_name": "ESP32-P4 revision v1.x",
     "min_rev": 0,
@@ -42,6 +45,9 @@ V1_ENTRY = {
 V3_ENTRY = {
     "board": BOARD,
     "board_name": f"Waveshare {BOARD}",
+    "flash_mb": 32,
+    "radio_chip": "esp32c6",
+    "radio_name": "ESP32-C6",
     "chip": V3,
     "chip_name": "ESP32-P4 revision v3.1 and later",
     "min_rev": 301,
@@ -135,6 +141,16 @@ class TestWithTargetZips:
         out = tmp_path / "firmware"
         publish(release_with_targets, out)
         assert read_json(out / "targets.json") == [V1_ENTRY, V3_ENTRY]
+
+    def test_manifest_carries_flash_mb_and_radio_chip(
+        self, release_with_targets, tmp_path
+    ):
+        out = tmp_path / "firmware"
+        publish(release_with_targets, out)
+        for entry in read_json(out / "targets.json"):
+            assert entry["flash_mb"] == 32
+            assert entry["radio_chip"] == "esp32c6"
+            assert entry["radio_name"] == "ESP32-C6"
 
     def test_lists_only_published_targets(self, tmp_path):
         zips = tmp_path / "zips"

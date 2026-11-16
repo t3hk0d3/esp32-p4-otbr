@@ -13,10 +13,11 @@ const OTHER_BOARD = 'Second-Board';
 const V1 = 'ESP32-P4-rev1.3';
 const V3 = 'ESP32-P4-rev3.0';
 
-function target(board, chip) {
+function target(board, chip, flashMb) {
   const v1 = chip === V1;
   return {
-    board, board_name: board === BOARD ? 'Waveshare ' + BOARD : 'Second board',
+    board, board_name: board === BOARD ? 'Waveshare ' + BOARD : board === OTHER_BOARD ? 'Second board' : 'Waveshare ' + board,
+    flash_mb: flashMb || 32, radio_chip: 'esp32c6', radio_name: 'ESP32-C6',
     chip, chip_name: v1 ? 'ESP32-P4 revision v1.x' : 'ESP32-P4 revision v3.1 and later',
     min_rev: v1 ? 0 : 301, max_rev: v1 ? 199 : 399,
     manifest: board + '/' + chip + '/manifest.json', version: 'v9.9.9',
@@ -25,6 +26,9 @@ function target(board, chip) {
 
 const TARGETS = [target(BOARD, V1), target(BOARD, V3)];
 const SEVERAL_BOARDS = TARGETS.concat([target(OTHER_BOARD, V1)]);
+/* The POE-ETH with 32 MB flash and three boards with 16 MB, each for both chip generations. */
+const SIZED_BOARDS = ['ESP32-P4-WIFI6-DEV-KIT', 'ESP32-P4-Module-DEV-KIT', 'ESP32-P4-NANO'];
+const SIZED_TARGETS = TARGETS.concat([].concat(...SIZED_BOARDS.map((b) => [target(b, V1, 16), target(b, V3, 16)])));
 const PARTS = [
   {path: 'bootloader.bin', offset: 0x2000, size: 100},
   {path: 'p4.bin', offset: 0x100000, size: 300},
@@ -255,7 +259,8 @@ function makeBoard(b, t, log) {
 }
 
 /*
- * options: targets (the published list, null for no targets.json), revision, chipName, mac, noSerial, noEsptool, noMd5,
+ * options: targets (the published list, null for no targets.json), revision, flashSize (MB, default 32; null: the flash
+ * ID names no size), failFlashId, chipName, mac, noSerial, noEsptool, noMd5,
  * cancelPicker, failConnect, failRevision, failErase, failWrite (Error text, thrown half way through the second part),
  * failDownload (a file name), failDisconnect, console (chunks the board prints after the install, then the stream
  * ends), holdConsole (the board stays silent until the read is cancelled), failConsoleOpen, hangConsoleOpen,
@@ -344,6 +349,13 @@ function makeFlow(options) {
           return o.revision;
         },
         readMac: async () => o.mac,
+      };
+      /* as esptool-js 0.7: the flash size read from the flash ID as text ("16MB"), undefined when it is not known */
+      this.detectFlashSize = async () => {
+        log('flash-size');
+        if (o.failFlashId)
+          throw new Error('Read timeout');
+        return o.flashSize === null ? undefined : (o.flashSize || 32) + 'MB';
       };
       if (!o.noPostConnect)
         this.chip.postConnect = async (loader) => { log(loader === this ? 'postConnect' : 'postConnect:other-loader'); };
@@ -484,4 +496,4 @@ function makeFlow(options) {
   return t;
 }
 
-module.exports = {Flasher, makeFlow, appImage, TARGETS, SEVERAL_BOARDS, BOARD, OTHER_BOARD, V1, V3, RCP_VERSION, BASE_VERSION};
+module.exports = {Flasher, makeFlow, appImage, TARGETS, SEVERAL_BOARDS, SIZED_TARGETS, BOARD, OTHER_BOARD, V1, V3, RCP_VERSION, BASE_VERSION};

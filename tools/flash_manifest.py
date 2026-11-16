@@ -5,7 +5,7 @@ Usage: tools/flash_manifest.py <dir of downloaded release files> <firmware dir> 
 Unpacks each full_<board_id>_<chip_id>.zip of a target in the registry into <firmware dir>/<board_id>/<chip_id>/ and
 writes a manifest.json there, with one part per image line of its flash_args, paths relative to the manifest. A release
 from before targets has only p4-flash.zip, which is published as the default target. Writes <firmware dir>/targets.json,
-the list of what was published. The release's C6 images (c6_rcp.bin, and c6_installer.bin when it has one) go to
+the list of what was published, with each board's flash_mb and its radio chip (radio_chip, radio_name). The release's C6 images (c6_rcp.bin, and c6_installer.bin when it has one) go to
 <firmware dir>/c6/ with <firmware dir>/radio.json, which names their versions from their app descriptions.
 """
 
@@ -109,11 +109,15 @@ def publish(zips: Path, firmware: Path, version: str, registry: dict) -> None:
     index = []
     for target, zip_path in found:
         board, chip = target["board"], target["chip"]
+        radio_chip = registry["boards"][board]["radio_chip"]
         unpack(zip_path, firmware / board / chip, version)
         index.append(
             {
                 "board": board,
                 "board_name": registry["boards"][board]["name"],
+                "flash_mb": registry["boards"][board]["flash_mb"],
+                "radio_chip": radio_chip,
+                "radio_name": registry["radios"][radio_chip]["name"],
                 "chip": chip,
                 "chip_name": registry["chips"][chip]["name"],
                 "min_rev": registry["chips"][chip]["min_rev"],

@@ -60,6 +60,16 @@ def run_several_boards(body, **options):
     )
 
 
+def run_sized(body, **options):
+    """As run, publishing the POE-ETH (32 MB) and three boards with 16 MB, for both chip generations."""
+    return node(
+        f"const H = require({json.dumps(str(HARNESS))});"
+        f"const t = H.makeFlow(Object.assign({json.dumps(options)}, {{targets: H.SIZED_TARGETS}}));"
+        f"(async () => {{ {body} process.stdout.write(JSON.stringify(t.result())); }})()"
+        ".catch(e => { console.error(e); process.exit(1); });"
+    )
+
+
 def logic(expression):
     return node(
         f"const H = require({json.dumps(str(HARNESS))}); const F = H.Flasher;"
@@ -171,6 +181,7 @@ class TestDetectUncoveredRevision:
     def test_names_the_revision(self):
         view = self.result()["view"]
         assert view["stage"] == "no_firmware"
+        assert view["noFlashFirmware"] is False
         assert view["rev"] == "v2.50"
         assert 'data-text="rev"' in panel("no_firmware")
 
@@ -183,6 +194,104 @@ class TestDetectUncoveredRevision:
 
     def test_releases_the_port(self):
         assert released(self.result())
+
+
+SIZED_16 = [
+    "ESP32-P4-WIFI6-DEV-KIT",
+    "ESP32-P4-Module-DEV-KIT",
+    "ESP32-P4-NANO",
+]
+
+
+class TestDetectV3With16Mb:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=16)
+
+    def test_offers_the_two_kits_and_the_nano(self):
+        view = self.result()["view"]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+
+    def test_asks_which_board(self):
+        view = self.result()["view"]
+        assert view["showBoardChoices"] is True
+        assert view["canInstall"] is False
+
+    def test_names_each_choices_radio(self):
+        view = self.result()["view"]
+        assert [c["radio"] for c in view["boardChoices"]] == ["ESP32-C6"] * 3
+        assert 'data-list="boardChoices"' in panel("detected")
+
+
+class TestDetectV1With16Mb:
+    def test_offers_the_two_kits_and_the_nano(self):
+        view = run_sized(DETECT, revision=103, flashSize=16)["view"]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+
+
+class TestDetectV3With32Mb:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=32)
+
+    def test_offers_the_poe_eth_only(self):
+        view = self.result()["view"]
+        assert view["boardName"] == "Waveshare " + BOARD
+        assert view["showBoardChoices"] is False
+
+    def test_shows_install(self):
+        assert self.result()["view"]["canInstall"] is True
+
+
+class TestDetectFlashSizeNoBoardHas:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=8)
+
+    def test_says_so(self):
+        view = self.result()["view"]
+        assert view["stage"] == "no_firmware"
+        assert view["noFlashFirmware"] is True
+        assert view["flashLabel"] == "8 MB"
+        assert "flash size" in text_of("no_firmware")
+        assert 'data-text="flashLabel"' in panel("no_firmware")
+
+    def test_offers_no_install(self):
+        assert self.result()["view"]["canInstall"] is False
+        assert "install" not in actions("no_firmware")
+
+    def test_resets_the_board(self):
+        assert_reset_then_release(self.result()["events"])
+
+    def test_resets_the_board_choice(self):
+        view = self.result()["view"]
+        assert view["showBoardChoices"] is False
+        assert view["boardChoices"] == []
+
+    def test_releases_the_port(self):
+        assert released(self.result())
+
+
+class TestDetectFlashIdUnreadable:
+    @pytest.fixture(params=["fails", "unknown"])
+    def result(self, request):
+        if request.param == "fails":
+            return run_sized(DETECT, revision=302, failFlashId=True)
+        return run_sized(DETECT, revision=302, flashSize=None)
+
+    def test_says_so(self, result):
+        assert result["view"]["stage"] == "flash_unreadable"
+        assert "flash" in text_of("flash_unreadable")
+
+    def test_offers_no_install(self, result):
+        assert result["view"]["canInstall"] is False
+        assert "install" not in actions("flash_unreadable")
+
+    def test_resets_the_board(self, result):
+        assert_reset_then_release(result["events"])
+
+    def test_resets_the_board_choice(self, result):
+        assert result["view"]["boardChoices"] == []
+
+    def test_releases_the_port(self, result):
+        assert released(result)
 
 
 class TestDetectOtherChip:

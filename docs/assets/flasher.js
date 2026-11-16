@@ -13,7 +13,7 @@
   const CLOSE_WAIT_MS = 2000; /* for the port to close before starting over */
   const STEP_OF = {
     loading: 0, unsupported: 0, empty: 0, unavailable: 0, idle: 0, picking: 0, connect_failed: 0, manual: 0,
-    reading: 1, no_firmware: 1, wrong_chip: 1,
+    reading: 1, no_firmware: 1, flash_unreadable: 1, wrong_chip: 1,
     detected: 2, downloading: 2, download_failed: 2, erasing: 2, writing: 2, write_failed: 2,
     done: 3,
     radio_checking: 3, radio_ready: 3, radio_no_installer: 3, radio_wrong_installer: 3, radio_fault: 3,
@@ -45,6 +45,23 @@
 
   function targetsForRevision(targets, revision) {
     return targets.filter((t) => t.min_rev <= revision && revision <= t.max_rev);
+  }
+
+  /* A target of a release before boards had flash sizes (no flash_mb) fits any flash. */
+  function targetsForFlash(targets, flashMb) {
+    return targets.filter((t) => t.flash_mb === undefined || t.flash_mb === flashMb);
+  }
+
+  /* MB of esptool-js's "16MB" / "256KB" (detectFlashSize); null when the flash ID names no size. */
+  function flashMbOf(text) {
+    const match = /^(\d+)(KB|MB)$/.exec(text || '');
+    if (!match)
+      return null;
+    return match[2] === 'MB' ? Number(match[1]) : Number(match[1]) / 1024;
+  }
+
+  function flashLabel(flashMb) {
+    return (flashMb < 1 ? flashMb * 1024 + ' KB' : flashMb + ' MB');
   }
 
   function revisionLabel(revision) {
@@ -139,7 +156,7 @@
 
   function createFlow(deps) {
     const state = {
-      stage: 'loading', targets: [], candidates: [], board: null, chip: null, erase: false, revision: null, chipName: '',
+      stage: 'loading', targets: [], candidates: [], board: null, chip: null, erase: false, revision: null, flashMb: null, chipName: '',
       log: [], percent: 0, part: '', file: '', host: '', ip: '', addressWaiting: false,
       radio: null, /* radio.json of the release: {version, rcp: {path, version}, installer?: {path, base_version}} */
       radioStatus: null, radioPlan: [], radioFile: '', radioPercent: 0, radioElapsed: 0, radioInstalled: '',
@@ -269,8 +286,24 @@
         await release();
         return;
       }
-      const candidates = targetsForRevision(state.targets, revision);
-      emit({revision});
+      const byRevision = targetsForRevision(state.targets, revision);
+      emit({revision, flashMb: null});
+      let flashMb = null;
+      if (byRevision.length) {
+        try {
+          flashMb = flashMbOf(await session.loader.detectFlashSize());
+        } catch (e) {
+          console.error('flasher: reading the flash ID failed', e);
+        }
+        if (flashMb === null) {
+          offer([]);
+          emit({stage: 'flash_unreadable'});
+          await resetAndRelease();
+          return;
+        }
+        emit({flashMb});
+      }
+      const candidates = targetsForFlash(byRevision, flashMb);
       offer(candidates);
       if (candidates.length) {
         emit({stage: 'detected'});
@@ -816,7 +849,7 @@
         await closeLink();
         await resetAndRelease();
         images = {};
-        emit({stage: 'idle', revision: null, candidates: [], board: null, chip: null, erase: false, percent: 0, part: '', file: '', ip: '', addressWaiting: false,
+        emit({stage: 'idle', revision: null, candidates: [], board: null, chip: null, erase: false, flashMb: null, percent: 0, part: '', file: '', ip: '', addressWaiting: false,
               radioStatus: null, radioPlan: [], radioFile: '', radioPercent: 0, radioElapsed: 0, radioInstalled: '', radioCode: '', radioDetail: '', radioPhase: ''});
       },
       checkRadio,
@@ -873,7 +906,13 @@
       chipName: state.chipName,
       log: state.log,
       showBoardChoices: boards.length > 1,
-      boardChoices: boards.map((id) => ({value: id, label: byBoard(id).board_name, checked: id === state.board})),
+      boardChoices: boards.map((id) => ({
+        value: id, label: byBoard(id).board_name + (byBoard(id).radio_name ? ', radio ' + byBoard(id).radio_name : ''),
+        radio: byBoard(id).radio_name || '', checked: id === state.board,
+      })),
+      noFlashFirmware: state.flashMb !== null && !state.candidates.length, /* some board fits the chip, none the flash */
+      noRevisionFirmware: !(state.flashMb !== null && !state.candidates.length),
+      flashLabel: state.flashMb === null ? '' : flashLabel(state.flashMb),
       chipChoices: chips.map((id) => ({value: id, label: byChip(id).chip_name + ' (' + id + ')', checked: id === state.chip})),
       erase: state.erase,
       canInstall: !!chosen && (stage === 'detected' || stage === 'manual'),
@@ -994,7 +1033,7 @@
   }
 
   const api = {
-    targetsForRevision, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
+    targetsForRevision, targetsForFlash, flashMbOf, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
     STAGES, ADDRESS_WAIT_MS, CLOSE_WAIT_MS, ACK_WAIT_MS, REPLY_WAIT_MS, STATUS_POLL_MS, BUSY_SILENCE_MS, RECONNECT_LISTEN_MS,
   };
   if (typeof module !== 'undefined' && module.exports)

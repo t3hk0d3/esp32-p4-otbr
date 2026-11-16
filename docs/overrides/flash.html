@@ -136,10 +136,21 @@
       </section>
 
       <section data-stage="no_firmware" hidden>
-        <h1>No firmware for revision <span data-text="rev"></span> yet</h1>
-        <p><span data-text="release"></span> has no build for this chip. A later release may. The board was not changed.</p>
+        <h1 data-if="noFlashFirmware" hidden>No firmware for this flash size yet</h1>
+        <h1 data-if="noRevisionFirmware">No firmware for revision <span data-text="rev"></span> yet</h1>
+        <p data-if="noFlashFirmware" hidden>The board has <span data-text="flashLabel"></span> of flash. <span data-text="release"></span> has no build for that size. A later release may. The board was not changed.</p>
+        <p data-if="noRevisionFirmware"><span data-text="release"></span> has no build for this chip. A later release may. The board was not changed.</p>
         <div class="fl-actions">
           <a class="btn primary" href="https://github.com/t3hk0d3/esp32-p4-otbr/releases">See all releases</a>
+          <button class="btn ghost" type="button" data-action="restart">Start over</button>
+        </div>
+      </section>
+
+      <section data-stage="flash_unreadable" hidden>
+        <h1>Could not read the flash size</h1>
+        <p>The board did not tell its flash size, so the page cannot tell which firmware fits. Check the cable, then try again. The board was not changed.</p>
+        <div class="fl-actions">
+          <button class="btn primary" type="button" data-action="detect">Try again</button>
           <button class="btn ghost" type="button" data-action="restart">Start over</button>
         </div>
       </section>
