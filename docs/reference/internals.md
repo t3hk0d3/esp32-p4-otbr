@@ -277,21 +277,28 @@ When the dongle that runs OpenThread is unplugged:
   (OpenThread aborts the process if that task returns); no such path is known to be reachable.
 ## C6 base image and ROM recovery
 
-The C6 has a small, frozen program, the **updater**, next to two slots for the radio firmware. The updater, the C6
+This section is written for the C6; the C5 differs only in the facts of [Radio chip facts](#radio-chip-facts) below.
+The built-in radio has a small, frozen program, the **updater**, next to two slots for the radio firmware. The updater, the C6
 bootloader and the C6 partition table together are the **base image**; the P4 app carries a copy of it for the
 [maintenance jumper](../maintenance-jumper.md).
 
 - The embedded base image version is content-addressed (`base-<8 hex>`, `tools/base_version.cmake`: a hash of the
-  updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults`, the C6 partition table and
-  the IDF version), so an ordinary P4 update does not touch the C6. Only a P4 release whose base image really changed
+  updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults` (and the chip's
+  `sdkconfig.defaults.<target>`), the radio partition table and the IDF version), so an ordinary P4 update does not
+  touch the radio. **A base version is per radio chip**: the C6 and the C5 each have their own, since the C5's
+  `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
+  changed once on the branch that added the C5 (the rename to `radio_` and the new constants changed the hash): a board
+  with the jumper rewrote its C6 base at the next boot, a board without it shows "expected ..." on the Status page while
+  RCP installs keep working through its frozen updater. Only a P4 release whose base image really changed
   runs the automatic ROM recovery once at boot.
 - The recovery erases the C6's `otadata`; the updater then follows the C6 bootloader, which boots the first valid slot
   (`ota_0`, then `ota_1`), so a radio firmware installed by a push into `ota_1` survives. If `rcp.installed` is empty
   afterwards, no valid image was left in either slot: upload `c6_rcp.bin`.
 - Each flash region is written and verified up to three times; every retry reconnects to the ROM loader and drops the
   link speed (1.5 Mbaud, then 460800, then 115200 baud), so a noisy wire costs time, not the recovery; the worst case
-  is about two minutes.
-- The C6 console over the jumper is logged as `c6:` lines, at most 20 per second; a C6 boot loop shows one
+  is about two minutes. On the C5 there is no speed change: the loader stays at 115200 baud (see below), a recovery takes
+  about a minute and a retry only reconnects.
+- The radio's console over the jumper is logged as `c6:` lines (the same prefix on the C5), at most 20 per second; a C6 boot loop shows one
   `c6: <n> lines suppressed` line per second instead.
 - A radio firmware push: the P4 resets the C6 into its updater, streams the image to it frame by frame (nothing is
   buffered on the P4), the C6 checks it and switches its boot slot only when the transfer is complete, then the C6
@@ -303,12 +310,12 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
 ## Boards
 
 Board facts come from `p4/targets/targets.json`: `flash_mb`, `radio_chip` and `usb_full_speed` per board. The P4 pins
-are the same on all four boards (checked from the schematics), so `p4/main/board.h` is one file; a board's overlay
+are the same on all five boards (checked from the schematics), so `p4/main/board.h` is one file; a board's overlay
 (`p4/targets/boards/<board_id>.defaults`) carries only what differs.
 
 ### Flash layout, 16 MB
 
-The three 16 MB boards use `p4/partitions_16mb.csv`; the POE-ETH keeps `p4/partitions.csv` (32 MB).
+The four 16 MB boards use `p4/partitions_16mb.csv`; the POE-ETH keeps `p4/partitions.csv` (32 MB).
 
 | Name | Offset | Size |
 | --- | --- | --- |
@@ -320,7 +327,50 @@ The three 16 MB boards use `p4/partitions_16mb.csv`; the POE-ETH keeps `p4/parti
 | (free) | 0xF00000 | 1 MB |
 
 The partition names are the same as on the 32 MB layout, so the code that finds them by name and subtype is the same.
-Running `ota_N` uses `web_N`. The radio firmware is in the C6, not in the P4 flash.
+Running `ota_N` uses `web_N`. The radio firmware is in the radio chip, not in the P4 flash.
+
+### Radio chip facts
+
+The registry's `radio_chip` (`esp32c6` or `esp32c5`) selects one header of `common/radio_board/`
+(`radio_esp32c6.h`, `radio_esp32c5.h`, included by `radio_board.h`), shared by the radio projects and the P4 firmware.
+The firmware reads them at compile time; nothing here is a Kconfig option.
+
+| Fact | ESP32-C6 | ESP32-C5 |
+| --- | --- | --- |
+| Short name, built-in channel id | `c6`, `builtin-c6` | `c5`, `builtin-c5` |
+| SPI pins SCLK, MOSI, MISO, CS, INT; UPDATE | 19, 18, 20, 21, 22; 2 | 9, 10, 8, 7, 14; 2 |
+| ROM loader target (`esp_loader`) | `ESP32C6_CHIP` | `ESP32C5_CHIP` |
+| App image header chip id | 0x000D | 0x0017 |
+| ESP-Hosted chip id | 0x0D | 0x17 |
+| Second-stage bootloader offset | 0x0 | 0x2000 |
+| ROM recovery baud change after connect | yes | no: stays at 115200 |
+| Factory ESP-Hosted slots the installer relocates into: `ota_0`, `ota_1`, size | 0x10000, 0x190000, 0x180000 | 0x10000, 0x1D0000, 0x1C0000 (provisional) |
+
+The radio flash layout (`common/radio_board/partitions_radio.csv`, 4 MB, partition table at 0x8000) is shared. The C5's
+bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors only
+(`CONFIG_BOOTLOADER_LOG_LEVEL_ERROR`); ESP-IDF's size check fails the build if it does not fit.
+
+- **The C5 stock-slot layout is provisional.** The slots of the factory ESP-Hosted image come from esp-hosted-mcu
+  v3.1.0's published partition table (`partitions_eh_cp_ota_4m.csv`), not from a read of a factory board. The
+  installer relocates itself out of them, so a wrong layout would show only on a board; it is checked on the first
+  factory C5 and this table is then corrected. The C6's slots were read from a factory board.
+- **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
+  the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
+  minute.
+- **Radio builds.** The C6 builds into `<project>/build`, the C5 into `<project>/build_esp32c5` (with
+  `sdkconfig_esp32c5`); `tools/targets.py` resolves the paths. The release has `c5_rcp.bin`, `c5_installer.bin` and
+  `c5-updater-flash.zip` beside the C6 files, and `versions.txt` has a `c5_rcp:` and a `c5 base:` line after the C6's.
+- **Names that stay `c6`**: the release files and `versions.txt` lines of the C6, the NVS key, the error code `c6_busy`,
+  and the app project names `c6_rcp`, `c6_updater`, `c6_installer`, because P4 firmware in the field recognises an
+  installer by its project name. The C5's are `c5_rcp`, `c5_updater` and `c5_installer`.
+- **The image checks.** `rcp_sync` reads the radio image's header chip id before any image frame goes out (the
+  ESP-Hosted HELLO is sent, but no BEGIN, and nothing is erased) and refuses another chip's RCP or installer with
+  `wrong_radio_chip` (400) on both radio chips.
+- **A wrong radio chip.** When ESP-Hosted reports the other chip id, or the ROM loader reports the other target, the
+  board's `fault_reason` is `wrong radio chip` and `GET /device/status` has `radio_wrong_chip` with the chip found;
+  the status page and the Firmware page tell the user to install the right board's firmware. **Known limit:** a board
+  with the wrong chip's firmware whose radio runs no ESP-Hosted, with no maintenance jumper fitted, cannot be told from a
+  dead radio and shows only "updater not responding".
 
 ### Board descriptor
 

@@ -1,6 +1,8 @@
 # Radios and USB dongles
 
-The board has one radio built in, the ESP32-C6 (on every [supported board](first-install.md#supported-boards)), and a
+The board has one radio built in: an ESP32-C6 on most [supported boards](first-install.md#supported-boards), an ESP32-C5 on
+the ESP32-P4-NANO-WIFI6-DB. The page says which as "ESP32-C6 (built-in)" or "ESP32-C5 (built-in)"; the two behave the
+same, and this guide says "the built-in radio" or "the C6" for either. The board also has a
 USB-A port for a second one: a USB radio dongle such as the ZigStar OllyZig. Each radio runs in one **mode** that you pick on the **Radios** page:
 
 | Mode | What the radio does |
@@ -8,15 +10,15 @@ USB-A port for a second one: a USB radio dongle such as the ZigStar OllyZig. Eac
 | **Thread border router** (`otbr`) | Runs this board's Thread network. Needs OpenThread [RCP](glossary.md) firmware. One radio at a time. |
 | **Zigbee (Ziggurat)** (`ziggurat`, experimental) | Runs the board's own Zigbee coordinator for Home Assistant's ZHA, see [Zigbee coordinator](zigbee.md). One radio at a time; switching into or out of it reboots the board. |
 | **RCP proxy** (`rcp-proxy`) | Hands the radio's serial line to another computer over the network, see [RCP proxy](#rcp-proxy). Works with any dongle firmware. |
-| **Off** (`off`) | Listed, not used. The C6 is held in reset. |
+| **Off** (`off`) | Listed, not used. The built-in radio is held in reset. |
 
 ![The C6 and a USB dongle connect to the P4, which runs each radio as Thread, Zigbee, an RCP proxy or off, serving Home Assistant, Matter controllers, ZHA and Zigbee2MQTT](images/radios.svg)
 
-Out of the box the C6 runs the Thread border router and a new dongle is off. Without a dongle nothing changes: you
+Out of the box the built-in radio runs the Thread border router and a new dongle is off. Without a dongle nothing changes: you
 don't need this page.
 
 Thread and the Zigbee coordinator can run at the same time, each on its own radio (for example Thread on the built-in
-ESP32-C6 and Zigbee on a USB dongle, or the other way round). A radio runs one mode at a time. Starting or stopping
+radio and Zigbee on a USB dongle, or the other way round). A radio runs one mode at a time. Starting or stopping
 Zigbee reboots the board, and Thread on the other radio restarts with it. Setting Zigbee on the radio that runs Thread
 stops Thread until you set another radio to Thread. An RCP proxy can run beside either.
 
@@ -107,7 +109,7 @@ has a top-level `usbip` flag.
 
 ## Moving Thread to another radio
 
-To move the Thread border router from the C6 to a dongle (or back): open **Configure** on the radio that should run it,
+To move the Thread border router from the built-in radio to a dongle (or back): open **Configure** on the radio that should run it,
 pick **Thread border router** and press **Move Thread here**.
 
 - The board first checks that the new radio answers as an OpenThread RCP. If it doesn't, nothing changes.
@@ -130,7 +132,7 @@ mode on the Thread radio stops Thread.
 - The board does not reboot. Its Thread status becomes **No radio**, the Thread pages and Home Assistant's integration
   get "no radio in OTBR mode", and everything else keeps working.
 - Plug the dongle back in: Thread starts on it again with the same network.
-- The board does not fall back to the C6 by itself. To use the C6, move Thread there.
+- The board does not fall back to the built-in radio by itself. To use it, move Thread there.
 - A dongle that stays plugged in but stops answering is reopened and reset; after three failed tries the board shows a
   radio fault. Unplug and replug it, or save its mode again.
 
@@ -140,7 +142,7 @@ In **RCP proxy** mode another computer uses the board's radio over the network, 
 Use it for:
 
 - **Zigbee2MQTT** or another Zigbee host with a dongle running Z-Stack or EZSP firmware.
-- An **OpenThread border router on Linux** (`otbr-agent`) that drives the C6 or a dongle with OpenThread RCP firmware.
+- An **OpenThread border router on Linux** (`otbr-agent`) that drives the built-in radio or a dongle with OpenThread RCP firmware.
 
 ![RCP proxy: a radio on the board is served over TCP or UDP to another computer running Zigbee2MQTT, ZHA or otbr-agent](images/rcp-proxy.svg)
 
@@ -163,8 +165,8 @@ the hosts' usual settings for a network-attached radio):
 - **otbr-agent:** `socat -d pty,raw,echo=0,link=/tmp/ttyRCP tcp:<board>:6638`, then
   `otbr-agent 'spinel+hdlc+uart:///tmp/ttyRCP?uart-baudrate=460800'`.
 
-The C6 speaks to the board over SPI, not a serial line; in proxy mode the board turns its frames into the HDLC byte
-stream a serial RCP sends, and resets the C6 when a new computer connects, so the host sees a fresh radio.
+The built-in radio speaks to the board over SPI, not a serial line; in proxy mode the board turns its frames into the HDLC byte
+stream a serial RCP sends, and resets the radio when a new computer connects, so the host sees a fresh radio.
 
 !!! warning "No login"
     The proxy has no password and no encryption: anyone who can reach the port can drive the radio. Serve it only on a
@@ -174,14 +176,16 @@ stream a serial RCP sends, and resets the C6 when a new computer connects, so th
 If the board can't listen (the port is taken) or can't reach the host, the radio shows **Backoff** with the reason, and
 the board keeps retrying.
 
-## Updating the C6's radio firmware
+## Updating the built-in radio's firmware
 
-A radio firmware upload on the Firmware page ([Updates](updates.md#radio-firmware)) restarts whatever runs on the C6:
-Thread, Zigbee or the proxy. The upload is refused while a proxy client is connected to the C6: disconnect it first.
+A radio firmware upload on the Firmware page ([Updates](updates.md#radio-firmware)) restarts whatever runs on the built-in
+radio: Thread, Zigbee or the proxy. The upload is refused while a proxy client is connected to it: disconnect it first.
+The file is the radio chip's own: `c6_rcp.bin` for a C6, `c5_rcp.bin` for the C5. The other chip's file is refused with
+`wrong_radio_chip` before anything is erased.
 A dongle's firmware is updated with its own tools, not through the board.
 
 ## More
 
 - The API: `GET /device/usb`, `GET /device/channels`, `PUT /device/channels/{id}` ([HTTP API](api.md#radio-channels)). The API calls a
-  radio a **channel**: `builtin-c6` for the C6 (`builtin-c5` for the C5), `usb-<vid>-<pid>[-<serial>]` for a dongle.
+  radio a **channel**: `builtin-c6` for the C6 (`builtin-c5` for the NANO-WIFI6-DB's C5), `usb-<vid>-<pid>[-<serial>]` for a dongle.
 - How detection, moves, unplugs and the proxy work in detail: [Internals](reference/internals.md#radios).

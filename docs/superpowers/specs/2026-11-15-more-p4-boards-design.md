@@ -504,7 +504,7 @@ rcp_sync image check                                            [rcp_sync host t
     With an RCP image whose header chip id is the radio's
         - accepts it
     With an RCP image whose header chip id is another chip's
-        - refuses it with wrong_radio_chip before the first frame goes to the radio
+        - refuses it with wrong_radio_chip before any image frame goes to the radio (the HELLO is sent, no BEGIN, nothing is erased)
     With an installer image for another chip
         - refuses it with wrong_radio_chip
     With an installer image whose project is c6_installer or radio_installer

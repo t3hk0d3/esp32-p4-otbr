@@ -9,12 +9,12 @@ no-wires first install through ESP-Hosted).
 
 - `p4/`: the ESP32-P4 firmware (components `br_core`, `device_api`, `netcfg`, `netnames` (mDNS and DHCP names),
   `sniffer`, `diag`, `metrics`, `rcp_sync`, `radio_hosted` (just enough of the ESP-Hosted protocol to send
-  `c6_installer.bin` to a factory C6), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
-- `radio_updater/`: the small, frozen C6 program that receives the RCP firmware from the P4 and writes it to flash.
-- `radio_installer/`: the one-time C6 app sent through ESP-Hosted on a factory C6; it writes the `c6_updater` bootloader,
-  partition table and updater, then restarts into the updater (`c6_installer.bin`).
-- `radio_rcp/`: the C6 radio firmware (`c6_rcp.bin`), an OpenThread RCP with SPI spinel.
-- `common/`: code shared by the projects (`radio_board` pins and C6 flash layout, `rcp_sync_proto`, `board_cores`).
+  `c6_installer.bin` or `c5_installer.bin` to a factory radio), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
+- `radio_updater/`: the small, frozen radio program (one build per radio chip, C6 and C5) that receives the RCP firmware from the P4 and writes it to flash.
+- `radio_installer/`: the one-time app sent through ESP-Hosted on a factory radio; it writes the updater's bootloader,
+  partition table and updater, then restarts into the updater (`c6_installer.bin`, `c5_installer.bin`).
+- `radio_rcp/`: the radio firmware (`c6_rcp.bin`, `c5_rcp.bin`), an OpenThread RCP with SPI spinel.
+- `common/`: code shared by the projects (`radio_board` per-chip radio facts and the radio flash layout, `rcp_sync_proto`, `board_cores`).
 - `tools/`: the scripts behind the Makefile (`build_all.sh`, `run_host_tests.sh`, `run_vendored_rest_tests.sh`,
   `package_release.sh`, `make_bundle.py`), `version.cmake`, `base_version.cmake`, `test_build.cmake`,
   `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
@@ -201,6 +201,48 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 - POE-ETH regression: self-update and an upload still work; a dongle on the root port and behind a High-Speed hub
   (dropped, explained) and, after setting `full`, behind it (works); USB/IP at both speeds.
 - Chip revision of each DEV-KIT against its board revision (Rev1.1 v1.3, Rev1.2 v3.1); the bench kits read v3.2.
+
+### The NANO-WIFI6-DB (ESP32-C5)
+
+Built, host-tested and page-tested only; nothing below has been run on a board, and no result is recorded yet. To check
+on the NANO-WIFI6-DB, the POE-ETH and a C6 kit (lease each board, read `app.version` before every action). Record
+results here, and commit them as `docs: part B on-board results`.
+
+- First install from the Flash page without erase over the factory firmware: the radio step loads the C5 files; the
+  Updates card hands the factory C5 over to `c5_installer.bin`, then `c5_rcp.bin` installs. The factory slot layout in
+  `radio_esp32c5.h` is provisional (esp-hosted-mcu v3.1.0's published table): confirm it here, and correct the header and
+  [Internals](reference/internals.md#radio-chip-facts) if the factory image differs.
+- Ethernet, a Thread network on `builtin-c5`, Home Assistant, a Thread device joins. Zigbee on the C5 with a dongle
+  beside it in `otbr`, `rcp-proxy` and USB/IP.
+- Uploading `c6_rcp.bin` answers 400 `wrong_radio_chip`.
+- Maintenance jumper (three wires P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot (bootloader at
+  0x2000, 115200 baud, about a minute) and the radio log.
+- Self-update to its own bundle; a kit's bundle is refused with `wrong_board` (or the "another board" web detail).
+- Wrong pick: flash a NANO image on the NANO-DB from the Flash page. The radio step and the Status page give the "other
+  radio chip" advice; reflash the right image. **Known limit to confirm:** with the wrong chip's firmware, a C5 that runs
+  no ESP-Hosted and no jumper fitted shows only "updater not responding".
+- Field upgrade on a POE-ETH: install the latest release from before this branch, then update to this build, once with
+  the jumper (the C6 base is rewritten once at boot, then stable across a reboot) and once without (the Status page
+  shows the expected base; `c6_rcp.bin` of this build installs through the old updater).
+- A C6 kit on the same build: `builtin-c6`, ROM recovery, the factory handover as before.
+
+### Soak test
+
+Thresholds are fixed before the start; a miss is a bug to debug, not a retry. Not run yet.
+
+- **Setup:** all five boards on this build, each running a Thread network with at least one real device; Zigbee on a USB
+  radio where a board has one. Thread key rotation time 1 hour on every network. The NANO-DB and the C6 baseline board
+  (a kit) run on different Thread channels, never 11, 15 or 25. Load: the REST poller and a `/metrics` scrape every
+  15 s on every board.
+- **Run:** 72 hours; at 24 h one self-update and reboot on every board; at 48 h a hot-plug of the hub dongle on one
+  kit. The NANO-DB and the baseline kit continue to 7 days.
+- **Record per board:** RCP resets, spinel errors, SPI transport retries and CRC errors, radio channel faults, Thread
+  partition changes, ping loss to a Thread device (one ping every 10 s), heap and PSRAM free over time (slope from hourly
+  samples), radio temperature, reboots and core dumps.
+- **Pass:** no reboot or core dump outside the planned one; no unrecovered radio fault; RCP resets 0; spinel errors at
+  most 10 per day; ping loss at most 1 % outside the update window; free heap at 72 h within 2 % of 24 h with no
+  downward trend; the NANO-DB within these limits and its ping loss no more than 0.5 percentage points above the
+  baseline kit.
 
 ### Radio firmware from the browser flasher
 
@@ -398,13 +440,13 @@ git push origin v0.2.0
 | --- | --- |
 | `<board_id>_<chip_id>.ota` | P4 app and web UI of a firmware target, for an OTA update |
 | `otbr.bundle` | copy of the default target's `.ota`; released firmware downloads it by this name |
-| `c6_rcp.bin` | C6 radio firmware from the same build |
+| `c6_rcp.bin`, `c5_rcp.bin` | radio firmware of each radio chip from the same build (the C6's name never changed) |
 | `full_<board_id>_<chip_id>.zip` | full P4 flash of a firmware target over USB: `esptool --chip esp32p4 write-flash @flash_args` in the unpacked directory |
 | `p4-flash.zip` | copy of the default target's `full_*.zip` |
-| `c6_installer.bin` | one-time C6 installer for the no-wires first install on a factory C6 (ESP-Hosted) |
-| `c6-updater-flash.zip` | C6 base images for the USB-UART first install |
+| `c6_installer.bin`, `c5_installer.bin` | one-time installer for the no-wires first install on a factory radio (ESP-Hosted) |
+| `c6-updater-flash.zip`, `c5-updater-flash.zip` | base images of each radio chip for the USB-UART first install (the C5's with its bootloader at 0x2000) |
 | `third-party-licenses.zip` | license texts of the code linked into the images |
-| `versions.txt`, `SHA256SUMS` | build versions and checksums |
+| `versions.txt`, `SHA256SUMS` | build versions and checksums; `versions.txt` has a `<short>_rcp:` and a `<short> base:` line per radio chip, the C6's first, within 1024 bytes |
 
 The firmware versions stay `<build timestamp>-<git hash>`; the tag only names the release.
 

@@ -99,7 +99,7 @@ still has power (PoE), the push runs to its end; reconnect and read the `busy` l
 1. `radio-fw status`: `esp_hosted`. Compare `base` with the version in `c6_installer.bin`'s app description.
 2. `radio-fw load` of `c6_installer.bin`, frames, wait for `done installed=-`. Power must not fail meanwhile: a power
    cut while the installer writes leaves a C6 that only the [maintenance jumper](../maintenance-jumper.md) or a
-   USB-UART adapter can repair ([First install](../first-install.md#2-put-the-radio-firmware-on-the-c6)).
+   USB-UART adapter can repair ([First install](../first-install.md#2-put-the-radio-firmware-on-the-radio-chip)).
 3. `radio-fw status`: `updater`.
 4. `radio-fw load` of `c6_rcp.bin`, frames, `done installed=<version>`.
 
