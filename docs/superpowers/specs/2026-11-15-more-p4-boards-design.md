@@ -542,7 +542,7 @@ radio_hosted session                                            [radio_hosted ho
 
 radio_installer core                                            [radio_installer host test]
     Built for esp32c5
-        - uses the C5 factory slots from the radio facts
+        - finds the C5 factory slots in the partition table it reads (the C5 fixture: 0x10000 / 0x1D0000, 0x1C0000)
         - writes the bootloader at 0x2000
     returning to the factory firmware
         With the other slot holding an installer named c6_installer or radio_installer

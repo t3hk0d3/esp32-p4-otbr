@@ -417,9 +417,13 @@ Spike branch `spike/nano-db-c5` from the feature branch before the rename; spike
 - [ ] **H3:** the P4 ROM-flashes the C5 through the jumper wires (P1-12 (P4 GPIO4, RX) to P2-22 (C5 TX), P1-11 (GPIO5, TX) to P2-20 (C5 RX), P1-16 (GPIO22) to P2-24 (C5 IO28)) at 115200 with `ESP32C5_CHIP`, bootloader at 0x2000. Log `PCR_SYSCLK_CONF` (0x60096110) bits 24–30.
 - [ ] **H4:** a C5 build of `c6_updater` boots with IO2 held low at reset and takes an RCP; with IO2 released a normal
   boot is unaffected.
-- [ ] **Record on the feature branch** (not the spike): H0–H4 pass/fail, the factory version, the factory slots
-  (`RADIO_STOCK_OTA0_OFFSET`, `RADIO_STOCK_OTA1_OFFSET`, `RADIO_STOCK_SLOT_SIZE` values), the C5 bootloader size, in
-  `docs/development.md` and the spec's section 6; commit `docs: NANO-DB PoC results`. If H2 fails, stop and revise the
+- [ ] **Record on the feature branch** (not the spike): H0–H4 pass/fail, the factory version, the C5 factory
+  ESP-Hosted slots as H2's partition table shows them, the C5 bootloader size, in `docs/development.md` and the spec's
+  section 6. The `RADIO_STOCK_*` constants no longer exist (removed in f9333476: the installer reads the slots from the
+  partition table at run time), so instead check the board's slots against the provisional C5 values (0x10000 /
+  0x1D0000, 0x1C0000) and, where they differ, update the C5 `STOCK_*` fixture in
+  `radio_installer/test_host/main/test_installer_core.c` and the spec 3.7 paragraph on the factory slots. Commit
+  `docs: NANO-DB PoC results`. If H2 fails, stop and revise the
   spec (first install over the jumper) with the user before Task 12.
 
 ### Task 12: Rename the C6 radio code to `radio_` (no behaviour change)
