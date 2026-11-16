@@ -29,6 +29,12 @@ typedef enum { USB_PORT_SPEED_HIGH, USB_PORT_SPEED_FULL } usb_port_speed_t;
 // OTBR_USB_FULL_SPEED). `stored` is the NVS string, NULL when nothing is stored. A value that is neither is logged.
 usb_port_speed_t usb_port_speed_resolve(const char *stored, bool board_full_speed);
 
+// The speed to use after reading the stored value: `err` is nvs_get_str's result, `stored` the string when it is ESP_OK.
+// A missing key, a value of another NVS type or one too long for a speed all select the board default (the last two
+// are logged) and return ESP_OK, so the setting stays writable over them. Any other `err` is returned, with `*speed`
+// the board default.
+esp_err_t usb_port_speed_from_nvs(esp_err_t err, const char *stored, bool board_full_speed, usb_port_speed_t *speed);
+
 // Which attached devices are hubs (any device whose device descriptor has bDeviceClass 0x09). PROVISIONAL: how a hub
 // shows up on the USB host is what the plan's on-board PoC settles; this and usb_port_hub_attached are the only places
 // to change. Pure: the owner notes every new device by address, and the caller passes the addresses the USB host lists.

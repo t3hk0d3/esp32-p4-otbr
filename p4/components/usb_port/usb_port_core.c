@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "nvs.h"
 
 static const char *TAG = "usb_port";
 
@@ -24,6 +25,24 @@ usb_port_speed_t usb_port_speed_resolve(const char *stored, bool board_full_spee
              USB_PORT_SPEED_NAME_FULL, USB_PORT_SPEED_NAME_HIGH,
              board_full_speed ? USB_PORT_SPEED_NAME_FULL : USB_PORT_SPEED_NAME_HIGH);
     return board_default;
+}
+
+esp_err_t usb_port_speed_from_nvs(esp_err_t err, const char *stored, bool board_full_speed, usb_port_speed_t *speed)
+{
+    *speed = usb_port_speed_resolve(NULL, board_full_speed);
+    switch (err) {
+    case ESP_OK:
+        *speed = usb_port_speed_resolve(stored, board_full_speed);
+        return ESP_OK;
+    case ESP_ERR_NVS_NOT_FOUND:
+        return ESP_OK;
+    case ESP_ERR_NVS_INVALID_LENGTH: // longer than any valid value
+    case ESP_ERR_NVS_TYPE_MISMATCH:  // not a string: whatever wrote it, the setting can be written over it
+        ESP_LOGW(TAG, "stored speed is not a usable string (%s), using the board default", esp_err_to_name(err));
+        return ESP_OK;
+    default:
+        return err;
+    }
 }
 
 void usb_port_hubs_init(usb_port_hubs_t *hubs)

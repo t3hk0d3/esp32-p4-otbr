@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "unity.h"
 #include "unity_test_runner.h"
+#include "nvs.h"
 #include "usb_port.h"
 
 /* ---- log capture ---- */
@@ -60,6 +61,48 @@ TEST_CASE("With a stored value that is neither full nor high: logs it", "[usb_po
 {
     resolve_logged("fast", true);
     TEST_ASSERT_NOT_NULL(strstr(s_log, "fast"));
+}
+
+/* ---- usb_port_speed_from_nvs: the result of reading the stored value ---- */
+
+TEST_CASE("With the stored value read: returns ok and the speed it selects", "[usb_port]")
+{
+    usb_port_speed_t speed = USB_PORT_SPEED_HIGH;
+
+    TEST_ASSERT_EQUAL(ESP_OK, usb_port_speed_from_nvs(ESP_OK, USB_PORT_SPEED_NAME_FULL, false, &speed));
+    TEST_ASSERT_EQUAL(USB_PORT_SPEED_FULL, speed);
+}
+
+TEST_CASE("With nothing stored: returns ok and the board default", "[usb_port]")
+{
+    usb_port_speed_t speed = USB_PORT_SPEED_HIGH;
+
+    TEST_ASSERT_EQUAL(ESP_OK, usb_port_speed_from_nvs(ESP_ERR_NVS_NOT_FOUND, NULL, true, &speed));
+    TEST_ASSERT_EQUAL(USB_PORT_SPEED_FULL, speed);
+}
+
+TEST_CASE("With a stored value too long: returns ok and the board default", "[usb_port]")
+{
+    usb_port_speed_t speed = USB_PORT_SPEED_FULL;
+
+    TEST_ASSERT_EQUAL(ESP_OK, usb_port_speed_from_nvs(ESP_ERR_NVS_INVALID_LENGTH, NULL, false, &speed));
+    TEST_ASSERT_EQUAL(USB_PORT_SPEED_HIGH, speed);
+}
+
+TEST_CASE("With a stored value of another NVS type: returns ok and the board default", "[usb_port]")
+{
+    usb_port_speed_t speed = USB_PORT_SPEED_FULL;
+
+    TEST_ASSERT_EQUAL(ESP_OK, usb_port_speed_from_nvs(ESP_ERR_NVS_TYPE_MISMATCH, NULL, false, &speed));
+    TEST_ASSERT_EQUAL(USB_PORT_SPEED_HIGH, speed);
+}
+
+TEST_CASE("With another read error: returns it and the board default", "[usb_port]")
+{
+    usb_port_speed_t speed = USB_PORT_SPEED_FULL;
+
+    TEST_ASSERT_EQUAL(ESP_ERR_NVS_NOT_INITIALIZED, usb_port_speed_from_nvs(ESP_ERR_NVS_NOT_INITIALIZED, NULL, false, &speed));
+    TEST_ASSERT_EQUAL(USB_PORT_SPEED_HIGH, speed);
 }
 
 /* ---- the hub tracker (provisional: any attached device of class 0x09) ---- */

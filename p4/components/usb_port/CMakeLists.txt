@@ -2,7 +2,7 @@ if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the pure source.
     idf_component_register(SRCS "usb_port_core.c"
                            INCLUDE_DIRS "include"
-                           PRIV_REQUIRES log)
+                           PRIV_REQUIRES log nvs_flash)
     return()
 endif()
 

@@ -29,7 +29,7 @@ static atomic_bool s_installed;
 static atomic_int s_active; // usb_port_speed_t, valid once s_installed
 
 // The stored speed, or the board default when nothing (or an unknown value) is stored. An NVS error other than a
-// missing namespace or key is returned, with `*speed` the board default.
+// missing namespace or key, or a value that is no speed string, is returned, with `*speed` the board default.
 static esp_err_t load_speed(usb_port_speed_t *speed)
 {
     char stored[STORED_MAX];
@@ -44,15 +44,7 @@ static esp_err_t load_speed(usb_port_speed_t *speed)
     ESP_RETURN_ON_ERROR(err, TAG, "reading the speed: nvs_open");
     err = nvs_get_str(handle, NVS_KEY, stored, &len);
     nvs_close(handle);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        return ESP_OK;
-    }
-    if (err == ESP_ERR_NVS_INVALID_LENGTH) { // longer than any valid value
-        ESP_LOGW(TAG, "stored speed is longer than %d bytes, using the board default", STORED_MAX - 1);
-        return ESP_OK;
-    }
-    ESP_RETURN_ON_ERROR(err, TAG, "reading the speed");
-    *speed = usb_port_speed_resolve(stored, OTBR_USB_FULL_SPEED);
+    ESP_RETURN_ON_ERROR(usb_port_speed_from_nvs(err, stored, OTBR_USB_FULL_SPEED, speed), TAG, "reading the speed");
     return ESP_OK;
 }
 

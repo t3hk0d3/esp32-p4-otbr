@@ -1884,11 +1884,10 @@ static esp_err_t usb_put_handler(httpd_req_t *req)
     usb_port_speed_t active;
     char body[USB_JSON_MAX];
     size_t len;
-    esp_err_t err = usb_port_speed_get(NULL, &active);
+    // A failed read still leaves `active` the board default: the write is what can repair the stored value.
+    (void)usb_port_speed_get(NULL, &active);
+    esp_err_t err = usb_json_put(in, active, usb_port_speed_set, body, sizeof(body), &len);
 
-    if (err == ESP_OK) {
-        err = usb_json_put(in, active, usb_port_speed_set, body, sizeof(body), &len);
-    }
     free(in);
     if (err == ESP_ERR_INVALID_ARG) {
         return send_error(req, 400, "invalid_request", "send exactly {\"speed\": \"full\"|\"high\"}", false);
