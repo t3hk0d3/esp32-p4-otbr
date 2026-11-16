@@ -27,10 +27,5 @@
 
 #define RADIO_FLASH_BOOTLOADER_OFFSET 0x0 /* second-stage bootloader; ends where the partition table starts */
 
-/* The factory ESP-Hosted layout, which the installer replaces. */
-#define RADIO_STOCK_OTA0_OFFSET 0x10000
-#define RADIO_STOCK_OTA1_OFFSET 0x190000
-#define RADIO_STOCK_SLOT_SIZE   0x180000
-
 /* ROM recovery changes the baud rate after connecting (esp-serial-flasher corrects for the C6's crystal). */
 #define RADIO_ROM_BAUD_CHANGE 1

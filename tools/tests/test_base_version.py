@@ -32,6 +32,9 @@ INPUTS = {
     "common/rcp_sync_proto/include/rcp_sync_proto.h": "int proto_h;\n",
     "common/radio_board/radio_board.h": "int board_a;\n",
     "common/radio_board/partitions_radio.csv": "nvs,data,nvs,0x9000,0x6000\n",
+    "common/radio_board/CMakeLists.txt": "idf_component_register()\n",
+    "common/radio_board/radio_esp32c6.h": "int c6_facts;\n",
+    "common/radio_board/radio_esp32c5.h": "int c5_facts;\n",
 }
 UNRELATED = {
     "p4/main/app_main.c": "int p4;\n",
@@ -134,6 +137,8 @@ def test_changes_below_test_host_and_build_directories_keep_the_version(repo):
         "common/rcp_sync_proto/include/rcp_sync_proto.h",
         "common/radio_board/radio_board.h",
         "common/radio_board/partitions_radio.csv",
+        "common/radio_board/CMakeLists.txt",
+        "common/radio_board/radio_esp32c6.h",
         "radio_updater/sdkconfig.defaults",
         "radio_updater/CMakeLists.txt",
         "IDF_VERSION",
@@ -201,6 +206,36 @@ def test_changing_another_chips_defaults_keeps_the_version(repo):
     first = configure(repo, "esp32c6")
     write(repo, "radio_updater/sdkconfig.defaults.esp32c5", "CONFIG_C5_OTHER=y\n")
     assert configure(repo, "esp32c6") == first
+
+
+@pytest.mark.parametrize(
+    ("radio_chip", "other"), [("esp32c6", "esp32c5"), ("esp32c5", "esp32c6")]
+)
+def test_changing_another_chips_facts_header_keeps_the_version(
+    repo, radio_chip, other
+):
+    first = configure(repo, radio_chip)
+    write(repo, f"common/radio_board/radio_{other}.h", "int other_changed;\n")
+    assert configure(repo, radio_chip) == first
+
+
+@pytest.mark.parametrize("radio_chip", ["esp32c6", "esp32c5"])
+def test_changing_the_chips_own_facts_header_changes_its_version(repo, radio_chip):
+    first = configure(repo, radio_chip)
+    write(repo, f"common/radio_board/radio_{radio_chip}.h", "int own_changed;\n")
+    assert configure(repo, radio_chip) != first
+
+
+def test_adding_a_shared_file_to_the_radio_board_changes_the_version(repo):
+    first = configure(repo)
+    write(repo, "common/radio_board/radio_shared.h", "int shared;\n")
+    assert configure(repo) != first
+
+
+def test_adding_a_facts_header_of_a_new_chip_keeps_the_version(repo):
+    first = configure(repo)
+    write(repo, "common/radio_board/radio_esp32h2.h", "int h2_facts;\n")
+    assert configure(repo) == first
 
 
 def test_without_a_radio_chip_the_configure_fails(repo):

@@ -27,13 +27,6 @@
 
 #define RADIO_FLASH_BOOTLOADER_OFFSET 0x2000 /* the C5's second-stage bootloader; ends where the partition table starts */
 
-/* The factory ESP-Hosted layout, which the installer replaces.
- * provisional: esp-hosted-mcu slave partition table examples/ext_coex/cp/partitions_eh_cp_ota_4m.csv at v3.1.0
- * (235aca95b52e3501b55eeb610b0275d288edc8c2); to be verified on board (Task 11). */
-#define RADIO_STOCK_OTA0_OFFSET 0x10000
-#define RADIO_STOCK_OTA1_OFFSET 0x1D0000
-#define RADIO_STOCK_SLOT_SIZE   0x1C0000
-
 /* ROM recovery keeps 115200: esp-serial-flasher's baud change does not correct for the C5's crystal the way esptool
  * does, and a wrong rate would leave the radio unrecoverable. */
 #define RADIO_ROM_BAUD_CHANGE 0

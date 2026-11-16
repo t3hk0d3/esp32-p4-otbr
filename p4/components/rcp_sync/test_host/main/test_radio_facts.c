@@ -8,6 +8,15 @@
 #define SPELLING(x)  #x
 #define SPELLED(x)   SPELLING(x)
 
+/* The factory ESP-Hosted slots are no fact: the installer reads them from the radio's partition table at run time, and
+ * a constant here would only feed the chip's base version (tools/base_version.cmake hashes the facts header). */
+TEST_CASE("On either radio chip: carries no factory ESP-Hosted slots", "[rcp_sync][radio_board]")
+{
+#if defined(RADIO_STOCK_OTA0_OFFSET) || defined(RADIO_STOCK_OTA1_OFFSET) || defined(RADIO_STOCK_SLOT_SIZE)
+    TEST_FAIL_MESSAGE("radio_board.h defines RADIO_STOCK_*: the installer reads the slots from the partition table");
+#endif
+}
+
 #if OTBR_RADIO_CHIP_ESP32C5
 
 TEST_CASE("On an esp32c5 board: names the chip", "[rcp_sync][radio_board]")
@@ -41,12 +50,6 @@ TEST_CASE("On an esp32c5 board: gives the chip ids and the flash facts", "[rcp_s
     TEST_ASSERT_EQUAL_INT(0, RADIO_ROM_BAUD_CHANGE);
 }
 
-TEST_CASE("On an esp32c5 board: gives the stock ESP-Hosted slots", "[rcp_sync][radio_board]")
-{
-    TEST_ASSERT_EQUAL_HEX32(0x10000, RADIO_STOCK_OTA0_OFFSET);
-    TEST_ASSERT_EQUAL_HEX32(0x1D0000, RADIO_STOCK_OTA1_OFFSET);
-    TEST_ASSERT_EQUAL_HEX32(0x1C0000, RADIO_STOCK_SLOT_SIZE);
-}
 
 #else
 
@@ -81,11 +84,5 @@ TEST_CASE("On an esp32c6 board: gives the chip ids and the flash facts", "[rcp_s
     TEST_ASSERT_EQUAL_INT(1, RADIO_ROM_BAUD_CHANGE);
 }
 
-TEST_CASE("On an esp32c6 board: gives the stock ESP-Hosted slots", "[rcp_sync][radio_board]")
-{
-    TEST_ASSERT_EQUAL_HEX32(0x10000, RADIO_STOCK_OTA0_OFFSET);
-    TEST_ASSERT_EQUAL_HEX32(0x190000, RADIO_STOCK_OTA1_OFFSET);
-    TEST_ASSERT_EQUAL_HEX32(0x180000, RADIO_STOCK_SLOT_SIZE);
-}
 
 #endif

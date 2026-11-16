@@ -2,8 +2,8 @@
 
 // Installer logic (c6_installer, c5_installer), pure: what to do from where the installer runs, and the install of the three
 // images it embeds (our bootloader, partition table and updater). The flash is behind installer_flash_t, so the host tests run
-// it on a fake flash. The radio facts (radio_board.h) give the chip's bootloader offset; the factory ESP-Hosted app slots the
-// installer can run from are RADIO_STOCK_OTA0_OFFSET / RADIO_STOCK_OTA1_OFFSET / RADIO_STOCK_SLOT_SIZE there.
+// it on a fake flash. The radio facts (radio_board.h) give the chip's bootloader offset. The factory ESP-Hosted app slots the
+// installer can run from are no fact: installer_main.c reads them from the partition table on the radio's flash.
 
 #include <stdbool.h>
 #include <stddef.h>

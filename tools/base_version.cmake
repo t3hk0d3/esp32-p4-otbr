@@ -4,8 +4,10 @@
 # HELLO (esp_app_desc_t.version), and a different string makes the P4 run the ROM recovery (rewrites the C6
 # bootloader and partition table), so it must change only when the base image really changes.
 # Inputs: the radio chip (IDF_TARGET), radio_updater/main/*, common/rcp_sync_proto/*, common/radio_board/* (without
-# host tests and build output), radio_updater/sdkconfig.defaults and the chip's sdkconfig.defaults.<IDF_TARGET> when it
-# exists, and the IDF version recorded in IDF_VERSION. Each radio chip has its own base version.
+# host tests and build output) except the other chips' facts headers, radio_updater/sdkconfig.defaults and the chip's
+# sdkconfig.defaults.<IDF_TARGET> when it exists, and the IDF version recorded in IDF_VERSION. Each radio chip has its
+# own base version (spec 3.7): of the facts headers common/radio_board/radio_<chip>.h only the chip's own is an input,
+# so editing the C5's facts never changes the C6 base, and the reverse.
 # Deliberately only tracked inputs: an IDF patch-level upgrade or a local menuconfig edit of the generated sdkconfig
 # does not change the version.
 # Include from radio_updater/CMakeLists.txt before project(). Every input is a configure dependency.
@@ -19,7 +21,12 @@ foreach(_bv_dir IN ITEMS radio_updater/main common/rcp_sync_proto common/radio_b
     file(GLOB_RECURSE _bv_found CONFIGURE_DEPENDS RELATIVE "${_bv_root}" "${_bv_root}/${_bv_dir}/*")
     list(APPEND _bv_files ${_bv_found})
 endforeach()
+# Another chip's facts header never reaches this chip's updater (radio_board.h includes exactly one): not an input.
+list(FILTER _bv_files EXCLUDE REGEX "^common/radio_board/radio_esp32[^/]*\\.h$")
 list(APPEND _bv_files radio_updater/CMakeLists.txt radio_updater/sdkconfig.defaults IDF_VERSION)
+# The chip's own facts header (radio_board.h fails the build without it, so it is not checked here).
+file(GLOB _bv_found CONFIGURE_DEPENDS RELATIVE "${_bv_root}" "${_bv_root}/common/radio_board/radio_${IDF_TARGET}.h")
+list(APPEND _bv_files ${_bv_found})
 # The chip's own defaults, globbed so that adding the file later re-runs CMake (only that exact name: another chip's
 # defaults are not an input).
 file(GLOB _bv_found CONFIGURE_DEPENDS RELATIVE "${_bv_root}" "${_bv_root}/radio_updater/sdkconfig.defaults.${IDF_TARGET}")

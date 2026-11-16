@@ -302,8 +302,11 @@ side it is `OTBR_RADIO_CHIP_ESP32C6/C5`; anything else is a compile error. The `
 | image header chip id | 0x000D | 0x0017 |
 | ESP-Hosted chip id | 0x0D | 0x17 |
 | second-stage bootloader offset | 0x0 | 0x2000 |
-| factory ESP-Hosted slots (installer) | 0x10000 / 0x190000, 0x180000 | from the PoC |
 | ROM recovery baud change after connect | yes | no: stays at 115200 |
+
+The factory ESP-Hosted app slots are not a header fact: the installer reads them from the partition table on the
+radio's flash at run time (C6, from the PoC: 0x10000 / 0x190000, 0x180000; C5, provisional from esp-hosted-mcu v3.1.0:
+0x10000 / 0x1D0000, 0x1C0000). Only the installer's host tests spell them, as fixtures.
 
 The radio flash layout (`partitions_radio.csv`, today `partitions_c6.csv`: 4 MB with the partition table at 0x8000)
 is shared. A C5 bootloader at 0x2000 has 24 KB before the table; the C5 updater's bootloader logs errors only
@@ -317,8 +320,9 @@ revision). Each radio chip used by a target in the registry builds once: `esp32c
 
 **Base image.** `tools/radio_updater_images.cmake` stages the updater build of the target's radio chip, so a P4 build
 embeds the base image (bootloader, partition table, updater) of its board's radio. `tools/base_version.cmake` takes
-the radio chip as an input (its `sdkconfig.defaults.<target>` joins the hashed files), so the C5 base has its own
-version. `radio_installer` embeds the base image of its own target.
+the radio chip as an input (its `sdkconfig.defaults.<target>` and its facts header `radio_<target>.h` join the hashed
+files; the other chips' facts headers are not inputs), so the C5 base has its own version and an edit of one chip's
+facts never changes the other chip's base. `radio_installer` embeds the base image of its own target.
 
 ### 3.8 What the radio chip changes on the P4
 
