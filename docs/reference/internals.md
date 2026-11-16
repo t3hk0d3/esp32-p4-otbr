@@ -100,7 +100,7 @@ The C6 is not probed this way; its boot steps report its firmware. They run at e
 detection and the automatic ROM recovery, as the C6's first maintenance (see [Maintenance](#maintenance-reinit)). A
 fault they find ("no rcp firmware", "rcp incompatible") stays: the C6 is listed unavailable, Thread on it shows
 `RADIO_FAULT` with that reason, and nothing starts on it until a push. Until the steps end the C6 is in `reinit`, listed
-`busy` ("the C6's boot steps run"), and nothing runs on it: its stored mode (`otbr`, `ziggurat`, `rcp-proxy`) starts
+`busy` ("the radio's boot steps run"), and nothing runs on it: its stored mode (`otbr`, `ziggurat`, `rcp-proxy`) starts
 once, after the steps, so a proxy peer never sees the RCP reset by the boot. The steps run on a task of their own, also
 when the network does not come up.
 
