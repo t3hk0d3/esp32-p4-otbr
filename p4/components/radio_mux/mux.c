@@ -1082,9 +1082,10 @@ static void handle_lease_end(mux_call_t *call)
 // Sets store[0] to `mode` and store[1..1+n_others) to modes[], then stores them all with one mux_store_chan_list call.
 // That is not atomic (a reset can cut it after any record); its write order makes a cut leave a singleton on two
 // channels (the load's dedupe keeps one) rather than on none, and the other USB channels off rather than in a mode. On
-// a failure every record goes back to what it was (in NVS too, best effort) and the error is returned.
+// a failure every record goes back to what it was (in NVS too, best effort) and the error is returned. On success
+// others_old[0..n_others) hold the others' modes from before (apply_stored lets go of the ones turned off).
 static esp_err_t store_modes(struct radio_mux_chan **store, radio_mux_mode_t mode, const radio_mux_mode_t *modes,
-                             size_t n_others)
+                             size_t n_others, radio_mux_mode_t *others_old)
 {
     radio_mux_mode_t old[RADIO_MUX_CHANNELS_MAX];
 
@@ -1103,17 +1104,27 @@ static esp_err_t store_modes(struct radio_mux_chan **store, radio_mux_mode_t mod
         }
         mux_unlock();
         mux_store_chan_list(store, 1 + n_others); // best effort: back to what was stored
+    } else {
+        for (size_t i = 0; i < n_others; i++) {
+            others_old[i] = old[1 + i];
+        }
     }
     return err;
 }
 
 // The USB channels among chs[0..n) whose device is open get MODE_SET: a mode stored off with another channel's change
-// detaches its consumer, so no open dongle keeps running a mode that NVS says is off.
-static void apply_stored(struct radio_mux_chan *const *chs, size_t n)
+// detaches its consumer, so no open dongle keeps running a mode that NVS says is off. One that is not open (unplugged)
+// and was in otbr or ziggurat (old[]) lets go of its hold on that mode's instance, or it would come back still bound.
+static void apply_stored(struct radio_mux_chan *const *chs, const radio_mux_mode_t *old, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        if (chs[i]->kind == RADIO_MUX_KIND_USB && chs[i]->open_slot >= 0) {
+        if (chs[i]->kind != RADIO_MUX_KIND_USB) {
+            continue;
+        }
+        if (chs[i]->open_slot >= 0) {
             feed(chs[i]->port, RADIO_MUX_AEV_MODE_SET);
+        } else if (old[i] != chs[i]->mode && (old[i] == RADIO_MUX_MODE_OTBR || old[i] == RADIO_MUX_MODE_ZIGGURAT)) {
+            orch_release(chs[i], old[i]);
         }
     }
 }
@@ -1134,16 +1145,16 @@ static void commit_stop(mux_call_t *call, struct radio_mux_chan *from)
     radio_mux_chan_view_t views[RADIO_MUX_CHANNELS_MAX];
     struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
     struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {from}; // [0] `from`, then the others turned off with it
-    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX];
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
     size_t target, none;
     const size_t n = chan_views(from, NULL, views, by_view, &target, &none);
     const size_t n_others = others_after(views, by_view, n, target, m, none, &store[1], others_mode);
 
-    call->err = store_modes(store, m, others_mode, n_others);
+    call->err = store_modes(store, m, others_mode, n_others, others_old);
     if (call->err != ESP_OK) {
         return;
     }
-    apply_stored(&store[1], n_others);
+    apply_stored(&store[1], others_old, n_others);
     mux_port_t *p = from->port;
 
     if (p->kind == RADIO_MUX_KIND_BUILTIN) {
@@ -1176,7 +1187,7 @@ static void handle_commit_otbr(mux_call_t *call)
     struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
     // [0] `to`; then the others stored with it: `from` off, and USB channels off by the one-USB-mode rule
     struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {to};
-    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX];
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
     size_t target, from_i;
     const size_t n = chan_views(to, from, views, by_view, &target, &from_i);
     const size_t n_others = others_after(views, by_view, n, target, RADIO_MUX_MODE_OTBR, from_i, &store[1],
@@ -1184,11 +1195,11 @@ static void handle_commit_otbr(mux_call_t *call)
 
     // One store, not atomic: `to` (otbr) is written first, so a cut leaves otbr on two channels and the load keeps the
     // first, never on none.
-    call->err = store_modes(store, RADIO_MUX_MODE_OTBR, others_mode, n_others);
+    call->err = store_modes(store, RADIO_MUX_MODE_OTBR, others_mode, n_others, others_old);
     if (call->err != ESP_OK) {
         return;
     }
-    apply_stored(&store[1], n_others); // a USB `from` and the others turned off: their consumers detached (GONE)
+    apply_stored(&store[1], others_old, n_others); // a USB `from` and the others turned off: their consumers detached (GONE)
     if (from && from != to) {
         if (from->port->kind == RADIO_MUX_KIND_BUILTIN) {
             c6_apply(false); // otbr detached (GONE), the C6 held in reset (off)
@@ -1566,7 +1577,7 @@ static void handle_set(mux_call_t *call)
     }
     // The others stored off: an open one lets its consumer go. Then the open slots follow the stored modes: a switch
     // releases the evicted dongle (standby) and opens this one in its slot.
-    apply_stored(&store[1], n_others);
+    apply_stored(&store[1], others_old, n_others);
     if (ch->kind == RADIO_MUX_KIND_USB && req->has_mode) {
         reconcile();
     }
