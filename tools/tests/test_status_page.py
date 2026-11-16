@@ -375,6 +375,15 @@ class TestDashboardLogic:
         )
         assert rows[1]["mode"] == "RCP proxy"
 
+    def test_usb_row_shows_the_open_dongle_before_a_standby_one(self):
+        # On two USB dongles, the first in standby (mode off, not open) and the second open in ziggurat: the row shows
+        # the open one, not "Off".
+        body = channels(("usb-a", "off"), ("usb-b", "ziggurat"))
+        body["channels"][1]["open"] = False
+        body["channels"][2]["open"] = True
+        rows = st(f"L.radiosView({json.dumps(body)})")
+        assert rows[1]["mode"] == "Zigbee"
+
 
 @needs_node
 class TestStatusPage:

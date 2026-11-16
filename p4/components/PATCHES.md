@@ -693,6 +693,12 @@ the sequence above.
    (`index.html`: `#t-radio-c6-label`). Page tests: `tools/tests/test_status_page.py`, `test_firmware_page.py`.
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.8)
 
+50. Applied (more P4 boards, Task 22 review M1, 2026-11-16). Frontend: `static/status.js` `radiosView` shows the USB
+   channel that is open (`open` of `/device/channels`) in the Radios card's USB row, else the first present one as
+   before, so a standby dongle (mode off) never hides the dongle that runs Thread or Zigbee. Page test:
+   `tools/tests/test_status_page.py` (`test_usb_row_shows_the_open_dongle_before_a_standby_one`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

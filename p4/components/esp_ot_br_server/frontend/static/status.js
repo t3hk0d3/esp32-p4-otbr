@@ -98,7 +98,9 @@ function radiosView(body) {
     return [ {slot : 'ESP32-C6 (built-in)', mode : '-'}, {slot : 'USB radio', mode : '-'} ];
   var c6 = body.channels.filter(function(c) { return c.kind === 'builtin'; })[0];
   var label = c6 && c6.label ? c6.label : 'ESP32-C6 (built-in)';
-  var usb = body.channels.filter(function(c) { return c.kind === 'usb' && c.mode !== 'unavailable'; })[0];
+  // The open dongle first: a standby one (mode off, not open) must not hide the one that runs.
+  var present = body.channels.filter(function(c) { return c.kind === 'usb' && c.mode !== 'unavailable'; });
+  var usb = present.filter(function(c) { return c.open === true; })[0] || present[0];
   return [
     {slot : label, mode : c6 ? word(c6) : '-'},
     {slot : 'USB radio', mode : usb ? word(usb) : 'Not connected'}
