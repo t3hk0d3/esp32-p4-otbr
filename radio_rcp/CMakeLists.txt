@@ -8,7 +8,10 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../common/radio_board")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../tools/test_build.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../tools/radio_chip.cmake)
+# The app name is the radio's short name plus the role (c6_rcp, c5_rcp); it fails for a target that is not a radio chip.
+radio_chip_build(radio_rcp "${IDF_TARGET}" _ radio_short)
 # "Trim" the build. Include the minimal set of components, main, and anything it depends on.
 idf_build_set_property(MINIMAL_BUILD ON)
-project(c6_rcp)
+project(${radio_short}_rcp)
 

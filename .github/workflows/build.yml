@@ -95,7 +95,7 @@ jobs:
           cd p4/components/zigbee
           "$HOME/.cargo/bin/rustup" toolchain install
           "$HOME/.cargo/bin/rustup" target add riscv32imafc-unknown-none-elf
-      - name: Build radio_updater, radio_rcp, radio_installer, p4 (every firmware target)
+      - name: Build radio_updater, radio_rcp, radio_installer (every radio chip), p4 (every firmware target)
         run: |
           # version.cmake reads the git hash; the checkout belongs to another user than the container's root
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

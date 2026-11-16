@@ -3,12 +3,16 @@
 # commit or the dirty state. The P4 embeds the same string as radio_base_version.txt; the updater reports it in
 # HELLO (esp_app_desc_t.version), and a different string makes the P4 run the ROM recovery (rewrites the C6
 # bootloader and partition table), so it must change only when the base image really changes.
-# Inputs: radio_updater/main/*, common/rcp_sync_proto/*, common/radio_board/* (without host tests and build output),
-# radio_updater/sdkconfig.defaults and the IDF version recorded in IDF_VERSION.
+# Inputs: the radio chip (IDF_TARGET), radio_updater/main/*, common/rcp_sync_proto/*, common/radio_board/* (without
+# host tests and build output), radio_updater/sdkconfig.defaults and the chip's sdkconfig.defaults.<IDF_TARGET> when it
+# exists, and the IDF version recorded in IDF_VERSION. Each radio chip has its own base version.
 # Deliberately only tracked inputs: an IDF patch-level upgrade or a local menuconfig edit of the generated sdkconfig
 # does not change the version.
 # Include from radio_updater/CMakeLists.txt before project(). Every input is a configure dependency.
 set(_bv_root "${CMAKE_CURRENT_LIST_DIR}/..")
+if("${IDF_TARGET}" STREQUAL "")
+    message(FATAL_ERROR "base_version.cmake: IDF_TARGET (the radio chip) is not set")
+endif()
 
 set(_bv_files "")
 foreach(_bv_dir IN ITEMS radio_updater/main common/rcp_sync_proto common/radio_board)
@@ -16,13 +20,17 @@ foreach(_bv_dir IN ITEMS radio_updater/main common/rcp_sync_proto common/radio_b
     list(APPEND _bv_files ${_bv_found})
 endforeach()
 list(APPEND _bv_files radio_updater/CMakeLists.txt radio_updater/sdkconfig.defaults IDF_VERSION)
+# The chip's own defaults, globbed so that adding the file later re-runs CMake (only that exact name: another chip's
+# defaults are not an input).
+file(GLOB _bv_found CONFIGURE_DEPENDS RELATIVE "${_bv_root}" "${_bv_root}/radio_updater/sdkconfig.defaults.${IDF_TARGET}")
+list(APPEND _bv_files ${_bv_found})
 # Editor and OS junk in the input directories is not an input.
 list(FILTER _bv_files EXCLUDE REGEX "(\\.swp|\\.swo|~|\\.bak|\\.tmp|\\.DS_Store|\\.orig)$|(^|/)(\\.#|#)[^/]*$")
 list(FILTER _bv_files EXCLUDE REGEX "(^|/)(test_host|build|managed_components|__pycache__)/")
 list(SORT _bv_files)
 list(REMOVE_DUPLICATES _bv_files)
 
-set(_bv_manifest "")
+set(_bv_manifest "radio_chip ${IDF_TARGET}\n")
 foreach(_bv_file IN LISTS _bv_files)
     file(SHA1 "${_bv_root}/${_bv_file}" _bv_sha)
     string(APPEND _bv_manifest "${_bv_file} ${_bv_sha}\n")

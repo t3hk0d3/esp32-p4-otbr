@@ -47,6 +47,17 @@ PY
 )
 [[ ${#targets[@]} -gt 0 ]] || { echo "no firmware targets in the registry" >&2; exit 1; }
 
+# The C6 radio builds, where tools/targets.py radio-build puts them (the C5 files are not released yet).
+radio_value() { # <project> <key>
+    local info
+    info="$("$root/tools/targets.py" radio-build "$1" esp32c6)"
+    sed -n "s/^$2=//p" <<<"$info"
+}
+rcp_build="$(radio_value radio_rcp build_dir)"
+updater_build="$(radio_value radio_updater build_dir)"
+installer_build="$(radio_value radio_installer build_dir)"
+updater_bootloader_offset="$(radio_value radio_updater bootloader_offset)"
+
 project_version() { # <build dir>
     python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["project_version"])' \
         "$1/project_description.json"
@@ -54,7 +65,7 @@ project_version() { # <build dir>
 
 # All checks run before any output is written. A test build must never be released (build_all.sh records the choice as
 # the OTBR_TEST_BUILD cache entry).
-build_dirs=("radio_rcp/build" "radio_updater/build" "radio_installer/build")
+build_dirs=("$rcp_build" "$updater_build" "$installer_build")
 for entry in "${targets[@]}"; do
     IFS=$'\t' read -r pair build_dir _ <<<"$entry"
     if [[ ! -f "$root/$build_dir/project_description.json" ]]; then
@@ -114,7 +125,7 @@ flash_zip() { # <build dir> <zip name>
 # The C6 base images for the USB-UART install, laid out as the P4's ROM recovery writes them: the updater goes into the
 # test partition. (The flash_args of the c6_updater build would put it into ota_0, the first RCP slot.)
 radio_base_zip() {
-    local dir="$tmp/c6-updater-flash" build="$root/radio_updater/build" test_offset
+    local dir="$tmp/c6-updater-flash" build="$root/$updater_build" test_offset
     test_offset="$(awk -F', *' '$1 == "test" {print $4}' "$root/common/radio_board/partitions_radio.csv")"
     [[ -n "$test_offset" ]] || { echo "no test partition in partitions_radio.csv" >&2; exit 1; }
     mkdir -p "$dir"
@@ -122,7 +133,7 @@ radio_base_zip() {
         "$root/LICENSE" "$root/NOTICE" "$dir/"
     {
         head -n 1 "$build/flash_args"
-        echo "0x0 bootloader.bin"
+        echo "$updater_bootloader_offset bootloader.bin"
         echo "0x8000 partition-table.bin"
         echo "$test_offset c6_updater.bin"
     } >"$dir/flash_args"
@@ -145,7 +156,7 @@ for entry in "${targets[@]}"; do
     fi
 done
 [[ -f "$tmp/otbr.bundle" ]] || { echo "the registry's default target is not a listed target" >&2; exit 1; }
-cp "$root/radio_rcp/build/c6_rcp.bin" "$root/radio_installer/build/c6_installer.bin" "$out/"
+cp "$root/$rcp_build/c6_rcp.bin" "$root/$installer_build/c6_installer.bin" "$out/"
 radio_base_zip
 
 licenses="$tmp/third-party-licenses"
@@ -174,8 +185,8 @@ mv -f "$tmp/otbr.bundle" "$tmp/p4-flash.zip" "$tmp/c6-updater-flash.zip" "$tmp/t
 {
     [[ -z "$release_tag" ]] || echo "release:     $release_tag"
     echo "p4 app:      $p4_version"
-    echo "c6_rcp:      $(project_version "$root/radio_rcp/build")"
-    echo "c6 base:     $(project_version "$root/radio_updater/build")"
+    echo "c6_rcp:      $(project_version "$root/$rcp_build")"
+    echo "c6 base:     $(project_version "$root/$updater_build")"
     echo "ESP-IDF:     $(cd "$IDF_PATH" && git describe --tags --always 2>/dev/null || echo unknown)"
 } >"$out/versions.txt"
 

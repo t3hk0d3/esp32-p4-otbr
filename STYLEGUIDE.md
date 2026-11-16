@@ -70,6 +70,13 @@ see `.pre-commit-config.yaml`).
   pass the ids as `-DOTBR_BOARD_ID` and `-DOTBR_CHIP_ID`; `tools/target.cmake` makes them C string macros of the same
   names and fails the configure step without them. `make build-release` builds every target with one
   `OTBR_BUILD_STAMP` (see `tools/version.cmake`).
+- **Radio builds:** the radio projects (`radio_updater`, `radio_rcp`, `radio_installer`) name no target in their
+  `sdkconfig.defaults`; what differs per radio chip goes into `sdkconfig.defaults.<radio_chip>`, which ESP-IDF adds by
+  itself. Every build of a radio project passes `-DIDF_TARGET=<radio_chip>` and the build dir and sdkconfig from
+  `tools/targets.py radio-build <project> <radio_chip>` (`esp32c6`: `<project>/build`, `<project>/sdkconfig`; any other
+  chip: `<project>/build_<radio_chip>`, `<project>/sdkconfig_<radio_chip>`); without it ESP-IDF builds for the esp32.
+  Each radio chip of a listed target (`tools/targets.py radio-chips`) is built once. The app name is the chip's short
+  name plus the role (`c6_rcp`, `c5_updater`), from `tools/radio_chip.cmake`.
 - `tools/test_build.cmake` turns the CMake variable `OTBR_TEST_BUILD` into the C macro
   `OTBR_TEST_BUILD=1` for all components. `tools/build_all.sh` passes `-DOTBR_TEST_BUILD=0|1` on
   every run, so the cached value never sticks. Test-only code is guarded by `#ifdef OTBR_TEST_BUILD`.

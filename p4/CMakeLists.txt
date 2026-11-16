@@ -25,7 +25,8 @@ project(p4)
 # so a rebuilt C6 image re-runs CMake and refreshes everything below.
 # C6 base image: embedded in the P4 app (see main/radio_base_image.h).
 set(c6_stage "${CMAKE_BINARY_DIR}/c6_images")
-radio_updater_stage("${c6_stage}" radio_updater_version)
+# The base image of the board's radio chip (OTBR_RADIO_CHIP, from tools/target.cmake).
+radio_updater_stage("${OTBR_RADIO_CHIP}" "${c6_stage}" radio_updater_version)
 set(c6_version_file "${c6_stage}/radio_base_version.txt")
 set(c6_version_old "")
 if(EXISTS "${c6_version_file}")

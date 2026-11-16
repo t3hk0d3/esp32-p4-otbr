@@ -26,6 +26,7 @@ INPUTS = {
     "radio_updater/main/updater_main.c": "int main_a;\n",
     "radio_updater/main/updater_core.c": "int core_a;\n",
     "radio_updater/sdkconfig.defaults": "CONFIG_A=y\n",
+    "radio_updater/sdkconfig.defaults.esp32c5": "CONFIG_C5=y\n",
     "radio_updater/CMakeLists.txt": "project(x)\n",
     "common/rcp_sync_proto/rcp_sync_proto.c": "int proto_a;\n",
     "common/rcp_sync_proto/include/rcp_sync_proto.h": "int proto_h;\n",
@@ -79,9 +80,9 @@ def repo(tmp_path):
     return repo
 
 
-def configure(repo):
+def configure(repo, radio_chip="esp32c6"):
     shutil.rmtree(repo / "build", ignore_errors=True)
-    out = run(["cmake", "-S", ".", "-B", "build"], repo)
+    out = run(["cmake", "-S", ".", "-B", "build", f"-DIDF_TARGET={radio_chip}"], repo)
     return VERSION.search(out).group(1)
 
 
@@ -170,3 +171,45 @@ def test_editor_and_os_junk_files_keep_the_version(repo, name):
     first = configure(repo)
     write(repo, name, "junk\n")
     assert configure(repo) == first
+
+
+def test_a_different_radio_chip_gives_a_different_version(repo):
+    assert configure(repo, "esp32c5") != configure(repo, "esp32c6")
+
+
+def test_a_radio_chip_without_its_own_defaults_file_still_differs(repo):
+    (repo / "radio_updater/sdkconfig.defaults.esp32c5").unlink()
+    assert configure(repo, "esp32c5") != configure(repo, "esp32c6")
+
+
+@pytest.mark.parametrize("radio_chip", ["esp32c6", "esp32c5"])
+def test_the_same_sources_and_radio_chip_give_the_same_version_on_every_run(
+    repo, radio_chip
+):
+    first = configure(repo, radio_chip)
+    time.sleep(1.1)
+    assert configure(repo, radio_chip) == first
+
+
+def test_changing_the_chips_own_defaults_changes_its_version(repo):
+    first = configure(repo, "esp32c5")
+    write(repo, "radio_updater/sdkconfig.defaults.esp32c5", "CONFIG_C5_OTHER=y\n")
+    assert configure(repo, "esp32c5") != first
+
+
+def test_changing_another_chips_defaults_keeps_the_version(repo):
+    first = configure(repo, "esp32c6")
+    write(repo, "radio_updater/sdkconfig.defaults.esp32c5", "CONFIG_C5_OTHER=y\n")
+    assert configure(repo, "esp32c6") == first
+
+
+def test_without_a_radio_chip_the_configure_fails(repo):
+    result = subprocess.run(
+        ["cmake", "-S", ".", "-B", "build"],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "IDF_TARGET" in result.stderr

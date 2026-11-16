@@ -3,12 +3,21 @@
 
 Usage: tools/targets.py [--registry FILE] resolve [<board_id> <chip_id>]
        tools/targets.py [--registry FILE] list
+       tools/targets.py [--registry FILE] radio-chips
+       tools/targets.py [--registry FILE] radio-build [--test] <project> <radio_chip>
 resolve  prints key=value lines for a target (the default target without ids): board_id, chip_id, build_dir, sdkconfig
          and defaults (';'-separated, in the order they are applied), paths relative to the repository root, then the
          board's facts: radio_chip, flash_mb and usb_full_speed (0|1). The default
          target builds into p4/build and p4/sdkconfig, every other one into p4/build_<board_id>_<chip_id> and
          p4/sdkconfig_<board_id>_<chip_id>. Exits 2 for an unknown id or a pair that is not a listed target.
 list     prints every target as <board_id>/<chip_id>, one per line.
+radio-chips  prints each radio chip used by a listed target once, one per line, in the order of the target list.
+radio-build  prints key=value lines for one radio project (radio_rcp, radio_updater, radio_installer) built for a radio
+         chip: build_dir and sdkconfig (esp32c6: <project>/build and <project>/sdkconfig; any other chip:
+         <project>/build_<radio_chip> and <project>/sdkconfig_<radio_chip>; --test appends .test to the sdkconfig),
+         the chip's short name, and bootloader_offset, read from the radio facts header
+         common/radio_board/radio_<radio_chip>.h. Every build of a radio project names its target and paths from here:
+         without -DIDF_TARGET, ESP-IDF would build it for the esp32. Exits 2 for a radio chip that is not in radios.
 """
 
 import argparse
@@ -20,6 +29,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "p4" / "targets" / "targets.json"
 COMMON_DEFAULTS = "p4/sdkconfig.defaults"
+RADIO_BOARD = ROOT / "common" / "radio_board"
+RADIO_BUILD_DEFAULT = "esp32c6"  # the radio chip whose builds keep the plain <project>/build and <project>/sdkconfig
+BOOTLOADER_OFFSET = re.compile(
+    r"^#define\s+RADIO_FLASH_BOOTLOADER_OFFSET\s+(0x[0-9a-fA-F]+)", re.MULTILINE
+)
 FLASH_SIZE = re.compile(r"^CONFIG_ESPTOOLPY_FLASHSIZE_(\d+)MB=y$", re.MULTILINE)
 FILE_NAME_MAX = (
     64  # the longest release file name a board accepts: FILE_MAX in self_update_core.c
@@ -119,10 +133,36 @@ def resolve(data, board, chip):
     }
 
 
+def radio_chips(data):
+    """Each radio chip of a listed target, once, in the order of the target list."""
+    chips = [data["boards"][t["board"]]["radio_chip"] for t in data["targets"]]
+    return list(dict.fromkeys(chips))
+
+
+def radio_build(data, project, radio_chip, test=False):
+    """Build dir, sdkconfig, short name and bootloader offset of a radio project; SystemExit(2) for an unknown chip."""
+    if radio_chip not in data["radios"]:
+        refuse(f"unknown radio chip '{radio_chip}'; radios: {' '.join(data['radios'])}")
+    suffix = "" if radio_chip == RADIO_BUILD_DEFAULT else f"_{radio_chip}"
+    header = RADIO_BOARD / f"radio_{radio_chip}.h"
+    if not header.is_file():
+        refuse(f"radio chip '{radio_chip}' has no facts header {header}")
+    offset = BOOTLOADER_OFFSET.search(header.read_text())
+    if offset is None:
+        refuse(f"{header.name} defines no RADIO_FLASH_BOOTLOADER_OFFSET")
+    return {
+        "build_dir": f"{project}/build{suffix}",
+        "sdkconfig": f"{project}/sdkconfig{suffix}" + (".test" if test else ""),
+        "short": data["radios"][radio_chip]["short"],
+        "bootloader_offset": offset.group(1),
+    }
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         prog="targets.py",
-        usage="targets.py [--registry FILE] {resolve [<board_id> <chip_id>] | list}",
+        usage="targets.py [--registry FILE] {resolve [<board_id> <chip_id>] | list | radio-chips | "
+        "radio-build [--test] <project> <radio_chip>}",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -131,6 +171,11 @@ def main(argv):
     resolve_parser = sub.add_parser("resolve")
     resolve_parser.add_argument("ids", nargs="*")
     sub.add_parser("list")
+    sub.add_parser("radio-chips")
+    radio_parser = sub.add_parser("radio-build")
+    radio_parser.add_argument("--test", action="store_true")
+    radio_parser.add_argument("project")
+    radio_parser.add_argument("radio_chip")
     args = parser.parse_args(argv)
     try:
         data = load(args.registry)
@@ -139,6 +184,14 @@ def main(argv):
         return 2 if isinstance(error, FactError) else 1
     if args.command == "list":
         print("\n".join(pairs(data)))
+        return 0
+    if args.command == "radio-chips":
+        print("\n".join(radio_chips(data)))
+        return 0
+    if args.command == "radio-build":
+        info = radio_build(data, args.project, args.radio_chip, args.test)
+        for key, value in info.items():
+            print(f"{key}={value}")
         return 0
     if len(args.ids) not in (0, 2):
         parser.error("resolve takes <board_id> <chip_id> or nothing")

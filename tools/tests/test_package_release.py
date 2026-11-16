@@ -100,6 +100,8 @@ def tree(tmp_path):
         tmp_path / "common" / "radio_board" / "partitions_radio.csv",
         "test, app, test, 0x110000, 1M\n",
     )
+    for header in (ROOT / "common" / "radio_board").glob("radio_esp32*.h"):
+        shutil.copy(header, tmp_path / "common" / "radio_board" / header.name)
     for name in ("LICENSE", "NOTICE"):
         write(tmp_path / name, name)
     write(tmp_path / "p4" / "components" / "esp_ot_br_server" / "LICENSE")
@@ -237,3 +239,15 @@ def test_a_sdkconfig_revision_range_that_differs_from_the_registry_exits_1_namin
     assert result.returncode == 1
     assert REV3 in result.stderr
     assert not out.exists()
+
+
+def test_the_c6_updater_zip_puts_the_bootloader_at_the_c6_offset(tree):
+    result, out = run(tree)
+    assert result.returncode == 0, result.stderr
+    with zipfile.ZipFile(out / "c6-updater-flash.zip") as archive:
+        flash_args = archive.read("flash_args").decode().splitlines()
+    assert flash_args[1:] == [
+        "0x0 bootloader.bin",
+        "0x8000 partition-table.bin",
+        "0x110000 c6_updater.bin",
+    ]

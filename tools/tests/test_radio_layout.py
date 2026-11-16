@@ -2,6 +2,8 @@
 
 import csv
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -76,3 +78,34 @@ def test_partition_table_offset_matches_the_updater_defaults():
         16,
     )
     assert constants()["RADIO_FLASH_PTABLE_OFFSET"] == table
+
+
+# ESP-IDF's bootloader size check (bootloader/CMakeLists.txt) fails a build whose bootloader does not fit before the
+# partition table; 0x6000 is the room the C5 updater's bootloader is built for (spec 3.7).
+BOOTLOADER_ROOM_MIN = 0x6000
+RADIO_CHIPS = {"radio_esp32c6.h": "esp32c6", "radio_esp32c5.h": "esp32c5"}
+
+
+@pytest.mark.parametrize("chip_header", RADIO_CHIPS)
+def test_bootloader_ends_below_the_partition_table_with_room_for_it(chip_header):
+    room = constants()["RADIO_FLASH_PTABLE_OFFSET"] - bootloader_offset(chip_header)
+    assert room >= BOOTLOADER_ROOM_MIN
+
+
+@pytest.mark.parametrize("chip_header", RADIO_CHIPS)
+def test_release_flash_args_take_the_bootloader_offset_of_the_chip(chip_header):
+    """tools/package_release.sh and make radio-flash-base write the bootloader where targets.py radio-build says."""
+    out = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "targets.py"),
+            "radio-build",
+            "radio_updater",
+            RADIO_CHIPS[chip_header],
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    info = dict(line.split("=", 1) for line in out.splitlines())
+    assert int(info["bootloader_offset"], 16) == bootloader_offset(chip_header)

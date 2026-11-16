@@ -255,3 +255,103 @@ def test_resolve_prints_the_board_facts():
     assert info["radio_chip"] == "esp32c6"
     assert info["flash_mb"] == "16"
     assert info["usb_full_speed"] == "1"
+
+
+def run_real(*args):
+    return subprocess.run(
+        [sys.executable, str(TOOL), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def key_values(stdout):
+    return dict(line.split("=", 1) for line in stdout.splitlines())
+
+
+def test_real_registry_lists_the_nano_db_with_rev3_only_and_esp32c5():
+    data = real_registry()
+    chips = [
+        t["chip"] for t in data["targets"] if t["board"] == "ESP32-P4-NANO-WIFI6-DB"
+    ]
+    assert chips == ["ESP32-P4-rev3.0"]
+    board = data["boards"]["ESP32-P4-NANO-WIFI6-DB"]
+    assert board["radio_chip"] == "esp32c5"
+    assert board["flash_mb"] == 16
+    assert board["usb_full_speed"] is False
+    assert data["radios"]["esp32c5"] == {"short": "c5", "name": "ESP32-C5"}
+
+
+def test_nano_db_with_rev3_resolves_radio_chip_esp32c5():
+    result = run_real("resolve", "ESP32-P4-NANO-WIFI6-DB", "ESP32-P4-rev3.0")
+    assert result.returncode == 0, result.stderr
+    info = key_values(result.stdout)
+    assert info["radio_chip"] == "esp32c5"
+    assert info["build_dir"] == "p4/build_ESP32-P4-NANO-WIFI6-DB_ESP32-P4-rev3.0"
+
+
+def test_nano_db_with_rev1_3_exits_2_not_a_listed_pair():
+    result = run_real("resolve", "ESP32-P4-NANO-WIFI6-DB", "ESP32-P4-rev1.3")
+    assert result.returncode == 2
+    assert "is not a target" in result.stderr
+
+
+def test_radio_build_esp32c6_uses_the_project_build_and_sdkconfig():
+    result = run_real("radio-build", "radio_rcp", "esp32c6")
+    assert result.returncode == 0, result.stderr
+    info = key_values(result.stdout)
+    assert info["build_dir"] == "radio_rcp/build"
+    assert info["sdkconfig"] == "radio_rcp/sdkconfig"
+    assert info["short"] == "c6"
+    assert info["bootloader_offset"] == "0x0"
+
+
+def test_radio_build_esp32c5_uses_its_own_build_dir_and_sdkconfig():
+    result = run_real("radio-build", "radio_updater", "esp32c5")
+    assert result.returncode == 0, result.stderr
+    info = key_values(result.stdout)
+    assert info["build_dir"] == "radio_updater/build_esp32c5"
+    assert info["sdkconfig"] == "radio_updater/sdkconfig_esp32c5"
+    assert info["short"] == "c5"
+    assert info["bootloader_offset"] == "0x2000"
+
+
+@pytest.mark.parametrize(
+    "chip, sdkconfig",
+    [
+        ("esp32c6", "radio_rcp/sdkconfig.test"),
+        ("esp32c5", "radio_rcp/sdkconfig_esp32c5.test"),
+    ],
+)
+def test_radio_build_with_test_appends_test_to_the_sdkconfig(chip, sdkconfig):
+    result = run_real("radio-build", "--test", "radio_rcp", chip)
+    assert result.returncode == 0, result.stderr
+    info = key_values(result.stdout)
+    assert info["sdkconfig"] == sdkconfig
+    assert not info["build_dir"].endswith(".test")
+
+
+def test_radio_build_of_an_unknown_radio_chip_exits_2_listing_the_radios():
+    result = run_real("radio-build", "radio_rcp", "esp32")
+    assert result.returncode == 2
+    assert "esp32c6" in result.stderr
+    assert "esp32c5" in result.stderr
+
+
+def test_radio_chips_lists_each_radio_chip_of_a_listed_target_once(tmp_path):
+    data = json.loads(json.dumps(REGISTRY))
+    data["radios"]["r5"] = {"short": "5", "name": "Radio five"}
+    data["radios"]["r9"] = {"short": "9", "name": "Unused radio"}
+    data["boards"]["B3"] = {**data["boards"]["B2"], "radio_chip": "r5"}
+    data["boards"]["B4"] = {**data["boards"]["B2"], "radio_chip": "r9"}
+    data["targets"].append({"board": "B3", "chip": "C2"})
+    result = run(write_registry(tmp_path, data), "radio-chips")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["r6", "r5"]
+
+
+def test_radio_chips_of_the_real_registry_are_esp32c6_then_esp32c5():
+    result = run_real("radio-chips")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["esp32c6", "esp32c5"]
