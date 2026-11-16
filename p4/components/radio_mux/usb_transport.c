@@ -1,6 +1,6 @@
-// USB transport of the mux (from usb_serial's usb_host_glue.c): the USB host and its usb_lib task, the CDC driver, the
-// one open device. Only the owner task opens or closes the device and installs anything; the callbacks post messages
-// or hand received bytes to the port.
+// USB transport of the mux (from usb_serial's usb_host_glue.c): the USB host and its usb_lib task, the CDC driver, one
+// open device per open slot (g_mux.usb, spec 3.11). Only the owner task opens or closes a device and installs anything;
+// the callbacks post messages or hand received bytes to the slot.
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,14 +50,24 @@ static const char *TAG = "radio_mux";
 #define UART_ERR_LOG_US (10 * 1000 * 1000) // at most one UART error warning per 10 s per port
 #define UART_ERR_LOG_BYTES 8               // raw bytes shown in it
 
-static bool s_host_up;          // owner only
-static cdc_acm_dev_hdl_t s_hdl; // written by the owner only (under the port's tx_lock), read by senders under it
-static radio_mux_driver_t s_driver;
-static uint32_t s_baud; // the line speed set on the open device (sizes the TX timeout)
-// Owner only: a device whose cdc_acm_host_close failed (the driver keeps it listed, half closed). Its handle is kept
-// and closed again (usb_transport_close_retry); while it is, nothing else is opened.
-static cdc_acm_dev_hdl_t s_close_hdl;
-static radio_mux_close_retry_t s_close_retry;
+// One open slot's device.
+typedef struct {
+    cdc_acm_dev_hdl_t hdl; // written by the owner only (under the slot's tx_lock), read by senders under it
+    radio_mux_driver_t driver;
+    uint32_t baud; // the line speed set on the open device (sizes the TX timeout)
+    // Owner only: a device whose cdc_acm_host_close failed (the driver keeps it listed, half closed). Its handle is
+    // kept and closed again (usb_transport_close_retry); while it is, nothing else is opened in the slot.
+    cdc_acm_dev_hdl_t close_hdl;
+    radio_mux_close_retry_t close_retry;
+} usb_slot_t;
+
+static bool s_host_up; // owner only
+static usb_slot_t s_slots[RADIO_MUX_USB_OPEN_MAX];
+
+static usb_slot_t *slot_of(const mux_port_t *p)
+{
+    return &s_slots[p - g_mux.usb];
+}
 
 /* ---- callbacks (USB host / CDC driver task context) ---- */
 
@@ -291,8 +301,9 @@ static const char *driver_label(radio_mux_driver_t d)
 // Line coding (baud, 8N1) with read-back, then flow control. On an error it closes the device.
 static esp_err_t serial_setup(mux_port_t *p, uint32_t baud, bool flow, char *err, size_t cap)
 {
+    usb_slot_t *u = slot_of(p);
     cdc_acm_line_coding_t lc = {.dwDTERate = baud, .bCharFormat = 0, .bParityType = 0, .bDataBits = 8};
-    esp_err_t ret = cdc_acm_host_line_coding_set(s_hdl, &lc);
+    esp_err_t ret = cdc_acm_host_line_coding_set(u->hdl, &lc);
 
     err[0] = '\0';
     if (ret != ESP_OK) {
@@ -302,7 +313,7 @@ static esp_err_t serial_setup(mux_port_t *p, uint32_t baud, bool flow, char *err
     }
     cdc_acm_line_coding_t back = {0};
 
-    if (cdc_acm_host_line_coding_get(s_hdl, &back) == ESP_OK) { // CH34x cannot read it back: nothing to compare
+    if (cdc_acm_host_line_coding_get(u->hdl, &back) == ESP_OK) { // CH34x cannot read it back: nothing to compare
         const radio_mux_baud_t v = radio_mux_baud_verdict(baud, back.dwDTERate);
 
         if (v != RADIO_MUX_BAUD_EXACT) {
@@ -314,18 +325,18 @@ static esp_err_t serial_setup(mux_port_t *p, uint32_t baud, bool flow, char *err
             return ESP_ERR_INVALID_RESPONSE;
         }
     }
-    s_baud = baud;
-    if (s_driver == RADIO_MUX_DRV_CP210X) {
+    u->baud = baud;
+    if (u->driver == RADIO_MUX_DRV_CP210X) {
         uint8_t payload[RADIO_MUX_CP210X_FLOW_LEN];
 
         radio_mux_cp210x_flow(flow, payload);
-        ret = cdc_acm_host_send_custom_request(s_hdl, CP210X_REQ_OUT, CP210X_SET_FLOW, 0, DATA_INTERFACE,
+        ret = cdc_acm_host_send_custom_request(u->hdl, CP210X_REQ_OUT, CP210X_SET_FLOW, 0, DATA_INTERFACE,
                                                sizeof(payload), payload);
         if (ret != ESP_OK) {
             snprintf(err, cap, "flow control failed: %s", esp_err_to_name(ret));
         }
     } else if (flow) {
-        snprintf(err, cap, "flow control not supported by %s", driver_label(s_driver));
+        snprintf(err, cap, "flow control not supported by %s", driver_label(u->driver));
     }
     return ESP_OK;
 }
@@ -366,18 +377,20 @@ static esp_err_t alloc_bufs(mux_port_t *p)
 
 esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t baud, bool flow, char *err, size_t cap)
 {
+    usb_slot_t *u = slot_of(p);
+
     err[0] = '\0';
-    if (!s_host_up || s_hdl) {
+    if (!s_host_up || u->hdl) {
         snprintf(err, cap, "%s", s_host_up ? "a device is already open" : "USB host not running");
         return ESP_ERR_INVALID_STATE;
     }
-    if (s_close_hdl && s_close_retry.gave_up && cdc_acm_host_close(s_close_hdl) == ESP_OK) {
+    if (u->close_hdl && u->close_retry.gave_up && cdc_acm_host_close(u->close_hdl) == ESP_OK) {
         ESP_LOGI(TAG, "the device whose close failed is closed now");
-        s_close_hdl = NULL;
-        s_close_retry.gave_up = false;
+        u->close_hdl = NULL;
+        u->close_retry.gave_up = false;
     }
-    if (s_close_hdl) {
-        snprintf(err, cap, "%s", s_close_retry.gave_up ? RADIO_MUX_USB_CLOSE_FAILED_REASON :
+    if (u->close_hdl) {
+        snprintf(err, cap, "%s", u->close_retry.gave_up ? RADIO_MUX_USB_CLOSE_FAILED_REASON :
                  RADIO_MUX_USB_CLOSE_PENDING_REASON);
         return ESP_ERR_INVALID_STATE;
     }
@@ -439,19 +452,19 @@ esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t b
         snprintf(err, cap, "an identical device at address %u answered the open (one at a time)", addr);
         ESP_LOGW(TAG, "%04x:%04x at %u: %s", dev->vid, dev->pid, dev->addr, err);
         if (cdc_acm_host_close(hdl) != ESP_OK) {
-            s_close_hdl = hdl; // closed again by usb_transport_close_retry
-            radio_mux_close_retry_start(&s_close_retry, esp_timer_get_time() / 1000);
+            u->close_hdl = hdl; // closed again by usb_transport_close_retry
+            radio_mux_close_retry_start(&u->close_retry, esp_timer_get_time() / 1000);
         }
         return ESP_ERR_INVALID_STATE;
     }
     xSemaphoreTake(p->tx_lock, portMAX_DELAY);
-    s_hdl = hdl;
-    s_driver = dev->driver;
+    u->hdl = hdl;
+    u->driver = dev->driver;
     xSemaphoreGive(p->tx_lock);
     ESP_RETURN_ON_ERROR(serial_setup(p, baud, flow, err, cap), TAG, "%04x:%04x: %s", dev->vid, dev->pid, err);
     // DTR and RTS together, both asserted, in one request (one SET_MHS on CP210x): the auto-reset circuit never sees
     // the EN/IO0 pulse pattern. Never toggled afterwards.
-    ret = cdc_acm_host_set_control_line_state(s_hdl, true, true);
+    ret = cdc_acm_host_set_control_line_state(u->hdl, true, true);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "DTR/RTS: %s", esp_err_to_name(ret));
     }
@@ -463,7 +476,7 @@ esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t b
 esp_err_t usb_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err, size_t cap)
 {
     err[0] = '\0';
-    if (!s_hdl) {
+    if (!slot_of(p)->hdl) {
         snprintf(err, cap, "not open");
         return ESP_ERR_INVALID_STATE;
     }
@@ -472,72 +485,84 @@ esp_err_t usb_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err,
 
 void usb_transport_close(mux_port_t *p)
 {
-    if (!s_hdl) {
+    usb_slot_t *u = slot_of(p);
+
+    if (!u->hdl) {
         return;
     }
     xSemaphoreTake(p->tx_lock, portMAX_DELAY); // a sender inside the driver leaves within its TX timeout
-    const cdc_acm_dev_hdl_t hdl = s_hdl;
+    const cdc_acm_dev_hdl_t hdl = u->hdl;
 
-    s_hdl = NULL;
-    s_driver = RADIO_MUX_DRV_NONE;
-    s_baud = 0;
+    u->hdl = NULL;
+    u->driver = RADIO_MUX_DRV_NONE;
+    u->baud = 0;
     xSemaphoreGive(p->tx_lock);
     const esp_err_t err = cdc_acm_host_close(hdl);
 
     atomic_store(&p->usb_error, false); // nothing is open to reopen
     if (err != ESP_OK) {
         // The driver kept the device (a transfer still in flight): the handle is kept and closed again in the
-        // background; the port opens nothing until then.
+        // background; the slot opens nothing until then.
         ESP_LOGW(TAG, "cdc_acm_host_close: %s: closing again in the background", esp_err_to_name(err));
-        s_close_hdl = hdl;
-        radio_mux_close_retry_start(&s_close_retry, esp_timer_get_time() / 1000);
+        u->close_hdl = hdl;
+        radio_mux_close_retry_start(&u->close_retry, esp_timer_get_time() / 1000);
     }
 }
 
-bool usb_transport_close_pending(void)
+bool usb_transport_close_pending(const mux_port_t *p)
 {
-    return s_close_hdl != NULL && s_close_retry.pending;
+    const usb_slot_t *u = slot_of(p);
+
+    return u->close_hdl != NULL && u->close_retry.pending;
 }
 
-radio_mux_close_act_t usb_transport_close_retry(void)
+radio_mux_close_act_t usb_transport_close_retry(mux_port_t *p)
 {
+    usb_slot_t *u = slot_of(p);
     const int64_t now = esp_timer_get_time() / 1000;
-    const radio_mux_close_act_t due = s_close_hdl ? radio_mux_close_retry_due(&s_close_retry, now) :
+    const radio_mux_close_act_t due = u->close_hdl ? radio_mux_close_retry_due(&u->close_retry, now) :
                                       RADIO_MUX_CLOSE_IDLE;
 
     if (due != RADIO_MUX_CLOSE_TRY) {
         return due;
     }
-    const esp_err_t err = cdc_acm_host_close(s_close_hdl);
-    const radio_mux_close_act_t act = radio_mux_close_retry_result(&s_close_retry, esp_timer_get_time() / 1000,
+    const esp_err_t err = cdc_acm_host_close(u->close_hdl);
+    const radio_mux_close_act_t act = radio_mux_close_retry_result(&u->close_retry, esp_timer_get_time() / 1000,
                                                                    err == ESP_OK);
 
     if (act == RADIO_MUX_CLOSE_DONE) {
-        s_close_hdl = NULL;
+        u->close_hdl = NULL;
         ESP_LOGI(TAG, "the device whose close failed is closed now");
     } else if (act == RADIO_MUX_CLOSE_GAVE_UP) {
-        ESP_LOGE(TAG, "closing the USB device failed %d times (%s): given up, the port opens nothing until it closes",
+        ESP_LOGE(TAG, "closing the USB device failed %d times (%s): given up, the slot opens nothing until it closes",
                  RADIO_MUX_CLOSE_RETRIES, esp_err_to_name(err));
     }
     return act;
 }
 
-bool usb_transport_is_open(void)
+bool usb_transport_is_open(const mux_port_t *p)
 {
-    return s_hdl != NULL;
+    return slot_of(p)->hdl != NULL;
 }
 
-bool usb_transport_is(const void *hdl)
+mux_port_t *usb_transport_port_of(const void *hdl)
 {
-    return hdl && hdl == (const void *)s_hdl;
+    for (size_t i = 0; hdl && i < RADIO_MUX_USB_OPEN_MAX; i++) {
+        if (hdl == (const void *)s_slots[i].hdl) {
+            return &g_mux.usb[i];
+        }
+    }
+    return NULL;
 }
 
-esp_err_t usb_transport_write(const uint8_t *data, size_t n)
+esp_err_t usb_transport_write(mux_port_t *p, const uint8_t *data, size_t n)
 {
-    if (!s_hdl) {
+    const usb_slot_t *u = slot_of(p);
+
+    if (!u->hdl) {
         return ESP_ERR_INVALID_STATE;
     }
-    return cdc_acm_host_data_tx_blocking(s_hdl, data, n, radio_mux_tx_timeout_ms(n, s_baud));
+    return cdc_acm_host_data_tx_blocking(u->hdl, data, n, radio_mux_tx_timeout_ms(n, u->baud));
 }
 
 bool usb_transport_dev_attached(uint8_t addr)
@@ -557,23 +582,27 @@ bool usb_transport_dev_attached(uint8_t addr)
 }
 
 #ifdef OTBR_TEST_BUILD
-// Under the port's tx_lock, as a sender: the owner's close takes it before it clears s_hdl and frees the device, so
-// the handle stays valid for the whole control transfer (a close or unplug meanwhile waits for it, up to the driver's
-// control timeout).
+// Under the slot's tx_lock, as a sender: the owner's close takes it before it clears the handle and frees the device,
+// so the handle stays valid for the whole control transfer (a close or unplug meanwhile waits for it, up to the
+// driver's control timeout). The first slot with a device open.
 esp_err_t radio_mux_test_usb_ctrl(uint8_t bm_request_type, uint8_t b_request, uint16_t w_value, uint16_t w_index,
                                   uint16_t w_length, uint8_t *data)
 {
-    mux_port_t *p = &g_mux.usb;
     esp_err_t err = ESP_ERR_INVALID_STATE;
 
     if (!atomic_load(&g_mux.started)) {
         return err; // no port locks yet
     }
-    xSemaphoreTake(p->tx_lock, portMAX_DELAY);
-    if (s_hdl) {
-        err = cdc_acm_host_send_custom_request(s_hdl, bm_request_type, b_request, w_value, w_index, w_length, data);
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX && err == ESP_ERR_INVALID_STATE; i++) {
+        mux_port_t *p = &g_mux.usb[i];
+
+        xSemaphoreTake(p->tx_lock, portMAX_DELAY);
+        if (s_slots[i].hdl) {
+            err = cdc_acm_host_send_custom_request(s_slots[i].hdl, bm_request_type, b_request, w_value, w_index,
+                                                   w_length, data);
+        }
+        xSemaphoreGive(p->tx_lock);
     }
-    xSemaphoreGive(p->tx_lock);
     return err;
 }
 #endif

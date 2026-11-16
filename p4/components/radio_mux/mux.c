@@ -45,6 +45,9 @@ mux_t g_mux;
 
 static void feed(mux_port_t *p, radio_mux_attach_ev_t ev);
 static void c6_apply(bool reattach);
+static void reconcile(void);
+
+static int64_t s_presence_check_us; // owner: when the devices that are not open were last looked up
 
 /* ---- small helpers ---- */
 
@@ -83,7 +86,8 @@ struct radio_mux_chan *mux_handle_chan(const radio_mux_chan_t *h, mux_port_t **p
     if (!radio_mux_handle_unpack((uintptr_t)h, &slot, gen) || slot >= RADIO_MUX_CHANNELS_MAX) {
         return NULL;
     }
-    *port = slot == 0 ? &g_mux.c6 : &g_mux.usb; // c6 is slot 0, the USB channels the others
+    // The C6's, or the USB open slot the channel was last open in (a record never listed has none yet: the first).
+    *port = g_mux.chans[slot].port ? g_mux.chans[slot].port : slot == 0 ? &g_mux.c6 : &g_mux.usb[0];
     return &g_mux.chans[slot];
 }
 
@@ -125,7 +129,7 @@ static radio_mux_chan_view_t view_of(const struct radio_mux_chan *ch)
 {
     return (radio_mux_chan_view_t) {
         .id = ch->id, .mode = ch->mode, .present = ch->present, .supported = ch->supported,
-        .open = ch->present, // one USB port: a present dongle is the open one (a second one is not listed)
+        .open = ch->kind == RADIO_MUX_KIND_BUILTIN ? ch->present : ch->open_slot >= 0,
         .fw = ch->fw.rec.type,
     };
 }
@@ -177,7 +181,7 @@ static bool want_attach(const mux_port_t *p)
 {
     const struct radio_mux_chan *ch = p->chan;
 
-    if (!ch || (p->kind == RADIO_MUX_KIND_USB && !usb_transport_is_open())) {
+    if (!ch || (p->kind == RADIO_MUX_KIND_USB && !usb_transport_is_open(p))) {
         return false;
     }
     const radio_mux_chan_view_t v = view_of(ch);
@@ -320,6 +324,30 @@ static void refresh(mux_port_t *p)
     mux_unlock();
 }
 
+// Owner: what the API shows for a USB dongle that is plugged in but not open, because other dongles take every open
+// slot (spec 3.11): mode off, state idle, channel_state standby, "<open id> is open" (the lowest slot's channel).
+static void refresh_standby(struct radio_mux_chan *ch)
+{
+    const char *open_id = "";
+
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX && open_id[0] == '\0'; i++) {
+        open_id = g_mux.usb[i].chan ? g_mux.usb[i].chan->id : "";
+    }
+    mux_lock();
+    ch->eff_mode = RADIO_MUX_MODE_OFF;
+    ch->state = RADIO_MUX_STATE_IDLE;
+    ch->reason[0] = '\0';
+    ch->chan_state = RADIO_MUX_CS_STANDBY;
+    ch->fault_kind = RADIO_MUX_FAULT_NONE;
+    ch->work = RADIO_MUX_WORK_NONE;
+    if (open_id[0] != '\0') {
+        snprintf(ch->chan_reason, sizeof(ch->chan_reason), "%s is open", open_id);
+    } else {
+        ch->chan_reason[0] = '\0';
+    }
+    mux_unlock();
+}
+
 /* ---- owner: the device ---- */
 
 // Opens the port's device for its channel at `baud`. A failure lands in p->fault (the device stays closed), a warning
@@ -360,7 +388,7 @@ static void write_dev(mux_port_t *p, const uint8_t *data, size_t n)
 {
     if (n > 0) {
         xSemaphoreTake(p->tx_lock, portMAX_DELAY);
-        usb_transport_write(data, n); // a failure shows as no answer; an unplug arrives as GONE
+        usb_transport_write(p, data, n); // a failure shows as no answer; an unplug arrives as GONE
         xSemaphoreGive(p->tx_lock);
     }
 }
@@ -428,8 +456,9 @@ static void detach_for_channel(mux_port_t *p)
               p->fault[0] ? p->fault : "not detected");
 }
 
-// The device leaves the transport: closed once (the only close of this handle), the channel listed as unavailable.
-static void close_device(mux_port_t *p)
+// The device leaves its slot: closed once (the only close of this handle). Unplugged (`still_attached` false), the
+// channel is listed as unavailable; released for another dongle (true), it stays listed, in standby.
+static void close_device(mux_port_t *p, bool still_attached)
 {
     struct radio_mux_chan *ch = p->chan;
 
@@ -449,7 +478,8 @@ static void close_device(mux_port_t *p)
     taskENTER_CRITICAL(&p->lock);
     ch->ctr = p->ctr;
     taskEXIT_CRITICAL(&p->lock);
-    ch->present = false;
+    ch->present = still_attached;
+    ch->open_slot = -1;
     ch->last_seen = mux_now_epoch();
     ch->eff_mode = RADIO_MUX_MODE_UNAVAILABLE;
     ch->state = RADIO_MUX_STATE_IDLE;
@@ -460,10 +490,13 @@ static void close_device(mux_port_t *p)
     snprintf(ch->chan_reason, sizeof(ch->chan_reason), "%s", absent_chan_reason(ch));
     p->chan = NULL;
     mux_unlock();
+    if (still_attached) {
+        refresh_standby(ch);
+    }
     if (ch->remembered) {
         mux_store_chan(ch);
     }
-    ESP_LOGI(TAG, "%s: unplugged", ch->id);
+    ESP_LOGI(TAG, "%s: %s", ch->id, still_attached ? "closed: standby" : "unplugged");
 }
 
 // A free channel slot for a new USB device (radio_mux_evict_pick): an unused one, or the oldest unplugged channel in
@@ -558,6 +591,8 @@ static void start_probe(mux_port_t *p)
     p->warn[0] = '\0';
     mux_lock();
     p->chan = ch;
+    ch->port = p;
+    ch->open_slot = (int8_t)(p - g_mux.usb);
     ch->det_failed = false;
     fill_usb(ch, &p->dev);
     ch->present = true;
@@ -651,7 +686,8 @@ static void reopen(mux_port_t *p)
     feed(p, RADIO_MUX_AEV_REOPENED);
 }
 
-static void run(mux_port_t *p, radio_mux_attach_act_t act)
+// `ev`: the event that led to `act` (a close for RELEASE keeps the channel listed, in standby).
+static void run(mux_port_t *p, radio_mux_attach_act_t act, radio_mux_attach_ev_t ev)
 {
     switch (act) {
     case RADIO_MUX_ACT_NONE:
@@ -674,16 +710,16 @@ static void run(mux_port_t *p, radio_mux_attach_act_t act)
         break;
     case RADIO_MUX_ACT_GONE_CLOSE: // unplugged
         do_detach(p, RADIO_MUX_IN_LOST, RADIO_MUX_FAULT_NONE, "not detected");
-        close_device(p);
+        close_device(p, false);
         feed(p, RADIO_MUX_AEV_CLOSED);
         break;
-    case RADIO_MUX_ACT_DETACH_CLOSE: // released for another dongle (nothing feeds RELEASE yet)
+    case RADIO_MUX_ACT_DETACH_CLOSE: // released for another dongle (reconcile): its mode left the channel
         do_detach(p, RADIO_MUX_IN_UNBIND, RADIO_MUX_FAULT_NONE, NULL);
-        close_device(p);
+        close_device(p, true);
         feed(p, RADIO_MUX_AEV_CLOSED);
         break;
     case RADIO_MUX_ACT_CLOSE:
-        close_device(p);
+        close_device(p, ev == RADIO_MUX_AEV_RELEASE);
         feed(p, RADIO_MUX_AEV_CLOSED);
         break;
     case RADIO_MUX_ACT_DEFER:
@@ -697,7 +733,7 @@ static void feed(mux_port_t *p, radio_mux_attach_ev_t ev)
 {
     const radio_mux_attach_act_t act = radio_mux_attach_next(&p->att, ev, want_attach(p));
 
-    run(p, act);
+    run(p, act, ev);
     refresh(p);
 }
 
@@ -986,7 +1022,7 @@ static void handle_lease(mux_call_t *call)
         why = "OpenThread is already being moved to it";
     } else if (p->att.state == RADIO_MUX_AS_ATTACHED || p->inst) {
         why = ch->mode == RADIO_MUX_MODE_RCP_PROXY ? "rcp-proxy runs on it: set it off first" : "in use";
-    } else if (p->att.state != RADIO_MUX_AS_IDLE || (p->kind == RADIO_MUX_KIND_USB && !usb_transport_is_open())) {
+    } else if (p->att.state != RADIO_MUX_AS_IDLE || (p->kind == RADIO_MUX_KIND_USB && !usb_transport_is_open(p))) {
         why = p->fault[0] ? p->fault : "not open";
     } else if (!radio_mux_fits(&g_mux.rules, RADIO_MUX_MODE_OTBR, ch->fw.rec.type)) {
         why = "its firmware is not spinel";
@@ -1043,36 +1079,79 @@ static void handle_lease_end(mux_call_t *call)
     ESP_LOGI(TAG, "%s: lease ended%s%s", ch->id, call->reason[0] ? ": " : "", call->reason);
 }
 
+// Sets store[0] to `mode` and store[1..1+n_others) to modes[], then stores them all in one NVS handle and commit (a
+// cut store would leave otbr on two channels, or a mode on two USB channels). On a failure every record goes back to
+// what it was (in NVS too, best effort) and the error is returned.
+static esp_err_t store_modes(struct radio_mux_chan **store, radio_mux_mode_t mode, const radio_mux_mode_t *modes,
+                             size_t n_others)
+{
+    radio_mux_mode_t old[RADIO_MUX_CHANNELS_MAX];
+
+    mux_lock();
+    for (size_t i = 0; i < 1 + n_others; i++) {
+        old[i] = store[i]->mode;
+        store[i]->mode = i == 0 ? mode : modes[i - 1];
+    }
+    mux_unlock();
+    const esp_err_t err = mux_store_chan_list(store, 1 + n_others);
+
+    if (err != ESP_OK) {
+        mux_lock();
+        for (size_t i = 0; i < 1 + n_others; i++) {
+            store[i]->mode = old[i];
+        }
+        mux_unlock();
+        mux_store_chan_list(store, 1 + n_others); // best effort: back to what was stored
+    }
+    return err;
+}
+
+// The USB channels among chs[0..n) whose device is open get MODE_SET: a mode stored off with another channel's change
+// detaches its consumer, so no open dongle keeps running a mode that NVS says is off.
+static void apply_stored(struct radio_mux_chan *const *chs, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (chs[i]->kind == RADIO_MUX_KIND_USB && chs[i]->open_slot >= 0) {
+            feed(chs[i]->port, RADIO_MUX_AEV_MODE_SET);
+        }
+    }
+}
+
 // The commit of a move: `to` (leased, OpenThread starts on it next) is stored in otbr and `from` in off, in that order
 // of effect: Thread is unbound from `from` (GONE), then the lease becomes its binding on `to` (no GONE, no reopen).
 // The end of a stop: `from` leaves otbr for the mode its PUT asked for (leave_mode), once OpenThread stopped on it;
-// its otbr consumer is detached (GONE) and that mode's attached.
+// its otbr consumer is detached (GONE) and that mode's attached. Stored like a PUT (radio_mux_orch_modes_after): a USB
+// channel's new mode turns the other USB channels off by the one-USB-mode rule, in the same commit.
 static void commit_stop(mux_call_t *call, struct radio_mux_chan *from)
 {
-    const radio_mux_mode_t old = from ? from->mode : RADIO_MUX_MODE_OFF;
-
-    if (!from || old != RADIO_MUX_MODE_OTBR) {
+    if (!from || from->mode != RADIO_MUX_MODE_OTBR) {
         call->err = ESP_ERR_INVALID_STATE;
         return;
     }
-    const radio_mux_mode_t m = from->leave_mode;
+    const radio_mux_mode_t lm = from->leave_mode;
+    const radio_mux_mode_t m = lm == RADIO_MUX_MODE_RCP_PROXY || lm == RADIO_MUX_MODE_ZIGGURAT ? lm : RADIO_MUX_MODE_OFF;
+    radio_mux_chan_view_t views[RADIO_MUX_CHANNELS_MAX];
+    struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
+    struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {from}; // [0] `from`, then the others turned off with it
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX];
+    size_t target, none;
+    const size_t n = chan_views(from, NULL, views, by_view, &target, &none);
+    const size_t n_others = others_after(views, by_view, n, target, m, none, &store[1], others_mode);
 
-    mux_lock();
-    from->mode = m == RADIO_MUX_MODE_RCP_PROXY || m == RADIO_MUX_MODE_ZIGGURAT ? m : RADIO_MUX_MODE_OFF;
-    mux_unlock();
-    call->err = mux_store_chan(from);
+    call->err = store_modes(store, m, others_mode, n_others);
     if (call->err != ESP_OK) {
-        mux_lock();
-        from->mode = old;
-        mux_unlock();
         return;
     }
+    apply_stored(&store[1], n_others);
     mux_port_t *p = from->port;
 
     if (p->kind == RADIO_MUX_KIND_BUILTIN) {
         c6_apply(true); // otbr detached (GONE); the new mode's consumer attached, or off: held in reset
-    } else if (p->chan == from) {
-        feed(p, RADIO_MUX_AEV_MODE_SET);
+    } else {
+        if (p->chan == from) {
+            feed(p, RADIO_MUX_AEV_MODE_SET);
+        }
+        reconcile();
     }
     ESP_LOGI(TAG, "otbr stopped on %s: %s", from->id, radio_mux_mode_name(from->mode));
 }
@@ -1096,39 +1175,21 @@ static void handle_commit_otbr(mux_call_t *call)
     struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
     // [0] `to`; then the others stored with it: `from` off, and USB channels off by the one-USB-mode rule
     struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {to};
-    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX];
     size_t target, from_i;
     const size_t n = chan_views(to, from, views, by_view, &target, &from_i);
     const size_t n_others = others_after(views, by_view, n, target, RADIO_MUX_MODE_OTBR, from_i, &store[1],
                                          others_mode);
-    const radio_mux_mode_t to_old = to->mode;
 
-    mux_lock();
-    to->mode = RADIO_MUX_MODE_OTBR;
-    for (size_t i = 0; i < n_others; i++) {
-        others_old[i] = store[1 + i]->mode;
-        store[1 + i]->mode = others_mode[i];
-    }
-    mux_unlock();
     // All in one NVS handle and commit; should a reset still cut them apart, the load keeps the first otbr channel.
-    call->err = mux_store_chan_list(store, 1 + n_others);
+    call->err = store_modes(store, RADIO_MUX_MODE_OTBR, others_mode, n_others);
     if (call->err != ESP_OK) {
-        mux_lock();
-        to->mode = to_old;
-        for (size_t i = 0; i < n_others; i++) {
-            store[1 + i]->mode = others_old[i];
-        }
-        mux_unlock();
-        mux_store_chan_list(store, 1 + n_others); // best effort: back to what was stored
         return;
     }
+    apply_stored(&store[1], n_others); // a USB `from` and the others turned off: their consumers detached (GONE)
     if (from && from != to) {
-        mux_port_t *fp = from->port;
-
-        if (fp->kind == RADIO_MUX_KIND_BUILTIN) {
+        if (from->port->kind == RADIO_MUX_KIND_BUILTIN) {
             c6_apply(false); // otbr detached (GONE), the C6 held in reset (off)
-        } else if (fp->chan == from) {
-            feed(fp, RADIO_MUX_AEV_MODE_SET);
         }
         orch_release(from, RADIO_MUX_MODE_OTBR); // an absent source: the binding goes all the same
     }
@@ -1177,99 +1238,183 @@ static void list_unsupported(const mux_usb_dev_t *dev)
     ESP_LOGI(TAG, "%s: %s", ch->id, ch->reason);
 }
 
-// One port: a device that is listed but not open (unsupported, or it failed to open) is gone when another appears.
-static void drop_unopened(mux_port_t *p, const mux_usb_dev_t *dev)
-{
-    for (size_t i = 1; i < RADIO_MUX_CHANNELS_MAX; i++) {
-        struct radio_mux_chan *ch = &g_mux.chans[i];
-
-        if (ch->used && ch->present && !ch->supported && ch->usb.addr != dev->addr) {
-            mux_lock();
-            ch->present = false;
-            ch->used = ch->remembered; // an unsupported device leaves the list
-            ch->chan_state = RADIO_MUX_CS_ABSENT;
-            ch->fault_kind = RADIO_MUX_FAULT_NONE;
-            ch->chan_reason[0] = '\0';
-            mux_unlock();
-        }
-    }
-    if (p->att.state == RADIO_MUX_AS_IDLE && !usb_transport_is_open() && p->dev.addr != dev->addr) {
-        feed(p, RADIO_MUX_AEV_UNPLUG);
-    }
-}
-
 // An open device whose disconnect message never reached the owner (its queue was full): the transport flagged it,
 // or its address left the bus. Unplugged here, so a lost message is never fatal; a late message then finds its
-// handle closed and is ignored.
-static void heal_lost_unplug(mux_port_t *p)
+// handle closed and is ignored. True when it was unplugged.
+static bool heal_lost_unplug(mux_port_t *p)
 {
-    if (!usb_transport_is_open()) {
-        return;
+    if (!usb_transport_is_open(p)) {
+        return false;
     }
     if (atomic_load(&p->dev_gone) || !usb_transport_dev_attached(p->dev.addr)) {
         ESP_LOGW(TAG, "%s: disconnected (found by the presence check)", p->chan ? p->chan->id : "USB device");
         feed(p, RADIO_MUX_AEV_UNPLUG);
+        return true;
     }
+    return false;
+}
+
+// Spec 3.11: the open slots go to the channels radio_mux_usb_open_set picks (want_open). A slot whose channel is not
+// picked any more is released (RELEASE: closed, the channel stays listed, in standby); a picked channel that is not
+// open takes a free slot (PLUG of its device). A leased slot is never released (OpenThread is being moved to it).
+// Every present, supported USB channel left without a slot shows standby.
+static void reconcile(void)
+{
+    radio_mux_usb_cand_t cands[RADIO_MUX_CHANNELS_MAX];
+    struct radio_mux_chan *by_cand[RADIO_MUX_CHANNELS_MAX];
+    bool want[RADIO_MUX_CHANNELS_MAX];
+    size_t n = 0;
+    const bool by_mux = !atomic_load(&g_mux.usb_external);
+
+    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+        struct radio_mux_chan *ch = &g_mux.chans[i];
+
+        if (ch->used && ch->kind == RADIO_MUX_KIND_USB) {
+            by_cand[n] = ch;
+            cands[n++] = (radio_mux_usb_cand_t) {
+                .present = ch->present, .supported = ch->supported, .is_open = ch->open_slot >= 0, .by_mux = by_mux,
+                .mode = ch->mode,
+            };
+        }
+    }
+    radio_mux_usb_open_set(cands, n, RADIO_MUX_USB_OPEN_MAX, want);
+    for (size_t k = 0; k < n; k++) {
+        by_cand[k]->want_open = want[k];
+    }
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+        mux_port_t *p = &g_mux.usb[i];
+
+        if (p->chan && !p->chan->want_open && !p->leased) {
+            ESP_LOGI(TAG, "%s: its slot goes to another dongle", p->chan->id);
+            feed(p, RADIO_MUX_AEV_RELEASE);
+        }
+    }
+    for (size_t k = 0; k < n; k++) {
+        struct radio_mux_chan *ch = by_cand[k];
+
+        for (size_t i = 0; ch->want_open && ch->open_slot < 0 && i < RADIO_MUX_USB_OPEN_MAX; i++) {
+            mux_port_t *p = &g_mux.usb[i];
+
+            if (p->att.state == RADIO_MUX_AS_ABSENT) {
+                p->pending = ch->usb;
+                feed(p, RADIO_MUX_AEV_PLUG);
+            }
+        }
+    }
+    for (size_t k = 0; k < n; k++) {
+        if (by_cand[k]->present && by_cand[k]->supported && by_cand[k]->open_slot < 0) {
+            refresh_standby(by_cand[k]);
+        }
+    }
+}
+
+// A supported device plugged in: its channel (found by id, or a new one) is listed present, and remembered from its
+// first plug-in. Not opened here: reconcile decides. False when it is not listed: the channel list is full, or another
+// device that is still plugged in has the same id (two dongles without a serial number: the second is refused).
+static bool list_present(const mux_usb_dev_t *dev)
+{
+    struct radio_mux_chan *ch = chan_for_dev(dev);
+
+    if (!ch) {
+        return false; // the channel list is full (evict_slot logged it)
+    }
+    if (ch->present && ch->usb.addr != dev->addr && usb_transport_dev_attached(ch->usb.addr)) {
+        ESP_LOGW(TAG, "%04x:%04x at %u refused: %s at %u has the same id (no serial number to tell them apart)",
+                 dev->vid, dev->pid, dev->addr, ch->id, ch->usb.addr);
+        return false;
+    }
+    if (ch->open_slot >= 0) {
+        return true; // its device is open already (the same plug-in announced twice)
+    }
+    mux_lock();
+    fill_usb(ch, dev);
+    ch->present = true;
+    ch->supported = true;
+    ch->last_seen = mux_now_epoch();
+    mux_unlock();
+    mux_store_chan(ch);
+    ESP_LOGI(TAG, "%s (%s): plugged in", ch->id, ch->label);
+    return true;
 }
 
 static void on_new_dev(const mux_usb_dev_t *dev)
 {
-    mux_port_t *p = &g_mux.usb;
-
+    // A hub first, before anything else: it is not a radio (no channel, no "no driver" entry; the port speed card
+    // reports it), and its plug-in must change nothing of the radios already listed.
+    if (dev->hub) {
+        ESP_LOGI(TAG, "USB hub %04x:%04x at %u", dev->vid, dev->pid, dev->addr);
+        return;
+    }
     ESP_LOGI(TAG, "USB device %04x:%04x at %u, driver %s", dev->vid, dev->pid, dev->addr,
              dev->driver == RADIO_MUX_DRV_NONE ? "none (unsupported)" : radio_mux_driver_name(dev->driver));
-    heal_lost_unplug(p); // a new device while the old one still looks open: its unplug may have been lost
-    drop_unopened(p, dev);
-    if (dev->hub) {
-        return; // a hub is not a radio: no channel, no "no driver" entry (the port speed card reports it)
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+        heal_lost_unplug(&g_mux.usb[i]); // a new device while an old one still looks open: its unplug may be lost
     }
     if (dev->driver == RADIO_MUX_DRV_NONE) {
         list_unsupported(dev);
-        p->presence_check_us = esp_timer_get_time();
-        return;
+        s_presence_check_us = esp_timer_get_time();
+    } else {
+        list_present(dev);
     }
-    if (p->att.state != RADIO_MUX_AS_ABSENT && p->att.state != RADIO_MUX_AS_CLOSING) {
-        ESP_LOGW(TAG, "%04x:%04x ignored: one USB radio at a time", dev->vid, dev->pid);
-        return;
-    }
-    p->pending = *dev;
-    feed(p, RADIO_MUX_AEV_PLUG);
+    reconcile();
 }
 
 static void on_gone(const void *hdl)
 {
-    if (usb_transport_is(hdl)) {
-        feed(&g_mux.usb, RADIO_MUX_AEV_UNPLUG);
+    mux_port_t *p = usb_transport_port_of(hdl);
+
+    if (p) {
+        feed(p, RADIO_MUX_AEV_UNPLUG);
+        reconcile(); // a standby dongle takes the free slot
     }
 }
 
-// Devices that are not open send no disconnect event: look them up now and then. Open ones are checked too.
-static void check_presence(mux_port_t *p)
+// Devices that are not open (unsupported, in standby, or whose open failed) send no disconnect event: look them up now
+// and then. Open ones are checked too. A slot freed here goes to a standby dongle.
+static void check_presence(void)
 {
     const int64_t now = esp_timer_get_time();
+    bool changed = false;
 
-    if (now - p->presence_check_us < PRESENCE_POLL_US) {
+    if (now - s_presence_check_us < PRESENCE_POLL_US) {
         return;
     }
-    p->presence_check_us = now;
+    s_presence_check_us = now;
     for (size_t i = 1; i < RADIO_MUX_CHANNELS_MAX; i++) {
         struct radio_mux_chan *ch = &g_mux.chans[i];
 
-        if (ch->used && ch->present && !ch->supported && !usb_transport_dev_attached(ch->usb.addr)) {
-            ESP_LOGI(TAG, "%s gone", ch->id);
-            mux_lock();
-            ch->present = false;
-            ch->used = ch->remembered;
-            ch->chan_state = RADIO_MUX_CS_ABSENT;
-            ch->fault_kind = RADIO_MUX_FAULT_NONE;
-            ch->chan_reason[0] = '\0';
-            mux_unlock();
+        if (!ch->used || !ch->present || ch->open_slot >= 0 || usb_transport_dev_attached(ch->usb.addr)) {
+            continue;
         }
+        ESP_LOGI(TAG, "%s gone", ch->id);
+        mux_lock();
+        ch->present = false;
+        ch->used = ch->supported ? ch->used : ch->remembered; // an unsupported device leaves the list
+        ch->last_seen = ch->supported ? mux_now_epoch() : ch->last_seen;
+        ch->eff_mode = RADIO_MUX_MODE_UNAVAILABLE;
+        ch->state = RADIO_MUX_STATE_IDLE;
+        snprintf(ch->reason, sizeof(ch->reason), "%s", absent_reason(ch));
+        ch->chan_state = RADIO_MUX_CS_ABSENT;
+        ch->fault_kind = RADIO_MUX_FAULT_NONE;
+        ch->chan_reason[0] = '\0';
+        mux_unlock();
+        if (ch->supported && ch->remembered) {
+            mux_store_chan(ch);
+        }
+        changed = true;
     }
-    if (p->att.state == RADIO_MUX_AS_IDLE && !usb_transport_is_open() && !usb_transport_dev_attached(p->dev.addr)) {
-        feed(p, RADIO_MUX_AEV_UNPLUG);
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+        mux_port_t *p = &g_mux.usb[i];
+
+        if (p->att.state == RADIO_MUX_AS_IDLE && !usb_transport_is_open(p) && !usb_transport_dev_attached(p->dev.addr)) {
+            feed(p, RADIO_MUX_AEV_UNPLUG);
+            changed = true;
+        }
+        changed = heal_lost_unplug(p) || changed;
     }
-    heal_lost_unplug(p);
+    if (changed) {
+        reconcile();
+    }
 }
 
 static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radio_mux_set_req_t *req,
@@ -1289,8 +1434,9 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
 }
 
 // On MOVE: `from` gets the channel OpenThread leaves ("" for a start), *stop whether it is a stop on `ch` itself.
-// On APPLY and APPLY_REBOOT: others[0..*n_others) are the other channels whose stored mode changes with this one (a
-// reboot that moves Thread off one, the one-USB-mode rule), with those modes in modes[].
+// On APPLY, APPLY_REBOOT and APPLY_SWITCH: others[0..*n_others) are the other channels whose stored mode changes with
+// this one (a reboot that moves Thread off one, a switch's evicted dongle, the one-USB-mode rule), with those modes in
+// modes[].
 static radio_mux_verdict_t check_mode(struct radio_mux_chan *ch, radio_mux_mode_t want, char *from, size_t cap,
                                       bool *stop, struct radio_mux_chan **others, radio_mux_mode_t *modes,
                                       size_t *n_others)
@@ -1311,7 +1457,7 @@ static radio_mux_verdict_t check_mode(struct radio_mux_chan *ch, radio_mux_mode_
         snprintf(from, cap, "%s", move_from < n ? views[move_from].id : "");
         *stop = move_from == target;
     }
-    if (v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT) {
+    if (v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_APPLY_SWITCH) {
         *n_others = others_after(views, by_view, n, target, want, move_from, others, modes);
     }
     return v;
@@ -1334,7 +1480,8 @@ static void handle_set(mux_call_t *call)
         return;
     }
     radio_mux_verdict_t v = check_req(ch, req, &proxy);
-    // [0] this channel; then the others whose mode is stored with it (a reboot that moves Thread, the one-USB-mode rule)
+    // [0] this channel; then the others whose mode is stored with it (a reboot that moves Thread, a switch's evicted
+    // dongle, the one-USB-mode rule)
     struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {ch};
     radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
     size_t n_others = 0;
@@ -1350,9 +1497,14 @@ static void handle_set(mux_call_t *call)
         if (v == RADIO_MUX_MOVE && call->stop) {
             ch->leave_mode = req->mode; // stored by the stop's commit, once OpenThread stopped
         }
+        for (size_t i = 0; v == RADIO_MUX_APPLY_SWITCH && i < n_others; i++) {
+            if (store[1 + i]->open_slot >= 0 && store[1 + i]->port->leased) {
+                v = RADIO_MUX_REFUSE_BUSY; // the dongle it would close is being taken for OpenThread (a move)
+            }
+        }
     }
     call->verdict = v;
-    if (v != RADIO_MUX_APPLY && v != RADIO_MUX_APPLY_REBOOT) {
+    if (v != RADIO_MUX_APPLY && v != RADIO_MUX_APPLY_REBOOT && v != RADIO_MUX_APPLY_SWITCH) {
         return; // refused, or a MOVE: the caller runs the mover; nothing stored here
     }
     const struct radio_mux_chan old = *ch;
@@ -1388,11 +1540,17 @@ static void handle_set(mux_call_t *call)
         call->verdict = RADIO_MUX_REFUSE_FAILED;
         return;
     }
-    mux_port_t *p = ch->port;
-
     if (v == RADIO_MUX_APPLY_REBOOT) {
         return; // stored: applies after the reboot
     }
+    // The others stored off: an open one lets its consumer go. Then the open slots follow the stored modes: a switch
+    // releases the evicted dongle (standby) and opens this one in its slot.
+    apply_stored(&store[1], n_others);
+    if (ch->kind == RADIO_MUX_KIND_USB && req->has_mode) {
+        reconcile();
+    }
+    mux_port_t *p = ch->port;
+
     if (p->kind == RADIO_MUX_KIND_BUILTIN) {
         // As on USB: a new mode or new rcp_proxy settings (in rcp-proxy) re-attach, a PUT of the mode retries a fault.
         // While the C6 is unavailable the change is stored and applies once it is listed again (in reinit a mode change
@@ -1407,18 +1565,18 @@ static void handle_set(mux_call_t *call)
     }
     const bool settled = p->att.state == RADIO_MUX_AS_IDLE || p->att.state == RADIO_MUX_AS_ATTACHED;
 
-    if (line_changed && settled && usb_transport_is_open()) {
+    if (line_changed && settled && usb_transport_is_open(p)) {
         line_dev(p, mux_eff_baud(ch)); // a failure closes the device: the machine detaches below
     }
     // A PUT of the mode retries a fault (spec: Board mode, faults and status): a device that failed to open gets
     // another open, a consumer whose attach failed another attach.
-    if (req->has_mode && p->att.state == RADIO_MUX_AS_IDLE && !usb_transport_is_open()) {
+    if (req->has_mode && p->att.state == RADIO_MUX_AS_IDLE && !usb_transport_is_open(p)) {
         open_dev(p, mux_eff_baud(ch));
     }
     if (mode_changed || (proxy_changed && ch->mode == RADIO_MUX_MODE_RCP_PROXY) ||
             (req->has_mode && p->att.state == RADIO_MUX_AS_IDLE) ||
-            (p->att.state == RADIO_MUX_AS_ATTACHED && !usb_transport_is_open())) {
-        if (p->att.state == RADIO_MUX_AS_IDLE && usb_transport_is_open()) {
+            (p->att.state == RADIO_MUX_AS_ATTACHED && !usb_transport_is_open(p))) {
+        if (p->att.state == RADIO_MUX_AS_IDLE && usb_transport_is_open(p)) {
             p->fault[0] = '\0'; // a failed attach is tried again
         }
         feed(p, RADIO_MUX_AEV_MODE_SET);
@@ -1532,7 +1690,7 @@ static void usb_error_check(mux_port_t *p)
         return;
     }
     atomic_store(&p->usb_error, false);
-    if (!usb_transport_is_open() || !p->chan || p->att.state == RADIO_MUX_AS_PROBING ||
+    if (!usb_transport_is_open(p) || !p->chan || p->att.state == RADIO_MUX_AS_PROBING ||
             p->att.state == RADIO_MUX_AS_REOPENING) {
         return;
     }
@@ -1552,9 +1710,9 @@ static void usb_error_check(mux_port_t *p)
 // (as a PUT of its mode would); when the retries are spent, its channel shows the fault.
 static void usb_close_check(mux_port_t *p)
 {
-    const radio_mux_close_act_t act = usb_transport_close_retry();
+    const radio_mux_close_act_t act = usb_transport_close_retry(p);
 
-    if (act == RADIO_MUX_CLOSE_GAVE_UP && p->chan && !usb_transport_is_open()) {
+    if (act == RADIO_MUX_CLOSE_GAVE_UP && p->chan && !usb_transport_is_open(p)) {
         snprintf(p->fault, sizeof(p->fault), "%s", RADIO_MUX_USB_CLOSE_FAILED_REASON);
         p->fault_kind = RADIO_MUX_FAULT_LINK;
         if (p->att.state == RADIO_MUX_AS_ATTACHED) {
@@ -1563,7 +1721,7 @@ static void usb_close_check(mux_port_t *p)
         refresh(p);
         return;
     }
-    if (act != RADIO_MUX_CLOSE_DONE || !p->chan || usb_transport_is_open() || p->att.state != RADIO_MUX_AS_IDLE ||
+    if (act != RADIO_MUX_CLOSE_DONE || !p->chan || usb_transport_is_open(p) || p->att.state != RADIO_MUX_AS_IDLE ||
             p->leased || strcmp(p->fault, RADIO_MUX_USB_CLOSE_PENDING_REASON) != 0) {
         return;
     }
@@ -1613,8 +1771,10 @@ static void handle(const mux_msg_t *m)
     case MUX_MSG_GONE:
         on_gone(m->hdl);
         break;
-    case MUX_MSG_USB_ERROR: // a wakeup: the flag says what happened
-        usb_error_check(&g_mux.usb);
+    case MUX_MSG_USB_ERROR: // a wakeup: the flags say what happened
+        for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+            usb_error_check(&g_mux.usb[i]);
+        }
         break;
     case MUX_MSG_REINIT_REPLY: { // a wakeup: the answer is in the mailbox
         mux_reply_t r;
@@ -1638,10 +1798,16 @@ static void handle(const mux_msg_t *m)
         handle_reset(m->h);
         break;
 #ifdef OTBR_TEST_BUILD
-    case MUX_MSG_TEST_REOPEN: { // handle_reset's USB path for whoever holds the dongle, without a handle
-        mux_port_t *p = &g_mux.usb;
+    case MUX_MSG_TEST_REOPEN: { // handle_reset's USB path for whoever holds a dongle, without a handle
+        mux_port_t *p = NULL;
 
-        if (p->chan && usb_transport_is_open() && radio_mux_reset_applies(p->att.state, p->leased, true, true)) {
+        for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX && !p; i++) {
+            mux_port_t *q = &g_mux.usb[i];
+
+            p = q->chan && usb_transport_is_open(q) && radio_mux_reset_applies(q->att.state, q->leased, true, true) ?
+                q : NULL;
+        }
+        if (p) {
             // A deliberate reopen from the console is not an unanswered reset: it must not trip the dead-reset rule
             // (tests reopen back to back under traffic).
             radio_mux_reset_count_clear(&p->reset_count);
@@ -1706,8 +1872,12 @@ static void owner_task(void *arg)
     // in reinit), USB devices attached at boot through new_dev_cb like any plug-in.
     c6_init();
     for (;;) {
-        const bool probing = g_mux.usb.att.state == RADIO_MUX_AS_PROBING;
-        const bool usb_due = usb_transport_close_pending() || atomic_load(&g_mux.usb.usb_error);
+        bool probing = false, usb_due = false;
+
+        for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+            probing = probing || g_mux.usb[i].att.state == RADIO_MUX_AS_PROBING;
+            usb_due = usb_due || usb_transport_close_pending(&g_mux.usb[i]) || atomic_load(&g_mux.usb[i].usb_error);
+        }
         const int wait_ms = probing ? DETECT_POLL_MS : usb_due ? USB_DUE_POLL_MS : IDLE_POLL_MS;
 
         if (xQueueReceive(g_mux.queue, &m, WAIT_TICKS(wait_ms)) == pdTRUE) {
@@ -1716,12 +1886,16 @@ static void owner_task(void *arg)
                 handle(&m);
             }
         }
-        if (g_mux.usb.att.state == RADIO_MUX_AS_PROBING) {
-            detect_step(&g_mux.usb);
+        for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+            if (g_mux.usb[i].att.state == RADIO_MUX_AS_PROBING) {
+                detect_step(&g_mux.usb[i]);
+            }
         }
-        check_presence(&g_mux.usb);
-        usb_error_check(&g_mux.usb);
-        usb_close_check(&g_mux.usb);
+        check_presence();
+        for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+            usb_error_check(&g_mux.usb[i]);
+            usb_close_check(&g_mux.usb[i]);
+        }
         mux_reply_t r;
 
         while (mux_take_reply(&r)) { // answers whose wakeup did not fit into the queue: before the deadline is checked
@@ -1768,7 +1942,9 @@ esp_err_t radio_mux_start(void)
     g_mux.queue = xQueueCreate(QUEUE_LEN, sizeof(mux_msg_t));
     ESP_RETURN_ON_FALSE(g_mux.lock && g_mux.queue, ESP_ERR_NO_MEM, TAG, "queue and lock");
     ESP_RETURN_ON_ERROR(port_init(&g_mux.c6, RADIO_MUX_KIND_BUILTIN), TAG, "c6 port");
-    ESP_RETURN_ON_ERROR(port_init(&g_mux.usb, RADIO_MUX_KIND_USB), TAG, "USB port");
+    for (size_t i = 0; i < RADIO_MUX_USB_OPEN_MAX; i++) {
+        ESP_RETURN_ON_ERROR(port_init(&g_mux.usb[i], RADIO_MUX_KIND_USB), TAG, "USB open slot %u", (unsigned)i);
+    }
     mux_load_chans();
     ESP_RETURN_ON_ERROR(radio_transport_start(), TAG, "c6 task");
     atomic_store(&g_mux.started, true);

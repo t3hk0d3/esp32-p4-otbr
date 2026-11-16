@@ -58,22 +58,21 @@ typedef struct orch_inst {
     bool held[RADIO_MUX_CHANNELS_MAX];    // BIND sent on that slot and no UNBIND since (a LOST keeps it)
 } orch_inst_t;
 
-// One transport: the C6 or the USB port (one device open at a time). Runtime state only; the stored settings live
-// in the channel records.
+// One transport: the C6, or one of the USB open slots (g_mux.usb[], one device open in each; spec 3.11). Runtime
+// state only; the stored settings live in the channel records.
 typedef struct mux_port {
     radio_mux_kind_t kind;
     radio_mux_attach_t att;                // owner
     struct radio_mux_chan *chan;           // owner: the channel on this transport, NULL while ABSENT
     orch_inst_t *inst;                     // owner: the instance bound to the channel on this port (NULL: none)
-    mux_usb_dev_t dev;                     // owner: the device on the port (USB)
-    mux_usb_dev_t pending;                 // owner: the device to probe next (PLUG, or deferred while CLOSING)
+    mux_usb_dev_t dev;                     // owner: the device on the slot (USB)
+    mux_usb_dev_t pending;                 // owner: the device reconcile opens next in the slot (PLUG)
     char fault[RADIO_MUX_REASON_MAX];      // owner: why the device is not open or not attached; "" when fine
     radio_mux_fault_kind_t fault_kind;     // owner: what `fault` is: link or firmware (a channel fault), NONE (a mode's)
     char warn[RADIO_MUX_REASON_MAX];       // owner: a warning of the last open (flow control unsupported, baud off)
     radio_mux_detect_t det;                // owner: detection while PROBING
     int64_t det_wait_ms;
     uint32_t det_baud;
-    int64_t presence_check_us;
     bool busy; // owner, C6: in reinit (maintenance: the boot steps, a push, a ROM recovery)
     radio_mux_work_t work; // owner, C6: the maintenance while busy
     // owner: the channel on this port is leased for OTBR (radio_mux_lease): frames to its own queue and eventfd, no
@@ -169,7 +168,13 @@ struct radio_mux_chan {
     bool remembered; // stored in NVS (unsupported devices never are)
     char id[RADIO_MUX_ID_MAX];
     radio_mux_kind_t kind;
-    mux_port_t *port; // the transport of its kind (for the whole firmware life)
+    // The C6: its transport. A USB channel: the open slot it was last open in (g_mux.usb[0] before its first open), so
+    // a handle of its last attach still names that slot's pool and generation.
+    mux_port_t *port;
+    // Owner (read under the lock): the USB open slot its device is open in (index into g_mux.usb), -1 when it is not
+    // open (unplugged, or in standby); and whether reconcile wants it open (radio_mux_usb_open_set).
+    int8_t open_slot;
+    bool want_open;
     // Stored settings.
     radio_mux_mode_t mode;
     uint32_t baud; // 0 = none stored (460800 applies)
@@ -229,7 +234,7 @@ typedef struct {
     SemaphoreHandle_t lock; // the channel records: written by the owner, read by the API and consumers
     struct radio_mux_chan chans[RADIO_MUX_CHANNELS_MAX]; // c6 in slot 0
     mux_port_t c6;
-    mux_port_t usb;
+    mux_port_t usb[RADIO_MUX_USB_OPEN_MAX]; // the USB open slots
     orch_inst_t insts[RADIO_MUX_RULES_MAX]; // the registered instances (orch.c)
     size_t n_insts;
     radio_mux_reinit_run_t reinit;           // owner: the maintenance's reinit run
@@ -356,29 +361,34 @@ void mux_call_put(mux_call_t *call);
 
 /* ---- usb_transport.c ---- */
 
+// Every call below but the start names its open slot `p` (one of g_mux.usb): the transport keeps one device handle,
+// driver, baud and failed-close state per slot.
+
 // From the owner task: the usb_lib task on NET_CORE, which runs usb_host_install there (so the USB interrupt lands on
 // NET_CORE), then the CDC driver (its task on NET_CORE too) with its new-device callback.
 esp_err_t usb_transport_start(void);
-// Opens `dev` (callbacks bound to `p`), then line coding at baud 8N1 with read-back, flow control (CP210x only) and
-// DTR+RTS asserted together once. The first open allocates the port's buffers (pool, discard, TX, ring) for good. On an error the device is closed and `err` says why; `err` may also hold a warning
-// (flow control unsupported, baud read back close) with ESP_OK.
+// Opens `dev` in slot `p` (callbacks bound to `p`), then line coding at baud 8N1 with read-back, flow control (CP210x
+// only) and DTR+RTS asserted together once. The first open allocates the slot's buffers (pool, discard, TX, ring) for
+// good. On an error the device is closed and `err` says why; `err` may also hold a warning (flow control unsupported,
+// baud read back close) with ESP_OK.
 esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t baud, bool flow, char *err, size_t cap);
-// New line settings on the open device. A failure (or a baud read back far off) closes the device.
+// New line settings on the slot's open device. A failure (or a baud read back far off) closes the device.
 esp_err_t usb_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err, size_t cap);
 // The single closer: takes tx_lock so no sender is inside the driver, then cdc_acm_host_close once. No-op when closed.
-// A close the driver refuses keeps the handle for usb_transport_close_retry; until it closes, nothing opens (an open
-// fails with RADIO_MUX_USB_CLOSE_PENDING_REASON, or RADIO_MUX_USB_CLOSE_FAILED_REASON once the retries are spent; an
-// open then tries the close once more first).
+// A close the driver refuses keeps the handle for usb_transport_close_retry; until it closes, the slot opens nothing
+// (an open fails with RADIO_MUX_USB_CLOSE_PENDING_REASON, or RADIO_MUX_USB_CLOSE_FAILED_REASON once the retries are
+// spent; an open then tries the close once more first).
 void usb_transport_close(mux_port_t *p);
-// Whether a failed close is being retried.
-bool usb_transport_close_pending(void);
-// Owner loop: closes a device whose close failed again when a retry is due (radio_mux_close_retry_t). DONE once it
-// closed, GAVE_UP once after the last failed retry; IDLE, WAIT otherwise.
-radio_mux_close_act_t usb_transport_close_retry(void);
-bool usb_transport_is_open(void);
-bool usb_transport_is(const void *hdl);
-// Any task, with p->tx_lock held. ESP_ERR_INVALID_STATE when no device is open.
-esp_err_t usb_transport_write(const uint8_t *data, size_t n);
+// Whether a failed close of the slot is being retried.
+bool usb_transport_close_pending(const mux_port_t *p);
+// Owner loop: closes the slot's device whose close failed again when a retry is due (radio_mux_close_retry_t). DONE
+// once it closed, GAVE_UP once after the last failed retry; IDLE, WAIT otherwise.
+radio_mux_close_act_t usb_transport_close_retry(mux_port_t *p);
+bool usb_transport_is_open(const mux_port_t *p);
+// The slot whose open device has this CDC handle; NULL for none (closed meanwhile: a late message).
+mux_port_t *usb_transport_port_of(const void *hdl);
+// Any task, with p->tx_lock held. ESP_ERR_INVALID_STATE when no device is open in the slot.
+esp_err_t usb_transport_write(mux_port_t *p, const uint8_t *data, size_t n);
 // Whether a device with this address is still enumerated (a device that is not open sends no disconnect event).
 bool usb_transport_dev_attached(uint8_t addr);
 

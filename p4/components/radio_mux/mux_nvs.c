@@ -210,7 +210,8 @@ void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind
     ch->used = true;
     snprintf(ch->id, sizeof(ch->id), "%s", id);
     ch->kind = kind;
-    ch->port = kind == RADIO_MUX_KIND_BUILTIN ? &g_mux.c6 : &g_mux.usb;
+    ch->port = kind == RADIO_MUX_KIND_BUILTIN ? &g_mux.c6 : &g_mux.usb[0];
+    ch->open_slot = -1;
     ch->mode = kind == RADIO_MUX_KIND_BUILTIN ? RADIO_MUX_MODE_OTBR : RADIO_MUX_MODE_OFF;
     radio_mux_proxy_defaults(&ch->proxy);
     ch->eff_mode = RADIO_MUX_MODE_UNAVAILABLE;

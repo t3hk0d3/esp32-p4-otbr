@@ -223,12 +223,23 @@ typedef struct {
     int64_t at;                    // seconds since the epoch; 0 when the board clock was not set
 } radio_mux_firmware_t;
 
+// Who owns a USB channel's device (spec 3.11): the mux, or USB/IP (today it takes the whole USB host at boot, so every
+// USB channel then shows it). Meaningless on the built-in channel.
+typedef enum {
+    RADIO_MUX_USB_OWNER_MUX,
+    RADIO_MUX_USB_OWNER_USBIP,
+} radio_mux_usb_owner_t;
+
 typedef struct {
     char id[RADIO_MUX_ID_MAX];
     radio_mux_kind_t kind;
     char label[RADIO_MUX_LABEL_MAX]; // USB product string, or a name made from the bridge
     bool present;                    // attached (USB) or answering (C6)
     bool supported;                  // a driver exists (USB) / the transport exists (C6)
+    // Its device is open in one of the mux's slots (the built-in channel: while present). A present, supported USB
+    // channel that is not open is in standby (chan_state STANDBY).
+    bool open;
+    radio_mux_usb_owner_t usb_owner; // USB channels only
     radio_mux_mode_t mode;           // the API's mode: UNAVAILABLE when not present or not supported
     radio_mux_mode_t stored_mode;
     radio_mux_state_t state;

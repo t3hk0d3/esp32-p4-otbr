@@ -303,7 +303,7 @@ longer accepted) and a USB dongle (`usb-<vid>-<pid>`, plus `-<serial>` when the 
 reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /device/channels` answers
 
 ```
-{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false,
+{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 1,
  "channels": [
   {"id": "builtin-c6", "kind": "builtin", "label": "ESP32-C6 (built-in)", "mode": "otbr", "stored_mode": "otbr",
    "state": "running", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
@@ -313,7 +313,8 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "firmware": {"type": "spinel", "version": "1.4.0", "chip": "esp32c6", "baud": null, "source": "passive", "at": 1762430000},
    "counters": {"frames_in": 10, "frames_out": 9, "bytes_in": 1000, "bytes_out": 900, "drops": 1, "resets": 2, "rx_errors": 3,
                "uart_errors": 0},
-   "channel_state": "ready", "channel_reason": null, "mode_state": "running", "mode_reason": null},
+   "channel_state": "ready", "channel_reason": null, "mode_state": "running", "mode_reason": null, "open": true,
+   "usb_owner": null},
   {"id": "usb-10c4-ea60-abc123", "kind": "usb", "label": "Sonoff Zigbee 3.0 USB Dongle Plus", "mode": "rcp-proxy",
    "stored_mode": "rcp-proxy", "state": "running", "error": null, "line": {"baud": 115200, "flow_control": true},
    "usb": {"vid": "10c4", "pid": "ea60", "serial": "abc123", "driver": "cp210x"},
@@ -323,7 +324,8 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "firmware": {"type": "znp", "version": "20240710", "chip": null, "baud": 115200, "source": "probe", "at": null},
    "counters": {"frames_in": 0, "frames_out": 0, "bytes_in": 0, "bytes_out": 0, "drops": 0, "resets": 0, "rx_errors": 0,
                "uart_errors": 0},
-   "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null}
+   "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null, "open": true,
+   "usb_owner": "mux"}
  ],
  "modes": [
   {"mode": "otbr", "channel": "builtin-c6", "state": "running", "reason": null, "reboot_on_change": false},
@@ -334,6 +336,13 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
 
 - `usbip` is `true` while the [USB/IP server](usbip.md) is on: the USB channels are then `unavailable` with
   `channel_reason` "USB is exported over USB/IP".
+- `usb_open_max` is how many USB dongles the board keeps open at once (1). Every supported dongle that is plugged in is
+  listed; the others are in `standby`. Which one is open: a dongle stored in a mode other than `off` first, else the
+  one already open, else the lowest in the list; unplugging the open one opens a standby one. At most one USB channel
+  is stored in a mode other than `off`: setting a mode on one stores the others `off` in the same commit.
+- `open` says whether the channel's device is open (the built-in radio: while it answers). `usb_owner` is who owns a
+  USB channel's device: `mux`, or `usbip` on every USB channel while the [USB/IP server](usbip.md) holds the USB port
+  (`null` on the built-in radio).
 - `available_modes` are the modes the build offers (those with a registered instance: `off`, `otbr`, `rcp-proxy` and
   `ziggurat`).
 - `mode` is what the channel does now: `unavailable` (reported only: not detected, unplugged, no driver), `off`,
@@ -344,8 +353,10 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
   OpenThread shows as `fault` on its channel, with the board's fault reason. `state` and `error` are derived from the
   four fields below, as before them.
 - `channel_state` is the channel's own lifecycle: `absent` (an unplugged dongle), `reinit` (maintenance runs on it;
-  `channel_reason` names it: `boot steps`, `detecting firmware`, `firmware push`, `ROM recovery`), `ready`, or `fault`
-  (`channel_reason` says why). `mode_state` and `mode_reason` are the state of the mode bound to the channel in that
+  `channel_reason` names it: `boot steps`, `detecting firmware`, `firmware push`, `ROM recovery`), `ready`, `fault`
+  (`channel_reason` says why), or `standby`: a supported dongle that is plugged in but not open, because other dongles
+  take every open slot (`channel_reason` "`<open id>` is open"); it shows `mode` `off`, `state` `idle` and its
+  `stored_mode`. `mode_state` and `mode_reason` are the state of the mode bound to the channel in that
   mode's own words (Thread: `no_radio`, `starting`, `running`, `sniffer`, `releasing`, `fault`; Zigbee: `idle`,
   `starting`, `running`, `no_radio`, `incompatible`; the proxy: `off`, `listening`, `connecting`, `backoff`,
   `connected`, `no_radio`), `null` for a channel in `off` or before its mode reported one. At the end of a maintenance
@@ -376,7 +387,7 @@ settings are stored and applied at once, also for an unplugged radio.
 
 | Reply | Meaning |
 | --- | --- |
-| 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
+| 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. A mode on a `standby` dongle switches to it: the open dongle is closed and stored `off` in the same commit; `rcp-proxy` switches at once, `otbr` and `ziggurat` answer `"reboot": true` (the board reboots into the switch), `off` only stores. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
 | 202 `{"moving": true, "moved_from": "<id>"}` | `otbr` on a channel while another has it: Thread moves after the target passed a probe; the target shows `starting` until it settles. The stored modes change once OpenThread stopped on the old radio, before it starts on the target; a start that fails leaves Thread on the target in `fault` (`RADIO_FAULT`, no rollback), and an abandoned start is `RADIO_FAULT` "an earlier OpenThread start was abandoned: reboot" without a reboot ([Radios](reference/internals.md#moving-thread)). The same for a start (`otbr` while no channel has it; `moved_from` null) and a stop (another mode on the channel that has `otbr`; `moved_from` is that channel: its sessions drain, OpenThread stops, then the new mode is stored) |
 | 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored) |
 | 404 `unknown_channel` | no such id |

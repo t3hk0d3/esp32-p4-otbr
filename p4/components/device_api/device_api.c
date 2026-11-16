@@ -2535,7 +2535,8 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
     } else if (!move && v == RADIO_MUX_MOVE) { // the OTBR channel changed under the request: runs without the slot
         ESP_LOGW(TAG, "%s: OpenThread moves without the long-operation slot", id);
     }
-    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_MOVE;
+    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_APPLY_SWITCH ||
+                          v == RADIO_MUX_MOVE;
 
     if (accepted && set->kick) {
         rcp_proxy_kick(id); // drops the current peer; never stored

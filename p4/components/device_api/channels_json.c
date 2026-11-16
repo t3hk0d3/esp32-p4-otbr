@@ -178,6 +178,15 @@ static void channel_fields(json_out_t *w, const radio_mux_chan_info_t *c)
     str_or_null(w, bound ? c->mode_state : NULL);
     json_out_raw(w, ",\"mode_reason\":");
     str_or_null(w, bound ? c->mode_reason : NULL);
+    // Several USB radios (spec 3.11): whether its device is open in a slot, and who owns a USB channel's device.
+    json_out_raw(w, ",\"open\":");
+    json_out_bool(w, c->open);
+    json_out_raw(w, ",\"usb_owner\":");
+    if (c->kind == RADIO_MUX_KIND_USB) {
+        json_out_str(w, c->usb_owner == RADIO_MUX_USB_OWNER_USBIP ? "usbip" : "mux");
+    } else {
+        json_out_raw(w, "null");
+    }
 }
 
 // One mode instance of the snapshot: its channel (null when no channel is stored in its mode) and that channel's
@@ -232,6 +241,8 @@ int device_api_channels_json(char *buf, size_t cap, const radio_mux_snapshot_t *
     }
     json_out_raw(&w, "],\"usbip\":");
     json_out_bool(&w, s->usb_external);
+    json_out_raw(&w, ",\"usb_open_max\":");
+    json_out_uint(&w, RADIO_MUX_USB_OPEN_MAX);
     json_out_raw(&w, ",\"modes\":[");
     for (size_t i = 0; i < s->n_modes && i < RADIO_MUX_RULES_MAX + RADIO_MUX_CHANNELS_MAX; i++) {
         json_out_raw(&w, i > 0 ? "," : "");
