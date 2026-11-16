@@ -346,7 +346,8 @@ void mux_drain_evq(mux_port_t *p);
 
 esp_err_t mux_store_chan(struct radio_mux_chan *ch);
 // Every channel of chs[0..n) (n at most RADIO_MUX_CHANNELS_MAX, chs[0] not NULL; NULL entries and repeats skipped) in
-// one NVS handle and one commit (a mode change and the other channels it turns off).
+// one NVS handle and one commit (a mode change and the other channels it turns off). Not atomic: written in the order of
+// radio_mux_store_order, so a reset that cuts it leaves the safer state.
 esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n);
 esp_err_t mux_erase_chan(struct radio_mux_chan *ch);
 void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind_t kind);

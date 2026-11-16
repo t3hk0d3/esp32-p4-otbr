@@ -1079,9 +1079,10 @@ static void handle_lease_end(mux_call_t *call)
     ESP_LOGI(TAG, "%s: lease ended%s%s", ch->id, call->reason[0] ? ": " : "", call->reason);
 }
 
-// Sets store[0] to `mode` and store[1..1+n_others) to modes[], then stores them all in one NVS handle and commit (a
-// cut store would leave otbr on two channels, or a mode on two USB channels). On a failure every record goes back to
-// what it was (in NVS too, best effort) and the error is returned.
+// Sets store[0] to `mode` and store[1..1+n_others) to modes[], then stores them all with one mux_store_chan_list call.
+// That is not atomic (a reset can cut it after any record); its write order makes a cut leave a singleton on two
+// channels (the load's dedupe keeps one) rather than on none, and the other USB channels off rather than in a mode. On
+// a failure every record goes back to what it was (in NVS too, best effort) and the error is returned.
 static esp_err_t store_modes(struct radio_mux_chan **store, radio_mux_mode_t mode, const radio_mux_mode_t *modes,
                              size_t n_others)
 {
@@ -1181,7 +1182,8 @@ static void handle_commit_otbr(mux_call_t *call)
     const size_t n_others = others_after(views, by_view, n, target, RADIO_MUX_MODE_OTBR, from_i, &store[1],
                                          others_mode);
 
-    // All in one NVS handle and commit; should a reset still cut them apart, the load keeps the first otbr channel.
+    // One store, not atomic: `to` (otbr) is written first, so a cut leaves otbr on two channels and the load keeps the
+    // first, never on none.
     call->err = store_modes(store, RADIO_MUX_MODE_OTBR, others_mode, n_others);
     if (call->err != ESP_OK) {
         return;
@@ -1541,8 +1543,9 @@ static void handle_set(mux_call_t *call)
         store[1 + i]->mode = others_mode[i];
     }
     mux_unlock();
-    // Every changed channel in one commit: a cut store would leave otbr on two channels (the load's dedupe would keep it
-    // on the first, the C6, not where it was asked to go) or a mode on two USB channels.
+    // Every changed channel in one store. Not atomic: a reset can cut it after any record. The write order
+    // (radio_mux_store_order) makes a cut leave a singleton on two channels (the load's dedupe keeps the first, maybe
+    // not where it was asked to go) rather than on none, and the other USB channels off before a new USB mode.
     if (mux_store_chan_list(store, 1 + n_others) != ESP_OK) {
         mux_lock();
         *ch = old;

@@ -269,6 +269,22 @@ size_t radio_mux_singleton_dedupe(radio_mux_mode_t *modes, bool *changed, size_t
     return count;
 }
 
+void radio_mux_store_order(const radio_mux_mode_t *modes, size_t n, size_t *order)
+{
+    size_t k = 0;
+
+    for (int group = 0; group < 3; group++) { // 0: a singleton, 1: off, 2: the rest
+        for (size_t i = 0; i < n; i++) {
+            const bool singleton = modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT;
+            const int g = singleton ? 0 : modes[i] == RADIO_MUX_MODE_OFF ? 1 : 2;
+
+            if (g == group) {
+                order[k++] = i;
+            }
+        }
+    }
+}
+
 const char *radio_mux_orch_lost_state(radio_mux_mode_t mode, radio_mux_fault_kind_t kind)
 {
     return mode == RADIO_MUX_MODE_OTBR && kind == RADIO_MUX_FAULT_FIRMWARE ? "fault" : "no_radio";

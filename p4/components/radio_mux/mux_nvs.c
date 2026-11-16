@@ -130,11 +130,17 @@ static esp_err_t set_chan(nvs_handle_t nvs, struct radio_mux_chan *ch, bool *ind
 }
 
 // Owner. Writes the blobs of chs[0..n) (NULL entries and repeats skipped), and the index when one of them is new to
-// NVS, in one NVS handle with one commit. A failure leaves the remembered flags as they were.
+// NVS, in one NVS handle with one commit. Not atomic: ESP-IDF writes each record at once (nvs_commit does not group
+// them), so a reset can stop the store after any record. Each record is written whole, and they go in the order of
+// radio_mux_store_order (a singleton first, then the channels turned off, then the rest) so that a cut leaves the safer
+// state; the index goes last (a cut before it leaves a new channel's blob unlisted: not remembered). A failure leaves
+// the remembered flags as they were.
 esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n)
 {
     nvs_handle_t nvs;
     bool known[RADIO_MUX_CHANNELS_MAX];
+    radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
+    size_t order[RADIO_MUX_CHANNELS_MAX];
     bool index = false;
     esp_err_t err = ESP_OK;
 
@@ -144,15 +150,18 @@ esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n)
     ESP_RETURN_ON_ERROR(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs), TAG, "nvs_open");
     for (size_t i = 0; i < n; i++) {
         known[i] = chs[i] ? chs[i]->remembered : true;
+        modes[i] = chs[i] ? chs[i]->mode : RADIO_MUX_MODE_OFF;
     }
-    for (size_t i = 0; i < n && err == ESP_OK; i++) {
-        bool repeat = chs[i] == NULL;
+    radio_mux_store_order(modes, n, order);
+    for (size_t k = 0; k < n && err == ESP_OK; k++) {
+        struct radio_mux_chan *ch = chs[order[k]];
+        bool repeat = ch == NULL;
 
-        for (size_t j = 0; j < i && !repeat; j++) {
-            repeat = chs[j] == chs[i];
+        for (size_t j = 0; j < k && !repeat; j++) {
+            repeat = chs[order[j]] == ch;
         }
         if (!repeat) {
-            err = set_chan(nvs, chs[i], &index);
+            err = set_chan(nvs, ch, &index);
         }
     }
     if (err == ESP_OK && index) {

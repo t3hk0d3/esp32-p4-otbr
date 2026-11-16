@@ -1125,3 +1125,49 @@ TEST_CASE("On off on the dongle that runs Zigbee while Thread runs on the C6: AP
                       radio_mux_orch_check_bind(&zig, c, N_CHANS, 1, RADIO_MUX_MODE_OFF, false, &from));
     TEST_ASSERT_EQUAL(N_CHANS, from);
 }
+
+/* ---- radio_mux_store_order ---- */
+
+TEST_CASE("store_order: a USB switch (target rcp-proxy, the evicted dongle off): the off first, then the target",
+          "[radio_mux]")
+{
+    const radio_mux_mode_t m[2] = {RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_OFF};
+    size_t order[2];
+
+    radio_mux_store_order(m, 2, order);
+    TEST_ASSERT_EQUAL_UINT32(1, order[0]);
+    TEST_ASSERT_EQUAL_UINT32(0, order[1]);
+}
+
+TEST_CASE("store_order: a move (to otbr, from off, another USB off): otbr first, then the offs in their order",
+          "[radio_mux]")
+{
+    const radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_OFF};
+    size_t order[3];
+
+    radio_mux_store_order(m, 3, order);
+    TEST_ASSERT_EQUAL_UINT32(0, order[0]);
+    TEST_ASSERT_EQUAL_UINT32(1, order[1]);
+    TEST_ASSERT_EQUAL_UINT32(2, order[2]);
+}
+
+TEST_CASE("store_order: a ziggurat target after an off and an rcp-proxy: ziggurat, then off, then rcp-proxy",
+          "[radio_mux]")
+{
+    const radio_mux_mode_t m[3] = {RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_OFF, MODE_ZIGGURAT};
+    size_t order[3];
+
+    radio_mux_store_order(m, 3, order);
+    TEST_ASSERT_EQUAL_UINT32(2, order[0]);
+    TEST_ASSERT_EQUAL_UINT32(1, order[1]);
+    TEST_ASSERT_EQUAL_UINT32(0, order[2]);
+}
+
+TEST_CASE("store_order: one channel: itself", "[radio_mux]")
+{
+    const radio_mux_mode_t m[1] = {RADIO_MUX_MODE_OFF};
+    size_t order[1] = {7};
+
+    radio_mux_store_order(m, 1, order);
+    TEST_ASSERT_EQUAL_UINT32(0, order[0]);
+}

@@ -98,6 +98,14 @@ bool radio_mux_orch_should_bind(radio_mux_chan_state_t cs, bool fits, bool bound
 // many changed. Repairs a move whose two stores were cut apart (a reset between them).
 size_t radio_mux_singleton_dedupe(radio_mux_mode_t *modes, bool *changed, size_t n);
 
+// The order in which a store of several channels writes their records (order[0..n), a permutation of 0..n): ESP-IDF
+// writes each NVS record at once (nvs_commit does not make several atomic), so a reset can cut the store after any
+// record. First the channels whose new mode is a singleton (otbr, ziggurat): a cut then leaves it on two channels, which
+// the load's radio_mux_singleton_dedupe repairs, never on none; then the channels turned off; then the rest (a USB
+// channel's rcp-proxy, settings without a mode change), so a cut leaves no second USB channel in a mode. Stable within
+// each group.
+void radio_mux_store_order(const radio_mux_mode_t *modes, size_t n, size_t *order);
+
 /* ---- inputs: what the orchestrator tells an instance ---- */
 
 // The inputs an instance's state machine handles (design section 4.2). NONE is never delivered: it is the "nothing to

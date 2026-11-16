@@ -392,7 +392,8 @@ esp_err_t radio_mux_lease(const char *id, radio_mux_chan_t **out, char *err, siz
 // as long as it takes to post (and to allocate its record); the answer is waited for up to 5 s (later: logged).
 void radio_mux_lease_end(radio_mux_chan_t *ch, const char *fault);
 // The commit of a move, once OpenThread stopped on `from` and before it starts on the leased channel `to`: stores `to`
-// in otbr and `from` (may be NULL or "", e.g. forgotten) in off, in one NVS commit, then unbinds Thread from `from`
+// in otbr and `from` (may be NULL or "", e.g. forgotten) in off, `to` first (one store, not atomic: a reset between
+// them leaves otbr on both, and the load keeps the first), then unbinds Thread from `from`
 // (GONE) and turns the lease into Thread's binding on `to` (BIND with the lease's handle; no GONE, no reopen, frames
 // keep flowing).
 // ESP_ERR_INVALID_STATE when `to` is not leased (unplugged meanwhile), the NVS error (nothing stored), ESP_ERR_TIMEOUT
