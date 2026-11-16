@@ -340,8 +340,9 @@ void mux_drain_evq(mux_port_t *p);
 /* ---- mux_nvs.c (owner) ---- */
 
 esp_err_t mux_store_chan(struct radio_mux_chan *ch);
-// Both channels' blobs (b may be NULL or a) in one NVS handle and one commit (a move's two mode changes).
-esp_err_t mux_store_chans(struct radio_mux_chan *a, struct radio_mux_chan *b);
+// Every channel of chs[0..n) (n at most RADIO_MUX_CHANNELS_MAX, chs[0] not NULL; NULL entries and repeats skipped) in
+// one NVS handle and one commit (a mode change and the other channels it turns off).
+esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n);
 esp_err_t mux_erase_chan(struct radio_mux_chan *ch);
 void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind_t kind);
 // Lists c6 and every remembered channel from NVS. OTBR stored on more than one channel keeps the first in slot order

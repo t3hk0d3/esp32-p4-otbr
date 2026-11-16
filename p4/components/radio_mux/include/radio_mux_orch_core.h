@@ -66,22 +66,28 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // verdict sets *move_from to n, but a switch's.
 //
 // A standby target (present and supported, not open, while another USB channel is open: its slot is taken, spec 3.11)
-// is a switch: the open USB channel it takes the slot from (the one stored off with the lowest index, else the lowest
-// open one; never the built-in channel) is *move_from, stored off in the same commit (radio_mux_orch_modes_after).
+// is a switch that closes the open USB channel it takes the slot from (the one stored off with the lowest index, else
+// the lowest open one; never the built-in channel): radio_mux_orch_modes_after stores that one off with the change.
 // Unknown firmware fits every mode there (it is detected once the dongle is open); known firmware is checked as usual.
-// Off only stores (APPLY, *move_from n). A limited mode that a channel other than the target and the evicted one runs
-// is REFUSE_MODE_TAKEN (also otbr: Thread is moved off that channel first). otbr, ziggurat, or a mode entered or left
-// (on the evicted channel) whose rule has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between
-// dongles are deferred). Anything else (rcp-proxy): APPLY_SWITCH.
+// Off only stores (APPLY, *move_from n). otbr while another channel than the target and the evicted one holds it:
+// APPLY_REBOOT, *move_from that holder (Thread moves with the reboot; the holder is stored off too). Any other limited
+// mode such a channel runs: REFUSE_MODE_TAKEN. otbr, ziggurat, or a mode entered or left (on the evicted channel)
+// whose rule has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between dongles are deferred), with
+// *move_from the evicted channel when no holder is named. Anything else (rcp-proxy): APPLY_SWITCH, *move_from the
+// evicted channel.
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from);
 
-// The stored mode of every channel after setting `target` to `want` (out[0..n)): `want` on the target, and, when
-// move_from < n (a reboot that moves Thread, or a switch's evicted channel, from radio_mux_orch_check_bind), off on
-// move_from; others as stored.
+// The stored mode of every channel after setting `target` to `want` (out[0..n)); every channel whose out differs from
+// its stored mode is stored in the same commit. `want` on the target; off on move_from when move_from < n (a reboot that
+// moves Thread, or a switch's channel, from radio_mux_orch_check_bind). For a USB target (not the built-in id) set to a
+// mode other than off: a standby target's evicted channel (as radio_mux_orch_check_bind picks it) is off, and the
+// one-USB-mode rule holds: with the target counted first, other USB channels (present or only remembered) keep a mode
+// other than off, in slot order, while fewer than usb_open_max do; the rest are off. Off on a target, and the built-in
+// channel, change no other channel by that rule. Others as stored.
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
-                                size_t move_from, radio_mux_mode_t *out);
+                                size_t move_from, size_t usb_open_max, radio_mux_mode_t *out);
 
 // Whether the orchestrator binds a channel's configured instance now: the channel is ready, its firmware fits the
 // instance's mode, and the instance is not bound to it yet.

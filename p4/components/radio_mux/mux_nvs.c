@@ -129,22 +129,31 @@ static esp_err_t set_chan(nvs_handle_t nvs, struct radio_mux_chan *ch, bool *ind
     return err;
 }
 
-// Owner. Writes the blobs of a and b (b may be NULL or a), and the index when one of them is new to NVS, in one NVS
-// handle with one commit. A failure leaves the remembered flags as they were.
-esp_err_t mux_store_chans(struct radio_mux_chan *a, struct radio_mux_chan *b)
+// Owner. Writes the blobs of chs[0..n) (NULL entries and repeats skipped), and the index when one of them is new to
+// NVS, in one NVS handle with one commit. A failure leaves the remembered flags as they were.
+esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n)
 {
     nvs_handle_t nvs;
-    const bool a_known = a->remembered, b_known = b ? b->remembered : true;
+    bool known[RADIO_MUX_CHANNELS_MAX];
     bool index = false;
+    esp_err_t err = ESP_OK;
 
-    if (b == a) {
-        b = NULL;
+    if (n == 0 || n > RADIO_MUX_CHANNELS_MAX || chs[0] == NULL) {
+        return ESP_ERR_INVALID_ARG;
     }
     ESP_RETURN_ON_ERROR(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs), TAG, "nvs_open");
-    esp_err_t err = set_chan(nvs, a, &index);
+    for (size_t i = 0; i < n; i++) {
+        known[i] = chs[i] ? chs[i]->remembered : true;
+    }
+    for (size_t i = 0; i < n && err == ESP_OK; i++) {
+        bool repeat = chs[i] == NULL;
 
-    if (err == ESP_OK && b) {
-        err = set_chan(nvs, b, &index);
+        for (size_t j = 0; j < i && !repeat; j++) {
+            repeat = chs[j] == chs[i];
+        }
+        if (!repeat) {
+            err = set_chan(nvs, chs[i], &index);
+        }
     }
     if (err == ESP_OK && index) {
         err = store_index(nvs);
@@ -152,19 +161,20 @@ esp_err_t mux_store_chans(struct radio_mux_chan *a, struct radio_mux_chan *b)
     err = err == ESP_OK ? nvs_commit(nvs) : err;
     nvs_close(nvs);
     if (err != ESP_OK) {
-        a->remembered = a_known;
-        if (b) {
-            b->remembered = b_known;
+        for (size_t i = 0; i < n; i++) {
+            if (chs[i]) {
+                chs[i]->remembered = known[i];
+            }
         }
     }
-    ESP_RETURN_ON_ERROR(err, TAG, "storing %s%s%s", a->id, b ? " and " : "", b ? b->id : "");
+    ESP_RETURN_ON_ERROR(err, TAG, "storing %s and %u more", chs[0]->id, (unsigned)(n - 1));
     return ESP_OK;
 }
 
 // Owner. Writes the channel's blob, and the index when the channel is new to NVS.
 esp_err_t mux_store_chan(struct radio_mux_chan *ch)
 {
-    return mux_store_chans(ch, NULL);
+    return mux_store_chan_list(&ch, 1);
 }
 
 // Owner. Erases the channel's blob and drops it from the index.

@@ -7,6 +7,7 @@
 #define MODE_ZIGGURAT RADIO_MUX_MODE_ZIGGURAT
 #define N_CHANS 3
 #define NOW 1000000
+#define USB_OPEN_1 1 // RADIO_MUX_USB_OPEN_MAX today
 
 // No registered consumer: the build as it is today.
 static radio_mux_rules_t no_rules(void)
@@ -839,7 +840,7 @@ TEST_CASE("modes_after: a plain change: changes only the target", "[radio_mux]")
     radio_mux_mode_t out[N_CHANS];
 
     three_channels(c);
-    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, N_CHANS, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, N_CHANS, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
@@ -854,7 +855,7 @@ TEST_CASE("modes_after: a reboot that moves Thread: target otbr, the old Thread 
     three_channels(c);
     c[1].mode = MODE_ZIGGURAT;
     c[2].mode = RADIO_MUX_MODE_RCP_PROXY;
-    radio_mux_orch_modes_after(c, N_CHANS, 1, RADIO_MUX_MODE_OTBR, 0, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 1, RADIO_MUX_MODE_OTBR, 0, N_CHANS, out); // room for every USB mode
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[0]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[1]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
@@ -868,7 +869,7 @@ TEST_CASE("modes_after: a reboot with move_from n: changes only the target", "[r
     three_channels(c);
     c[0].mode = RADIO_MUX_MODE_OFF;
     c[1].mode = MODE_ZIGGURAT;
-    radio_mux_orch_modes_after(c, N_CHANS, 1, RADIO_MUX_MODE_OTBR, N_CHANS, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 1, RADIO_MUX_MODE_OTBR, N_CHANS, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[0]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[1]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);
@@ -910,7 +911,7 @@ TEST_CASE("standby: otbr on a standby channel: APPLY_REBOOT, with the evicted ch
     TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
                       radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
     TEST_ASSERT_EQUAL(1, from);
-    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, from, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, from, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
 }
 
@@ -924,7 +925,7 @@ TEST_CASE("standby: ziggurat on a standby channel: APPLY_REBOOT, with the evicte
     standby_channels(c);
     TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT, radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, &from));
     TEST_ASSERT_EQUAL(1, from);
-    radio_mux_orch_modes_after(c, N_CHANS, 2, MODE_ZIGGURAT, from, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, MODE_ZIGGURAT, from, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
 }
 
@@ -960,7 +961,7 @@ TEST_CASE("standby: off on a standby channel: APPLY (store only), no channel nam
     TEST_ASSERT_EQUAL(N_CHANS, from);
 }
 
-TEST_CASE("standby: otbr on a standby channel while the C6 runs otbr: REFUSE_MODE_TAKEN", "[radio_mux]")
+TEST_CASE("standby: otbr on a standby channel while the C6 runs otbr: APPLY_REBOOT", "[radio_mux]")
 {
     radio_mux_rules_t none = no_rules();
     radio_mux_chan_view_t c[N_CHANS];
@@ -968,8 +969,37 @@ TEST_CASE("standby: otbr on a standby channel while the C6 runs otbr: REFUSE_MOD
 
     standby_channels(c);
     c[0].mode = RADIO_MUX_MODE_OTBR;
-    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_MODE_TAKEN,
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
                       radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
+    TEST_ASSERT_EQUAL(0, from);
+}
+
+TEST_CASE("standby: otbr on a standby channel while the C6 runs otbr: the C6 gets off, the evicted channel gets off, "
+          "the target gets otbr", "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[0].mode = RADIO_MUX_MODE_OTBR;
+    radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, from, USB_OPEN_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[2]);
+}
+
+TEST_CASE("standby: ziggurat on a standby channel while the C6 runs ziggurat: REFUSE_MODE_TAKEN", "[radio_mux]")
+{
+    radio_mux_rules_t zig = ziggurat_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[0].mode = MODE_ZIGGURAT;
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_MODE_TAKEN, radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, &from));
     TEST_ASSERT_EQUAL(N_CHANS, from);
 }
 
@@ -995,10 +1025,73 @@ TEST_CASE("modes_after: a switch: the target gets the new mode, the evicted chan
 
     standby_channels(c);
     c[0].mode = RADIO_MUX_MODE_OTBR;
-    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, 1, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, 1, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
+}
+
+/* ---- modes_after: the one-USB-mode rule at every mode set (spec 3.11) ---- */
+
+TEST_CASE("modes_after: a USB channel set non-off while an unplugged remembered one is non-off: the unplugged one gets "
+          "off", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+
+    three_channels(c);
+    c[1].mode = RADIO_MUX_MODE_OTBR; // dongle A, remembered, unplugged
+    c[1].present = false;
+    c[1].open = false;
+    c[0].mode = RADIO_MUX_MODE_OFF;
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, N_CHANS, USB_OPEN_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
+}
+
+TEST_CASE("modes_after: a USB channel set to off: changes no other channel", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+
+    three_channels(c);
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY;
+    c[2].mode = RADIO_MUX_MODE_RCP_PROXY; // old NVS: two USB modes
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_OFF, N_CHANS, USB_OPEN_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);
+}
+
+TEST_CASE("modes_after: the one-USB-mode rule: the built-in channel is never affected", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+
+    three_channels(c);
+    c[0].mode = RADIO_MUX_MODE_RCP_PROXY;
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY;
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, N_CHANS, USB_OPEN_1, out); // a USB target
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+    radio_mux_orch_modes_after(c, N_CHANS, 0, RADIO_MUX_MODE_OTBR, N_CHANS, USB_OPEN_1, out); // the built-in target
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+}
+
+TEST_CASE("modes_after: usb_open_max 2: one other USB channel keeps its mode, the next gets off", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[4];
+    radio_mux_mode_t out[4];
+
+    three_channels(c);
+    c[3] = c[2];
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY;
+    c[2].mode = RADIO_MUX_MODE_RCP_PROXY;
+    radio_mux_orch_modes_after(c, 4, 3, RADIO_MUX_MODE_RCP_PROXY, 4, 2, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[3]);
 }
 
 /* ---- final review: a reboot that is not a Thread move names no channel to turn off ---- */
@@ -1014,7 +1107,7 @@ TEST_CASE("On ziggurat on the dongle while Thread runs on the C6: move_from is n
     three_channels(c);
     TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT, radio_mux_orch_check_bind(&zig, c, N_CHANS, 1, MODE_ZIGGURAT, false, &from));
     TEST_ASSERT_EQUAL(N_CHANS, from);
-    radio_mux_orch_modes_after(c, N_CHANS, 1, MODE_ZIGGURAT, from, out);
+    radio_mux_orch_modes_after(c, N_CHANS, 1, MODE_ZIGGURAT, from, USB_OPEN_1, out);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
     TEST_ASSERT_EQUAL(MODE_ZIGGURAT, out[1]);
 }

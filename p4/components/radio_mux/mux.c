@@ -130,6 +130,47 @@ static radio_mux_chan_view_t view_of(const struct radio_mux_chan *ch)
     };
 }
 
+// The views of every listed channel (by_view[i] the channel of views[i]); *target the index of `ch` and *from that of
+// `from` (n when NULL or not listed). Returns n.
+static size_t chan_views(const struct radio_mux_chan *ch, const struct radio_mux_chan *from,
+                         radio_mux_chan_view_t *views, struct radio_mux_chan **by_view, size_t *target, size_t *from_i)
+{
+    size_t n = 0;
+
+    *target = 0;
+    *from_i = RADIO_MUX_CHANNELS_MAX;
+    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+        if (g_mux.chans[i].used) {
+            *target = &g_mux.chans[i] == ch ? n : *target;
+            *from_i = &g_mux.chans[i] == from ? n : *from_i;
+            by_view[n] = &g_mux.chans[i];
+            views[n++] = view_of(&g_mux.chans[i]);
+        }
+    }
+    *from_i = *from_i < n ? *from_i : n;
+    return n;
+}
+
+// The other channels whose stored mode changes when `ch` is set to `want`, `move_from` (index into the views, n for
+// none) turned off with it (radio_mux_orch_modes_after: a Thread move, a switch's evicted channel, the one-USB-mode
+// rule): into others[] with their new modes in modes[]. Returns how many.
+static size_t others_after(radio_mux_chan_view_t *views, struct radio_mux_chan **by_view, size_t n, size_t target,
+                           radio_mux_mode_t want, size_t move_from, struct radio_mux_chan **others,
+                           radio_mux_mode_t *modes)
+{
+    radio_mux_mode_t after[RADIO_MUX_CHANNELS_MAX];
+    size_t k = 0;
+
+    radio_mux_orch_modes_after(views, n, target, want, move_from, RADIO_MUX_USB_OPEN_MAX, after);
+    for (size_t i = 0; i < n; i++) {
+        if (i != target && after[i] != views[i].mode) {
+            others[k] = by_view[i];
+            modes[k++] = after[i];
+        }
+    }
+    return k;
+}
+
 // R13: the stored mode's consumer attaches when it is registered, the channel present, its device open, and the
 // firmware fits.
 static bool want_attach(const mux_port_t *p)
@@ -1051,25 +1092,34 @@ static void handle_commit_otbr(mux_call_t *call)
         call->err = ESP_ERR_INVALID_STATE;
         return;
     }
+    radio_mux_chan_view_t views[RADIO_MUX_CHANNELS_MAX];
+    struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
+    // [0] `to`; then the others stored with it: `from` off, and USB channels off by the one-USB-mode rule
+    struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {to};
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
+    size_t target, from_i;
+    const size_t n = chan_views(to, from, views, by_view, &target, &from_i);
+    const size_t n_others = others_after(views, by_view, n, target, RADIO_MUX_MODE_OTBR, from_i, &store[1],
+                                         others_mode);
     const radio_mux_mode_t to_old = to->mode;
-    const radio_mux_mode_t from_old = from ? from->mode : RADIO_MUX_MODE_OFF;
 
     mux_lock();
     to->mode = RADIO_MUX_MODE_OTBR;
-    if (from && from != to) {
-        from->mode = RADIO_MUX_MODE_OFF;
+    for (size_t i = 0; i < n_others; i++) {
+        others_old[i] = store[1 + i]->mode;
+        store[1 + i]->mode = others_mode[i];
     }
     mux_unlock();
-    // Both in one NVS handle and commit; should a reset still cut them apart, the load keeps the first otbr channel.
-    call->err = mux_store_chans(to, from);
+    // All in one NVS handle and commit; should a reset still cut them apart, the load keeps the first otbr channel.
+    call->err = mux_store_chan_list(store, 1 + n_others);
     if (call->err != ESP_OK) {
         mux_lock();
         to->mode = to_old;
-        if (from && from != to) {
-            from->mode = from_old;
+        for (size_t i = 0; i < n_others; i++) {
+            store[1 + i]->mode = others_old[i];
         }
         mux_unlock();
-        mux_store_chans(to, from); // best effort: back to what was stored
+        mux_store_chan_list(store, 1 + n_others); // best effort: back to what was stored
         return;
     }
     if (from && from != to) {
@@ -1239,45 +1289,30 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
 }
 
 // On MOVE: `from` gets the channel OpenThread leaves ("" for a start), *stop whether it is a stop on `ch` itself.
-// On APPLY_REBOOT: *also is the other channel whose stored mode changes with this one (a reboot that moves Thread off
-// it), with that mode in *also_mode; NULL when only `ch` changes.
+// On APPLY and APPLY_REBOOT: others[0..*n_others) are the other channels whose stored mode changes with this one (a
+// reboot that moves Thread off one, the one-USB-mode rule), with those modes in modes[].
 static radio_mux_verdict_t check_mode(struct radio_mux_chan *ch, radio_mux_mode_t want, char *from, size_t cap,
-                                      bool *stop, struct radio_mux_chan **also, radio_mux_mode_t *also_mode)
+                                      bool *stop, struct radio_mux_chan **others, radio_mux_mode_t *modes,
+                                      size_t *n_others)
 {
     radio_mux_chan_view_t views[RADIO_MUX_CHANNELS_MAX];
     struct radio_mux_chan *by_view[RADIO_MUX_CHANNELS_MAX];
-    size_t n = 0, target = 0, move_from = RADIO_MUX_CHANNELS_MAX; // no channel until check_bind names one
+    size_t target, none, move_from = RADIO_MUX_CHANNELS_MAX; // no channel until check_bind names one
+    const size_t n = chan_views(ch, NULL, views, by_view, &target, &none);
 
-    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
-        if (g_mux.chans[i].used) {
-            if (&g_mux.chans[i] == ch) {
-                target = n;
-            }
-            by_view[n] = &g_mux.chans[i];
-            views[n++] = view_of(&g_mux.chans[i]);
-        }
-    }
     // The C6 in reinit (or asked to enter it) refuses every mode change until it is ready again.
     const bool in_reinit = ch->port->kind == RADIO_MUX_KIND_BUILTIN && c6_maintained(ch->port);
     const radio_mux_verdict_t v = radio_mux_orch_check_bind(&g_mux.rules, views, n, target, want, in_reinit,
                                                             &move_from);
 
     *stop = false;
-    *also = NULL;
+    *n_others = 0;
     if (v == RADIO_MUX_MOVE) {
         snprintf(from, cap, "%s", move_from < n ? views[move_from].id : "");
         *stop = move_from == target;
     }
-    if (v == RADIO_MUX_APPLY_REBOOT) {
-        radio_mux_mode_t after[RADIO_MUX_CHANNELS_MAX];
-
-        radio_mux_orch_modes_after(views, n, target, want, move_from, after);
-        for (size_t i = 0; i < n; i++) {
-            if (i != target && after[i] != views[i].mode) {
-                *also = by_view[i];
-                *also_mode = after[i];
-            }
-        }
+    if (v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT) {
+        *n_others = others_after(views, by_view, n, target, want, move_from, others, modes);
     }
     return v;
 }
@@ -1299,11 +1334,13 @@ static void handle_set(mux_call_t *call)
         return;
     }
     radio_mux_verdict_t v = check_req(ch, req, &proxy);
-    struct radio_mux_chan *also = NULL; // a reboot that moves Thread: the channel it leaves, stored with this one
-    radio_mux_mode_t also_mode = RADIO_MUX_MODE_OFF;
+    // [0] this channel; then the others whose mode is stored with it (a reboot that moves Thread, the one-USB-mode rule)
+    struct radio_mux_chan *store[RADIO_MUX_CHANNELS_MAX] = {ch};
+    radio_mux_mode_t others_mode[RADIO_MUX_CHANNELS_MAX], others_old[RADIO_MUX_CHANNELS_MAX];
+    size_t n_others = 0;
 
     if (v == RADIO_MUX_APPLY && req->has_mode) {
-        v = check_mode(ch, req->mode, call->from, sizeof(call->from), &call->stop, &also, &also_mode);
+        v = check_mode(ch, req->mode, call->from, sizeof(call->from), &call->stop, &store[1], others_mode, &n_others);
         if (v == RADIO_MUX_MOVE && !call->have_mover) {
             v = RADIO_MUX_REFUSE_NOT_AVAILABLE; // nothing runs a move yet (Task 7)
         }
@@ -1319,7 +1356,6 @@ static void handle_set(mux_call_t *call)
         return; // refused, or a MOVE: the caller runs the mover; nothing stored here
     }
     const struct radio_mux_chan old = *ch;
-    const struct radio_mux_chan also_old = also != NULL ? *also : old;
     const bool mode_changed = req->has_mode && req->mode != ch->mode;
     const bool proxy_changed = req->has_proxy && memcmp(&proxy, &ch->proxy, sizeof(proxy)) != 0;
     const bool line_changed = (req->has_baud && req->baud != mux_eff_baud(ch)) || (req->has_flow && req->flow != ch->flow);
@@ -1335,17 +1371,18 @@ static void handle_set(mux_call_t *call)
         ch->flow = req->flow;
     }
     ch->proxy = proxy;
-    if (also != NULL) {
-        also->mode = also_mode;
+    for (size_t i = 0; i < n_others; i++) {
+        others_old[i] = store[1 + i]->mode;
+        store[1 + i]->mode = others_mode[i];
     }
     mux_unlock();
-    // Both channels in one commit when the reboot moves Thread: a cut store would leave otbr on both, and the load's
-    // dedupe would keep it on the first (the C6), not where it was asked to go.
-    if ((also != NULL ? mux_store_chans(ch, also) : mux_store_chan(ch)) != ESP_OK) {
+    // Every changed channel in one commit: a cut store would leave otbr on two channels (the load's dedupe would keep it
+    // on the first, the C6, not where it was asked to go) or a mode on two USB channels.
+    if (mux_store_chan_list(store, 1 + n_others) != ESP_OK) {
         mux_lock();
         *ch = old;
-        if (also != NULL) {
-            *also = also_old;
+        for (size_t i = 0; i < n_others; i++) {
+            store[1 + i]->mode = others_old[i];
         }
         mux_unlock();
         call->verdict = RADIO_MUX_REFUSE_FAILED;

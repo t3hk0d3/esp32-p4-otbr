@@ -84,7 +84,7 @@ static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const r
                                          size_t target, radio_mux_mode_t want, size_t evict, size_t *move_from)
 {
     const radio_mux_rule_t *rule = radio_mux_rule_of(rules, want);
-    size_t count = 0;
+    size_t count = 0, holder = n;
 
     if (chans[target].fw != RADIO_MUX_FW_UNKNOWN && !radio_mux_fits(rules, want, chans[target].fw)) {
         return RADIO_MUX_REFUSE_INCOMPATIBLE;
@@ -94,14 +94,17 @@ static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const r
     }
     if (rule != NULL && rule->limit > 0) {
         for (size_t i = 0; i < n; i++) {
-            count += i != target && i != evict && chans[i].mode == want;
+            if (i != target && i != evict && chans[i].mode == want) {
+                holder = count++ == 0 ? i : holder;
+            }
         }
-        if (count >= rule->limit) {
+        // otbr moves with the reboot: its holder is stored off with the evicted channel (radio_mux_orch_modes_after).
+        if (count >= rule->limit && want != RADIO_MUX_MODE_OTBR) {
             return RADIO_MUX_REFUSE_MODE_TAKEN;
         }
     }
     if (move_from != NULL) {
-        *move_from = evict;
+        *move_from = holder < n ? holder : evict;
     }
     if (want == RADIO_MUX_MODE_OTBR || want == RADIO_MUX_MODE_ZIGGURAT || reboots(rule) ||
             reboots(radio_mux_rule_of(rules, chans[evict].mode))) {
@@ -186,17 +189,37 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
 }
 
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
-                                size_t move_from, radio_mux_mode_t *out)
+                                size_t move_from, size_t usb_open_max, radio_mux_mode_t *out)
 {
     for (size_t i = 0; i < n; i++) {
         out[i] = chans[i].mode;
     }
+    if (target >= n) {
+        return;
+    }
     if (move_from < n && move_from != target) {
         out[move_from] = RADIO_MUX_MODE_OFF;
     }
-    if (target < n) {
-        out[target] = want;
+    if (want != RADIO_MUX_MODE_OFF && !radio_mux_is_builtin_id(chans[target].id)) {
+        const size_t evict = chans[target].present && chans[target].supported && !chans[target].open ?
+                             standby_evict(chans, n, target) : n;
+        size_t kept = 1; // the target
+
+        if (evict < n) {
+            out[evict] = RADIO_MUX_MODE_OFF; // a switch: the channel whose slot the target takes
+        }
+        for (size_t i = 0; i < n; i++) { // the one-USB-mode rule: lower slots keep theirs while room is left
+            if (i == target || radio_mux_is_builtin_id(chans[i].id) || out[i] == RADIO_MUX_MODE_OFF) {
+                continue;
+            }
+            if (kept < usb_open_max) {
+                kept++;
+            } else {
+                out[i] = RADIO_MUX_MODE_OFF;
+            }
+        }
     }
+    out[target] = want;
 }
 
 bool radio_mux_orch_should_bind(radio_mux_chan_state_t cs, bool fits, bool bound)
