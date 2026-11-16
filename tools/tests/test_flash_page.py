@@ -226,7 +226,9 @@ class TestDetectV3With16Mb:
         assert all("ESP32-C6" in c["label"] for c in view["boardChoices"])
 
     def test_choose_by_hand_after_it_offers_only_boards_of_that_flash_size(self):
-        view = run_sized(DETECT + "t.flow.chooseByHand();", revision=302, flashSize=16)["view"]
+        view = run_sized(DETECT + "t.flow.chooseByHand();", revision=302, flashSize=16)[
+            "view"
+        ]
         assert [c["value"] for c in view["boardChoices"]] == SIZED_16
 
 
