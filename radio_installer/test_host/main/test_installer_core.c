@@ -192,7 +192,7 @@ TEST_CASE("On running in stock ota_0 with no clear slot to relocate into: STUCK"
 
 TEST_CASE("On a running slot starting inside the first ota_0 sector: never INSTALL", "[installer]")
 {
-    const installer_slot_t odd[] = {{C6_FLASH_OTA0_OFFSET, 0x100000}};
+    const installer_slot_t odd[] = {{RADIO_FLASH_OTA0_OFFSET, 0x100000}};
     const installer_situation_t s = {.running = odd[0], .image_len = 0x20000, .slots = odd, .slot_count = 1};
     installer_slot_t to = {0};
 
@@ -216,7 +216,7 @@ TEST_CASE("On an image larger than its destination or missing: ESP_ERR_INVALID_S
     s_images.bootloader.len = INSTALLER_BOOTLOADER_ROOM + 1;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, installer_images_check(&s_images));
     reset_flash();
-    s_images.updater.len = C6_FLASH_TEST_SIZE + 1;
+    s_images.updater.len = RADIO_FLASH_TEST_SIZE + 1;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, installer_images_check(&s_images));
     reset_flash();
     s_images.updater.data = NULL;
@@ -230,17 +230,17 @@ TEST_CASE("On a stock C6: writes updater, bootloader, partition table, then eras
     reset_flash();
     TEST_ASSERT_EQUAL(ESP_OK, installer_install(&s_ops, &s_images));
 
-    const int upd = first_erase_of(C6_FLASH_TEST_OFFSET);
-    const int bl = first_erase_of(C6_FLASH_BOOTLOADER_OFFSET);
-    const int pt = first_erase_of(C6_FLASH_PTABLE_OFFSET);
-    const int ota0 = first_erase_of(C6_FLASH_OTA0_OFFSET);
-    const int od = first_erase_of(C6_FLASH_OTADATA_OFFSET);
+    const int upd = first_erase_of(RADIO_FLASH_TEST_OFFSET);
+    const int bl = first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET);
+    const int pt = first_erase_of(RADIO_FLASH_PTABLE_OFFSET);
+    const int ota0 = first_erase_of(RADIO_FLASH_OTA0_OFFSET);
+    const int od = first_erase_of(RADIO_FLASH_OTADATA_OFFSET);
     TEST_ASSERT_TRUE(upd >= 0 && upd < bl && bl < pt && pt < ota0 && ota0 < od);
-    TEST_ASSERT_TRUE(flash_holds(C6_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater)));
-    TEST_ASSERT_TRUE(flash_holds(C6_FLASH_BOOTLOADER_OFFSET, s_bootloader, sizeof(s_bootloader)));
-    TEST_ASSERT_TRUE(flash_holds(C6_FLASH_PTABLE_OFFSET, s_ptable, sizeof(s_ptable)));
-    TEST_ASSERT_TRUE(all_ff(C6_FLASH_OTA0_OFFSET, INSTALLER_SECTOR));
-    TEST_ASSERT_TRUE(all_ff(C6_FLASH_OTADATA_OFFSET, C6_FLASH_OTADATA_SIZE));
+    TEST_ASSERT_TRUE(flash_holds(RADIO_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater)));
+    TEST_ASSERT_TRUE(flash_holds(RADIO_FLASH_BOOTLOADER_OFFSET, s_bootloader, sizeof(s_bootloader)));
+    TEST_ASSERT_TRUE(flash_holds(RADIO_FLASH_PTABLE_OFFSET, s_ptable, sizeof(s_ptable)));
+    TEST_ASSERT_TRUE(all_ff(RADIO_FLASH_OTA0_OFFSET, INSTALLER_SECTOR));
+    TEST_ASSERT_TRUE(all_ff(RADIO_FLASH_OTADATA_OFFSET, RADIO_FLASH_OTADATA_SIZE));
 }
 
 TEST_CASE("On a stock C6: the updater gets an image verification at test", "[installer]")
@@ -250,8 +250,8 @@ TEST_CASE("On a stock C6: the updater gets an image verification at test", "[ins
     TEST_ASSERT_EQUAL(1, count_ops('v'));
     for (int i = 0; i < s_log_n; i++) {
         if (s_log[i].op == 'v') {
-            TEST_ASSERT_EQUAL_HEX32(C6_FLASH_TEST_OFFSET, s_log[i].addr);
-            TEST_ASSERT_EQUAL_HEX32(C6_FLASH_TEST_SIZE, s_log[i].len);
+            TEST_ASSERT_EQUAL_HEX32(RADIO_FLASH_TEST_OFFSET, s_log[i].addr);
+            TEST_ASSERT_EQUAL_HEX32(RADIO_FLASH_TEST_SIZE, s_log[i].len);
         }
     }
 }
@@ -274,48 +274,48 @@ TEST_CASE("On regions already holding the right content (repeat after a power cu
     s_log_n = 0;
     TEST_ASSERT_EQUAL(ESP_OK, installer_install(&s_ops, &s_images));
     TEST_ASSERT_EQUAL(0, count_ops('w'));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_TEST_OFFSET));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_BOOTLOADER_OFFSET));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_PTABLE_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_TEST_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_PTABLE_OFFSET));
 }
 
 TEST_CASE("On an updater already in place that fails its image verification: it is rewritten", "[installer]")
 {
     reset_flash();
-    memcpy(s_flash + C6_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater));
+    memcpy(s_flash + RADIO_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater));
     s_verify_image_result = ESP_ERR_INVALID_STATE;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, installer_install(&s_ops, &s_images));
-    TEST_ASSERT_TRUE(first_erase_of(C6_FLASH_TEST_OFFSET) >= 0);
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_BOOTLOADER_OFFSET));
+    TEST_ASSERT_TRUE(first_erase_of(RADIO_FLASH_TEST_OFFSET) >= 0);
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET));
 }
 
 TEST_CASE("On a power cut after the updater: the next run writes only what is still missing", "[installer]")
 {
     reset_flash();
-    memcpy(s_flash + C6_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater));
+    memcpy(s_flash + RADIO_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater));
     TEST_ASSERT_EQUAL(ESP_OK, installer_install(&s_ops, &s_images));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_TEST_OFFSET));
-    TEST_ASSERT_TRUE(first_erase_of(C6_FLASH_BOOTLOADER_OFFSET) >= 0);
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_TEST_OFFSET));
+    TEST_ASSERT_TRUE(first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET) >= 0);
 }
 
 TEST_CASE("On a region failing its compare once: the second try succeeds", "[installer]")
 {
     reset_flash();
-    s_corrupt_write_at = C6_FLASH_TEST_OFFSET + 5;
+    s_corrupt_write_at = RADIO_FLASH_TEST_OFFSET + 5;
     s_corrupt_writes_left = 1;
     TEST_ASSERT_EQUAL(ESP_OK, installer_install(&s_ops, &s_images));
-    TEST_ASSERT_TRUE(flash_holds(C6_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater)));
+    TEST_ASSERT_TRUE(flash_holds(RADIO_FLASH_TEST_OFFSET, s_updater, sizeof(s_updater)));
 }
 
 TEST_CASE("On a region failing its compare twice: stops with an error, later regions untouched", "[installer]")
 {
     reset_flash();
-    s_corrupt_write_at = C6_FLASH_TEST_OFFSET + 5;
+    s_corrupt_write_at = RADIO_FLASH_TEST_OFFSET + 5;
     s_corrupt_writes_left = 2;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_CRC, installer_install(&s_ops, &s_images));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_BOOTLOADER_OFFSET));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_PTABLE_OFFSET));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_OTADATA_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_PTABLE_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_OTADATA_OFFSET));
 }
 
 TEST_CASE("On the updater failing its image verification twice: stops before the bootloader", "[installer]")
@@ -324,7 +324,7 @@ TEST_CASE("On the updater failing its image verification twice: stops before the
     s_verify_image_result = ESP_ERR_INVALID_STATE;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, installer_install(&s_ops, &s_images));
     TEST_ASSERT_EQUAL(2, count_ops('v'));
-    TEST_ASSERT_EQUAL(-1, first_erase_of(C6_FLASH_BOOTLOADER_OFFSET));
+    TEST_ASSERT_EQUAL(-1, first_erase_of(RADIO_FLASH_BOOTLOADER_OFFSET));
 }
 
 /* ---- installer_ptable_is_ours ---- */
@@ -333,7 +333,7 @@ TEST_CASE("On the embedded partition table at 0x8000: ptable_is_ours is true, ot
 {
     reset_flash();
     TEST_ASSERT_FALSE(installer_ptable_is_ours(&s_ops, &s_images));
-    memcpy(s_flash + C6_FLASH_PTABLE_OFFSET, s_ptable, sizeof(s_ptable));
+    memcpy(s_flash + RADIO_FLASH_PTABLE_OFFSET, s_ptable, sizeof(s_ptable));
     TEST_ASSERT_TRUE(installer_ptable_is_ours(&s_ops, &s_images));
 }
 

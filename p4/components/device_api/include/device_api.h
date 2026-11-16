@@ -14,7 +14,7 @@ extern "C" {
  * - POST /device/radio/firmware 200 body is {"installed": "<version>"}; "installed" is null when the version could not be
  *   read back from the C6 (never a stale value: after an abandoned-start push br_core re-reads it from the updater first).
  * - Upload size is checked before anything is torn down: missing length 400 "length_required", more than the C6 slot
- *   (C6_OTA_SLOT_SIZE) 413 "payload_too_large"; the same bound applies to from_url after the response headers.
+ *   (RADIO_OTA_SLOT_SIZE) 413 "payload_too_large"; the same bound applies to from_url after the response headers.
  *   POST /device/ota is bounded by header + web + app partition sizes (413).
  * - from_url / ota url must be http:// or https:// with a host, else 400 "invalid_request"; https is verified against
  *   the certificate bundle, and redirects are followed.

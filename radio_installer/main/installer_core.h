@@ -17,7 +17,7 @@ extern "C" {
 #define INSTALLER_SECTOR 0x1000
 
 /** Everything the install writes or erases lies below this: up to the end of the updater (test) and the first ota_0 sector. */
-#define INSTALLER_TARGET_END (C6_FLASH_OTA0_OFFSET + INSTALLER_SECTOR)
+#define INSTALLER_TARGET_END (RADIO_FLASH_OTA0_OFFSET + INSTALLER_SECTOR)
 
 /** Factory ESP-Hosted layout (slave/partitions.esp32c6.csv): the two app slots the installer can run from. */
 #define INSTALLER_STOCK_OTA0_OFFSET 0x10000
@@ -25,8 +25,8 @@ extern "C" {
 #define INSTALLER_STOCK_SLOT_SIZE   0x180000
 
 /** Room of each destination: the bootloader ends where the partition table starts, the table where nvs starts. */
-#define INSTALLER_BOOTLOADER_ROOM (C6_FLASH_PTABLE_OFFSET - C6_FLASH_BOOTLOADER_OFFSET)
-#define INSTALLER_PTABLE_ROOM     (C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET)
+#define INSTALLER_BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
+#define INSTALLER_PTABLE_ROOM     (RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET)
 
 /** A region of the C6 flash: an app partition of the foreign table, or the one the installer runs from. */
 typedef struct {
@@ -80,7 +80,7 @@ typedef struct {
 /** Every image present and within its destination's room. ESP_ERR_INVALID_SIZE otherwise. */
 esp_err_t installer_images_check(const installer_images_t *images);
 
-/** True when the flash at C6_FLASH_PTABLE_OFFSET equals the embedded partition table. Errors read as false. */
+/** True when the flash at RADIO_FLASH_PTABLE_OFFSET equals the embedded partition table. Errors read as false. */
 bool installer_ptable_is_ours(const installer_flash_t *flash, const installer_images_t *images);
 
 /**

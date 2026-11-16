@@ -56,20 +56,20 @@
         .spi_slave_config = {                                   \
             .host_device = SPI2_HOST,                           \
             .bus_config = {                                     \
-                .mosi_io_num = C6_PIN_MOSI,                           \
-                .miso_io_num = C6_PIN_MISO,                           \
-                .sclk_io_num = C6_PIN_SCLK,                           \
+                .mosi_io_num = RADIO_PIN_MOSI,                  \
+                .miso_io_num = RADIO_PIN_MISO,                  \
+                .sclk_io_num = RADIO_PIN_SCLK,                  \
                 .quadhd_io_num = -1,                            \
                 .quadwp_io_num = -1,                            \
                 .isr_cpu_id = ESP_INTR_CPU_AFFINITY_AUTO,       \
             },                                                  \
             .slave_config = {                                   \
                 .mode = 0,                                      \
-                .spics_io_num = C6_PIN_CS,                          \
+                .spics_io_num = RADIO_PIN_CS,                   \
                 .queue_size = 3,                                \
                 .flags = 0,                                     \
             },                                                  \
-            .intr_pin = C6_PIN_INT,                                      \
+            .intr_pin = RADIO_PIN_INT,                          \
         },                                                      \
     }
 #else // CONFIG_OPENTHREAD_RCP_USB_SERIAL_JTAG

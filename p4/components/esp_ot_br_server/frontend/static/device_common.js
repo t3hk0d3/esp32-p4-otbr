@@ -103,7 +103,7 @@ function durationText(seconds) {
 
 /*
  * Upload limits, the same as the device enforces (413 otherwise): an RCP image must fit the C6 OTA slot
- * (C6_OTA_SLOT_SIZE, common/radio_board/radio_board.h); a bundle is the 44-byte header plus at most the web partition (2 MB)
+ * (RADIO_OTA_SLOT_SIZE, common/radio_board/radio_board.h); a bundle is the 44-byte header plus at most the web partition (2 MB)
  * plus the app partition (8 MB), partitions.csv. tools/tests/test_firmware_page.py compares these with the sources.
  */
 var RCP_MAX_BYTES = 0x180000;

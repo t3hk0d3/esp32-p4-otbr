@@ -133,7 +133,7 @@ static void start_spi_slave(void);
 
 static void int_set_ready(bool ready)
 {
-    gpio_set_level(C6_PIN_INT, ready ? 0 : 1);
+    gpio_set_level(RADIO_PIN_INT, ready ? 0 : 1);
 }
 
 /* Queue one slave transaction, signal readiness on INT, and wait until the master has clocked it. */
@@ -156,15 +156,15 @@ static esp_err_t run_transaction(spi_slave_transaction_t *t, TickType_t timeout)
 static void start_spi_slave(void)
 {
     const spi_bus_config_t bus = {
-        .mosi_io_num = C6_PIN_MOSI,
-        .miso_io_num = C6_PIN_MISO,
-        .sclk_io_num = C6_PIN_SCLK,
+        .mosi_io_num = RADIO_PIN_MOSI,
+        .miso_io_num = RADIO_PIN_MISO,
+        .sclk_io_num = RADIO_PIN_SCLK,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         .max_transfer_sz = SPI_BUF_LEN,
     };
     const spi_slave_interface_config_t slave = {
-        .spics_io_num = C6_PIN_CS,
+        .spics_io_num = RADIO_PIN_CS,
         .flags = 0,
         .queue_size = 1,
         .mode = 0,
@@ -176,9 +176,9 @@ static void start_spi_slave(void)
 static void init_int_line(void)
 {
     /* Latch INT high before enabling the output so it never glitches low. */
-    ESP_ERROR_CHECK(gpio_reset_pin(C6_PIN_INT));
+    ESP_ERROR_CHECK(gpio_reset_pin(RADIO_PIN_INT));
     int_set_ready(false);
-    ESP_ERROR_CHECK(gpio_set_direction(C6_PIN_INT, GPIO_MODE_OUTPUT));
+    ESP_ERROR_CHECK(gpio_set_direction(RADIO_PIN_INT, GPIO_MODE_OUTPUT));
 }
 
 void app_main(void)

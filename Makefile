@@ -64,7 +64,7 @@ reconfigure: ## Refresh the P4 version stamp (the -dirty flag is as of the last 
 
 clean: ## Remove all build directories and dist/
 	rm -rf radio_updater/build radio_rcp/build radio_installer/build p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
-	find . -path ./.venv -prune -o -type d -name build -path '*/test_host/build' -print0 | xargs -0 rm -rf
+	find . -path ./.venv -prune -o -type d -name build \( -path '*/test_host/build' -o -path '*/test_host_c5/build' \) -print0 | xargs -0 rm -rf
 
 zigbee-test-device: ## Build the rig's Zigbee test device (on/off light router for the aux C6, tools/zigbee_test_device)
 	$(IDF) idf.py -C tools/zigbee_test_device build

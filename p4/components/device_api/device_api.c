@@ -981,7 +981,7 @@ static esp_err_t url_source_open(url_source_t *src)
         esp_http_client_close(src->client);
         return ESP_ERR_NOT_FOUND;
     }
-    if (length > C6_OTA_SLOT_SIZE) {
+    if (length > RADIO_OTA_SLOT_SIZE) {
         esp_http_client_close(src->client);
         return DEVICE_API_ERR_TOO_LARGE; // larger than the C6 slot: refused before anything is touched
     }
@@ -1158,7 +1158,7 @@ static esp_err_t radio_firmware_post_handler(httpd_req_t *req)
     }
     if (upload) {
         // Before the long-operation slot and before anything is torn down: the C6 slot size is the hard upper bound.
-        const int length_status = device_api_length_check(req->content_len, C6_OTA_SLOT_SIZE);
+        const int length_status = device_api_length_check(req->content_len, RADIO_OTA_SLOT_SIZE);
 
         if (length_status != 0) {
             return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the C6 slot"

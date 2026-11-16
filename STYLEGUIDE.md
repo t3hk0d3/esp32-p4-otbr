@@ -41,6 +41,9 @@ see `.pre-commit-config.yaml`).
 
 - Host tests live in `<component>/test_host/`, use Unity on the ESP-IDF `linux` target, and are
   named `TEST_CASE("<scenario>: <effect>", "[<component>]")`.
+- A host test project defines the radio chip it is built for (`OTBR_RADIO_CHIP_ESP32C6=1` in its top-level
+  `CMakeLists.txt`). Code whose behaviour depends on the chip also has `<component>/test_host_c5/`, a project whose
+  `main` lists the `test_host/main` sources by path and defines `OTBR_RADIO_CHIP_ESP32C5=1`; `make test-host` runs both.
 - Target tests live in `p4/pytest/test_<feature>.py` and use `pytest-embedded`.
 - Test seams (ops structs) are allowed only where a host test needs them.
 

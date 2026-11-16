@@ -38,7 +38,7 @@ static bool blob_fits(const installer_blob_t *b, uint32_t room)
 esp_err_t installer_images_check(const installer_images_t *images)
 {
     if (!images || !blob_fits(&images->bootloader, INSTALLER_BOOTLOADER_ROOM) ||
-            !blob_fits(&images->ptable, INSTALLER_PTABLE_ROOM) || !blob_fits(&images->updater, C6_FLASH_TEST_SIZE)) {
+            !blob_fits(&images->ptable, INSTALLER_PTABLE_ROOM) || !blob_fits(&images->updater, RADIO_FLASH_TEST_SIZE)) {
         return ESP_ERR_INVALID_SIZE;
     }
     return ESP_OK;
@@ -80,7 +80,7 @@ static esp_err_t compare_flash(const installer_flash_t *flash, uint32_t a, uint3
 bool installer_ptable_is_ours(const installer_flash_t *flash, const installer_images_t *images)
 {
     return images->ptable.data &&
-           compare_mem(flash, C6_FLASH_PTABLE_OFFSET, images->ptable.data, images->ptable.len) == ESP_OK;
+           compare_mem(flash, RADIO_FLASH_PTABLE_OFFSET, images->ptable.data, images->ptable.len) == ESP_OK;
 }
 
 static esp_err_t place(const installer_flash_t *flash, uint32_t dst, const installer_blob_t *blob, uint32_t image_room)
@@ -113,19 +113,19 @@ esp_err_t installer_install(const installer_flash_t *flash, const installer_imag
     // The updater first: until the bootloader and the partition table change, the stock ones still boot this installer, so a
     // power cut there only repeats the run. The bootloader goes before the partition table: with our bootloader and the stock
     // table the C6 still boots the installer.
-    esp_err_t err = place(flash, C6_FLASH_TEST_OFFSET, &images->updater, C6_FLASH_TEST_SIZE);
+    esp_err_t err = place(flash, RADIO_FLASH_TEST_OFFSET, &images->updater, RADIO_FLASH_TEST_SIZE);
     if (err == ESP_OK) {
-        err = place(flash, C6_FLASH_BOOTLOADER_OFFSET, &images->bootloader, 0);
+        err = place(flash, RADIO_FLASH_BOOTLOADER_OFFSET, &images->bootloader, 0);
     }
     if (err == ESP_OK) {
-        err = place(flash, C6_FLASH_PTABLE_OFFSET, &images->ptable, 0);
+        err = place(flash, RADIO_FLASH_PTABLE_OFFSET, &images->ptable, 0);
     }
     if (err == ESP_OK) {
         // Leftover ESP-Hosted bytes at ota_0 must not look like an app; our bootloader then needs GPIO6 low to boot anything.
-        err = flash->erase(C6_FLASH_OTA0_OFFSET, INSTALLER_SECTOR);
+        err = flash->erase(RADIO_FLASH_OTA0_OFFSET, INSTALLER_SECTOR);
     }
     if (err == ESP_OK) {
-        err = flash->erase(C6_FLASH_OTADATA_OFFSET, C6_FLASH_OTADATA_SIZE);
+        err = flash->erase(RADIO_FLASH_OTADATA_OFFSET, RADIO_FLASH_OTADATA_SIZE);
     }
     return err;
 }

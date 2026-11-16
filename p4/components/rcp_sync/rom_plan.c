@@ -7,8 +7,8 @@
 #define FLASH_SECTOR 0x1000u
 
 // Room each blob has: up to the next thing in the C6 layout (partitions_radio.csv).
-#define BOOTLOADER_ROOM (C6_FLASH_PTABLE_OFFSET - C6_FLASH_BOOTLOADER_OFFSET)
-#define PTABLE_ROOM     (C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET)
+#define BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
+#define PTABLE_ROOM     (RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET)
 
 static bool fits(size_t len, size_t room)
 {
@@ -25,20 +25,20 @@ esp_err_t rom_plan_build_base(rom_plan_t *plan, const uint8_t *bootloader, size_
     if (!bootloader || !ptable || !updater) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!fits(bootloader_len, BOOTLOADER_ROOM) || !fits(ptable_len, PTABLE_ROOM) || !fits(updater_len, C6_FLASH_TEST_SIZE)) {
+    if (!fits(bootloader_len, BOOTLOADER_ROOM) || !fits(ptable_len, PTABLE_ROOM) || !fits(updater_len, RADIO_FLASH_TEST_SIZE)) {
         return ESP_ERR_INVALID_SIZE;
     }
     plan->regions[0] = (rom_region_t) {
-        "bootloader", ROM_REGION_WRITE, C6_FLASH_BOOTLOADER_OFFSET, (uint32_t)bootloader_len, bootloader
+        "bootloader", ROM_REGION_WRITE, RADIO_FLASH_BOOTLOADER_OFFSET, (uint32_t)bootloader_len, bootloader
     };
     plan->regions[1] = (rom_region_t) {
-        "partition table", ROM_REGION_WRITE, C6_FLASH_PTABLE_OFFSET, (uint32_t)ptable_len, ptable
+        "partition table", ROM_REGION_WRITE, RADIO_FLASH_PTABLE_OFFSET, (uint32_t)ptable_len, ptable
     };
     plan->regions[2] = (rom_region_t) {
-        "otadata", ROM_REGION_ERASE, C6_FLASH_OTADATA_OFFSET, C6_FLASH_OTADATA_SIZE, NULL
+        "otadata", ROM_REGION_ERASE, RADIO_FLASH_OTADATA_OFFSET, RADIO_FLASH_OTADATA_SIZE, NULL
     };
     plan->regions[3] = (rom_region_t) {
-        "updater", ROM_REGION_WRITE, C6_FLASH_TEST_OFFSET, (uint32_t)updater_len, updater
+        "updater", ROM_REGION_WRITE, RADIO_FLASH_TEST_OFFSET, (uint32_t)updater_len, updater
     };
     plan->count = 4;
     return ESP_OK;
