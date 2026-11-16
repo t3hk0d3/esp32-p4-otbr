@@ -295,8 +295,8 @@ Spike branch `spike/usb-fs-hub`, not merged. Board: one DEV-KIT, jumper H3 on th
 - [ ] **Step 1: Write** spec 3.10's part A items: "Supported boards" (five boards; PoE built in only on the POE-ETH;
   the DEV-KIT's chip revision depends on its board revision, Rev1.1 v1.3 / Rev1.2 v3.1; check the board name printed
   on the PCB before picking in the flasher); the USB port speed (cost, hubs, kits default Full-Speed, jumper H3 picks
-  hub or direct port); jumper wiring per board by header pin (NANO: three dupont wires, P4 GPIO 5/4/22 on P1-11/12/16
-  to C6 TX/RX/IO9 on P2-22/20/24; kits: the P2 header and the 40-pin header pins), the warning about the header pins
+  hub or direct port); jumper wiring per board by header pin (NANO: three dupont wires, P1-12 (P4 GPIO4, RX) to P2-22 (C6 TX), P1-11 (GPIO5, TX) to P2-20 (C6 RX)
+  , P1-16 (GPIO22) to P2-24 (C6 IO9); kits: the P2 header and the 40-pin header pins), the warning about the header pins
   carrying P4 GPIO 6 and 54; `wrong_board` in `docs/updates.md`. Reference (`docs/reference/internals.md`): the 16 MB
   layout, the board descriptor, the USB speed mechanism. `docs/development.md`: the Task 10 checklist. Guides follow
   the styleguide's guide rules.
@@ -343,8 +343,7 @@ Spike branch `spike/nano-db-c5` from the feature branch before the rename; spike
 - [ ] **H2:** read the factory table (`esptool --chip esp32c5 read-flash 0x8000 0xc00`, decode with
   `gen_esp32part.py`); the ESP-Hosted client with chip id 0x17 sees the factory firmware and OTA-installs a C5 build of
   `c6_installer` (stock slots from that table), which then takes an RCP. This is the planned first install.
-- [ ] **H3:** the P4 ROM-flashes the C5 through the jumper wires (P4 GPIO 5/4/22 on P1-11/12/16 to C5 TX/RX/IO28 on
-  P2-22/20/24) at 115200 with `ESP32C5_CHIP`, bootloader at 0x2000. Log `PCR_SYSCLK_CONF` (0x60096110) bits 24–30.
+- [ ] **H3:** the P4 ROM-flashes the C5 through the jumper wires (P1-12 (P4 GPIO4, RX) to P2-22 (C5 TX), P1-11 (GPIO5, TX) to P2-20 (C5 RX), P1-16 (GPIO22) to P2-24 (C5 IO28)) at 115200 with `ESP32C5_CHIP`, bootloader at 0x2000. Log `PCR_SYSCLK_CONF` (0x60096110) bits 24–30.
 - [ ] **H4:** a C5 build of `c6_updater` boots with IO2 held low at reset and takes an RCP; with IO2 released a normal
   boot is unaffected.
 - [ ] **Record on the feature branch** (not the spike): H0–H4 pass/fail, the factory version, the factory slots
@@ -547,8 +546,8 @@ when either equals `RADIO_OTHER_HOSTED_CHIP_ID` / `RADIO_OTHER_LOADER_TARGET`. S
 `docs/maintenance-jumper.md`, `docs/api.md`, `docs/reference/internals.md`, `docs/development.md`
 
 - [ ] **Step 1: Write** spec 3.10's NANO-DB items: the board with its C5 in "Supported boards"; `docs/radios.md` (C6 or
-  C5 by board); `c5_*` files and which board takes which (`updates.md`, `flash.md`); jumper wiring (P4 GPIO 5/4/22 on
-  P1-11/12/16 to C5 TX/RX/IO28 on P2-22/20/24); `radio_chip`, `builtin-c5`, `wrong_radio_chip`, the wrong-chip status
+  C5 by board); `c5_*` files and which board takes which (`updates.md`, `flash.md`); jumper wiring (
+  P1-12 (P4 GPIO4, RX) to P2-22 (C5 TX), P1-11 (GPIO5, TX) to P2-20 (C5 RX), P1-16 (GPIO22) to P2-24 (C5 IO28)); `radio_chip`, `builtin-c5`, `wrong_radio_chip`, the wrong-chip status
   in `api.md`; the radio facts and the C5 base in the reference; the Task 23 and 24 checklists in `development.md`.
 - [ ] **Step 2: Run** `make lint`, `make docs` → clean. **Step 3: Commit** `docs: the NANO-WIFI6-DB`.
 

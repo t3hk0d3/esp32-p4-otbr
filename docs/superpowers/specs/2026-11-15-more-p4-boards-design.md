@@ -365,7 +365,7 @@ within its 1024-byte limit. `tools/flash_manifest.py` writes `firmware/<short>/`
   hub needs Full-Speed); on the kits, jumper H3 picks the hub or the direct port.
 - `docs/updates.md` and `docs/flash.md`: the `c5_*` files beside the `c6_*` ones, and which board takes which.
 - `docs/maintenance-jumper.md`: wiring per board, by header pin number (kits: C6 header P2, P4 pins on the 40-pin
-  header; NANO and NANO-DB: P1-12/11/16 to P2-20/22/24, three dupont wires; the NANO's C6 boot pin is IO9, the
+  header; NANO and NANO-DB: three dupont wires, P1-12 (P4 GPIO4, RX) to P2-22 (radio TX), P1-11 (GPIO5, TX) to P2-20 (radio RX), P1-16 (GPIO22) to P2-24 (radio IO9); the NANO's C6 boot pin is IO9, the
   NANO-DB's C5 boot pin IO28 is on the same header pin). The guide warns that the kits' 40-pin header also carries P4 GPIO 6 and
   54 (the radio's UPDATE and reset lines) and nothing must be wired to them.
 - `docs/api.md`: `radio_chip`, `builtin-c5`, `wrong_board`, `wrong_radio_chip`.
