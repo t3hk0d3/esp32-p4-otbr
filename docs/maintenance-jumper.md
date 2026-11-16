@@ -15,7 +15,7 @@ With them fitted, the board can repair its own radio chip and show what the radi
 A repair keeps the radio firmware when it is intact. If the Dashboard asks for it afterwards, upload `c6_rcp.bin`
 ([Updates](updates.md#radio-firmware)).
 
-Keep the wires off the header pins that carry the P4's GPIO 6 and 54, the radio's UPDATE and reset lines (on the NANO
+Keep the wires off the header pins that carry the P4's GPIO 6 and 54, the radio's control pins (on the NANO
 P2-12 and P2-13): the board then loses its radio.
 
 The board detects the jumper at boot. Without it, the **Radio recovery** card explains how to fit it, and the API calls

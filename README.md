@@ -32,7 +32,7 @@ the same chips run it too, see [Supported boards](#supported-boards).
 
 Every board has Ethernet and one USB port for a radio dongle. The browser flasher picks the firmware by the chip's
 revision and the flash size, and asks which board it is when several fit. The list with the details, such as the
-DEV-KIT's chip revision: [First install](docs/first-install.md#supported-boards).
+DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.md#supported-boards).
 
 ## Why
 

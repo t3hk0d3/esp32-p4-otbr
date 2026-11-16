@@ -20,11 +20,11 @@ ESP32-P4-WIFI6-POE-ETH has PoE built in; the others take power over USB-C, or ov
 
 - **Check the board name printed on the PCB** before you pick a board in the flasher. Boards with the same chip
   revision and flash size look alike to it, and the page asks which one is yours.
-- **The DEV-KIT's chip revision depends on its board revision**: Rev1.1 carries an ESP32-P4 v1.3, Rev1.2 a v3.1.
+- **The DEV-KIT's [chip revision](glossary.md) depends on its board revision**: Rev1.1 carries an ESP32-P4 v1.3, Rev1.2 a v3.1.
   The flasher reads the chip, so you don't need to know it; the release files name it
   (`ESP32-P4-rev1.3` or `ESP32-P4-rev3.0`).
 - On the two DEV-KITs, jumper **H3** puts the USB port either behind the 3-port hub or on one direct USB-A port.
-  Radio dongles behind the hub need the [USB port speed](radios.md#usb-port-speed) set to Full-Speed, which is the
+  Radio dongles behind the hub need the [USB port speed](radios.md#usb-port-speed) set to [Full-Speed](glossary.md), which is the
   default on these boards.
 - The photo and the pad names below are of the ESP32-P4-WIFI6-POE-ETH. For the other boards see
   [Maintenance jumper wiring](#maintenance-jumper-wiring).
@@ -57,7 +57,7 @@ silkscreen names them):
 ## 1. Flash the P4
 
 Connect the board's P4 USB-C port to your computer, then open [Flash in the browser](flash.md). Press **Detect board**,
-then **Install**. The page reads the chip revision and picks the firmware built for it. On a new board, tick
+then **Install**. The page reads the [chip revision](glossary.md) and picks the firmware built for it. On a new board, tick
 **Erase the flash first**. The page then goes on to the radio firmware (step 2) over the same cable.
 
 ??? note "Other ways to flash"
@@ -200,7 +200,7 @@ Optional, for way B and for repairing the C6 later ([Maintenance jumper](mainten
 the C6's serial and boot pins and three P4 pins. Where they are depends on the board.
 
 !!! warning "Keep off the radio's control pins"
-    The P4's GPIO 6 and GPIO 54 are the radio's UPDATE and reset lines. Header pins that carry them (on the NANO
+    The P4's GPIO 6 and GPIO 54 are the radio's control pins. Header pins that carry them (on the NANO
     P2-12 and P2-13) must not be wired to anything: the board stops talking to its radio.
 
 ### ESP32-P4-WIFI6-POE-ETH
@@ -241,7 +241,8 @@ SH1.0 socket, pins 1 to 4 in that order). The P4's GPIO 4, 5 and 22 are on the 4
 | IO9 (C6 boot mode) | GPIO22 | pin 9 | pin 11 |
 | GND | not needed | | |
 
-The header also carries GPIO 6 and GPIO 54 (on the Module-DEV-KIT pins 16 and 29). Leave them alone.
+The header also carries GPIO 6 and GPIO 54: on the Module-DEV-KIT pins 16 and 29. On the WIFI6-DEV-KIT their pins are
+not yet checked: read them off the schematic before wiring, and keep off them. Leave them alone.
 
 ### ESP32-P4-NANO
 
@@ -257,8 +258,8 @@ side):
 | GPIO5 (P4 TX) | P1-11 | RX | P2-20 |
 | GPIO22 | P1-16 | IO9 (C6 boot mode) | P2-24 |
 
-Leave P2-12 and P2-13 alone: they are P4 GPIO 6 and 54. As on
-the other boards, a NANO without the wires works the same, it just has no repair at boot.
+Leave P2-12 and P2-13 alone: they are P4 GPIO 6 and 54. As on the other boards, a NANO without the wires works the
+same, it just has no repair at boot.
 
 Board photo: Waveshare ([ESP32-P4-WIFI6-POE-ETH documentation](https://docs.waveshare.com/ESP32-P4-WIFI6-POE-ETH)),
 dimension lines removed and wiring drawn on.

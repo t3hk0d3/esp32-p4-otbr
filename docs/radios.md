@@ -57,7 +57,7 @@ Open **Device > Radios** (`http://<board>/radios.html`).
 
 ## USB port speed
 
-The P4's USB port can run at High-Speed (480 Mbit/s) or at Full-Speed only (12 Mbit/s). Radio dongles are Full-Speed
+The P4's USB port can run at [High-Speed](glossary.md) (480 Mbit/s) or at Full-Speed only (12 Mbit/s). Radio dongles are Full-Speed
 devices. A High-Speed USB hub cannot pass them on to the board: a dongle behind a hub is dropped. Full-Speed only makes
 the port, and a hub on it, run at 12 Mbit/s, which they can use.
 
