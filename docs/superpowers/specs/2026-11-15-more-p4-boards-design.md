@@ -356,6 +356,56 @@ within its 1024-byte limit. `tools/flash_manifest.py` writes `firmware/<short>/`
 (keyed by radio chip) instead of one `radio.json`; the flasher picks its board's entry. `tools/package_release.sh`,
 `tools/image_sizes.py`, the Makefile (`--chip`, the bootloader offset, the file names) and the CI workflow follow.
 
+### 3.11 Several USB radios (built for many, one open for now)
+
+Decided 2026-11-16, after the part A review found that a second dongle behind the kits' hub was silently dropped. The
+user's direction: shape the radio mux so that several USB dongles can be open **at the same time** in the future (one
+in Zigbee, one in Thread, one as an RCP proxy, one exported over USB/IP), but support **one open USB device for now**,
+chosen by the user. Everything below is the one-open behaviour; the "deferred" list is the future work.
+
+**What the user sees now.**
+
+- Every supported dongle that is plugged in is listed on the Radios page, also when another one is open. A dongle that
+  is plugged in but not open is in a new channel state, **standby** (`channel_state: "standby"`, `channel_reason:
+  "<open id> is open"`), with its stored mode shown.
+- Only one USB dongle is open. Choosing a mode on a standby dongle switches to it: the page says "Saving closes
+  <label>; it goes off". For `rcp-proxy` the switch happens at once; for `otbr` or `ziggurat` the board also reboots
+  (the page says so), because moving Thread or Zigbee live between two USB dongles needs a stop-swap-detect-lease
+  sequence with rollback that is deferred. Choosing `off` on a standby dongle only stores it.
+- Unplugging the open dongle opens a standby one (the lowest slot, in `off`, so its firmware is detected). Plugging back
+  a dongle whose stored mode is not `off` takes the slot from a dongle that was opened in `off`; it never pushes out a
+  dongle that is running a mode.
+- **Rule while one is open:** at most one USB channel has a stored mode other than `off`. A switch stores the closed
+  dongle as `off` in the same commit.
+
+**Architecture (shaped for many now, cheap).**
+
+- **Open slots.** The mux's single USB port becomes an array of `RADIO_MUX_USB_OPEN_MAX` open slots (compile-time
+  constant, 1 now, in `radio_mux.h`). A slot is today's port: attach machine, open device, detection, bound instance.
+  A USB channel records which slot it is on (`open_slot`, -1 when not open); the device it wants opened next lives on
+  the channel, not the port.
+- **Transport per slot.** The USB transport's single handle, driver and baud move into a per-slot struct; every call
+  names the slot.
+- **Decisions are pure functions** (host-tested, they take `open_max`): which channels are open
+  (`radio_mux_usb_open_set`), and what a mode change does (`radio_mux_usb_admit`: open in a free slot, evict an open
+  channel, already open, or store only). With `open_max` = 1 they give the behaviour above; with more they give the
+  future one (e.g. `otbr` on one dongle and `rcp-proxy` on another). The per-mode limits stay as they are and already
+  fit the future (otbr 1, ziggurat 1, rcp-proxy unlimited).
+- **Attach machine** gains a `RELEASE` event: close the device but keep it plugged in (standby), unlike `UNPLUG`.
+- **USB/IP as an owner per channel.** Each USB channel gets an owner (`mux` or `usbip`). Now USB/IP still takes the
+  whole USB host at boot (it installs its own host stack), so every USB channel shows owner `usbip`, and the API shows
+  what it shows today.
+- **API additions only** in `/device/channels`: per channel `"open": bool` and `"usb_owner": "mux"|"usbip"`; top level
+  `"usb_open_max": 1`; channel state `standby`. Nothing is removed or renamed.
+- **NVS:** no format change; at load, if old data has two USB channels stored in a mode other than `off`, the lower
+  slot keeps it and the other becomes `off`.
+
+**Deferred (future work, not in this branch):** more than one open USB device (`RADIO_MUX_USB_OPEN_MAX` > 1), which
+needs more eventfds (`RADIO_MUX_EVENTFD_COUNT`, today 2, and the VFS total in `app_main.c`), one frame pool and PSRAM
+buffer set per slot (memory unmeasured), a check that two CDC-ACM devices and their bandwidth through a Full-Speed hub
+work; USB/IP borrowing one device from a host shared with the mux; live moves of Thread or Zigbee between two USB
+dongles. Two dongles without a serial number still share an id; the second one is refused, with a log line.
+
 ### 3.10 Docs
 
 - `docs/first-install.md` and `README.md`: a "Supported boards" list with the five boards, what each needs (the
@@ -629,6 +679,82 @@ web UI pages (device_pages_harness)
 OpenThread vendor name
     Built for ESP32-P4-Module-DEV-KIT
         - network diagnostics report vendor name ESP32-P4-Module-DEV-KIT
+
+radio_mux_usb_open_set(cands, n, open_max, open_out)               [radio_mux host test]
+    open_max 1, the open channel stored non-off, a newcomer stored non-off
+        - keeps the open one; the newcomer is not marked
+    open_max 1, the open channel stored off, a newcomer stored rcp-proxy
+        - marks the newcomer only
+    open_max 1, none open, all present in off
+        - marks the lowest present slot
+    open_max 1, two stored non-off (old NVS)
+        - marks the lower slot
+    open_max 2, one otbr and one rcp-proxy present
+        - marks both
+    a USB/IP-owned or unsupported channel
+        - is never marked
+    nothing present
+        - returns 0
+
+radio_mux_usb_admit(cands, n, open_max, target, want, evict)        [radio_mux host test]
+    want off on a standby channel
+        - STORE_ONLY
+    want rcp-proxy, open_max 1, another channel open
+        - EVICT, evict = the open channel
+    open_max 2, one free slot
+        - OPEN_FREE
+    the target already open
+        - ALREADY_OPEN
+    open_max 2, both open, one stored off
+        - EVICT picks the one stored off
+
+radio_mux_attach_next (RELEASE)                                     [radio_mux host test]
+    RELEASE while ATTACHED
+        - state CLOSING, ACT_DETACH_CLOSE
+    RELEASE while IDLE, PROBING or REOPENING
+        - state CLOSING, ACT_CLOSE
+    RELEASE, then PLUG, then CLOSED
+        - ACT_PROBE, state PROBING
+    RELEASE while ABSENT
+        - ACT_NONE
+
+radio_mux_orch_check_bind / modes_after (standby)                   [radio_mux host test]
+    rcp-proxy on a standby channel, open_max 1
+        - APPLY_SWITCH
+    otbr or ziggurat on a standby channel
+        - APPLY_REBOOT, with the evicted channel stored off
+    ziggurat on a standby channel with unknown firmware
+        - is not REFUSE_INCOMPATIBLE
+    a switch
+        - the target gets the new mode, the evicted channel gets off, others unchanged
+
+mux_load_chans (old NVS with two USB channels stored non-off)       [radio_mux host test]
+    - the lower slot keeps its mode, the other is off
+
+radio_mux_chan_state_name
+    STANDBY
+        - returns "standby"
+
+GET /device/channels                                                [device_api host test]
+    - a standby channel has mode off, its stored_mode, channel_state standby, channel_reason "<open id> is open", open false
+    - the top level has usb_open_max 1; each USB channel has usb_owner
+
+Radios page (device_pages_harness)
+    a standby row
+        - shows "Standby", the stored mode and the reason; not greyed
+    picking rcp-proxy on a standby row
+        - the note says "Saving closes <label>"
+    picking otbr or ziggurat on a standby row
+        - the note also says the board reboots
+    usb_open_max above 1 with a free slot
+        - no closing note
+
+mux owner glue (on_new_dev, reconcile, per-slot transport)          [on board only]
+    a second supported dongle behind the hub
+        - is listed as standby, not dropped
+    a hub plugged in while a dongle is listed
+        - drops nothing (the hub is handled before anything else)
+
 ```
 
 USB hubs (beyond the usb_port branch) and the C5's radio behaviour have no further host-testable behaviour; the
@@ -655,6 +781,7 @@ Decided 2026-11-15:
 - The app project names stay chip-named (`c6_rcp`, …); only directories and code are renamed; the C6 base version
   changes once (section 3.7, revision 2).
 - The C5's ROM recovery stays at 115200 (section 3.8).
+- Several USB radios: built for many open at once, one open now, chosen by the user (section 3.11, 2026-11-16).
 - The original ESP32-P4-NANO is supported too, as a part A board (added the same day).
 - The two kits get their own board ids: the right name on every page and in diagnostics, a jumper guide per
   board, and no shared id to split if the boards diverge; for two more P4 builds and four more files per release.

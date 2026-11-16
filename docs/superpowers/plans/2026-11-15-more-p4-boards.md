@@ -309,6 +309,67 @@ Spike branch `spike/usb-fs-hub`, not merged. Board: one DEV-KIT, jumper H3 on th
   (`fix(<area>): <finding>`). A finding that needs a spec change goes to the user first.
 - [ ] **Step 3:** `make lint`, `make test`, `make build-release` → clean.
 
+## Part A2: several USB radios (spec 3.11; run after Task 9's fix wave, before Task 10)
+
+### Task 25: Pure decisions for several USB radios
+
+**Files:** `p4/components/radio_mux/include/radio_mux.h` (`RADIO_MUX_USB_OPEN_MAX` 1), `include/radio_mux_core.h`,
+`core.c`, `orch_core.c`, `mux_nvs.c` (load-time rule); tests `radio_mux/test_host/main/test_attach.c`, `test_orch.c`,
+`test_registry.c`, a new `test_usb_slots.c` (listed in the test project's CMake)
+
+**Interfaces:**
+- `typedef struct { bool present, supported, is_open, by_mux; radio_mux_mode_t mode; } radio_mux_usb_cand_t;`
+- `size_t radio_mux_usb_open_set(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, bool *open_out)`: rules in
+  spec 3.11 (keep open non-off; fill with present non-off, lowest slot first; fill with present off; never a USB/IP-owned
+  or unsupported one).
+- `typedef enum { RADIO_MUX_USB_OPEN_FREE, RADIO_MUX_USB_EVICT, RADIO_MUX_USB_ALREADY_OPEN, RADIO_MUX_USB_STORE_ONLY }
+  radio_mux_usb_switch_t;` and `radio_mux_usb_switch_t radio_mux_usb_admit(const radio_mux_usb_cand_t *c, size_t n,
+  size_t open_max, size_t target, radio_mux_mode_t want, size_t *evict)` (evict prefers an open channel stored off).
+- `RADIO_MUX_AEV_RELEASE` in the attach machine (as UNPLUG, but ATTACHED → `ACT_DETACH_CLOSE`).
+- `RADIO_MUX_CS_STANDBY`, name `"standby"`; `radio_mux_chan_view_t` gains `bool open`; verdict `RADIO_MUX_APPLY_SWITCH`.
+
+- [ ] **Step 1: Write the failing tests:** every scenario of the spec's `radio_mux_usb_open_set`, `radio_mux_usb_admit`,
+  `radio_mux_attach_next (RELEASE)`, `check_bind / modes_after (standby)`, `mux_load_chans (old NVS)` and
+  `radio_mux_chan_state_name` branches, one case per effect.
+- [ ] **Step 2: Run** `idf.py -C p4/components/radio_mux/test_host build` and its elf → fail.
+- [ ] **Step 3: Implement** the pure functions and the load-time rule; no owner (`mux.c`) change yet.
+- [ ] **Step 4: Run** → pass; `make test-host` → pass. **Step 5: Commit** `feat(radio_mux): decisions for several USB radios`.
+
+### Task 26: The mux owner and transport per slot; the API
+
+**Files:** `p4/components/radio_mux/radio_mux_priv.h`, `mux.c`, `mux_api.c`, `mux_nvs.c`, `usb_transport.c`,
+`usb_transport.h` (or wherever its API is declared), `p4/components/usbip/usbip.c` (owner per channel);
+`p4/components/device_api/channels_json.c` and `device_api/test_host/main/test_channels_json.c`; `docs/api.md`
+
+- [ ] **Step 1: Write the failing tests** (spec branch `GET /device/channels`): a standby channel's fields (mode off,
+  stored_mode, channel_state standby, channel_reason "<open id> is open", open false); `usb_open_max` 1 at the top
+  level; `usb_owner` per USB channel (`mux`, or `usbip` when USB/IP owns the host).
+- [ ] **Step 2: Run** the device_api host test → fail.
+- [ ] **Step 3: Implement:** `g_mux.usb[RADIO_MUX_USB_OPEN_MAX]`; `open_slot` and `want_open` on the channel; the
+  transport's handle, driver, baud and close state in a per-slot struct, every call taking the slot; `on_new_dev`:
+  the hub check first, `drop_unopened` deleted, `list_present` then `reconcile` (which runs `radio_mux_usb_open_set` and
+  feeds RELEASE or PLUG per slot); `check_presence` over every channel not open; `heal_lost_unplug` per slot;
+  `close_device(p, still_attached)`; a mode change through `radio_mux_usb_admit` (EVICT stores the closed channel off in
+  the same commit; otbr/ziggurat answer with a reboot as `APPLY_REBOOT` does today); USB/IP's whole-host claim shown as
+  owner `usbip` on every USB channel. The C6 slot is unchanged.
+- [ ] **Step 4: Run** `make test-host`, `make test-tools`, `make build-release` → pass. `docs/api.md`: the new fields and
+  the `standby` state. **Step 5: Commit** `feat(radio_mux): several USB radios listed, one open`.
+
+### Task 27: Radios page and docs for several USB radios
+
+**Files:** `p4/components/esp_ot_br_server/frontend/static/radios.js`, `radios.html` (vendored: `PATCHES.md`),
+`tools/tests/test_radios_page.py`; `docs/radios.md`, `docs/reference/internals.md` (the "one dongle at a time" line),
+`docs/development.md` (Task 10 checks)
+
+- [ ] **Step 1: Write the failing tests** (spec branch Radios page): standby row; the "Saving closes <label>" note for
+  rcp-proxy; the reboot note for otbr/ziggurat; no note when `usb_open_max` > 1 with a free slot.
+- [ ] **Step 2: Run** `make test-tools` → fail. **Step 3: Implement**; docs per spec 3.11 (what the user sees, the rule,
+  the deferred list in the reference only).
+- [ ] **Step 4: Run** `make test-tools`, `make docs` → pass. **Step 5: Commit** `feat(web): standby radios and switching`.
+
+Task 10 gains: two dongles behind a kit's hub → one open, one standby; switching with rcp-proxy (no reboot) and with
+otbr (reboot); unplug the open one → the standby one opens; a hub plugged while a dongle is listed drops nothing.
+
 ### Task 10: Part A on-board pass
 
 Boards: both kits, the NANO, the POE-ETH. Lease, re-read `app.version` before each action.
@@ -319,6 +380,9 @@ Boards: both kits, the NANO, the POE-ETH. Lease, re-read `app.version` before ea
 - [ ] C6: factory ESP-Hosted detected; installer, then RCP; `radio-fw status`.
 - [ ] Kits at the default Full-Speed: a dongle behind the hub and on the direct port, in `otbr`, `ziggurat`,
   `rcp-proxy`; two dongles behind the hub keep their channels across a reboot; USB/IP of a flash drive (note the rate).
+- [ ] Several USB radios (spec 3.11): two dongles behind a kit's hub → one open, one standby; switch with rcp-proxy (no
+  reboot) and with otbr (reboot); unplug the open one → the standby one opens; a hub plugged in while a dongle is listed
+  drops nothing.
   Set `high`, restart: the dongle behind the hub is missing and the Radios page says why.
 - [ ] NANO: a dongle on its port in each mode; USB/IP.
 - [ ] Self-update from GitHub to the board's own bundle; uploading a POE-ETH bundle is refused (409 `wrong_board`, or
