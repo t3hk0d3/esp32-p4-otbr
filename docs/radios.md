@@ -61,13 +61,13 @@ The P4's USB port can run at [High-Speed](glossary.md) (480 Mbit/s) or at Full-S
 devices. A High-Speed USB hub cannot pass them on to the board: a dongle behind a hub is dropped. Full-Speed only makes
 the port, and a hub on it, run at 12 Mbit/s, which they can use.
 
-- On the **Radios** page, **USB port speed** picks **High-Speed** or **Full-Speed only**, and says what it costs. A
+- On the **Radios** page, **USB port speed** picks **High-Speed** or **Full-Speed**, and says what it costs. A
   change applies after a restart; the page offers the restart button.
-- The ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT start at Full-Speed only, since their USB port can sit behind
+- The ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT start at Full-Speed, since their USB port can sit behind
   a hub. The other boards start at High-Speed.
 - **The cost:** everything on the port runs at 12 Mbit/s, and a High-Speed device exported over [USB/IP](usbip.md), a
   flash drive for example, is slower. Radios are not affected.
-- When a hub is attached and the port is at High-Speed, the page says that radios behind the hub need Full-Speed only.
+- When a hub is attached and the port is at High-Speed, the page says that radios behind the hub need Full-Speed.
   A hub is not a radio and is not listed in the table.
 - **Hub or direct port:** on the two DEV-KITs, jumper **H3** puts the port either behind the CH334F hub (3 USB-A ports)
   or on one direct USB-A port.

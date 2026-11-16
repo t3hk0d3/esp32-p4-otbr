@@ -23,7 +23,9 @@ If the page can't read the chip, put the board in download mode (hold BOOT, pres
 try again, or use **Choose firmware by hand**. A wrong choice of chip revision writes without an error, but then the board
 doesn't start; install again with the other one to fix it. The boards that share a chip and flash size run each other's
 firmware, but the board then reports the wrong name and later updates fetch that board's file; install again with the
-right board.
+right board. On a 16 MB board this is not harmless: a NANO image on a DEV-KIT defaults to High-Speed USB, a DEV-KIT
+image on a NANO to Full-Speed. The way back is a USB reflash from this page, since uploading the right board's bundle
+to the running board is refused with `wrong_board` (the running image names the wrong board).
 
 It writes the same images as the release's `full_<board_id>_<chip_id>.zip` for your chip (bootloader, partition table,
 OTA data, app, web UI) at the offsets of its `flash_args`. Tick **Erase the flash first** on a new board or one that ran

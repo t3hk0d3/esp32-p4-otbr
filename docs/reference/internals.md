@@ -327,7 +327,8 @@ negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behin
 (espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
 translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
 speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
-power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub. ESP-IDF HAL
+power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub. HCFG.FSLSSupp may be lost after a root-port recovery (a hub replug, the end of a USB/IP
+session) until the on-board PoC settles it. ESP-IDF HAL
 versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
 
 ## Self-update

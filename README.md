@@ -30,7 +30,7 @@ the same chips run it too, see [Supported boards](#supported-boards).
 | Waveshare ESP32-P4-Module-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
 | Waveshare ESP32-P4-NANO | 16 MB | ESP32-C6 | add-on module |
 
-Every board has Ethernet and one USB port for a radio dongle. The browser flasher picks the firmware by the chip's
+Every board has Ethernet and a USB port for radio dongles (on the DEV-KITs it can sit behind a 3-port hub). The browser flasher picks the firmware by the chip's
 revision and the flash size, and asks which board it is when several fit. The list with the details, such as the
 DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.md#supported-boards).
 

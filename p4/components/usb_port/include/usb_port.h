@@ -72,6 +72,9 @@ void usb_port_hub_note(uint8_t addr, uint8_t dev_class);
 // Whether a hub is attached now: a noted hub that the USB host still lists. False before the USB host is installed.
 bool usb_port_hub_attached(void);
 
+// Caveat: HCFG.FSLSSupp may be lost after a root-port recovery (hub replug, end of a USB/IP session) until the
+// on-board PoC (H5) settles it.
+//
 // Installs the USB host from a copy of `base` with the root port left unpowered, makes the High-Speed controller
 // Full-Speed only when the stored speed is full, then powers the root port and records the active speed. Call from
 // the task whose core should take the USB interrupt, once, in place of usb_host_install.
