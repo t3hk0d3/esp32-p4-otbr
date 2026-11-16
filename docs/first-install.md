@@ -253,8 +253,8 @@ side):
 
 | P4 GPIO | P4 side | C6 signal | C6 side |
 | --- | --- | --- | --- |
-| GPIO5 | P1-11 | TX | P2-22 |
-| GPIO4 | P1-12 | RX | P2-20 |
+| GPIO4 (P4 RX) | P1-12 | TX | P2-22 |
+| GPIO5 (P4 TX) | P1-11 | RX | P2-20 |
 | GPIO22 | P1-16 | IO9 (C6 boot mode) | P2-24 |
 
 Leave P2-12 and P2-13 alone: they are P4 GPIO 6 and 54. As on

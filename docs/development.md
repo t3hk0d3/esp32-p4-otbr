@@ -192,9 +192,8 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 - Self-update from GitHub to the board's own bundle. Uploading a POE-ETH bundle is refused with 409 `wrong_board`, or
   400 `invalid_bundle` (the "another board" detail) when its web image is too large; the running slot is unchanged.
 - Maintenance jumper on a kit (header P2 and the 40-pin pins from the schematic: check them, and the GPIO 6 and 54
-  pins) and on the NANO (three wires on P1-11/12/16 and P2-22/20/24): repair at boot, the radio log. The NANO without
-  wires shows the recovery card's "fit the jumper" text. Check that the NANO's P1/P2 pin numbers and the C6 TX/RX
-  order match the board.
+  pins) and on the NANO (three wires: P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot, the radio log. The NANO without
+  wires shows the recovery card's "fit the jumper" text. Confirm the wiring above works on the NANO.
 - POE-ETH regression: self-update and an upload still work; a dongle on the root port and behind a High-Speed hub
   (dropped, explained) and, after setting `full`, behind it (works); USB/IP at both speeds.
 - Chip revision of each DEV-KIT against its board revision (Rev1.1 v1.3, Rev1.2 v3.1); the bench kits read v3.2.
