@@ -327,6 +327,13 @@ Boards: both kits, the NANO, the POE-ETH. Lease, re-read `app.version` before ea
   shows the recovery card's "fit the jumper" text.
 - [ ] POE-ETH regression: self-update and an upload still work; a dongle on the root port and behind a High-Speed hub
   (dropped, explained) and, after setting `full`, behind it (works); USB/IP on both speeds.
+- [ ] POE-ETH Flash page on both chip revisions (v1.3 board `p4-otbr-a`, v3.2 board `p4-otbr-b`): the flash size is
+  read and the POE-ETH is offered; Install works.
+- [ ] POE-ETH field upgrade: the last release → this build → the last release, once by self-update and once by upload,
+  with the maintenance jumper (the C6 base is rewritten once at boot after the upgrade, then stable across a reboot) and
+  without it (Status shows the expected base; a `c6_rcp.bin` from this build installs through the old updater).
+- [ ] Kits at Full-Speed: unplug and replug the hub's dongle, and end a USB/IP session; the port stays Full-Speed
+  (PoC H5; if not, `usb_port` sets the bit again after recovery before this pass closes).
 - [ ] Results in `docs/development.md`; commit `docs: part A on-board results`.
 
 ## Part B: the NANO-DB with its C5
