@@ -838,7 +838,8 @@
       chooseByHand() {
         /* reached from the first screen or a failure: the port is closed in both */
         emit({stage: 'manual', revision: null});
-        offer(state.targets);
+        /* a flash size read earlier (a failed write) rules out the images made for another size */
+        offer(state.flashMb === null ? state.targets : targetsForFlash(state.targets, state.flashMb));
       },
       async restart() {
         if (search) {

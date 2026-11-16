@@ -221,6 +221,14 @@ class TestDetectV3With16Mb:
         assert [c["radio"] for c in view["boardChoices"]] == ["ESP32-C6"] * 3
         assert 'data-list="boardChoices"' in panel("detected")
 
+    def test_shows_each_choices_radio_in_its_label(self):
+        view = self.result()["view"]
+        assert all("ESP32-C6" in c["label"] for c in view["boardChoices"])
+
+    def test_choose_by_hand_after_it_offers_only_boards_of_that_flash_size(self):
+        view = run_sized(DETECT + "t.flow.chooseByHand();", revision=302, flashSize=16)["view"]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+
 
 class TestDetectV1With16Mb:
     def test_offers_the_two_kits_and_the_nano(self):
