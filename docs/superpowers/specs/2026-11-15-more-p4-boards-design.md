@@ -376,6 +376,10 @@ chosen by the user. Everything below is the one-open behaviour; the "deferred" l
   <label>; it goes off". For `rcp-proxy` the switch happens at once; for `otbr` or `ziggurat` the board also reboots
   (the page says so), because moving Thread or Zigbee live between two USB dongles needs a stop-swap-detect-lease
   sequence with rollback that is deferred. Choosing `off` on a standby dongle only stores it.
+- **`otbr` on a standby dongle whose firmware is unknown is refused** (decided 2026-11-16 after the Task 22 review, I5;
+  replaces that part of R12): 409 `undetected`, detail "detect it first: set rcp-proxy, then otbr"; the page disables
+  the card with "Detect it first: set rcp-proxy, then otbr." `rcp-proxy` opens the dongle and detects its firmware;
+  `otbr` on the open dongle is then the probing move. `ziggurat` on such a dongle stays allowed (ruling R18).
 - **A switch never stops Thread or Zigbee live** (decided 2026-11-16 after the Task 22 review, I3). When the open
   dongle it closes stores `otbr` or `ziggurat` (and the new mode does not take that over), the change is stored and the
   board reboots (`APPLY_REBOOT`), also for `rcp-proxy`. The page says "Saving closes <label>; it goes off and Thread
@@ -408,7 +412,8 @@ chosen by the user. Everything below is the one-open behaviour; the "deferred" l
   whole USB host at boot (it installs its own host stack), so every USB channel shows owner `usbip`, and the API shows
   what it shows today.
 - **API additions only** in `/device/channels`: per channel `"open": bool` and `"usb_owner": "mux"|"usbip"`; top level
-  `"usb_open_max": 1`; channel state `standby`. Nothing is removed or renamed.
+  `"usb_open_max": 1`; channel state `standby`; error code 409 `undetected` on `PUT /device/channels/{id}`. Nothing is
+  removed or renamed.
 - **NVS:** no format change; at load, if old data has two or more USB channels stored in a mode other than `off`, the
   one with the newest `last_seen` keeps it and the others become `off`. When `last_seen` cannot decide (one of them was
   seen while the clock was never set, stored as 0, or they tie), the one holding `otbr` keeps it, then `ziggurat`, then
@@ -745,8 +750,12 @@ radio_mux_orch_check_bind / modes_after (standby)                   [radio_mux h
         - APPLY_REBOOT
     off on a standby channel while the open dongle stores otbr
         - APPLY, no channel named
-    ziggurat on a standby channel with unknown firmware
+    ziggurat on a standby channel with unknown firmware (R18)
         - is not REFUSE_INCOMPATIBLE
+    otbr on a standby channel with unknown firmware
+        - REFUSE_UNDETECTED, no channel named
+    rcp-proxy on a standby channel with unknown firmware
+        - APPLY_SWITCH
     a switch
         - the target gets the new mode, the evicted channel gets off, others unchanged
 
@@ -770,6 +779,9 @@ radio_mux_chan_state_name
     STANDBY
         - returns "standby"
 
+device_api_channel_refusal (REFUSE_UNDETECTED)                      [device_api host test]
+    - 409 undetected, detail "detect it first: set rcp-proxy, then otbr"
+
 GET /device/channels                                                [device_api host test]
     - a standby channel has mode off, its stored_mode, channel_state standby, channel_reason "<open id> is open", open false
     - the top level has usb_open_max 1; each USB channel has usb_owner
@@ -781,6 +793,10 @@ Radios page (device_pages_harness)
         - the note says "Saving closes <label>"
     picking otbr or ziggurat on a standby row
         - the note also says the board reboots
+    a standby row whose firmware is unknown
+        - the otbr card is disabled with "Detect it first: set rcp-proxy, then otbr."; ziggurat and rcp-proxy are not
+    a 409 undetected reply
+        - the dialog shows "Detect it first: set rcp-proxy, then otbr."
     picking rcp-proxy on a standby row while the open dongle runs otbr (or ziggurat)
         - the note says "Saving closes <label>; it goes off and Thread stops. The board reboots." (Zigbee likewise)
     picking otbr on a standby row while the open dongle runs otbr

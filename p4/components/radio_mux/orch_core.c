@@ -92,6 +92,10 @@ static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const r
     if (want == RADIO_MUX_MODE_OFF) {
         return RADIO_MUX_APPLY; // stored only: nothing opens
     }
+    // otbr moves Thread with a reboot, with no probe: onto a radio that is not known to be an OpenThread RCP, never.
+    if (want == RADIO_MUX_MODE_OTBR && chans[target].fw == RADIO_MUX_FW_UNKNOWN) {
+        return RADIO_MUX_REFUSE_UNDETECTED;
+    }
     if (rule != NULL && rule->limit > 0) {
         for (size_t i = 0; i < n; i++) {
             if (i != target && i != evict && chans[i].mode == want) {

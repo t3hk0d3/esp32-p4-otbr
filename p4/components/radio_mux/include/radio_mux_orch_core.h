@@ -68,8 +68,9 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // A standby target (present and supported, not open, while another USB channel is open: its slot is taken, spec 3.11)
 // is a switch that closes the open USB channel it takes the slot from (the one stored off with the lowest index, else
 // the lowest open one; never the built-in channel): radio_mux_orch_modes_after stores that one off with the change.
-// Unknown firmware fits every mode there (it is detected once the dongle is open); known firmware is checked as usual.
-// Off only stores (APPLY, *move_from n). otbr while another channel than the target and the evicted one holds it:
+// Known firmware is checked as usual. Off only stores (APPLY, *move_from n). otbr on a target whose firmware is
+// unknown: REFUSE_UNDETECTED (set rcp-proxy first, which opens and detects it); unknown firmware fits every other mode
+// there (it is detected once the dongle is open). otbr while another channel than the target and the evicted one holds it:
 // APPLY_REBOOT, *move_from that holder (Thread moves with the reboot; the holder is stored off too). Any other limited
 // mode such a channel runs: REFUSE_MODE_TAKEN. otbr or ziggurat on the target, otbr or ziggurat stored on the evicted
 // channel (a switch never stops Thread or Zigbee live), or a mode entered or left (on the evicted channel) whose rule

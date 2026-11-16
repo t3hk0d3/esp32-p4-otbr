@@ -94,6 +94,9 @@ typedef enum {
     // A mode (rcp-proxy) on a standby USB channel: stored with the open channel it takes the slot from stored off in
     // the same commit; that one is closed and this one opened, without a reboot (radio_mux_orch_check_bind).
     RADIO_MUX_APPLY_SWITCH,
+    // otbr on a standby USB channel whose firmware was never detected (409 undetected): it would move Thread with a
+    // reboot onto a radio that may not be an OpenThread RCP. Set rcp-proxy first (it opens and detects it), then otbr.
+    RADIO_MUX_REFUSE_UNDETECTED,
 } radio_mux_verdict_t;
 
 // Whether a change is refused because the USB port is owned outside the mux (USB/IP): a mode change on a USB channel.

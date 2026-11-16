@@ -203,6 +203,15 @@ function rebootNote(snapshot, ch, pick, status) {
   return 'Saving reboots the board. Thread restarts with it: its devices lose the border router for about 20 s.';
 }
 
+/* otbr on a standby dongle whose firmware was never detected: the board refuses it (409 undetected). */
+var UNDETECTED_TEXT = 'Detect it first: set rcp-proxy, then otbr.';
+
+/* Is the dongle's firmware unknown (none recorded, or a record of type unknown)? */
+function firmwareUnknown(ch) {
+  var type = ch.firmware && ch.firmware.type;
+  return !type || type === 'unknown';
+}
+
 /* Why a mode card of this channel can't be picked ('' when it can). */
 function cardWhy(mode, ch, snapshot) {
   if (external(snapshot, ch))
@@ -212,6 +221,8 @@ function cardWhy(mode, ch, snapshot) {
   if (!present(ch)) {
     return mode === ch.stored_mode ? '' : 'Plug it in to change the mode.';
   }
+  if (mode === 'otbr' && standby(ch) && firmwareUnknown(ch))
+    return UNDETECTED_TEXT;
   var m = modeOf(mode);
   var type = ch.firmware && ch.firmware.type;
   if (m.needs && type && FW_NAMES[type] && type !== m.needs)
@@ -370,7 +381,8 @@ var CODE_TEXT = {
   port_taken : 'Another radio\'s proxy already listens on this port.',
   unknown_channel : 'This radio is no longer known to the board.',
   in_use : 'This radio is in use. Only an unplugged radio can be forgotten.',
-  not_started : 'The radio service is not running yet. Try again in a moment.'
+  not_started : 'The radio service is not running yet. Try again in a moment.',
+  undetected : UNDETECTED_TEXT
 };
 
 /* Text for a refused PUT or DELETE (status and parsed body, null when it had none). */

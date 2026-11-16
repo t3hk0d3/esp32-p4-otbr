@@ -67,6 +67,9 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
 - To use a standby dongle, open its **Configure** dialog and pick a mode. The page says "Saving closes *the open
   dongle*; it goes off". With **RCP proxy** the switch happens at once. With **Thread border router** or **Zigbee** the
   board also reboots, and the page says so. Picking **Off** on a standby dongle only stores it.
+- **Thread border router** on a standby dongle whose firmware was never detected cannot be picked: the card says
+  "Detect it first: set rcp-proxy, then otbr." Pick **RCP proxy** first: the dongle opens and its firmware is detected.
+  Then pick **Thread border router**, which tests the dongle before Thread moves to it. **Zigbee** can still be picked.
 - If the open dongle runs **Thread border router** or **Zigbee**, a switch never stops it live: the board stores the
   change and reboots, also for **RCP proxy**. Unless you picked that same mode (it then moves to the new dongle), the
   page says "Saving closes *the open dongle*; it goes off and Thread stops. The board reboots." (or Zigbee), and after

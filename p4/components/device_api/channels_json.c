@@ -555,6 +555,10 @@ static verdict_reply_t verdict_reply(radio_mux_verdict_t v)
         return (verdict_reply_t) {
             409, "usbip_enabled", "the USB port is exported over USB/IP"
         };
+    case RADIO_MUX_REFUSE_UNDETECTED:
+        return (verdict_reply_t) {
+            409, "undetected", "detect it first: set rcp-proxy, then otbr"
+        };
     case RADIO_MUX_REFUSE_FAILED:
     default:
         return (verdict_reply_t) {

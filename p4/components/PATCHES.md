@@ -706,6 +706,12 @@ the sequence above.
    `closedBy` and `threadHoldersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`,
    `TestUnpluggedThreadHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
+52. Applied (more P4 boards, Task 22 review I5, 2026-11-16). Frontend: `static/radios.js` `cardWhy` disables the otbr
+   card of a standby dongle whose firmware is unknown (no record, or type `unknown`) with "Detect it first: set
+   rcp-proxy, then otbr."; `CODE_TEXT` gains `undetected` (the board's 409 for the same case) with that text. New
+   helper `firmwareUnknown`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, the conflict-code table).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

@@ -786,6 +786,7 @@ class TestSave:
             (409, "busy", "busy"),
             (409, "drain_timeout", "did not stop in time"),
             (409, "port_taken", "already listens on this port"),
+            (409, "undetected", "detect it first: set rcp-proxy, then otbr"),
             (404, "unknown_channel", "no longer"),
             (500, "failed", "failed"),
         ],
@@ -2037,6 +2038,58 @@ class TestStandbyRow:
             in r[1]
         )
         assert "stops" not in r[1]
+
+    def test_otbr_on_a_standby_dongle_with_unknown_firmware_is_disabled_with_how_to_detect_it(
+        self,
+    ):
+        # On a standby dongle whose firmware was never detected: the otbr card is disabled and says how to detect it.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": None}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(SONOFF_ROW)
+            + f"const c = {card('otbr')}; return [c.disabled, c.allText()];"
+        )
+        assert r[0] is True
+        assert "Detect it first: set rcp-proxy, then otbr." in r[1]
+
+    def test_otbr_on_a_standby_dongle_whose_firmware_type_is_unknown_is_disabled(self):
+        # On a standby dongle with a firmware record of type unknown: the same.
+        fw = {**OLLY["firmware"], "type": "unknown"}
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": fw}],
+        }
+        r = scenario(
+            setup(snap) + open_row(SONOFF_ROW) + f"return {card('otbr')}.disabled;"
+        )
+        assert r is True
+
+    def test_ziggurat_and_rcp_proxy_on_a_standby_dongle_with_unknown_firmware_stay_enabled(
+        self,
+    ):
+        # On a standby dongle whose firmware was never detected: ziggurat (R18) and rcp-proxy can be picked.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": None}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(SONOFF_ROW)
+            + f"return [{card('ziggurat')}.disabled, {card('rcp-proxy')}.disabled];"
+        )
+        assert r == [False, False]
+
+    def test_otbr_on_an_open_dongle_with_unknown_firmware_stays_enabled(self):
+        # On the open dongle whose firmware is unknown: otbr is a move that probes it first, so it can be picked.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, {**OLLY_OPEN, "firmware": None}, SONOFF_OFF],
+        }
+        r = scenario(setup(snap) + open_row(1) + f"return {card('otbr')}.disabled;")
+        assert r is False
 
     def test_saving_a_mode_on_a_standby_dongle_sends_it(self):
         # On otbr picked on a standby dongle whose stored mode is otbr: the PUT carries the mode.

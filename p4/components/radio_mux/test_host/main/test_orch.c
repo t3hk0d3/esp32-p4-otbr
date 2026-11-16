@@ -939,6 +939,32 @@ TEST_CASE("standby: ziggurat on a standby channel with unknown firmware: is not 
     TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT, radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, NULL));
 }
 
+TEST_CASE("standby: otbr on a standby channel with unknown firmware: REFUSE_UNDETECTED, no channel named",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[2].fw = RADIO_MUX_FW_UNKNOWN;
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_UNDETECTED,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
+    TEST_ASSERT_EQUAL(N_CHANS, from);
+}
+
+TEST_CASE("standby: rcp-proxy on a standby channel with unknown firmware: APPLY_SWITCH (it opens and detects it)",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+
+    standby_channels(c);
+    c[2].fw = RADIO_MUX_FW_UNKNOWN;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_SWITCH,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, false, NULL));
+}
+
 TEST_CASE("standby: a mode its known firmware does not fit: REFUSE_INCOMPATIBLE", "[radio_mux]")
 {
     radio_mux_rules_t zig = ziggurat_rules();

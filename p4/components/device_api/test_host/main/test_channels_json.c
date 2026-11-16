@@ -936,6 +936,7 @@ TEST_CASE("On each verdict: its status and code", "[device_api]")
         {RADIO_MUX_REFUSE_BUSY, 409, "busy"},
         {RADIO_MUX_REFUSE_PENDING, 503, "mux_busy"},
         {RADIO_MUX_REFUSE_USB_EXTERNAL, 409, "usbip_enabled"},
+        {RADIO_MUX_REFUSE_UNDETECTED, 409, "undetected"},
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -965,6 +966,13 @@ TEST_CASE("On a change refused because USB/IP owns the port: 409 usbip_enabled w
 {
     TEST_ASSERT_EQUAL_STRING("the USB port is exported over USB/IP",
                              device_api_channel_refusal_detail(RADIO_MUX_REFUSE_USB_EXTERNAL));
+}
+
+TEST_CASE("On otbr refused on a standby radio whose firmware is unknown: 409 undetected, the detail says how to detect "
+          "it", "[device_api]")
+{
+    TEST_ASSERT_EQUAL_STRING("detect it first: set rcp-proxy, then otbr",
+                             device_api_channel_refusal_detail(RADIO_MUX_REFUSE_UNDETECTED));
 }
 
 TEST_CASE("On the channels body: usbip is true while the port is external, false otherwise", "[device_api]")
