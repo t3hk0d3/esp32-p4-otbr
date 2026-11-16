@@ -43,7 +43,7 @@ class TestCommonLogic:
 
     @pytest.mark.parametrize(
         ("code", "lead"),
-        [("wrong_board", "wrong board"), ("up_to_date", "up to date")],
+        [("wrong_board", "wrong board"), ("up_to_date", "already up to date")],
     )
     def test_error_message_leads_a_409_that_is_not_busy_with_its_own_text(
         self, code, lead
