@@ -70,11 +70,7 @@ reconfigure: ## Refresh the P4 version stamp (the -dirty flag is as of the last 
 	$(IDF) $(IDF_P4) -DOTBR_BUILD_STAMP= reconfigure
 
 clean: ## Remove all build directories and dist/
-	for chip in $$(tools/targets.py radio-chips); do \
-		for project in radio_updater radio_rcp radio_installer; do \
-			info="$$(tools/targets.py radio-build $$project $$chip)" && eval "$$info" && rm -rf "$${build_dir:?}"; \
-		done; \
-	done
+	rm -rf radio_*/build radio_*/build_*
 	rm -rf p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
 	find . -path ./.venv -prune -o -type d -name build \( -path '*/test_host/build' -o -path '*/test_host_c5/build' \) -print0 | xargs -0 rm -rf
 
@@ -144,10 +140,10 @@ docs: ## Build the documentation site into SITE (default site/); MKDOCS=<mkdocs 
 docs-serve: ## Preview the documentation site at http://127.0.0.1:8000 (the browser flasher has no firmware there)
 	$(MKDOCS) serve
 
-docs-firmware: ## Put the latest release's P4 images of every target, its C6 images and the browser flasher's index into SITE/firmware (needs gh)
+docs-firmware: ## Put the latest release's P4 images of every target, its radio images (C6 and C5) and the browser flasher's index into SITE/firmware (needs gh)
 	rm -rf $(SITE)/firmware $(SITE)/.firmware-zips
 	mkdir -p $(SITE)/firmware
-	gh release download --repo t3hk0d3/esp32-p4-otbr --pattern 'full_*.zip' --pattern p4-flash.zip --pattern c6_rcp.bin --pattern c6_installer.bin --dir $(SITE)/.firmware-zips
+	gh release download --repo t3hk0d3/esp32-p4-otbr --pattern 'full_*.zip' --pattern p4-flash.zip --pattern c6_rcp.bin --pattern c6_installer.bin --pattern c5_rcp.bin --pattern c5_installer.bin --dir $(SITE)/.firmware-zips
 	tools/flash_manifest.py $(SITE)/.firmware-zips $(SITE)/firmware "$$(gh release view --repo t3hk0d3/esp32-p4-otbr --json tagName --jq .tagName)"
 	rm -rf $(SITE)/.firmware-zips
 

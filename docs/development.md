@@ -432,8 +432,9 @@ after every successful `v*` build. Before publishing, `make docs-firmware` unpac
 latest release into `site/firmware/<board_id>/<chip_id>/`, each with a `manifest.json` of parts and offsets from its
 own `flash_args`, and lists what it published with the revision ranges in `site/firmware/targets.json`
 (`tools/flash_manifest.py`). A release from before targets has only `p4-flash.zip`, published as the default target.
-The release's `c6_rcp.bin` and `c6_installer.bin` go to `site/firmware/c6/`, with their versions (from their app
-descriptions) in `site/firmware/radio.json`; the flasher sends them through the `radio-fw` console command
+The release's `c6_rcp.bin` and `c6_installer.bin` go to `site/firmware/c6/`, the C5's `c5_rcp.bin` and
+`c5_installer.bin` to `site/firmware/c5/`, with their versions (from their app descriptions) in
+`site/firmware/radio.json` (a `radios` object keyed by radio chip); the flasher sends them through the `radio-fw` console command
 ([Radio firmware over the console](reference/radio-console.md)).
 [Flash in the browser](flash.md) (`docs/overrides/flash.html`, `docs/assets/flasher.js`, on
 [esptool-js](https://github.com/espressif/esptool-js)) reads that index, matches the chip revision against it and

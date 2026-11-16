@@ -219,8 +219,9 @@ jobs:
             done
             echo "- \`c6_rcp.bin\`: C6 radio firmware from the same build (Device > Firmware page or \`POST /device/radio/firmware\`)."
             echo "- \`c6_installer.bin\`: one-time first install on a factory C6 (ESP-Hosted): upload it like the radio firmware, then \`c6_rcp.bin\` (see docs/first-install.md)."
+            echo "- \`c5_rcp.bin\` and \`c5_installer.bin\`: the same for the C5 of the ESP32-P4-NANO-WIFI6-DB."
             echo "- \`p4-flash.zip\`: the default target's full P4 flash over USB: \`esptool --chip esp32p4 write-flash @flash_args\` inside the unpacked directory."
-            echo "- \`c6-updater-flash.zip\`: C6 base images for the no-jumper first install (see docs/first-install.md)."
+            echo "- \`c6-updater-flash.zip\` and \`c5-updater-flash.zip\`: base images of the C6 and the C5 for the no-jumper first install (see docs/first-install.md)."
             echo "- \`third-party-licenses.zip\`: license texts of the code linked into the images."
             echo "- \`SHA256SUMS\`: checksums of the files above."
           } >notes.md

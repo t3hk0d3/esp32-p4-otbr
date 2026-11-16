@@ -70,6 +70,20 @@ def test_collect_reads_sizes_and_limits(tmp_path):
         [("test", 0x80000), ("ota_0", 0x180000)],
         boot_offset="0x0",
     )
+    write_build(
+        tmp_path,
+        "radio_updater",
+        {"c5_updater.bin": b"u" * 12, "bootloader/bootloader.bin": b"b" * 30},
+        [("test", 0x90000), ("ota_0", 0x180000)],
+        build="build_esp32c5",
+    )
+    write_build(
+        tmp_path,
+        "radio_rcp",
+        {"c5_rcp.bin": b"r" * 40},
+        [("test", 0x90000), ("ota_0", 0x180000)],
+        build="build_esp32c5",
+    )
     out = tmp_path / "sizes.json"
     run("collect", "--root", tmp_path, "--out", out)
     images = {i["name"]: i for i in json.loads(out.read_text())["images"]}
@@ -83,6 +97,16 @@ def test_collect_reads_sizes_and_limits(tmp_path):
     assert images["C6 updater (base)"]["limit"] == 0x80000  # the test slot, not ota_0
     assert images["C6 bootloader"]["limit"] == 0x8000
     assert "C6 radio (c6_rcp)" not in images  # not built: skipped
+    # the C5 builds are in build_esp32c5 and report beside the C6 ones
+    assert images["C5 updater (base)"]["size"] == 12
+    assert images["C5 updater (base)"]["limit"] == 0x90000
+    assert images["C5 updater (base)"]["file"] == (
+        "radio_updater/build_esp32c5/c5_updater.bin"
+    )
+    assert (
+        images["C5 bootloader"]["limit"] == 0x6000
+    )  # table at 0x8000, bootloader at 0x2000
+    assert images["C5 radio (c5_rcp)"]["size"] == 40
 
 
 def test_report_deltas(tmp_path):
@@ -136,11 +160,18 @@ def fake_registry(tmp_path, *pairs):
             {
                 "default": {"board": pairs[0][0], "chip": pairs[0][1]},
                 "boards": {
-                    b: {"flash_mb": 16, "radio_chip": "r", "usb_full_speed": False}
+                    b: {
+                        "flash_mb": 16,
+                        "radio_chip": "esp32c6",
+                        "usb_full_speed": False,
+                    }
                     for b, _c in pairs
                 },
                 "chips": {c: {} for _b, c in pairs},
-                "radios": {"r": {}},
+                "radios": {
+                    "esp32c6": {"short": "c6"},
+                    "esp32c5": {"short": "c5"},
+                },
                 "targets": [{"board": b, "chip": c} for b, c in pairs],
             }
         )

@@ -22,15 +22,21 @@ ENTRY_MAGIC = 0x50AA
 
 # (name, project, image in the project's build directory, where it goes on the flash)
 # where: a partition label, "bootloader" (the space before the partition table) or None (no fixed slot here:
-# c6_installer is booted from the stock ESP-Hosted firmware's own partition, whose size this repository does not set).
+# the installer is booted from the stock ESP-Hosted firmware's own partition, whose size this repository does not set).
+# Radio projects are "<short>_rcp" and so on, once per radio chip: {short} and {SHORT} stand for the chip's short name.
 IMAGES = [
     ("P4 app", "p4", "p4.bin", "ota_0"),
     ("P4 web UI", "p4", "web_0.bin", "web_0"),
     ("P4 bootloader", "p4", "bootloader/bootloader.bin", "bootloader"),
-    ("C6 radio (c6_rcp)", "c6_rcp", "c6_rcp.bin", "ota_0"),
-    ("C6 updater (base)", "c6_updater", "c6_updater.bin", "test"),
-    ("C6 bootloader", "c6_updater", "bootloader/bootloader.bin", "bootloader"),
-    ("C6 installer", "c6_installer", "c6_installer.bin", None),
+    ("{SHORT} radio ({short}_rcp)", "{short}_rcp", "{short}_rcp.bin", "ota_0"),
+    ("{SHORT} updater (base)", "{short}_updater", "{short}_updater.bin", "test"),
+    (
+        "{SHORT} bootloader",
+        "{short}_updater",
+        "bootloader/bootloader.bin",
+        "bootloader",
+    ),
+    ("{SHORT} installer", "{short}_installer", "{short}_installer.bin", None),
 ]
 # SPIFFS images fill the whole partition and spread their pages over it: the size that counts is the pages in use
 # (not erased, all 0xFF) in the blocks that hold data. A block's first page is its object lookup page, which spiffsgen
@@ -81,7 +87,7 @@ def image_size(path):
 
 
 def collect(root, registry=targets.REGISTRY):
-    """The images of every target's P4 build (the default target's names plain, the others' tagged) and the C6 builds."""
+    """The images of every target's P4 build (the default target's names plain, the others' tagged) and the builds of each radio chip."""
     data = json.loads(Path(registry).read_text())
     builds = []  # (project, build directory, tag)
     for pair in targets.pairs(data):
@@ -89,42 +95,52 @@ def collect(root, registry=targets.REGISTRY):
         default = data["default"] == {"board": board, "chip": chip}
         directory = targets.resolve(data, board, chip)["build_dir"]
         builds.append(("p4", root / directory, "" if default else f" ({pair})"))
-    builds += [
-        ("c6_rcp", root / "radio_rcp" / "build", ""),
-        ("c6_updater", root / "radio_updater" / "build", ""),
-        ("c6_installer", root / "radio_installer" / "build", ""),
-    ]
+    for chip in targets.radio_chips(data):
+        for role in ("rcp", "updater", "installer"):
+            facts = targets.radio_build(data, f"radio_{role}", chip)
+            builds.append((f"{facts['short']}_{role}", root / facts["build_dir"], ""))
+    shorts = [data["radios"][chip]["short"] for chip in targets.radio_chips(data)]
     images = []
-    for name, project, image, where in IMAGES:
-        for build_project, build, tag in builds:
-            if build_project != project:
-                continue
-            path = build / image
-            if not path.is_file():
-                print(f"image_sizes: {path} missing, skipped", file=sys.stderr)
-                continue
-            limit = None
-            if where == "bootloader":
-                limit = bootloader_limit(build)
-            elif where:
-                limit = partitions(
-                    build / "partition_table" / "partition-table.bin"
-                ).get(where)
-                if limit is None:
-                    print(
-                        f"image_sizes: no partition {where} in {build}",
-                        file=sys.stderr,
-                    )
-            images.append(
-                {
-                    "name": name + tag,
-                    "file": f"{build.relative_to(root)}/{image}",
-                    "size": image_size(path),
-                    "limit": limit,
-                    "region": where,
-                }
-            )
+    for template in IMAGES:
+        if "{short}" in template[1]:
+            rows = [image_rows(template, short, builds, root) for short in shorts]
+        else:
+            rows = [image_rows(template, None, builds, root)]
+        images += [image for chip_rows in rows for image in chip_rows]
     return {"images": images}
+
+
+def image_rows(template, short, builds, root):
+    """The images of one IMAGES line, for one radio chip's short name (None for a P4 line), found in the builds."""
+    fill = {} if short is None else {"short": short, "SHORT": short.upper()}
+    name, project, image, where = (text and text.format(**fill) for text in template)
+    images = []
+    for build_project, build, tag in builds:
+        if build_project != project:
+            continue
+        path = build / image
+        if not path.is_file():
+            print(f"image_sizes: {path} missing, skipped", file=sys.stderr)
+            continue
+        limit = None
+        if where == "bootloader":
+            limit = bootloader_limit(build)
+        elif where:
+            limit = partitions(build / "partition_table" / "partition-table.bin").get(
+                where
+            )
+            if limit is None:
+                print(f"image_sizes: no partition {where} in {build}", file=sys.stderr)
+        images.append(
+            {
+                "name": name + tag,
+                "file": f"{build.relative_to(root)}/{image}",
+                "size": image_size(path),
+                "limit": limit,
+                "region": where,
+            }
+        )
+    return images
 
 
 def kib(n):
@@ -172,7 +188,7 @@ def report(head, base=None, base_label=None):
         lines.append("No base build to compare against.")
     lines.append("")
     lines.append(
-        "Web UI: the SPIFFS pages in use, empty blocks not counted. C6 installer: booted from the ESP-Hosted"
+        "Web UI: the SPIFFS pages in use, empty blocks not counted. Radio installers: booted from the ESP-Hosted"
         " firmware's own slot, no limit here."
     )
     return "\n".join(lines) + "\n"

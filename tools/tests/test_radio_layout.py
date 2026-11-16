@@ -93,8 +93,8 @@ def test_bootloader_ends_below_the_partition_table_with_room_for_it(chip_header)
 
 
 @pytest.mark.parametrize("chip_header", RADIO_CHIPS)
-def test_release_flash_args_take_the_bootloader_offset_of_the_chip(chip_header):
-    """tools/package_release.sh and make radio-flash-base write the bootloader where targets.py radio-build says."""
+def test_radio_build_reports_the_bootloader_offset_of_the_chip(chip_header):
+    """targets.py radio-build, which package_release.sh and make radio-flash-base use, gives the offset the header has."""
     out = subprocess.run(
         [
             sys.executable,

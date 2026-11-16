@@ -47,6 +47,20 @@ def target_files(tree, pair):
     return tree / values["build_dir"], tree / values["sdkconfig"]
 
 
+RADIOS = {"esp32c6": "c6", "esp32c5": "c5"}
+
+
+def radio_build(tree, project, chip):
+    """The build dir of a radio project for a radio chip, as tools/targets.py radio-build resolves it."""
+    out = subprocess.run(
+        ["python3", str(tree / "tools" / "targets.py"), "radio-build", project, chip],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return tree / dict(line.split("=", 1) for line in out.splitlines())["build_dir"]
+
+
 def fake_p4_build(tree, pair, min_rev, max_rev):
     build, sdkconfig = target_files(tree, pair)
     write(build / "project_description.json", json.dumps({"project_version": VERSION}))
@@ -83,25 +97,26 @@ def tree(tmp_path):
             chip["min_rev"],
             chip["max_rev"],
         )
-    for project, name in (
-        ("c6_rcp", "c6_rcp.bin"),
-        ("c6_installer", "c6_installer.bin"),
-        ("c6_updater", "c6_updater.bin"),
-    ):
-        build = tmp_path / project.replace("c6_", "radio_") / "build"
-        write(build / "project_description.json", json.dumps({"project_version": "1"}))
-        write(build / "CMakeCache.txt", "OTBR_TEST_BUILD:BOOL=0\n")
-        write(build / name, project)
-    updater = tmp_path / "radio_updater" / "build"
-    write(updater / "flash_args", "--flash-mode dio\n")
-    write(updater / "bootloader" / "bootloader.bin")
-    write(updater / "partition_table" / "partition-table.bin")
+    (tmp_path / "common" / "radio_board").mkdir(parents=True)
+    for header in (ROOT / "common" / "radio_board").glob("radio_esp32*.h"):
+        shutil.copy(header, tmp_path / "common" / "radio_board" / header.name)
+    for chip, short in RADIOS.items():
+        for role in ("rcp", "installer", "updater"):
+            build = radio_build(tmp_path, f"radio_{role}", chip)
+            write(
+                build / "project_description.json",
+                json.dumps({"project_version": f"{short}-{role}-1"}),
+            )
+            write(build / "CMakeCache.txt", "OTBR_TEST_BUILD:BOOL=0\n")
+            write(build / f"{short}_{role}.bin", f"{short}_{role}")
+        updater = radio_build(tmp_path, "radio_updater", chip)
+        write(updater / "flash_args", "--flash-mode dio\n")
+        write(updater / "bootloader" / "bootloader.bin", f"{short} bootloader")
+        write(updater / "partition_table" / "partition-table.bin")
     write(
         tmp_path / "common" / "radio_board" / "partitions_radio.csv",
         "test, app, test, 0x110000, 1M\n",
     )
-    for header in (ROOT / "common" / "radio_board").glob("radio_esp32*.h"):
-        shutil.copy(header, tmp_path / "common" / "radio_board" / header.name)
     for name in ("LICENSE", "NOTICE"):
         write(tmp_path / name, name)
     write(tmp_path / "p4" / "components" / "esp_ot_br_server" / "LICENSE")
@@ -251,3 +266,85 @@ def test_the_c6_updater_zip_puts_the_bootloader_at_the_c6_offset(tree):
         "0x8000 partition-table.bin",
         "0x110000 c6_updater.bin",
     ]
+
+
+def test_it_writes_the_radio_files_of_both_chips_with_the_c6_names_unchanged(tree):
+    result, out = run(tree)
+    assert result.returncode == 0, result.stderr
+    for name in (
+        "c6_rcp.bin",
+        "c6_installer.bin",
+        "c6-updater-flash.zip",
+        "c5_rcp.bin",
+        "c5_installer.bin",
+        "c5-updater-flash.zip",
+    ):
+        assert (out / name).is_file(), name
+    assert (out / "c5_rcp.bin").read_text() == "c5_rcp"
+    assert (out / "c6_installer.bin").read_text() == "c6_installer"
+
+
+def test_it_lists_the_radio_files_in_sha256sums(tree):
+    result, out = run(tree)
+    assert result.returncode == 0, result.stderr
+    listed = {line.split()[1] for line in (out / "SHA256SUMS").read_text().splitlines()}
+    assert {
+        "c6_rcp.bin",
+        "c6_installer.bin",
+        "c6-updater-flash.zip",
+        "c5_rcp.bin",
+        "c5_installer.bin",
+        "c5-updater-flash.zip",
+    } <= listed
+
+
+def test_the_c5_updater_zip_puts_the_bootloader_at_0x2000_and_the_c6_one_at_0x0(tree):
+    result, out = run(tree)
+    assert result.returncode == 0, result.stderr
+    for short, offset in (("c6", "0x0"), ("c5", "0x2000")):
+        with zipfile.ZipFile(out / f"{short}-updater-flash.zip") as archive:
+            flash_args = archive.read("flash_args").decode().splitlines()
+            assert archive.read(f"{short}_updater.bin") == f"{short}_updater".encode()
+        assert flash_args[1:] == [
+            f"{offset} bootloader.bin",
+            "0x8000 partition-table.bin",
+            f"0x110000 {short}_updater.bin",
+        ]
+
+
+def test_versions_txt_has_the_c5_lines_after_the_c6_ones_within_1024_bytes(tree):
+    result, out = run(tree, RELEASE_TAG="v0.8.0")
+    assert result.returncode == 0, result.stderr
+    text = (out / "versions.txt").read_text()
+    lines = text.splitlines()
+    assert lines[1:] == [
+        f"p4 app:      {VERSION}",
+        "c6_rcp:      c6-rcp-1",
+        "c6 base:     c6-updater-1",
+        "c5_rcp:      c5-rcp-1",
+        "c5 base:     c5-updater-1",
+        lines[-1],
+    ]
+    assert lines[-1].startswith("ESP-IDF:")
+    assert len(text.encode()) <= 1024
+
+
+def test_a_missing_c5_build_exits_1_naming_it_and_writes_nothing(tree):
+    shutil.rmtree(radio_build(tree, "radio_installer", "esp32c5"))
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert "make build-release" in result.stderr
+    assert "build_esp32c5" in result.stderr
+    assert not out.exists()
+
+
+def test_a_radio_build_that_targets_py_cannot_resolve_fails_with_its_error(tree):
+    registry = tree / "p4" / "targets" / "targets.json"
+    data = json.loads(registry.read_text())
+    del data["radios"]["esp32c5"]["short"]
+    registry.write_text(json.dumps(data))
+    result, out = run(tree)
+    assert result.returncode != 0
+    assert "no build" not in result.stderr
+    assert "short" in result.stderr
+    assert not out.exists()
