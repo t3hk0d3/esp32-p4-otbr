@@ -97,13 +97,14 @@ function closedBy(snapshot, ch, pick) {
 }
 
 /*
- * The unplugged (or standby) USB radios holding Thread that a save of `pick` on USB radio `ch` stores off by the
- * one-USB-mode rule: with `ch` counted first, other USB radios keep a stored mode while fewer than usb_open_max do
- * (in list order); the closed dongle `closed` goes off anyway. None when the pick is off or otbr (Thread moves here),
- * or for the built-in radio.
+ * The unplugged (or standby) USB radios holding Thread or Zigbee that a save of `pick` on USB radio `ch` stores off by
+ * the one-USB-mode rule: with `ch` counted first, other USB radios keep a stored mode while fewer than usb_open_max do
+ * (in list order); the closed dongle `closed` goes off anyway. Each entry is {radio, stops} with stops 'Thread' or
+ * 'Zigbee'. A radio holding Thread is not listed when the pick is otbr (Thread moves here), one holding Zigbee not when
+ * the pick is ziggurat. Empty when the pick is off, unchanged, or for the built-in radio.
  */
-function threadHoldersOff(snapshot, ch, pick, closed) {
-  if (!ch.usb || pick === 'off' || pick === 'otbr' || pick === savedMode(ch))
+function holdersOff(snapshot, ch, pick, closed) {
+  if (!ch.usb || pick === 'off' || pick === savedMode(ch))
     return [];
   var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
   var list = snapshot && snapshot.channels ? snapshot.channels : [];
@@ -113,8 +114,10 @@ function threadHoldersOff(snapshot, ch, pick, closed) {
       return;
     if (kept < max)
       kept++;
-    else if (c.stored_mode === 'otbr')
-      out.push(c);
+    else if (c.stored_mode === 'otbr' && pick !== 'otbr')
+      out.push({radio : c, stops : 'Thread'});
+    else if (c.stored_mode === 'ziggurat' && pick !== 'ziggurat')
+      out.push({radio : c, stops : 'Zigbee'});
   });
   return out;
 }
@@ -122,7 +125,7 @@ function threadHoldersOff(snapshot, ch, pick, closed) {
 /*
  * What a save of `pick` does to the other USB radios. On a standby dongle it closes the open one (it goes off), and
  * otbr or ziggurat also reboot the board; when the closed one runs Thread or Zigbee (and the pick does not take it
- * over) that stops and the board reboots. A radio that holds Thread and is stored off by the one-USB-mode rule is
+ * over) that stops and the board reboots. A radio that holds Thread or Zigbee and is stored off by the one-USB-mode rule is
  * named. '' when nothing else changes.
  */
 function closingNote(snapshot, ch, pick) {
@@ -137,8 +140,8 @@ function closingNote(snapshot, ch, pick) {
       parts.push('Saving closes ' + closed.label + '; it goes off.' +
                  (pick === 'otbr' || pick === 'ziggurat' ? ' The board also reboots.' : ''));
   }
-  threadHoldersOff(snapshot, ch, pick, closed).forEach(function(c) {
-    parts.push(c.label + ' stops holding Thread: only one USB radio keeps a mode, so it is stored off.');
+  holdersOff(snapshot, ch, pick, closed).forEach(function(h) {
+    parts.push(h.radio.label + ' stops holding ' + h.stops + ': only one USB radio keeps a mode, so it is stored off.');
   });
   return parts.join(' ');
 }

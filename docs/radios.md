@@ -76,7 +76,8 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
   the reboot no radio runs it until you set one.
 - Only one USB radio keeps a mode. Picking a mode other than **Off** on a dongle stores every other USB radio **Off**,
   also one that is unplugged. If that one held Thread, the page says "*its name* stops holding Thread": Thread does not
-  come back when you plug it in again. Picking **Thread border router** moves Thread instead.
+  come back when you plug it in again. Likewise "*its name* stops holding Zigbee" for one that held Zigbee. Picking
+  **Thread border router** moves Thread instead, and picking **Zigbee** moves Zigbee.
 - Unplugging the open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
   whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
   dongle that is running a mode.

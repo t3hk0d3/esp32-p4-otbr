@@ -702,9 +702,10 @@ the sequence above.
 51. Applied (more P4 boards, Task 22 review I3, 2026-11-16). Frontend: `static/radios.js` `closingNote` says what a
    save does to the other USB radios. A switch that closes a dongle storing otbr or ziggurat (the pick does not take it
    over) says "it goes off and Thread stops" (or Zigbee) and "The board reboots."; a remembered USB radio holding otbr
-   that the one-USB-mode rule stores off is named ("<label> stops holding Thread"), also on an open dongle. New helpers
-   `closedBy` and `threadHoldersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`,
-   `TestUnpluggedThreadHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+   that the one-USB-mode rule stores off is named ("<label> stops holding Thread"), also on an open dongle; so is one
+   holding ziggurat ("<label> stops holding Zigbee", not when ziggurat is picked). New helpers `closedBy` and
+   `holdersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, `TestUnpluggedThreadHolder`,
+   `TestUnpluggedZigbeeHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
 52. Applied (more P4 boards, Task 22 review I5, 2026-11-16). Frontend: `static/radios.js` `cardWhy` disables the otbr
    card of a standby dongle whose firmware is unknown (no record, or type `unknown`) with "Detect it first: set

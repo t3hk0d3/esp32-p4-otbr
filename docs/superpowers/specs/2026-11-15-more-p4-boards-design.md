@@ -386,7 +386,7 @@ chosen by the user. Everything below is the one-open behaviour; the "deferred" l
   stops. The board reboots." (Zigbee likewise). After the reboot no radio runs that mode until the user sets one.
 - **The one-USB-mode rule may store an unplugged remembered `otbr` holder off** (ruling R17): setting a USB channel to
   a mode other than `off` or `otbr` stores every other USB channel `off`, including one that holds `otbr` but is not
-  plugged in (Thread does not run there). The page names it: "<label> stops holding Thread". It reads this from the
+  plugged in (Thread does not run there). The same holds for an unplugged `ziggurat` holder (not when `ziggurat` is picked). The page names it: "<label> stops holding Thread" (or Zigbee). It reads this from the
   `stored_mode` of every channel in `/device/channels`, so the API is unchanged.
 - Unplugging the open dongle opens a standby one (the lowest slot, in `off`, so its firmware is detected). Plugging back
   a dongle whose stored mode is not `off` takes the slot from a dongle that was opened in `off`; it never pushes out a
@@ -805,6 +805,12 @@ Radios page (device_pages_harness)
         - the note says "<label> stops holding Thread"
     picking otbr or off there, or the holder is the built-in radio, or it holds another mode
         - no such note
+    picking a mode on a USB row while an unplugged USB radio holds ziggurat and is stored off
+        - the note says "<label> stops holding Zigbee: only one USB radio keeps a mode, so it is stored off."
+    picking ziggurat there
+        - no Zigbee note
+    picking otbr while another radio holds ziggurat
+        - the note says "<label> stops holding Zigbee"
     usb_open_max above 1 with a free slot
         - no closing note
 

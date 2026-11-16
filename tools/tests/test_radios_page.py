@@ -2125,6 +2125,60 @@ SNAP_HOLDER = {
 }
 
 
+SLZB_ZIGBEE = {**SLZB_THREAD, "stored_mode": "ziggurat"}
+SNAP_ZIG_HOLDER = {
+    **SNAP_HOLDER,
+    "channels": [{**C6, "mode": "off", "stored_mode": "off"}, OLLY_IDLE, SLZB_ZIGBEE],
+}
+
+
+@needs_node
+class TestUnpluggedZigbeeHolder:
+    """RadiosPage a mode on a USB radio while an unplugged one holds ziggurat"""
+
+    def test_picking_rcp_proxy_says_the_unplugged_radio_stops_holding_zigbee(self):
+        # On rcp-proxy picked on the open dongle: the unplugged one that holds ziggurat is stored off, and the note says so.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is False
+        assert (
+            "SLZB-06 stops holding Zigbee: only one USB radio keeps a mode, so it is stored off."
+            in r[1]
+        )
+
+    def test_picking_ziggurat_has_no_zigbee_note(self):
+        # On ziggurat picked: Zigbee moves to this radio, so nothing stops holding it here.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('ziggurat')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding Zigbee" not in r[1]
+
+    def test_picking_otbr_says_the_unplugged_radio_stops_holding_zigbee(self):
+        # On otbr picked while another radio holds ziggurat: the otbr exemption covers Thread holders only.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "SLZB-06 stops holding Zigbee" in r[1]
+
+    def test_thread_holder_note_is_unchanged(self):
+        # On a Thread holder: rcp-proxy names "stops holding Thread" and otbr names nothing.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); const a = {close_note()};"
+            + f"{card('otbr')}.click(); await t.flush(); return [a, {close_note()}];"
+        )
+        assert "SLZB-06 stops holding Thread" in r[0][1]
+        assert "stops holding" not in r[1][1]
+
+
 @needs_node
 class TestUnpluggedThreadHolder:
     """RadiosPage a mode on a USB radio while an unplugged one holds otbr"""
