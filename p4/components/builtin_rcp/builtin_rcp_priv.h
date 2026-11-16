@@ -1,4 +1,4 @@
-// Between builtin_rcp.c (chip-independent) and the board's RCP file (c6.c).
+// Between builtin_rcp.c (chip-independent) and the board's RCP file (radio.c).
 #pragma once
 
 #include <stdbool.h>
@@ -16,7 +16,7 @@ typedef struct {
     esp_err_t (*rom_recover)(char *detail, size_t cap);
 } builtin_rcp_board_t;
 
-// The board's RCP (c6.c).
+// The board's RCP (radio.c).
 extern const builtin_rcp_board_t builtin_rcp_board;
 
 // The status follows a probe: the installed version, and the recovery flag after the recovery it may have run.

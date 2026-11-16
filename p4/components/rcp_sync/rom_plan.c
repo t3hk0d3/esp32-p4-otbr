@@ -2,11 +2,11 @@
 
 #include <stdbool.h>
 
-#include "c6_board.h"
+#include "radio_board.h"
 
 #define FLASH_SECTOR 0x1000u
 
-// Room each blob has: up to the next thing in the C6 layout (partitions_c6.csv).
+// Room each blob has: up to the next thing in the C6 layout (partitions_radio.csv).
 #define BOOTLOADER_ROOM (C6_FLASH_PTABLE_OFFSET - C6_FLASH_BOOTLOADER_OFFSET)
 #define PTABLE_ROOM     (C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET)
 

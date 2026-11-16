@@ -19,7 +19,7 @@
 #define P4_PIN_RCP_INT 16
 #define P4_RCP_SPI_HZ 10000000
 
-// The same six lines as SDIO slot 1, the bus of the factory ESP-Hosted firmware on the C6 (c6_hosted).
+// The same six lines as SDIO slot 1, the bus of the factory ESP-Hosted firmware on the C6 (radio_hosted).
 #define P4_PIN_C6_SDIO_CLK 18
 #define P4_PIN_C6_SDIO_CMD 19
 #define P4_PIN_C6_SDIO_D0 14

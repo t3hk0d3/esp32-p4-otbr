@@ -90,9 +90,9 @@ def collect(root, registry=targets.REGISTRY):
         directory = targets.resolve(data, board, chip)["build_dir"]
         builds.append(("p4", root / directory, "" if default else f" ({pair})"))
     builds += [
-        ("c6_rcp", root / "c6_rcp" / "build", ""),
-        ("c6_updater", root / "c6_updater" / "build", ""),
-        ("c6_installer", root / "c6_installer" / "build", ""),
+        ("c6_rcp", root / "radio_rcp" / "build", ""),
+        ("c6_updater", root / "radio_updater" / "build", ""),
+        ("c6_installer", root / "radio_installer" / "build", ""),
     ]
     images = []
     for name, project, image, where in IMAGES:

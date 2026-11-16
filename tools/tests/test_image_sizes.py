@@ -65,7 +65,7 @@ def test_collect_reads_sizes_and_limits(tmp_path):
     )
     write_build(
         tmp_path,
-        "c6_updater",
+        "radio_updater",
         {"c6_updater.bin": b"u" * 10, "bootloader/bootloader.bin": b"b" * 20},
         [("test", 0x80000), ("ota_0", 0x180000)],
         boot_offset="0x0",

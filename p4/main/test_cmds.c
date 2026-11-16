@@ -27,7 +27,7 @@
 #include "br_core.h"
 #include "builtin_rcp.h"
 #include "device_api.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "self_update.h"
 #include "driver/gpio.h"
 #include "ot_console.h"

@@ -1,5 +1,5 @@
 // Shared between the owner task and registry (mux.c), the USB transport (usb_transport.c) and the C6 transport
-// (c6_transport.c). Unless a function says otherwise, only the owner task calls it.
+// (radio_transport.c). Unless a function says otherwise, only the owner task calls it.
 #pragma once
 
 #include <stdatomic.h>
@@ -380,27 +380,27 @@ esp_err_t usb_transport_write(const uint8_t *data, size_t n);
 // Whether a device with this address is still enumerated (a device that is not open sends no disconnect event).
 bool usb_transport_dev_attached(uint8_t addr);
 
-/* ---- c6_transport.c ---- */
+/* ---- radio_transport.c ---- */
 
 // From radio_mux_start, before the owner task: the C6 task (NET_CORE), which installs the GPIO ISR service on its core.
-esp_err_t c6_transport_start(void);
+esp_err_t radio_transport_start(void);
 // Owner. Opens the C6 for g_mux.c6 (R8: only when a consumer attaches): allocates the port's frame pool on the first
 // open, drives the C6's UPDATE pin high and its reset GPIO high (the C6 runs), SPI2 (mode 0, P4_RCP_SPI_HZ, its ISR on
 // NET_CORE), the INT pin's falling-edge interrupt. The first transaction carries the reset bit. A failure leaves it
 // closed (the reset GPIO as it was) and `err` says why.
-esp_err_t c6_transport_open(char *err, size_t cap);
+esp_err_t radio_transport_open(char *err, size_t cap);
 // Owner. Closes SPI2 and the INT interrupt (waits for a transaction in progress) and holds the C6 in reset (mode off).
-void c6_transport_close(void);
-// Owner. Closes like c6_transport_close, but the C6 keeps running: its reset GPIO is driven high when the mux set it
+void radio_transport_close(void);
+// Owner. Closes like radio_transport_close, but the C6 keeps running: its reset GPIO is driven high when the mux set it
 // up, else left alone (rcp_sync or OpenThread's own SPI path may use the C6 then). No-op on SPI when closed.
-void c6_transport_release(void);
-bool c6_transport_is_open(void);
+void radio_transport_release(void);
+bool radio_transport_is_open(void);
 // With g_mux.c6.tx_lock held. Sends one spinel frame in one full-duplex transaction; a frame the RCP sends in it is
 // delivered like any other. Retries while the RCP does not take it (busy: accept below the length) a few times.
 // ESP_ERR_INVALID_STATE when closed, ESP_ERR_TIMEOUT when the RCP never took it, ESP_ERR_INVALID_RESPONSE when its
 // header stayed invalid.
-esp_err_t c6_transport_tx(const uint8_t *frame, size_t n);
+esp_err_t radio_transport_tx(const uint8_t *frame, size_t n);
 // Owner. Pulses the reset GPIO; the next transaction carries the reset bit, and the C6 task posts RESET on the RCP's
 // first valid header after it (or, when none comes within C6_RESET_WAIT_MS, posts it anyway). ESP_ERR_INVALID_STATE
 // when closed.
-esp_err_t c6_transport_reset(void);
+esp_err_t radio_transport_reset(void);

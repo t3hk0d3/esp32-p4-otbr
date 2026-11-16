@@ -1,6 +1,6 @@
 """builtin_rcp.builtin_rcp_push_firmware through POST /device/radio/firmware (BDD: builtin_rcp push).
 
-Needs a good RCP image (env OTBR_RCP_IMAGE, e.g. c6_rcp/build/c6_rcp.bin); the tests skip without it. A 404 from the
+Needs a good RCP image (env OTBR_RCP_IMAGE, e.g. radio_rcp/build/c6_rcp.bin); the tests skip without it. A 404 from the
 endpoint fails them.
 """
 

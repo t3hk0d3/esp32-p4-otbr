@@ -6,7 +6,7 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-idf_component_register(SRCS "builtin_rcp_core.c" "builtin_rcp.c" "c6.c"
+idf_component_register(SRCS "builtin_rcp_core.c" "builtin_rcp.c" "radio.c"
                        INCLUDE_DIRS "include"
                        REQUIRES radio_mux rcp_sync
                        PRIV_REQUIRES esp_driver_gpio freertos log nvs_flash)

@@ -10,7 +10,7 @@
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
-#include "c6_base_image.h"
+#include "radio_base_image.h"
 #include "rcp_sync.h"
 #include "device_api.h"
 #include "ot_console.h"
@@ -170,7 +170,7 @@ void app_main(void)
         .bootloader_start = c6_base_bootloader_start, .bootloader_end = c6_base_bootloader_end,
         .ptable_start = c6_base_ptable_start, .ptable_end = c6_base_ptable_end,
         .updater_start = c6_base_updater_start, .updater_end = c6_base_updater_end,
-        .version_start = c6_base_version_start, .version_end = c6_base_version_end,
+        .version_start = radio_base_version_start, .version_end = radio_base_version_end,
     });
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the embedded C6 base image is unusable, ROM recovery is off: %s", esp_err_to_name(err));
@@ -216,7 +216,7 @@ void app_main(void)
     }
     // device_api registers its handlers while the server starts, before the catch-all GET handler (patch 10); it
     // needs no OpenThread, so it is also served in RADIO_FAULT.
-    device_api_set_base_expected(c6_base_version_start, c6_base_version_end);
+    device_api_set_base_expected(radio_base_version_start, radio_base_version_end);
     esp_br_web_set_extra_handlers(register_extra_handlers);
     esp_br_web_start(s_web_base_path);
     // A stuck OpenThread lock or HTTP server task aborts (core dump, reboot) instead of waiting for a power cycle.

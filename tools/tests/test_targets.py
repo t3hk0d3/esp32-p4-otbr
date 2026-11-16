@@ -168,7 +168,7 @@ def real_registry():
     )
 
 
-def test_real_registry_lists_the_c6_boards_with_both_chips():
+def test_real_registry_lists_the_radio_boards_with_both_chips():
     pairs = {(t["board"], t["chip"]) for t in real_registry()["targets"]}
     for board in ("ESP32-P4-WIFI6-DEV-KIT", "ESP32-P4-Module-DEV-KIT", "ESP32-P4-NANO"):
         assert (board, "ESP32-P4-rev1.3") in pairs

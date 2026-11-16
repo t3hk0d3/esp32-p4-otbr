@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define RADIO_CONSOLE_PROTO_MAX_CHUNK       1024
-#define RADIO_CONSOLE_PROTO_MAX_IMAGE       0x180000 /* the C6 RCP slot (common/c6_board/partitions_c6.csv ota_0) */
+#define RADIO_CONSOLE_PROTO_MAX_IMAGE       0x180000 /* the C6 RCP slot (common/radio_board/partitions_radio.csv ota_0) */
 #define RADIO_CONSOLE_PROTO_BYTE_TIMEOUT_MS 500      /* a frame that stalls this long between two bytes is dropped */
 #define RADIO_CONSOLE_PROTO_HEADER_LEN      8        /* "RF", offset u32, length u16 */
 #define RADIO_CONSOLE_PROTO_CRC_LEN         4

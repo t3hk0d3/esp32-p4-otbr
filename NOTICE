@@ -41,7 +41,7 @@ p4/components/zigbee/ziggurat
     Built from source as a static library (tools/build_staticlib.sh) and linked into the P4 image; unmodified, apart from
     a copy of the radium 0.7 dependency that the build patches for riscv32imafc.
 
-c6_rcp/main/esp_ot_rcp.c, c6_rcp/main/esp_ot_config.h and other files marked CC0-1.0 or Unlicense
+radio_rcp/main/esp_ot_rcp.c, radio_rcp/main/esp_ot_config.h and other files marked CC0-1.0 or Unlicense
     Derived from ESP-IDF examples, released into the public domain by Espressif Systems.
 
 

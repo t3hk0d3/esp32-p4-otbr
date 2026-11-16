@@ -709,7 +709,7 @@ static void c6_apply(bool reattach)
     }
     if (p->att.state == RADIO_MUX_AS_ABSENT) { // unavailable: nothing to attach, but off still holds it in reset
         if (p->chan->mode == RADIO_MUX_MODE_OFF) {
-            c6_transport_close();
+            radio_transport_close();
         }
         refresh(p);
         return;
@@ -728,7 +728,7 @@ static void c6_apply(bool reattach)
         p->att.state = RADIO_MUX_AS_IDLE;
     }
     if (want && p->att.state != RADIO_MUX_AS_ATTACHED) {
-        if (c6_transport_open(msg, sizeof(msg)) != ESP_OK) {
+        if (radio_transport_open(msg, sizeof(msg)) != ESP_OK) {
             snprintf(p->fault, sizeof(p->fault), "%s", msg);
             p->fault_kind = RADIO_MUX_FAULT_LINK;
             ESP_LOGW(TAG, "%s: %s", p->chan->id, msg);
@@ -739,9 +739,9 @@ static void c6_apply(bool reattach)
     }
     if (p->att.state != RADIO_MUX_AS_ATTACHED) {
         if (p->chan->mode == RADIO_MUX_MODE_OFF) {
-            c6_transport_close();
+            radio_transport_close();
         } else {
-            c6_transport_release();
+            radio_transport_release();
         }
     }
     refresh(p);
@@ -780,7 +780,7 @@ static void maint_begin(mux_port_t *p, radio_mux_work_t work)
         xSemaphoreGive(p->rx_lock);
         p->inst = NULL;
     }
-    c6_transport_release();
+    radio_transport_release();
     p->busy = true;
     p->work = work;
     p->att.state = RADIO_MUX_AS_ABSENT;
@@ -948,7 +948,7 @@ static void handle_lease(mux_call_t *call)
         snprintf(call->reason, sizeof(call->reason), "%s", why);
         return;
     }
-    if (p->kind == RADIO_MUX_KIND_BUILTIN && c6_transport_open(msg, sizeof(msg)) != ESP_OK) {
+    if (p->kind == RADIO_MUX_KIND_BUILTIN && radio_transport_open(msg, sizeof(msg)) != ESP_OK) {
         call->err = ESP_FAIL;
         snprintf(call->reason, sizeof(call->reason), "%s", msg);
         return;
@@ -1462,7 +1462,7 @@ static void handle_reset(radio_mux_chan_t *h)
         return; // a channel that is not attached or leased has nobody to tell; an earlier attach's reset is not ours
     }
     if (p->kind == RADIO_MUX_KIND_BUILTIN) { // the reset GPIO pulse; the C6 task posts RESET when the RCP answers
-        if (c6_transport_reset() == ESP_OK) {
+        if (radio_transport_reset() == ESP_OK) {
             taskENTER_CRITICAL(&p->lock);
             p->ctr.resets++;
             taskEXIT_CRITICAL(&p->lock);
@@ -1723,7 +1723,7 @@ esp_err_t radio_mux_start(void)
     ESP_RETURN_ON_ERROR(port_init(&g_mux.c6, RADIO_MUX_KIND_BUILTIN), TAG, "c6 port");
     ESP_RETURN_ON_ERROR(port_init(&g_mux.usb, RADIO_MUX_KIND_USB), TAG, "USB port");
     mux_load_chans();
-    ESP_RETURN_ON_ERROR(c6_transport_start(), TAG, "c6 task");
+    ESP_RETURN_ON_ERROR(radio_transport_start(), TAG, "c6 task");
     atomic_store(&g_mux.started, true);
     if (xTaskCreatePinnedToCore(owner_task, "radio_mux", OWNER_STACK, NULL, OWNER_PRIORITY, NULL, MGMT_CORE) !=
             pdPASS) {

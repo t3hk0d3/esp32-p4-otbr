@@ -18,8 +18,8 @@ see `.pre-commit-config.yaml`).
 - `snake_case` everywhere.
 - Public symbols are prefixed with their component name: `br_core_`, `rcp_sync_`, `sniffer_`,
   `device_api_`, `self_update_`, `diag_`, `netcfg_`, `netnames_`, `metrics_`, `rcp_sync_proto_`, `radio_mux_`, `rcp_proxy_`,
-  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`; `c6_hosted` uses
-  `c6_hosted_`.
+  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`; `radio_hosted` uses
+  `radio_hosted_`.
 - One `static const char *TAG` per file, named after the component.
 
 ## Errors
@@ -54,7 +54,7 @@ see `.pre-commit-config.yaml`).
   every build, or is the `OTBR_BUILD_STAMP` passed to CMake when set (so that all targets of a release share one); the
   git HEAD files are configure dependencies, so a new commit reconfigures by itself. `-dirty` is as of
   the last configure (`make reconfigure` refreshes it).
-- `c6_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
+- `radio_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
   (`base-<8 hex>`, a hash of the sources that define the base image), so it does not change with the build time or git.
 - **Firmware targets:** a target is a `board_id` and a `chip_id` (ids never contain `_`), listed in
   `p4/targets/targets.json` with the chip's revision range (ESP-IDF numbers: major * 100 + minor). `tools/targets.py`

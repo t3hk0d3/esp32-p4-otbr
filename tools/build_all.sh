@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the projects that exist, in order c6_updater, c6_rcp, c6_installer, p4; stop at the first failure.
+# Build the projects that exist, in order radio_updater, radio_rcp, radio_installer, p4; stop at the first failure.
 # Usage: tools/build_all.sh [--test] [--target <board_id>/<chip_id> | --all-targets]
 #   --test         enable test-only console commands (macro OTBR_TEST_BUILD=1, via tools/test_build.cmake).
 #                  Every run passes OTBR_TEST_BUILD=0|1 explicitly, so it never sticks in the CMake cache.
@@ -85,7 +85,7 @@ build_p4() {
         -DSDKCONFIG_DEFAULTS="$(IFS=';'; echo "${defaults[*]}")" build
 }
 
-for project in c6_updater c6_rcp c6_installer; do
+for project in radio_updater radio_rcp radio_installer; do
     if [[ ! -f "$root/$project/CMakeLists.txt" ]]; then
         echo "skipping $project (not present)"
         continue

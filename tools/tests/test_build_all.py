@@ -32,7 +32,7 @@ def tree(tmp_path):
     (tmp_path / "p4" / "CMakeLists.txt").write_text("")
     (tmp_path / "p4" / "sdkconfig.defaults").write_text("")
     (tmp_path / "p4" / "sdkconfig.defaults.test").write_text("")
-    for project in ("c6_updater", "c6_rcp", "c6_installer"):
+    for project in ("radio_updater", "radio_rcp", "radio_installer"):
         (tmp_path / project).mkdir()
         (tmp_path / project / "CMakeLists.txt").write_text("")
         (tmp_path / project / "sdkconfig.defaults").write_text("")
@@ -109,7 +109,7 @@ def test_target_builds_p4_with_its_build_dir_sdkconfig_defaults_and_ids(tree):
 
 def test_target_builds_the_c6_projects_once(tree):
     _, lines = run(tree, "--target", "ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev3.0")
-    for project in ("c6_updater", "c6_rcp", "c6_installer"):
+    for project in ("radio_updater", "radio_rcp", "radio_installer"):
         assert len(calls_for(tree, lines, project)) == 1
 
 
@@ -162,7 +162,7 @@ def test_all_targets_builds_every_target_with_one_stamp(tree):
     stamps = {STAMP.search(call).group(1) for call in calls}
     assert len(stamps) == 1
     assert re.fullmatch(r"\d{8}T\d{6}Z", stamps.pop())
-    for project in ("c6_updater", "c6_rcp", "c6_installer"):
+    for project in ("radio_updater", "radio_rcp", "radio_installer"):
         assert len(calls_for(tree, lines, project)) == 1
 
 

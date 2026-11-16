@@ -39,7 +39,7 @@ IDF_P4 = idf.py -C p4 -B $(target_build_dir)
 target_option = $(if $(BOARD_ID),--target $(BOARD_ID)/$(CHIP_ID))
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
-.PHONY: help build build-test build-release reconfigure clean flash monitor erase c6-flash-base bundle package sizes sizes-report ota radio recover \
+.PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
 	status zigbee-test-device docs docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
 	case-board case case-test
 
@@ -50,7 +50,7 @@ help: ## List the targets
 
 # --- build ---
 
-build: ## Release build of c6_updater, c6_rcp, c6_installer and p4
+build: ## Release build of radio_updater, radio_rcp, radio_installer and p4
 	$(IDF) tools/build_all.sh $(target_option)
 
 build-release: ## Release build of the C6 projects and p4 for every firmware target, with one version stamp
@@ -63,7 +63,7 @@ reconfigure: ## Refresh the P4 version stamp (the -dirty flag is as of the last 
 	$(IDF) $(IDF_P4) -DOTBR_BUILD_STAMP= reconfigure
 
 clean: ## Remove all build directories and dist/
-	rm -rf c6_updater/build c6_rcp/build c6_installer/build p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
+	rm -rf radio_updater/build radio_rcp/build radio_installer/build p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
 	find . -path ./.venv -prune -o -type d -name build -path '*/test_host/build' -print0 | xargs -0 rm -rf
 
 zigbee-test-device: ## Build the rig's Zigbee test device (on/off light router for the aux C6, tools/zigbee_test_device)
@@ -80,11 +80,11 @@ monitor: ## Open the P4 console (115200 baud)
 erase: ## Erase the whole P4 flash, including the Thread dataset and network config
 	$(IDF) esptool --chip esp32p4 -p $(PORT) erase-flash
 
-c6-flash-base: ## USB-UART install: erase the C6 and write its base images over a USB-UART on H7 (C6_PORT)
-	cd c6_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset erase-flash
-	cd c6_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset write-flash \
+radio-flash-base: ## USB-UART install: erase the C6 and write its base images over a USB-UART on H7 (C6_PORT)
+	cd radio_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset erase-flash
+	cd radio_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset write-flash \
 		$$(head -n 1 flash_args) 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin \
-		$$(awk -F', *' '$$1 == "test" {print $$4}' ../../common/c6_board/partitions_c6.csv) c6_updater.bin
+		$$(awk -F', *' '$$1 == "test" {print $$4}' ../../common/radio_board/partitions_radio.csv) c6_updater.bin
 
 # --- release files and updates over the network ---
 
@@ -107,8 +107,8 @@ ota: bundle ## Update the P4 app and web UI over the network (BOARD, BOARD_ID, C
 	curl --fail-with-body --data-binary @$(target_bundle) $(board_url)/device/ota
 	@echo
 
-radio: ## Upload the C6 radio firmware c6_rcp/build/c6_rcp.bin (BOARD)
-	curl --fail-with-body --data-binary @c6_rcp/build/c6_rcp.bin $(board_url)/device/radio/firmware
+radio: ## Upload the C6 radio firmware radio_rcp/build/c6_rcp.bin (BOARD)
+	curl --fail-with-body --data-binary @radio_rcp/build/c6_rcp.bin $(board_url)/device/radio/firmware
 	@echo
 
 recover: ## Maintenance jumper: rewrite the C6 base image (BOARD)

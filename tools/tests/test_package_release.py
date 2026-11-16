@@ -88,16 +88,16 @@ def tree(tmp_path):
         ("c6_installer", "c6_installer.bin"),
         ("c6_updater", "c6_updater.bin"),
     ):
-        build = tmp_path / project / "build"
+        build = tmp_path / project.replace("c6_", "radio_") / "build"
         write(build / "project_description.json", json.dumps({"project_version": "1"}))
         write(build / "CMakeCache.txt", "OTBR_TEST_BUILD:BOOL=0\n")
         write(build / name, project)
-    updater = tmp_path / "c6_updater" / "build"
+    updater = tmp_path / "radio_updater" / "build"
     write(updater / "flash_args", "--flash-mode dio\n")
     write(updater / "bootloader" / "bootloader.bin")
     write(updater / "partition_table" / "partition-table.bin")
     write(
-        tmp_path / "common" / "c6_board" / "partitions_c6.csv",
+        tmp_path / "common" / "radio_board" / "partitions_radio.csv",
         "test, app, test, 0x110000, 1M\n",
     )
     for name in ("LICENSE", "NOTICE"):

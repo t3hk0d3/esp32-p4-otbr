@@ -8,16 +8,16 @@ no-wires first install through ESP-Hosted).
 ## Repository layout
 
 - `p4/`: the ESP32-P4 firmware (components `br_core`, `device_api`, `netcfg`, `netnames` (mDNS and DHCP names),
-  `sniffer`, `diag`, `metrics`, `rcp_sync`, `c6_hosted` (just enough of the ESP-Hosted protocol to send
+  `sniffer`, `diag`, `metrics`, `rcp_sync`, `radio_hosted` (just enough of the ESP-Hosted protocol to send
   `c6_installer.bin` to a factory C6), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
-- `c6_updater/`: the small, frozen C6 program that receives the RCP firmware from the P4 and writes it to flash.
-- `c6_installer/`: the one-time C6 app sent through ESP-Hosted on a factory C6; it writes the `c6_updater` bootloader,
+- `radio_updater/`: the small, frozen C6 program that receives the RCP firmware from the P4 and writes it to flash.
+- `radio_installer/`: the one-time C6 app sent through ESP-Hosted on a factory C6; it writes the `c6_updater` bootloader,
   partition table and updater, then restarts into the updater (`c6_installer.bin`).
-- `c6_rcp/`: the C6 radio firmware (`c6_rcp.bin`), an OpenThread RCP with SPI spinel.
-- `common/`: code shared by the projects (`c6_board` pins and C6 flash layout, `rcp_sync_proto`, `board_cores`).
+- `radio_rcp/`: the C6 radio firmware (`c6_rcp.bin`), an OpenThread RCP with SPI spinel.
+- `common/`: code shared by the projects (`radio_board` pins and C6 flash layout, `rcp_sync_proto`, `board_cores`).
 - `tools/`: the scripts behind the Makefile (`build_all.sh`, `run_host_tests.sh`, `run_vendored_rest_tests.sh`,
   `package_release.sh`, `make_bundle.py`), `version.cmake`, `base_version.cmake`, `test_build.cmake`,
-  `c6_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
+  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
 - `tools/zigbee_test_device/`: the rig's Zigbee test device, an on/off light router for the aux C6 devkit
   (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`).
 - `case/`: the parametric 3D-printable case (`p4_case/` package, `tests/`, throwaway `sketches/`); see

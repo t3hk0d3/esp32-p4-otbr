@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "unity.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "rom_plan.h"
 
 #define OK 0

@@ -6,7 +6,7 @@ import re
 import pytest
 from device_js import KIT_HTML, REPO, kit, logic, needs_node, scenario
 
-C6_BOARD = REPO / "common" / "c6_board" / "c6_board.h"
+C6_BOARD = REPO / "common" / "radio_board" / "radio_board.h"
 PARTITIONS = REPO / "p4" / "partitions.csv"
 
 
@@ -222,7 +222,7 @@ class TestLimits:
     """Client-side size limits against the device's own"""
 
     def test_firmware_limit_equals_the_c6_slot_size(self):
-        # On C6_OTA_SLOT_SIZE in c6_board.h: same number as RCP_MAX_BYTES.
+        # On C6_OTA_SLOT_SIZE in radio_board.h: same number as RCP_MAX_BYTES.
         slot = int(
             re.search(
                 r"define C6_OTA_SLOT_SIZE\s+(0x[0-9a-fA-F]+)", C6_BOARD.read_text()

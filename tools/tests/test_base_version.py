@@ -23,21 +23,21 @@ VERSION = re.compile(r"BASE=(\S+)")
 
 INPUTS = {
     "IDF_VERSION": "v6.1\n",
-    "c6_updater/main/updater_main.c": "int main_a;\n",
-    "c6_updater/main/updater_core.c": "int core_a;\n",
-    "c6_updater/sdkconfig.defaults": "CONFIG_A=y\n",
-    "c6_updater/CMakeLists.txt": "project(x)\n",
+    "radio_updater/main/updater_main.c": "int main_a;\n",
+    "radio_updater/main/updater_core.c": "int core_a;\n",
+    "radio_updater/sdkconfig.defaults": "CONFIG_A=y\n",
+    "radio_updater/CMakeLists.txt": "project(x)\n",
     "common/rcp_sync_proto/rcp_sync_proto.c": "int proto_a;\n",
     "common/rcp_sync_proto/include/rcp_sync_proto.h": "int proto_h;\n",
-    "common/c6_board/c6_board.h": "int board_a;\n",
-    "common/c6_board/partitions_c6.csv": "nvs,data,nvs,0x9000,0x6000\n",
+    "common/radio_board/radio_board.h": "int board_a;\n",
+    "common/radio_board/partitions_radio.csv": "nvs,data,nvs,0x9000,0x6000\n",
 }
 UNRELATED = {
     "p4/main/app_main.c": "int p4;\n",
     "README.md": "readme\n",
     "common/rcp_sync_proto/test_host/main/test_proto.c": "int host_test;\n",
     "common/rcp_sync_proto/test_host/build/junk.o": "obj\n",
-    "c6_updater/build/c6_updater.bin": "bin\n",
+    "radio_updater/build/c6_updater.bin": "bin\n",
 }
 
 
@@ -107,7 +107,7 @@ def test_later_build_time_keeps_the_version(repo):
 def test_touching_an_input_without_changing_it_keeps_the_version(repo):
     first = configure(repo)
     time.sleep(1.1)
-    (repo / "c6_updater/main/updater_core.c").touch()
+    (repo / "radio_updater/main/updater_core.c").touch()
     assert configure(repo) == first
 
 
@@ -121,20 +121,20 @@ def test_changes_below_test_host_and_build_directories_keep_the_version(repo):
     first = configure(repo)
     write(repo, "common/rcp_sync_proto/test_host/main/test_proto.c", "int other;\n")
     write(repo, "common/rcp_sync_proto/test_host/build/junk.o", "other\n")
-    write(repo, "c6_updater/build/c6_updater.bin", "other\n")
+    write(repo, "radio_updater/build/c6_updater.bin", "other\n")
     assert configure(repo) == first
 
 
 @pytest.mark.parametrize(
     "name",
     [
-        "c6_updater/main/updater_main.c",
+        "radio_updater/main/updater_main.c",
         "common/rcp_sync_proto/rcp_sync_proto.c",
         "common/rcp_sync_proto/include/rcp_sync_proto.h",
-        "common/c6_board/c6_board.h",
-        "common/c6_board/partitions_c6.csv",
-        "c6_updater/sdkconfig.defaults",
-        "c6_updater/CMakeLists.txt",
+        "common/radio_board/radio_board.h",
+        "common/radio_board/partitions_radio.csv",
+        "radio_updater/sdkconfig.defaults",
+        "radio_updater/CMakeLists.txt",
         "IDF_VERSION",
     ],
 )
@@ -146,7 +146,7 @@ def test_changing_an_input_changes_the_version(repo, name):
 
 def test_adding_a_source_file_to_an_input_directory_changes_the_version(repo):
     first = configure(repo)
-    write(repo, "c6_updater/main/extra.c", "int extra;\n")
+    write(repo, "radio_updater/main/extra.c", "int extra;\n")
     assert configure(repo) != first
 
 
@@ -160,9 +160,9 @@ def test_moving_the_checkout_keeps_the_version(repo, tmp_path):
 @pytest.mark.parametrize(
     "name",
     [
-        "c6_updater/main/.updater_main.c.swp",
-        "c6_updater/main/updater_main.c~",
-        "common/c6_board/.DS_Store",
+        "radio_updater/main/.updater_main.c.swp",
+        "radio_updater/main/updater_main.c~",
+        "common/radio_board/.DS_Store",
         "common/rcp_sync_proto/#rcp_sync_proto.c#",
     ],
 )

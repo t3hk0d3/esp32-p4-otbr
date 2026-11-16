@@ -24,7 +24,7 @@
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "esp_partition.h"
 #include "ota_bundle.h"
 #ifdef OTBR_TEST_BUILD

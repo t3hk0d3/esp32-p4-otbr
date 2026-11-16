@@ -144,7 +144,7 @@ You write the C6's base images yourself with `esptool`, from `c6-updater-flash.z
    esptool --chip esp32c6 -p /dev/ttyUSB0 --before no-reset --after no-reset write-flash @flash_args
    ```
 
-   From a checkout: `make c6-flash-base C6_PORT=/dev/ttyUSB0`.
+   From a checkout: `make radio-flash-base C6_PORT=/dev/ttyUSB0`.
 5. Remove the IO9 wire and the adapter, and [flash the P4](#1-flash-the-p4) again.
 6. Continue with [Upload the radio firmware](#upload-the-radio-firmware).
 
