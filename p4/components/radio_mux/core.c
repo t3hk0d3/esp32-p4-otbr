@@ -913,6 +913,14 @@ radio_mux_usb_switch_t radio_mux_usb_admit(const radio_mux_usb_cand_t *c, size_t
     return RADIO_MUX_USB_EVICT;
 }
 
+radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8_t slot_addr, uint8_t addr)
+{
+    if (!in_slot) {
+        return RADIO_MUX_USB_PLUG_LIST;
+    }
+    return slot_busy || slot_addr == addr ? RADIO_MUX_USB_PLUG_SAME : RADIO_MUX_USB_PLUG_REPLACE;
+}
+
 size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, bool *changed, size_t n, size_t open_max)
 {
     size_t kept = 0, count = 0;

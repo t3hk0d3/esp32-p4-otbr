@@ -1323,8 +1323,21 @@ static bool list_present(const mux_usb_dev_t *dev)
                  dev->vid, dev->pid, dev->addr, ch->id, ch->usb.addr);
         return false;
     }
-    if (ch->open_slot >= 0) {
-        return true; // its device is open already (the same plug-in announced twice)
+    mux_port_t *slot = ch->open_slot >= 0 ? &g_mux.usb[ch->open_slot] : NULL;
+    // Only an idle slot with its transport closed (the open failed) is taken back; anything else is in use.
+    const bool slot_busy = slot && (slot->att.state != RADIO_MUX_AS_IDLE || usb_transport_is_open(slot));
+
+    switch (radio_mux_usb_plug_kind(slot != NULL, slot_busy, ch->usb.addr, dev->addr)) {
+    case RADIO_MUX_USB_PLUG_SAME:
+        return true; // the same plug-in announced twice
+    case RADIO_MUX_USB_PLUG_REPLACE:
+        // Its open failed and it was replugged before the presence check saw the old address go: that device is gone
+        // (closed, the channel unlisted), then the new one is listed (reconcile opens it again).
+        ESP_LOGI(TAG, "%s: replugged at %u after a failed open at %u", ch->id, dev->addr, ch->usb.addr);
+        feed(slot, RADIO_MUX_AEV_UNPLUG);
+        break;
+    case RADIO_MUX_USB_PLUG_LIST:
+        break;
     }
     mux_lock();
     fill_usb(ch, dev);

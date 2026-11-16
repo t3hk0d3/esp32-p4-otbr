@@ -1,5 +1,5 @@
-// Several USB radios (spec 3.11): which USB channels are open (radio_mux_usb_open_set) and what a mode change on one
-// does (radio_mux_usb_admit).
+// Several USB radios (spec 3.11): which USB channels are open (radio_mux_usb_open_set), what a mode change on one
+// does (radio_mux_usb_admit) and what a device announced for a channel is (radio_mux_usb_plug_kind).
 #include "radio_mux_core.h"
 #include "unity.h"
 
@@ -171,4 +171,29 @@ TEST_CASE("admit: a USB/IP-owned, unsupported or unplugged target: STORE_ONLY", 
     TEST_ASSERT_EQUAL(RADIO_MUX_USB_STORE_ONLY, radio_mux_usb_admit(c, 2, 1, 1, PROXY, &evict));
     TEST_ASSERT_EQUAL(RADIO_MUX_USB_STORE_ONLY, radio_mux_usb_admit(c, 2, 1, 5, PROXY, &evict));
     TEST_ASSERT_EQUAL_UINT32(2, evict);
+}
+
+/* ---- radio_mux_usb_plug_kind ---- */
+
+TEST_CASE("plug_kind: a channel in no slot: LIST", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_LIST, radio_mux_usb_plug_kind(false, false, 3, 4));
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_LIST, radio_mux_usb_plug_kind(false, false, 3, 3));
+}
+
+TEST_CASE("plug_kind: its slot open or busy, at the same address or another: SAME (the plug-in announced twice)",
+          "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_SAME, radio_mux_usb_plug_kind(true, true, 3, 3));
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_SAME, radio_mux_usb_plug_kind(true, true, 3, 4));
+}
+
+TEST_CASE("plug_kind: its slot closed (the open failed), the same address: SAME", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_SAME, radio_mux_usb_plug_kind(true, false, 3, 3));
+}
+
+TEST_CASE("plug_kind: its slot closed (the open failed), a replug at another address: REPLACE", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_REPLACE, radio_mux_usb_plug_kind(true, false, 3, 4));
 }

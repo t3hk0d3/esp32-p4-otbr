@@ -430,6 +430,18 @@ typedef enum {
 radio_mux_usb_switch_t radio_mux_usb_admit(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, size_t target,
                                            radio_mux_mode_t want, size_t *evict);
 
+typedef enum {
+    RADIO_MUX_USB_PLUG_LIST,    // the channel is in no slot: list the device (reconcile then decides whether it opens)
+    RADIO_MUX_USB_PLUG_SAME,    // the channel's slot holds this plug-in already (open, or closed at the same address)
+    RADIO_MUX_USB_PLUG_REPLACE, // its slot holds a failed device at another address: unplug that slot, then list
+} radio_mux_usb_plug_t;
+
+// A supported device announced for a channel: what its plug-in is. in_slot: the channel has a slot (open_slot >= 0);
+// slot_busy: that slot is not idle with its transport closed (open, or still working); slot_addr: the address the
+// channel was listed at; addr: the new device's. A busy slot is always SAME (a lost unplug of an open device is healed
+// before: heal_lost_unplug).
+radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8_t slot_addr, uint8_t addr);
+
 // The load-time rule while at most open_max USB channels are open: at most open_max USB channels (usb[i] true) keep
 // a stored mode other than off, the lowest slots; every later one becomes off (changed[i] set for it, cleared for the
 // others). Other channels (the built-in one) never count and never change. Returns how many changed.
