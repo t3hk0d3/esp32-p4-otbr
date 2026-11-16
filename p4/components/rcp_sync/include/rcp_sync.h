@@ -103,12 +103,13 @@ typedef struct {
  * data that is no app image (no 0xE9 magic) is left to the radio's own check.
  *
  * First install (no jumper, the updater silent on the first attempt, the factory ESP-Hosted firmware answering): the
- * source must be c6_installer.bin of this release (project RCP_SYNC_INSTALLER_PROJECT, version equal to the embedded
- * base version), else RCP_SYNC_ERR_IMAGE_REJECTED and nothing is sent. It goes unchanged through the ESP-Hosted OTA
- * (a refusal: RCP_SYNC_ERR_HOSTED_OTA); the C6 restarts into it, it installs the base image and restarts into the
- * updater, which must answer HELLO within about 3 min (ESP_ERR_TIMEOUT otherwise). The C6 is never reset meanwhile, also
- * not after an OTA timeout (the C6 may have taken the image): the P4 waits for the updater then too.
- * ESP_OK then, with *base_only (may be NULL; false on every other outcome) true: the C6 has its updater and no RCP yet.
+ * source must be the installer of the board's radio chip from this release (<short>_installer.bin: c6_installer.bin or
+ * c5_installer.bin; project RCP_SYNC_INSTALLER_PROJECT, version equal to the embedded base version), else
+ * RCP_SYNC_ERR_IMAGE_REJECTED and nothing is sent. It goes unchanged through the ESP-Hosted OTA (a refusal:
+ * RCP_SYNC_ERR_HOSTED_OTA); the radio restarts into it, it installs the base image and restarts into the updater, which
+ * must answer HELLO within about 3 min (ESP_ERR_TIMEOUT otherwise). The radio is never reset meanwhile, also not after
+ * an OTA timeout (it may have taken the image): the P4 waits for the updater then too.
+ * ESP_OK then, with *base_only (may be NULL; false on every other outcome) true: the radio has its updater and no RCP.
  */
 esp_err_t rcp_sync_push_firmware(const rcp_fw_source_t *source, char *err_detail, size_t err_cap, bool *base_only);
 
