@@ -8,6 +8,7 @@ static const char *const chan_state_names[] = {
     [RADIO_MUX_CS_REINIT] = "reinit",
     [RADIO_MUX_CS_READY] = "ready",
     [RADIO_MUX_CS_FAULT] = "fault",
+    [RADIO_MUX_CS_STANDBY] = "standby",
 };
 
 static const char *const work_reasons[] = {
@@ -20,7 +21,7 @@ static const char *const work_reasons[] = {
 
 const char *radio_mux_chan_state_name(radio_mux_chan_state_t s)
 {
-    return (s >= RADIO_MUX_CS_ABSENT && s <= RADIO_MUX_CS_FAULT) ? chan_state_names[s] : NULL;
+    return (s >= RADIO_MUX_CS_ABSENT && s <= RADIO_MUX_CS_STANDBY) ? chan_state_names[s] : NULL;
 }
 
 const char *radio_mux_work_reason(radio_mux_work_t w)
@@ -56,6 +57,59 @@ static bool mode_used_by_other(const radio_mux_chan_view_t *chans, size_t n, siz
     return *count > 0;
 }
 
+// The open USB channel a standby target takes the slot from: the open one stored off with the lowest index, else the
+// lowest open one; never the built-in channel. n when no USB channel is open (the target is not in standby).
+static size_t standby_evict(const radio_mux_chan_view_t *chans, size_t n, size_t target)
+{
+    size_t pick = n;
+
+    for (size_t i = 0; i < n; i++) {
+        if (i == target || !chans[i].open || radio_mux_is_builtin_id(chans[i].id)) {
+            continue;
+        }
+        if (pick == n || (chans[i].mode == RADIO_MUX_MODE_OFF && chans[pick].mode != RADIO_MUX_MODE_OFF)) {
+            pick = i;
+        }
+    }
+    return pick;
+}
+
+static bool reboots(const radio_mux_rule_t *rule)
+{
+    return rule != NULL && rule->reboot_on_change;
+}
+
+// A mode on a standby channel (spec 3.11): a switch that closes chans[evict] (stored off with the change).
+static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans, size_t n,
+                                         size_t target, radio_mux_mode_t want, size_t evict, size_t *move_from)
+{
+    const radio_mux_rule_t *rule = radio_mux_rule_of(rules, want);
+    size_t count = 0;
+
+    if (chans[target].fw != RADIO_MUX_FW_UNKNOWN && !radio_mux_fits(rules, want, chans[target].fw)) {
+        return RADIO_MUX_REFUSE_INCOMPATIBLE;
+    }
+    if (want == RADIO_MUX_MODE_OFF) {
+        return RADIO_MUX_APPLY; // stored only: nothing opens
+    }
+    if (rule != NULL && rule->limit > 0) {
+        for (size_t i = 0; i < n; i++) {
+            count += i != target && i != evict && chans[i].mode == want;
+        }
+        if (count >= rule->limit) {
+            return RADIO_MUX_REFUSE_MODE_TAKEN;
+        }
+    }
+    if (move_from != NULL) {
+        *move_from = evict;
+    }
+    if (want == RADIO_MUX_MODE_OTBR || want == RADIO_MUX_MODE_ZIGGURAT || reboots(rule) ||
+            reboots(radio_mux_rule_of(rules, chans[evict].mode))) {
+        return RADIO_MUX_APPLY_REBOOT;
+    }
+    return RADIO_MUX_APPLY_SWITCH;
+}
+
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from)
@@ -78,6 +132,13 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
 
     if (want != RADIO_MUX_MODE_OFF && want != RADIO_MUX_MODE_RCP_PROXY && rule == NULL) {
         return RADIO_MUX_REFUSE_NOT_AVAILABLE;
+    }
+    if (!chans[target].open) {
+        const size_t evict = standby_evict(chans, n, target);
+
+        if (evict < n) {
+            return check_standby(rules, chans, n, target, want, evict, move_from);
+        }
     }
     if (!radio_mux_fits(rules, want, chans[target].fw)) {
         return RADIO_MUX_REFUSE_INCOMPATIBLE;

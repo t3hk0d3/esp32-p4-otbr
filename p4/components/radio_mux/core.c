@@ -281,7 +281,7 @@ radio_mux_attach_act_t radio_mux_attach_next(radio_mux_attach_t *a, radio_mux_at
             a->state = RADIO_MUX_AS_REOPENING;
             return RADIO_MUX_ACT_REOPEN;
         }
-        if (ev == RADIO_MUX_AEV_UNPLUG) {
+        if (ev == RADIO_MUX_AEV_UNPLUG || ev == RADIO_MUX_AEV_RELEASE) {
             a->state = RADIO_MUX_AS_CLOSING;
             return RADIO_MUX_ACT_CLOSE;
         }
@@ -291,7 +291,7 @@ radio_mux_attach_act_t radio_mux_attach_next(radio_mux_attach_t *a, radio_mux_at
             a->state = attach_wanted ? RADIO_MUX_AS_ATTACHED : RADIO_MUX_AS_IDLE;
             return attach_wanted ? RADIO_MUX_ACT_ATTACH : RADIO_MUX_ACT_NONE;
         }
-        if (ev == RADIO_MUX_AEV_UNPLUG) {
+        if (ev == RADIO_MUX_AEV_UNPLUG || ev == RADIO_MUX_AEV_RELEASE) {
             a->state = RADIO_MUX_AS_CLOSING;
             return RADIO_MUX_ACT_CLOSE;
         }
@@ -301,7 +301,7 @@ radio_mux_attach_act_t radio_mux_attach_next(radio_mux_attach_t *a, radio_mux_at
             a->state = RADIO_MUX_AS_ATTACHED;
             return RADIO_MUX_ACT_ATTACH;
         }
-        if (ev == RADIO_MUX_AEV_UNPLUG) {
+        if (ev == RADIO_MUX_AEV_UNPLUG || ev == RADIO_MUX_AEV_RELEASE) {
             a->state = RADIO_MUX_AS_CLOSING;
             return RADIO_MUX_ACT_CLOSE;
         }
@@ -318,6 +318,10 @@ radio_mux_attach_act_t radio_mux_attach_next(radio_mux_attach_t *a, radio_mux_at
         if (ev == RADIO_MUX_AEV_UNPLUG) {
             a->state = RADIO_MUX_AS_CLOSING;
             return RADIO_MUX_ACT_GONE_CLOSE;
+        }
+        if (ev == RADIO_MUX_AEV_RELEASE) {
+            a->state = RADIO_MUX_AS_CLOSING;
+            return RADIO_MUX_ACT_DETACH_CLOSE;
         }
         break;
     case RADIO_MUX_AS_CLOSING:
@@ -836,4 +840,95 @@ size_t radio_mux_evict_pick(const radio_mux_slot_view_t *slots, size_t n, bool f
 bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detected)
 {
     return detected == RADIO_MUX_FW_UNKNOWN && stored != RADIO_MUX_FW_UNKNOWN;
+}
+
+/* ---- several USB radios: which USB channels are open ---- */
+
+static bool usb_eligible(const radio_mux_usb_cand_t *c)
+{
+    return c->present && c->supported && c->by_mux;
+}
+
+// One pass of the open set: marks, lowest slot first while fewer than open_max are marked, the eligible unmarked
+// channels stored off (`off`) or in a mode (!off); only open ones when `open_only`.
+static void usb_fill(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, bool off, bool open_only,
+                     bool *open_out, size_t *count)
+{
+    for (size_t i = 0; i < n && *count < open_max; i++) {
+        if (open_out[i] || !usb_eligible(&c[i]) || (c[i].mode == RADIO_MUX_MODE_OFF) != off ||
+                (open_only && !c[i].is_open)) {
+            continue;
+        }
+        open_out[i] = true;
+        (*count)++;
+    }
+}
+
+size_t radio_mux_usb_open_set(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, bool *open_out)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        open_out[i] = false;
+    }
+    usb_fill(c, n, open_max, false, true, open_out, &count);  // the open ones running a mode stay
+    usb_fill(c, n, open_max, false, false, open_out, &count); // then the others stored in a mode
+    usb_fill(c, n, open_max, true, true, open_out, &count);   // then off: an open one before a lower one
+    usb_fill(c, n, open_max, true, false, open_out, &count);
+    return count;
+}
+
+radio_mux_usb_switch_t radio_mux_usb_admit(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, size_t target,
+                                           radio_mux_mode_t want, size_t *evict)
+{
+    size_t open = 0, pick = n;
+
+    if (evict != NULL) {
+        *evict = n;
+    }
+    if (target >= n || !usb_eligible(&c[target])) {
+        return RADIO_MUX_USB_STORE_ONLY;
+    }
+    if (c[target].is_open) {
+        return RADIO_MUX_USB_ALREADY_OPEN;
+    }
+    if (want == RADIO_MUX_MODE_OFF) {
+        return RADIO_MUX_USB_STORE_ONLY;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!c[i].is_open || !usb_eligible(&c[i])) {
+            continue;
+        }
+        open++;
+        if (pick == n || (c[i].mode == RADIO_MUX_MODE_OFF && c[pick].mode != RADIO_MUX_MODE_OFF)) {
+            pick = i;
+        }
+    }
+    if (open < open_max) {
+        return RADIO_MUX_USB_OPEN_FREE;
+    }
+    if (evict != NULL) {
+        *evict = pick;
+    }
+    return RADIO_MUX_USB_EVICT;
+}
+
+size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, bool *changed, size_t n, size_t open_max)
+{
+    size_t kept = 0, count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        changed[i] = false;
+        if (!usb[i] || modes[i] == RADIO_MUX_MODE_OFF) {
+            continue;
+        }
+        if (kept < open_max) {
+            kept++;
+            continue;
+        }
+        modes[i] = RADIO_MUX_MODE_OFF;
+        changed[i] = true;
+        count++;
+    }
+    return count;
 }

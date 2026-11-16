@@ -30,7 +30,7 @@ static radio_mux_rules_t ziggurat_rules(void)
 static radio_mux_chan_view_t chan(const char *id, radio_mux_mode_t mode, radio_mux_fw_t fw)
 {
     return (radio_mux_chan_view_t) {
-        .id = id, .mode = mode, .present = true, .supported = true, .fw = fw
+        .id = id, .mode = mode, .present = true, .supported = true, .open = true, .fw = fw
     };
 }
 
@@ -672,6 +672,11 @@ TEST_CASE("On each channel state: returns its wire name", "[radio_mux]")
     TEST_ASSERT_NULL(radio_mux_chan_state_name((radio_mux_chan_state_t)99));
 }
 
+TEST_CASE("chan_state_name: STANDBY: returns \"standby\"", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL_STRING("standby", radio_mux_chan_state_name(RADIO_MUX_CS_STANDBY));
+}
+
 TEST_CASE("On each maintenance work: returns the reinit reason of the spec", "[radio_mux]")
 {
     TEST_ASSERT_EQUAL_STRING("boot steps", radio_mux_work_reason(RADIO_MUX_WORK_BOOT_STEPS));
@@ -867,6 +872,133 @@ TEST_CASE("modes_after: a reboot with move_from n: changes only the target", "[r
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[0]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[1]);
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);
+}
+
+/* ---- a standby channel: a USB dongle plugged in but not open (spec 3.11) ---- */
+
+// [0] c6 (off), [1] the open dongle (rcp-proxy, spinel), [2] a standby dongle (off, spinel).
+static void standby_channels(radio_mux_chan_view_t c[N_CHANS])
+{
+    three_channels(c);
+    c[0].mode = RADIO_MUX_MODE_OFF;
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY;
+    c[2].fw = RADIO_MUX_FW_SPINEL;
+    c[2].open = false;
+}
+
+TEST_CASE("standby: rcp-proxy on a standby channel, open_max 1: APPLY_SWITCH, the open dongle as move_from",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_SWITCH,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+}
+
+TEST_CASE("standby: otbr on a standby channel: APPLY_REBOOT, with the evicted channel stored off", "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, from, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+}
+
+TEST_CASE("standby: ziggurat on a standby channel: APPLY_REBOOT, with the evicted channel stored off", "[radio_mux]")
+{
+    radio_mux_rules_t zig = ziggurat_rules(); // no reboot_on_change: the switch reboots anyway
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT, radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, MODE_ZIGGURAT, from, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+}
+
+TEST_CASE("standby: ziggurat on a standby channel with unknown firmware: is not REFUSE_INCOMPATIBLE", "[radio_mux]")
+{
+    radio_mux_rules_t zig = ziggurat_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+
+    standby_channels(c);
+    c[2].fw = RADIO_MUX_FW_UNKNOWN;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT, radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, NULL));
+}
+
+TEST_CASE("standby: a mode its known firmware does not fit: REFUSE_INCOMPATIBLE", "[radio_mux]")
+{
+    radio_mux_rules_t zig = ziggurat_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+
+    standby_channels(c);
+    c[2].fw = RADIO_MUX_FW_ZNP;
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_INCOMPATIBLE,
+                      radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, MODE_ZIGGURAT, false, NULL));
+}
+
+TEST_CASE("standby: off on a standby channel: APPLY (store only), no channel named", "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OFF, false, &from));
+    TEST_ASSERT_EQUAL(N_CHANS, from);
+}
+
+TEST_CASE("standby: otbr on a standby channel while the C6 runs otbr: REFUSE_MODE_TAKEN", "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[0].mode = RADIO_MUX_MODE_OTBR;
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_MODE_TAKEN,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
+    TEST_ASSERT_EQUAL(N_CHANS, from);
+}
+
+TEST_CASE("standby: otbr on a standby channel while the open dongle runs otbr: APPLY_REBOOT, it is stored off",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[1].mode = RADIO_MUX_MODE_OTBR;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OTBR, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+}
+
+TEST_CASE("modes_after: a switch: the target gets the new mode, the evicted channel gets off, others unchanged",
+          "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+
+    standby_channels(c);
+    c[0].mode = RADIO_MUX_MODE_OTBR;
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, 1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
 }
 
 /* ---- final review: a reboot that is not a Thread move names no channel to turn off ---- */

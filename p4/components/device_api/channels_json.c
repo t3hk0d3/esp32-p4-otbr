@@ -496,6 +496,7 @@ static verdict_reply_t verdict_reply(radio_mux_verdict_t v)
     switch (v) {
     case RADIO_MUX_APPLY:
     case RADIO_MUX_APPLY_REBOOT:
+    case RADIO_MUX_APPLY_SWITCH:
         return (verdict_reply_t) {
             200, NULL, ""
         };

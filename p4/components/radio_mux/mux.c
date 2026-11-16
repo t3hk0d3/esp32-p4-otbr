@@ -124,7 +124,9 @@ static const char *absent_reason(const struct radio_mux_chan *ch)
 static radio_mux_chan_view_t view_of(const struct radio_mux_chan *ch)
 {
     return (radio_mux_chan_view_t) {
-        .id = ch->id, .mode = ch->mode, .present = ch->present, .supported = ch->supported, .fw = ch->fw.rec.type,
+        .id = ch->id, .mode = ch->mode, .present = ch->present, .supported = ch->supported,
+        .open = ch->present, // one USB port: a present dongle is the open one (a second one is not listed)
+        .fw = ch->fw.rec.type,
     };
 }
 
@@ -631,6 +633,11 @@ static void run(mux_port_t *p, radio_mux_attach_act_t act)
         break;
     case RADIO_MUX_ACT_GONE_CLOSE: // unplugged
         do_detach(p, RADIO_MUX_IN_LOST, RADIO_MUX_FAULT_NONE, "not detected");
+        close_device(p);
+        feed(p, RADIO_MUX_AEV_CLOSED);
+        break;
+    case RADIO_MUX_ACT_DETACH_CLOSE: // released for another dongle (nothing feeds RELEASE yet)
+        do_detach(p, RADIO_MUX_IN_UNBIND, RADIO_MUX_FAULT_NONE, NULL);
         close_device(p);
         feed(p, RADIO_MUX_AEV_CLOSED);
         break;

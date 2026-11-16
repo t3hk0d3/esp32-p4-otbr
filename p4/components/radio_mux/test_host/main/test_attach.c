@@ -246,6 +246,50 @@ TEST_CASE("replug of the same device after the close: GONE, present, attached ag
     step(&a, RADIO_MUX_AEV_REOPENED, WANT, RADIO_MUX_ACT_ATTACH, RADIO_MUX_AS_ATTACHED);
 }
 
+/* ---- RELEASE: the device is closed but stays plugged in (standby, spec 3.11) ---- */
+
+TEST_CASE("RELEASE while ATTACHED: state CLOSING, ACT_DETACH_CLOSE", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ATTACHED);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_DETACH_CLOSE, RADIO_MUX_AS_CLOSING);
+}
+
+TEST_CASE("RELEASE while IDLE, PROBING or REOPENING: state CLOSING, ACT_CLOSE", "[radio_mux]")
+{
+    const radio_mux_attach_state_t from[] = {RADIO_MUX_AS_IDLE, RADIO_MUX_AS_PROBING, RADIO_MUX_AS_REOPENING};
+
+    for (size_t i = 0; i < sizeof(from) / sizeof(from[0]); i++) {
+        radio_mux_attach_t a = at(from[i]);
+
+        step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_CLOSE, RADIO_MUX_AS_CLOSING);
+    }
+}
+
+TEST_CASE("RELEASE, then PLUG, then CLOSED: ACT_PROBE, state PROBING", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ATTACHED);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_DETACH_CLOSE, RADIO_MUX_AS_CLOSING);
+    step(&a, RADIO_MUX_AEV_PLUG, WANT, RADIO_MUX_ACT_DEFER, RADIO_MUX_AS_CLOSING);
+    step(&a, RADIO_MUX_AEV_CLOSED, WANT, RADIO_MUX_ACT_PROBE, RADIO_MUX_AS_PROBING);
+}
+
+TEST_CASE("RELEASE while ABSENT: ACT_NONE", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ABSENT);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_NONE, RADIO_MUX_AS_ABSENT);
+}
+
+TEST_CASE("RELEASE while CLOSING with a deferred plug: ACT_NONE, the plug stays pending", "[radio_mux]")
+{
+    radio_mux_attach_t a = {.state = RADIO_MUX_AS_CLOSING, .plug_pending = true};
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_NONE, RADIO_MUX_AS_CLOSING);
+    TEST_ASSERT_TRUE(a.plug_pending);
+}
+
 /* ---- stale events ---- */
 
 TEST_CASE("events that do not apply to the state: change nothing", "[radio_mux]")
@@ -286,7 +330,7 @@ static radio_mux_rules_t ziggurat_registered(void)
 static radio_mux_chan_view_t view(radio_mux_mode_t stored, radio_mux_fw_t fw)
 {
     return (radio_mux_chan_view_t) {
-        .id = "usb-10c4-ea60", .mode = stored, .present = true, .supported = true, .fw = fw
+        .id = "usb-10c4-ea60", .mode = stored, .present = true, .supported = true, .open = true, .fw = fw
     };
 }
 

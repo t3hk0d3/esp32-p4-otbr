@@ -105,3 +105,32 @@ TEST_CASE("On a detection that found a firmware: it replaces the record", "[radi
     TEST_ASSERT_FALSE(radio_mux_detect_keeps_record(RADIO_MUX_FW_SPINEL, RADIO_MUX_FW_ZNP));
     TEST_ASSERT_FALSE(radio_mux_detect_keeps_record(RADIO_MUX_FW_UNKNOWN, RADIO_MUX_FW_SPINEL));
 }
+
+/* ---- radio_mux_usb_stored_limit: the load-time rule of several USB radios (spec 3.11) ---- */
+
+TEST_CASE("On old NVS with two USB channels stored non-off: the lower slot keeps its mode, the other is off",
+          "[radio_mux]")
+{
+    radio_mux_mode_t m[4] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_ZIGGURAT};
+    const bool usb[4] = {false, true, true, true};
+    bool changed[4] = {true, true, true, false};
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, changed, 4, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[0]); // the built-in channel never counts
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[2]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[3]);
+    TEST_ASSERT_FALSE(changed[0] || changed[1] || changed[2]);
+    TEST_ASSERT_TRUE(changed[3]);
+}
+
+TEST_CASE("On NVS with one USB channel stored non-off: nothing changes", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_RCP_PROXY};
+    const bool usb[3] = {false, true, true};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(0, radio_mux_usb_stored_limit(m, usb, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[2]);
+    TEST_ASSERT_FALSE(changed[0] || changed[1] || changed[2]);
+}

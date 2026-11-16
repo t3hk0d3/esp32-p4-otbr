@@ -21,9 +21,10 @@ typedef enum {
     RADIO_MUX_CS_REINIT, // maintenance runs on it: no mode may use it (with the work as its reason)
     RADIO_MUX_CS_READY,  // open and usable: a mode may be bound and run on it
     RADIO_MUX_CS_FAULT,  // unusable, with a reason and a fault kind
+    RADIO_MUX_CS_STANDBY, // a USB dongle plugged in but not open: other dongles take every open slot (spec 3.11)
 } radio_mux_chan_state_t;
 
-// "absent", "reinit", "ready", "fault"; NULL for anything else.
+// "absent", "reinit", "ready", "fault", "standby"; NULL for anything else.
 const char *radio_mux_chan_state_name(radio_mux_chan_state_t s);
 
 // What a channel fault is: firmware (what the built-in RCP's maintenance found: no RCP firmware, the factory
@@ -62,13 +63,23 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // n), and the otbr channel leaving otbr for another mode without a reboot (a stop; *move_from is target). move_from may
 // be NULL. RADIO_MUX_APPLY_REBOOT: entering or leaving a mode whose rule has reboot_on_change; for otbr onto a channel
 // leaving such a mode, *move_from is the channel that runs otbr now (turned off by the same store), or n. Every other
-// verdict sets *move_from to n.
+// verdict sets *move_from to n, but a switch's.
+//
+// A standby target (present and supported, not open, while another USB channel is open: its slot is taken, spec 3.11)
+// is a switch: the open USB channel it takes the slot from (the one stored off with the lowest index, else the lowest
+// open one; never the built-in channel) is *move_from, stored off in the same commit (radio_mux_orch_modes_after).
+// Unknown firmware fits every mode there (it is detected once the dongle is open); known firmware is checked as usual.
+// Off only stores (APPLY, *move_from n). A limited mode that a channel other than the target and the evicted one runs
+// is REFUSE_MODE_TAKEN (also otbr: Thread is moved off that channel first). otbr, ziggurat, or a mode entered or left
+// (on the evicted channel) whose rule has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between
+// dongles are deferred). Anything else (rcp-proxy): APPLY_SWITCH.
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from);
 
 // The stored mode of every channel after setting `target` to `want` (out[0..n)): `want` on the target, and, when
-// move_from < n (a reboot that moves Thread, from radio_mux_orch_check_bind), off on move_from; others as stored.
+// move_from < n (a reboot that moves Thread, or a switch's evicted channel, from radio_mux_orch_check_bind), off on
+// move_from; others as stored.
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
                                 size_t move_from, radio_mux_mode_t *out);
 

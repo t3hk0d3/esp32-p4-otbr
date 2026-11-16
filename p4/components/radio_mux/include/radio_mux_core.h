@@ -61,6 +61,9 @@ typedef struct {
     radio_mux_mode_t mode; // the stored mode
     bool present;
     bool supported;
+    // Its device is open (the built-in channel whenever present). A present, supported channel that is not open is a
+    // USB channel in standby: plugged in while other dongles take every open slot (spec 3.11).
+    bool open;
     radio_mux_fw_t fw;
 } radio_mux_chan_view_t;
 
@@ -85,6 +88,9 @@ typedef enum {
     RADIO_MUX_REFUSE_BUSY,            // the channel or OpenThread is busy (a move or a radio job runs): try again (409)
     RADIO_MUX_REFUSE_PENDING,         // posted, but the owner did not answer in time: the change may still be applied (503)
     RADIO_MUX_REFUSE_USB_EXTERNAL,    // a mode on a USB channel while USB/IP owns the USB port (409 usbip_enabled)
+    // A mode (rcp-proxy) on a standby USB channel: stored with the open channel it takes the slot from stored off in
+    // the same commit; that one is closed and this one opened, without a reboot (radio_mux_orch_check_bind).
+    RADIO_MUX_APPLY_SWITCH,
 } radio_mux_verdict_t;
 
 // Whether a change is refused because the USB port is owned outside the mux (USB/IP): a mode change on a USB channel.
@@ -159,7 +165,7 @@ typedef enum {
     RADIO_MUX_AS_REOPENING, // detection over: close and reopen
     RADIO_MUX_AS_IDLE,      // open (or failed to open), no consumer attached
     RADIO_MUX_AS_ATTACHED,  // the stored mode's consumer is attached
-    RADIO_MUX_AS_CLOSING,   // the device is being closed (unplug)
+    RADIO_MUX_AS_CLOSING,   // the device is being closed (unplug or release)
 } radio_mux_attach_state_t;
 
 typedef enum {
@@ -170,6 +176,7 @@ typedef enum {
     RADIO_MUX_AEV_UNPLUG,        // the device went away
     RADIO_MUX_AEV_CLOSED,        // the close the machine asked for is done
     RADIO_MUX_AEV_ATTACH_FAILED, // the consumer's attach returned an error
+    RADIO_MUX_AEV_RELEASE,       // close the device but keep it plugged in (standby: another dongle takes the slot)
 } radio_mux_attach_ev_t;
 
 typedef enum {
@@ -182,6 +189,7 @@ typedef enum {
     RADIO_MUX_ACT_CLOSE,      // close the device (no consumer attached), then feed CLOSED
     RADIO_MUX_ACT_GONE_CLOSE, // post GONE, detach the consumer, close the device, then feed CLOSED
     RADIO_MUX_ACT_DEFER,      // keep the new device: it is probed once the old one is CLOSED
+    RADIO_MUX_ACT_DETACH_CLOSE, // RELEASE: detach the consumer (its mode left the channel), close, then feed CLOSED
 } radio_mux_attach_act_t;
 
 typedef struct {
@@ -259,7 +267,9 @@ void radio_mux_cp210x_flow(bool on, uint8_t out[RADIO_MUX_CP210X_FLOW_LEN]);
 
 // One step of the attach state machine. attach_wanted is radio_mux_attach_wanted for the channel as it is now; only
 // REOPENED and MODE_SET read it. Events that do not apply to the state change nothing and return NONE; a PLUG while a
-// device is open is ignored (one device per transport).
+// device is open is ignored (one device per transport). RELEASE closes an open device as UNPLUG does, except that an
+// attached consumer is detached (DETACH_CLOSE) rather than told the radio is gone; a PLUG during the close is deferred
+// as after an unplug.
 radio_mux_attach_act_t radio_mux_attach_next(radio_mux_attach_t *a, radio_mux_attach_ev_t ev, bool attach_wanted);
 
 // Whether the consumer of the channel's stored mode attaches (R13): the channel is present and supported, a consumer
@@ -385,6 +395,42 @@ size_t radio_mux_evict_pick(const radio_mux_slot_view_t *slots, size_t n, bool f
 // replaces the record.
 bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detected);
 #define RADIO_MUX_DETECT_FAILED_REASON "the last firmware detection found nothing: the earlier record is kept"
+
+/* ---- several USB radios (spec 3.11): which USB channels are open ---- */
+
+// A USB channel as the open-slot decisions see it, in slot order (the lower index is the lower slot).
+typedef struct {
+    bool present;          // plugged in
+    bool supported;        // a driver exists
+    bool is_open;          // its device is open in a slot now
+    bool by_mux;           // the mux owns it; false: USB/IP does (never opened by the mux)
+    radio_mux_mode_t mode; // the stored mode
+} radio_mux_usb_cand_t;
+
+// Which USB channels are open, at most open_max (open_out[0..n), true for each; returns how many). Eligible: present,
+// supported and owned by the mux. Filled in this order, each step while slots are left: the open ones stored in a mode
+// other than off (kept), then the others stored in a mode other than off (lowest slot first), then the ones stored off,
+// an open one before the others (so an open dongle in off is not swapped for a lower one), then lowest slot first.
+size_t radio_mux_usb_open_set(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, bool *open_out);
+
+typedef enum {
+    RADIO_MUX_USB_OPEN_FREE,    // a slot is free: open the target in it
+    RADIO_MUX_USB_EVICT,        // every slot is taken: close *evict (stored off with the change) and open the target
+    RADIO_MUX_USB_ALREADY_OPEN, // the target is open: the change applies in its slot
+    RADIO_MUX_USB_STORE_ONLY,   // nothing opens: off on a channel not open, or a target the mux cannot open
+} radio_mux_usb_switch_t;
+
+// What setting USB channel `target` to `want` does to the open slots. STORE_ONLY for a target that is out of range,
+// not present, unsupported or USB/IP-owned, and for off on one that is not open; ALREADY_OPEN for an open target;
+// OPEN_FREE while fewer than open_max are open; else EVICT, *evict the open channel stored off with the lowest slot,
+// or the open one with the lowest slot when none is off. *evict is n for every answer but EVICT (evict may be NULL).
+radio_mux_usb_switch_t radio_mux_usb_admit(const radio_mux_usb_cand_t *c, size_t n, size_t open_max, size_t target,
+                                           radio_mux_mode_t want, size_t *evict);
+
+// The load-time rule while at most open_max USB channels are open: at most open_max USB channels (usb[i] true) keep
+// a stored mode other than off, the lowest slots; every later one becomes off (changed[i] set for it, cleared for the
+// others). Other channels (the built-in one) never count and never change. Returns how many changed.
+size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, bool *changed, size_t n, size_t open_max);
 
 // "idle", "starting", "running", "fault", "busy"; NULL for anything else.
 const char *radio_mux_state_name(radio_mux_state_t state);

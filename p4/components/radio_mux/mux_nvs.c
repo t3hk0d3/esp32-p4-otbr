@@ -214,24 +214,30 @@ void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind
 }
 
 // At load: a singleton (otbr, ziggurat) stored on more than one channel (a move's stores cut apart) keeps the first in
-// slot order (the C6 is slot 0); the others are stored off.
+// slot order (the C6 is slot 0); the others are stored off. Then at most RADIO_MUX_USB_OPEN_MAX USB channels keep a
+// mode other than off (older builds stored one per dongle), the lowest slots; the others are stored off.
 static void dedupe_singletons(void)
 {
     radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
-    bool changed[RADIO_MUX_CHANNELS_MAX];
+    bool changed[RADIO_MUX_CHANNELS_MAX], over[RADIO_MUX_CHANNELS_MAX], usb[RADIO_MUX_CHANNELS_MAX];
 
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
         modes[i] = g_mux.chans[i].used ? g_mux.chans[i].mode : RADIO_MUX_MODE_OFF;
+        usb[i] = g_mux.chans[i].used && g_mux.chans[i].kind == RADIO_MUX_KIND_USB;
     }
-    if (radio_mux_singleton_dedupe(modes, changed, RADIO_MUX_CHANNELS_MAX) == 0) {
+    const size_t dupes = radio_mux_singleton_dedupe(modes, changed, RADIO_MUX_CHANNELS_MAX);
+
+    if (radio_mux_usb_stored_limit(modes, usb, over, RADIO_MUX_CHANNELS_MAX, RADIO_MUX_USB_OPEN_MAX) + dupes == 0) {
         return;
     }
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
         struct radio_mux_chan *ch = &g_mux.chans[i];
 
-        if (changed[i]) {
+        if (changed[i] || over[i]) {
             ch->mode = RADIO_MUX_MODE_OFF;
-            ESP_LOGW(TAG, "%s: stored in a mode another channel has (an interrupted move): stored off", ch->id);
+            ESP_LOGW(TAG, "%s: %s: stored off", ch->id,
+                     changed[i] ? "stored in a mode another channel has (an interrupted move)" :
+                     "another USB radio keeps its mode (one open at a time)");
             if (mux_store_chan(ch) != ESP_OK) {
                 ESP_LOGW(TAG, "%s: storing off failed: off until the next boot's repair", ch->id);
             }
@@ -291,13 +297,14 @@ void mux_load_chans(void)
 
 // Any task, before or after the start: reads the stored blobs itself (the loaded records are not there before the start).
 // The modes are deduplicated as at load: the C6 (slot 0, otbr when nothing is stored) and then the USB channels in index
-// order; a USB channel whose singleton mode another channel has before it is stored off at load, so it does not count.
+// order; a USB channel whose singleton mode another channel has before it, or that is past the USB channels allowed a
+// mode, is stored off at load, so it does not count.
 bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
 {
     char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
     char usb_ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
     radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
-    bool changed[RADIO_MUX_CHANNELS_MAX];
+    bool changed[RADIO_MUX_CHANNELS_MAX], usb[RADIO_MUX_CHANNELS_MAX];
     size_t len = sizeof(ids), n = 1; // modes[0] is the C6
     nvs_handle_t nvs;
 
@@ -335,8 +342,12 @@ bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
     }
     nvs_close(nvs);
     radio_mux_singleton_dedupe(modes, changed, n);
+    for (size_t i = 0; i < n; i++) {
+        usb[i] = i > 0;
+    }
+    radio_mux_usb_stored_limit(modes, usb, changed, n, RADIO_MUX_USB_OPEN_MAX); // as at load: off when changed
     for (size_t i = 1; i < n; i++) {
-        if (!changed[i] && (modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT)) {
+        if (modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT) {
             if (id && cap > 0) {
                 snprintf(id, cap, "%s", usb_ids[i]);
             }

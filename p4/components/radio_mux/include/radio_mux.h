@@ -29,6 +29,9 @@ extern "C" {
 // is open at a time. When an 8th USB channel appears, the unplugged one in mode off seen longest ago is forgotten (one
 // stored in another mode never is, and a device with no driver never makes room); with none, the new one is not listed.
 #define RADIO_MUX_CHANNELS_MAX 8
+// USB devices the mux keeps open at once (its open slots, spec 3.11): every supported dongle that is plugged in is
+// listed, the others in standby. Raising it needs more eventfds (RADIO_MUX_EVENTFD_COUNT) and a frame pool per slot.
+#define RADIO_MUX_USB_OPEN_MAX 1
 // Eventfds the mux creates: one per channel it can have open at once (c6, one USB). app_main adds them to the eventfd
 // VFS registration.
 #define RADIO_MUX_EVENTFD_COUNT 2
