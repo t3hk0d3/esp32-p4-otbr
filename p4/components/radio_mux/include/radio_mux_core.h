@@ -443,9 +443,13 @@ typedef enum {
 radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8_t slot_addr, uint8_t addr);
 
 // The load-time rule while at most open_max USB channels are open: at most open_max USB channels (usb[i] true) keep
-// a stored mode other than off, the lowest slots; every later one becomes off (changed[i] set for it, cleared for the
-// others). Other channels (the built-in one) never count and never change. Returns how many changed.
-size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, bool *changed, size_t n, size_t open_max);
+// a stored mode other than off; every other one becomes off (changed[i] set for it, cleared for the others). The ones
+// kept are the most recently seen (last_seen[i], epoch seconds; the newest first) when every USB channel in a mode has
+// a usable last_seen (above 0) and they differ; otherwise (the clock was never set, or a tie) the one holding otbr,
+// then ziggurat, then the lowest slot. Other channels (the built-in one) never count and never change. Returns how
+// many changed.
+size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, const int64_t *last_seen, bool *changed,
+                                  size_t n, size_t open_max);
 
 // "idle", "starting", "running", "fault", "busy"; NULL for anything else.
 const char *radio_mux_state_name(radio_mux_state_t state);

@@ -401,8 +401,12 @@ chosen by the user. Everything below is the one-open behaviour; the "deferred" l
   what it shows today.
 - **API additions only** in `/device/channels`: per channel `"open": bool` and `"usb_owner": "mux"|"usbip"`; top level
   `"usb_open_max": 1`; channel state `standby`. Nothing is removed or renamed.
-- **NVS:** no format change; at load, if old data has two USB channels stored in a mode other than `off`, the lower
-  slot keeps it and the other becomes `off`.
+- **NVS:** no format change; at load, if old data has two or more USB channels stored in a mode other than `off`, the
+  one with the newest `last_seen` keeps it and the others become `off`. When `last_seen` cannot decide (one of them was
+  seen while the clock was never set, stored as 0, or they tie), the one holding `otbr` keeps it, then `ziggurat`, then
+  the lowest slot. USB/IP's boot check (`radio_mux_stored_usb_stack`) makes the same choice. A dongle given a new mode
+  gets `last_seen` now (when the clock is set), so a store cut by a reset resolves toward it. (Decided 2026-11-16 after
+  the Task 22 review, I2: the lowest slot is the oldest remembered dongle, often not the one in use.)
 
 **Deferred (future work, not in this branch):** more than one open USB device (`RADIO_MUX_USB_OPEN_MAX` > 1), which
 needs more eventfds (`RADIO_MUX_EVENTFD_COUNT`, today 2, and the VFS total in `app_main.c`), one frame pool and PSRAM
@@ -732,8 +736,21 @@ radio_mux_orch_check_bind / modes_after (standby)                   [radio_mux h
     a switch
         - the target gets the new mode, the evicted channel gets off, others unchanged
 
-mux_load_chans (old NVS with two USB channels stored non-off)       [radio_mux host test]
-    - the lower slot keeps its mode, the other is off
+mux_load_chans / radio_mux_usb_stored_limit (old NVS with two USB channels stored non-off)  [radio_mux host test]
+    clock set: A rcp-proxy seen long ago, B ziggurat seen recently
+        - B keeps ziggurat, A is off
+    clock never set: the C6 off, A ziggurat, B otbr
+        - B keeps otbr, A is off
+    clock never set: A rcp-proxy, B ziggurat
+        - B keeps ziggurat
+    clock never set (or a tie): both rcp-proxy
+        - the lower slot keeps its mode
+    one of them seen while the clock was unset
+        - the mode order decides (otbr, ziggurat, lowest slot)
+    open_max 2, three in a mode
+        - the two most recently seen keep theirs
+    radio_mux_stored_usb_stack (reads NVS: not host-tested; it calls radio_mux_usb_stored_limit)
+        - names the USB channel the load keeps (same rule)
 
 radio_mux_chan_state_name
     STANDBY

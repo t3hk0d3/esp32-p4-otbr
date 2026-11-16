@@ -1538,6 +1538,11 @@ static void handle_set(mux_call_t *call)
         ch->flow = req->flow;
     }
     ch->proxy = proxy;
+    // A dongle given a new mode is the most recently seen: should a cut store leave two USB channels in a mode, the
+    // load's one-USB-mode rule (radio_mux_usb_stored_limit) keeps this one. Kept as it was while the clock is unset.
+    if (mode_changed && ch->kind == RADIO_MUX_KIND_USB && ch->present && mux_now_epoch() > 0) {
+        ch->last_seen = mux_now_epoch();
+    }
     for (size_t i = 0; i < n_others; i++) {
         others_old[i] = store[1 + i]->mode;
         store[1 + i]->mode = others_mode[i];

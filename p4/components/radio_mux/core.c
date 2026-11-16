@@ -921,22 +921,62 @@ radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8
     return slot_busy || slot_addr == addr ? RADIO_MUX_USB_PLUG_SAME : RADIO_MUX_USB_PLUG_REPLACE;
 }
 
-size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, bool *changed, size_t n, size_t open_max)
+// The rank of a stored mode when no usable last_seen decides: otbr, then ziggurat, then the rest.
+static int usb_mode_rank(radio_mux_mode_t m)
 {
-    size_t kept = 0, count = 0;
+    return m == RADIO_MUX_MODE_OTBR ? 0 : m == RADIO_MUX_MODE_ZIGGURAT ? 1 : 2;
+}
+
+// Whether USB channel a keeps its mode before b (a < b in slot order): the newer last_seen when `by_time`, else (or on
+// a tie) the lower mode rank, else the lower slot.
+static bool usb_keeps_before(const radio_mux_mode_t *modes, const int64_t *last_seen, bool by_time, size_t a, size_t b)
+{
+    if (by_time && last_seen[a] != last_seen[b]) {
+        return last_seen[a] > last_seen[b];
+    }
+    return usb_mode_rank(modes[a]) <= usb_mode_rank(modes[b]);
+}
+
+size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, const int64_t *last_seen, bool *changed,
+                                  size_t n, size_t open_max)
+{
+    size_t in_mode = 0, count = 0;
+    bool by_time = true;
 
     for (size_t i = 0; i < n; i++) {
         changed[i] = false;
+        if (usb[i] && modes[i] != RADIO_MUX_MODE_OFF) {
+            in_mode++;
+            by_time = by_time && last_seen[i] > 0; // 0: seen while the clock was unset
+        }
+    }
+    if (in_mode <= open_max) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) { // modes[] is changed only below: every channel is ranked against the stored ones
+        size_t before = 0; // the USB channels in a mode that keep theirs before this one
+
         if (!usb[i] || modes[i] == RADIO_MUX_MODE_OFF) {
             continue;
         }
-        if (kept < open_max) {
-            kept++;
-            continue;
+        for (size_t j = 0; j < n; j++) {
+            if (j == i || !usb[j] || modes[j] == RADIO_MUX_MODE_OFF) {
+                continue;
+            }
+            if (j < i ? usb_keeps_before(modes, last_seen, by_time, j, i) :
+                    !usb_keeps_before(modes, last_seen, by_time, i, j)) {
+                before++;
+            }
         }
-        modes[i] = RADIO_MUX_MODE_OFF;
-        changed[i] = true;
-        count++;
+        if (before >= open_max) {
+            changed[i] = true;
+            count++;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (changed[i]) {
+            modes[i] = RADIO_MUX_MODE_OFF;
+        }
     }
     return count;
 }
