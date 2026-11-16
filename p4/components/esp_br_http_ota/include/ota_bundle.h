@@ -14,6 +14,10 @@ extern "C" {
 
 /** esp_br_ota_begin refusal: the running image is still pending verification (first 60 s after an update). */
 #define ESP_BR_OTA_ERR_NOT_CONFIRMED 0x7b01
+/** The app image is for another board (its board descriptor names another board_id, patch 44). */
+#define ESP_BR_OTA_ERR_WRONG_BOARD 0x7b02
+/** The web image does not fit this board's web slot (a bundle for a board with more flash?, patch 44). */
+#define ESP_BR_OTA_ERR_WEB_TOO_LARGE 0x7b03
 
 /** Bundle header (spec 5.6), little-endian on the wire: header, web image (trailing 0xFF trimmed), P4 app image. */
 typedef struct __attribute__((packed)) {

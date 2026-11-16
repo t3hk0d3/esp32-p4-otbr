@@ -80,6 +80,50 @@ TEST_CASE("On an OTA with an invalid bundle: 400 invalid_bundle", "[device_api]"
     }
 }
 
+TEST_CASE("On an OTA of a bundle for another board: 409 wrong_board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(409, device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_board", device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).code);
+    TEST_ASSERT_EQUAL_STRING("the bundle is for another board", device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).detail);
+}
+
+TEST_CASE("On an app image the app check refuses as invalid or short: 400 invalid_bundle", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_ERR_INVALID_VERSION).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_ERR_INVALID_VERSION).code);
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_ERR_INVALID_SIZE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_ERR_INVALID_SIZE).code);
+}
+
+TEST_CASE("On a web image that does not fit the web slot: 400 invalid_bundle, the detail asks whether the bundle is for another board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).code);
+    TEST_ASSERT_EQUAL_STRING("the web image does not fit; is the bundle for another board?",
+                             device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step for another board: 409 wrong_board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(409, device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_board", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).code);
+    TEST_ASSERT_EQUAL_STRING("the bundle is for another board", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step with a web image too large: 400 invalid_bundle with the web detail", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).code);
+    TEST_ASSERT_EQUAL_STRING("the web image does not fit; is the bundle for another board?",
+                             device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step with ESP_ERR_INVALID_ARG (a redirect without Location): 502 transfer_failed", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(502, device_api_map_update_bundle_error(ESP_ERR_INVALID_ARG).http_status);
+    TEST_ASSERT_EQUAL_STRING("transfer_failed", device_api_map_update_bundle_error(ESP_ERR_INVALID_ARG).code);
+}
+
 TEST_CASE("On an OTA that failed in transfer or memory: 502 transfer_failed and 500 no_memory", "[device_api]")
 {
     TEST_ASSERT_EQUAL(502, device_api_map_ota_error(ESP_FAIL).http_status);

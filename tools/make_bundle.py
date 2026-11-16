@@ -3,6 +3,10 @@
 
 Bundle = header | web image (trailing 0xFF trimmed) | P4 app image
 header = magic u32 | format_version u16 | reserved u16 | web_len u32 | web_sha256[32]   (44 bytes, little-endian)
+
+--inspect also prints the board descriptor of the app image (spec 3.4, p4/components/board_desc/include/board_desc.h):
+magic u32 "OTBD" | format u16 | reserved u16 | board_id[32] | radio_chip[16] at 0x120 of the app image. An app image
+without it is a release from before the descriptor: board_id and radio_chip print as unknown.
 """
 
 import argparse
@@ -14,6 +18,24 @@ from pathlib import Path
 MAGIC = 0x4242544F  # "OTBB"
 FORMAT_VERSION = 1
 HEADER = struct.Struct("<IHHI32s")
+BOARD_DESC_MAGIC = 0x4442544F  # "OTBD"
+BOARD_DESC_OFFSET = 0x120
+BOARD_DESC = struct.Struct("<IHH32s16s")
+
+
+def board_descriptor(app):
+    """(board_id, radio_chip) of an app image; ("unknown", "unknown") without a descriptor."""
+    if len(app) < BOARD_DESC_OFFSET + BOARD_DESC.size:
+        return "unknown", "unknown"
+    magic, fmt, _reserved, board_id, radio_chip = BOARD_DESC.unpack_from(
+        app, BOARD_DESC_OFFSET
+    )
+    if magic != BOARD_DESC_MAGIC or fmt < 1:
+        return "unknown", "unknown"
+    return (
+        board_id.split(b"\0", 1)[0].decode(errors="replace"),
+        radio_chip.split(b"\0", 1)[0].decode(errors="replace"),
+    )
 
 
 def build(web_path, app_path, out_path):
@@ -52,6 +74,7 @@ def inspect(bundle_path):
         )
         return 1
     web_ok = hashlib.sha256(data[HEADER.size : HEADER.size + web_len]).digest() == sha
+    board_id, radio_chip = board_descriptor(data[HEADER.size + web_len :])
     print(f"magic: 0x{magic:08x}")
     print(f"format_version: {version}")
     print(f"reserved: {reserved}")
@@ -59,6 +82,8 @@ def inspect(bundle_path):
     print(f"web_sha256: {sha.hex()}")
     print(f"app_len: {app_len}")
     print(f"web_sha256_matches: {'yes' if web_ok else 'no'}")
+    print(f"board_id: {board_id}")
+    print(f"radio_chip: {radio_chip}")
     return 0
 
 
@@ -70,7 +95,9 @@ def main(argv=None):
     parser.add_argument("--app", help="P4 app image, e.g. p4/build/p4.bin")
     parser.add_argument("--out", help="bundle to write")
     parser.add_argument(
-        "--inspect", metavar="BUNDLE", help="print the header fields of a bundle"
+        "--inspect",
+        metavar="BUNDLE",
+        help="print the header fields and the app's board descriptor of a bundle",
     )
     args = parser.parse_args(argv)
     if args.inspect:

@@ -41,7 +41,9 @@ API: `GET /device/update` shows the check, `POST /device/update` installs ([HTTP
 On the **Border Router** card, choose the file the card names from a release (or give its download address) and press
 **Install and reboot**. It is `<board_id>_<chip_id>.ota`, for example `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`. A
 board on older firmware has no such name on its card and takes `otbr.bundle`. A file for another chip is refused with
-`invalid_bundle` and the running firmware stays. The board writes the new firmware next to the running one and reboots into it about a second
+`invalid_bundle` and the running firmware stays. A file for another board is refused with `wrong_board` before the
+new firmware is written (a release from before this check is taken only by the ESP32-P4-WIFI6-POE-ETH); one whose web
+image is too large for this board fails earlier with `invalid_bundle`. The board writes the new firmware next to the running one and reboots into it about a second
 after the reply.
 
 The new firmware is kept once it has run for 60 s with its web server up. If it crashes or restarts before that,

@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include "board_desc.h"
 #include "esp_br_http_ota.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -18,6 +19,8 @@
 
 #define TAG "BR_OTA"
 #define VERIFY_CHUNK 512
+
+_Static_assert(OTA_STREAM_APP_HEAD_LEN == BOARD_DESC_END, "the stream hands app_check the head up to the board descriptor's end");
 
 struct esp_br_ota {
     ota_stream_t stream;
@@ -41,7 +44,7 @@ void esp_br_ota_test_set_commit_delay_ms(uint32_t ms)
 static esp_err_t web_begin(void *ctx, uint32_t web_len)
 {
     struct esp_br_ota *ota = ctx;
-    ESP_RETURN_ON_FALSE(web_len <= ota->web->size, ESP_ERR_INVALID_SIZE, TAG, "web image does not fit %s", ota->web->label);
+    ESP_RETURN_ON_FALSE(web_len <= ota->web->size, ESP_BR_OTA_ERR_WEB_TOO_LARGE, TAG, "web image does not fit %s (a bundle for another board?)", ota->web->label);
     ESP_LOGI(TAG, "erasing %s, writing %u web bytes", ota->web->label, (unsigned)web_len);
     ota->web_len = web_len;
     return esp_partition_erase_range(ota->web, 0, ota->web->size);
@@ -76,6 +79,14 @@ static esp_err_t web_verify(void *ctx, uint32_t web_len, const uint8_t expected[
     ESP_RETURN_ON_FALSE(psa_hash_finish(&op, digest, sizeof(digest), &digest_len) == PSA_SUCCESS, ESP_FAIL, TAG, "sha finish");
     ESP_RETURN_ON_FALSE(memcmp(digest, expected, sizeof(digest)) == 0, ESP_ERR_INVALID_CRC, TAG, "web SHA-256 mismatch");
     return ESP_OK;
+}
+
+/* The board check (patch 44): a descriptor naming another board is ESP_BR_OTA_ERR_WRONG_BOARD; a head that is not an
+ * app image keeps board_desc_check's ESP_ERR_INVALID_VERSION / ESP_ERR_INVALID_SIZE. */
+static esp_err_t app_check(void *ctx, const uint8_t *head, size_t len)
+{
+    esp_err_t err = board_desc_check(head, len, OTBR_BOARD_ID);
+    return err == ESP_ERR_INVALID_ARG ? ESP_BR_OTA_ERR_WRONG_BOARD : err;
 }
 
 static esp_err_t app_begin(void *ctx)
@@ -131,6 +142,7 @@ static const ota_stream_ops_t s_ops = {
     .app_end = app_end,
     .app_abort = app_abort,
     .commit = commit,
+    .app_check = app_check,
 };
 
 /* Pick the inactive pair. Never returns a partition of the running slot, and refuses while a committed update waits

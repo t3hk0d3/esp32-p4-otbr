@@ -429,6 +429,23 @@ reason, spec reference.
    `updateAfterWrongInstaller`; `updateHint` / `updateQuestion` take the fault reason and warn about power loss;
    `faultHint` and `installQuestion` texts of the factory C6 updated. Reason: the firmware's update refuses a factory C6
    ("upload c6_installer.bin first"). Host test: `tools/tests/test_firmware_page.py` (`TestFactoryInstall`).
+44. Applied (more P4 boards, Task 4). `esp_br_http_ota`: board check on updates. `include/ota_stream.h`: new op
+   `app_check(ctx, head, len)` at the end of `ota_stream_ops_t` (NULL: no check, the stream behaves as before),
+   `OTA_STREAM_APP_HEAD_LEN` 0x158 (a plain number, equal to `board_desc.h`'s `BOARD_DESC_END`), and the head buffer
+   `app_head` / `app_head_got` in `ota_stream_t`. `src/ota_stream.c`: with `app_check`, the app state buffers the
+   app's first `OTA_STREAM_APP_HEAD_LEN` bytes, calls `app_check` once, and only then `app_begin` and writes the head
+   followed by the rest (`consume_app_head`); an app shorter than the head fails `ota_stream_finish` with
+   `ESP_ERR_INVALID_SIZE`. `include/ota_bundle.h`: `ESP_BR_OTA_ERR_WRONG_BOARD` 0x7b02 and
+   `ESP_BR_OTA_ERR_WEB_TOO_LARGE` 0x7b03. `src/esp_br_ota.c`: `app_check` calls `board_desc_check(head, len,
+   OTBR_BOARD_ID)` and turns its `ESP_ERR_INVALID_ARG` into `ESP_BR_OTA_ERR_WRONG_BOARD` (other errors pass through:
+   `ESP_ERR_INVALID_VERSION` for a head that is not an app image); `_Static_assert` that the two head lengths agree;
+   `web_begin` returns `ESP_BR_OTA_ERR_WEB_TOO_LARGE` instead of `ESP_ERR_INVALID_SIZE` for a web image larger than
+   the web slot, so `device_api` can say the bundle may be for another board. `CMakeLists.txt`: `PRIV_REQUIRES
+   board_desc` (device build only). Reason: five boards share one P4 chip, so the chip revision range no longer stops a
+   bundle for another board; both install paths (upload and the GitHub update) run through this stream, which must not
+   depend on `self_update`. The translation happens here, before `device_api`'s bundle step could map
+   `ESP_ERR_INVALID_ARG` to 502. Host test: `test_host/main/test_ota_stream.c` (app_check cases). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.4)
 
 ### REST guard classification (patches 2 and 9)
 

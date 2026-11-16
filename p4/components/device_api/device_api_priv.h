@@ -48,6 +48,12 @@ const char *device_api_status_line(int http_status);
 device_api_error_t device_api_map_ota_error(esp_err_t err);
 
 /**
+ * Error of the GitHub update's bundle step (esp_br_http_ota): as device_api_map_ota_error, except ESP_ERR_INVALID_ARG
+ * (a redirect without Location: the server's fault, as POST /device/update takes no arguments) is 502 transfer_failed.
+ */
+device_api_error_t device_api_map_update_bundle_error(esp_err_t err);
+
+/**
  * GET /device/sniffer.pcap without a channel: the capture uses the channel of the active dataset. http_status 0 = go on;
  * 503 "busy" when the OpenThread state could not be read (retry; the dataset is unknown, not absent); 400 "no_channel"
  * when it was read and there is no dataset.

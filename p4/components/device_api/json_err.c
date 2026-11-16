@@ -69,6 +69,16 @@ device_api_error_t device_api_map_ota_error(esp_err_t err)
             409, "busy", "the running update is not confirmed yet; retry in up to 60 s"
         };
     }
+    if (err == ESP_BR_OTA_ERR_WRONG_BOARD) {
+        return (device_api_error_t) {
+            409, "wrong_board", "the bundle is for another board"
+        };
+    }
+    if (err == ESP_BR_OTA_ERR_WEB_TOO_LARGE) {
+        return (device_api_error_t) {
+            400, "invalid_bundle", "the web image does not fit; is the bundle for another board?"
+        };
+    }
     if (err == ESP_ERR_INVALID_STATE) {
         return (device_api_error_t) {
             409, "busy", NULL
@@ -93,6 +103,16 @@ device_api_error_t device_api_map_ota_error(esp_err_t err)
     return (device_api_error_t) {
         502, "transfer_failed", NULL
     };
+}
+
+device_api_error_t device_api_map_update_bundle_error(esp_err_t err)
+{
+    if (err == ESP_ERR_INVALID_ARG) {
+        return (device_api_error_t) {
+            502, "transfer_failed", NULL
+        };
+    }
+    return device_api_map_ota_error(err);
 }
 
 device_api_error_t device_api_pcap_default_channel_error(bool ot_state_valid, bool has_dataset)

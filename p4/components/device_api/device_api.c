@@ -1439,18 +1439,14 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "update: bundle failed: %s (%s)", esp_err_to_name(err), job->url);
-        // POST /device/update takes no arguments, so the OTA mapping's 400s do not fit: an asset URL that does not
-        // fit its buffer is our fault (500), a redirect without Location is the server's (502).
+        // POST /device/update takes no arguments: an asset URL that does not fit its buffer is our fault (500); the
+        // download's errors map as an upload's, except a redirect without Location (the server's, 502).
         if (url_failed) {
             *error = (device_api_error_t) {
                 500, "internal", NULL
             };
-        } else if (err == ESP_ERR_INVALID_ARG) {
-            *error = (device_api_error_t) {
-                502, "transfer_failed", NULL
-            };
         } else {
-            *error = device_api_map_ota_error(err);
+            *error = device_api_map_update_bundle_error(err);
         }
         snprintf(job->detail, sizeof(job->detail), "%s (%s)", error->detail ? error->detail : esp_err_to_name(err),
                  job->url);
