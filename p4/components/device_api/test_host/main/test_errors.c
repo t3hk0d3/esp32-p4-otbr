@@ -152,6 +152,15 @@ TEST_CASE("On a push whose image the C6 rejected at END: 400 invalid_image", "[d
     TEST_ASSERT_EQUAL_STRING("invalid_image", e.code);
 }
 
+TEST_CASE("On a push with an image for another radio chip: 400 wrong_radio_chip", "[device_api]")
+{
+    device_api_error_t e = device_api_map_push_error(RCP_SYNC_ERR_WRONG_CHIP);
+
+    TEST_ASSERT_EQUAL(400, e.http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_radio_chip", e.code);
+    TEST_ASSERT_EQUAL_STRING("the image is for another radio chip", e.detail);
+}
+
 TEST_CASE("On a recovery with Thread on the C6 still STARTING: the reply waits for Thread's own state",
           "[device_api]")
 {

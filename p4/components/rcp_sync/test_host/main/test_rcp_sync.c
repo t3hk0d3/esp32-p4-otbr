@@ -4,6 +4,7 @@
 #include "unity.h"
 #include "unity_test_runner.h"
 #include "link.h"
+#include "radio_board.h"
 #include "rcp_sync_proto.h"
 
 #define IMAGE_SIZE 10000 /* three DATA chunks */
@@ -559,14 +560,30 @@ static void hosted_setup(bool esp_hosted)
     hs.comes_back = true;
 }
 
-/* Make `image` an app image of this project and version (esp_image_header_t, segment header, esp_app_desc_t). */
-static void make_image(const char *project, const char *version)
+/* The header chip id of the other radio chip (esp_image_header_t.chip_id: 0x000D ESP32-C6, 0x0017 ESP32-C5). */
+#if OTBR_RADIO_CHIP_ESP32C5
+#define OTHER_IMAGE_CHIP_ID 0x000D
+#else
+#define OTHER_IMAGE_CHIP_ID 0x0017
+#endif
+
+/* Make `image` an app image of this project and version for this header chip id (esp_image_header_t with chip_id at
+ * bytes 12-13, segment header, esp_app_desc_t). */
+static void make_image_for(uint16_t chip_id, const char *project, const char *version)
 {
     memset(image, 0, 128);
     image[0] = 0xE9;
+    image[12] = (uint8_t)chip_id;
+    image[13] = (uint8_t)(chip_id >> 8);
     u32(image + 32, 0xABCD5432);
     strcpy((char *)image + 32 + 16, version);
     strcpy((char *)image + 32 + 48, project);
+}
+
+/* An app image of this project and version for the radio's own chip. */
+static void make_image(const char *project, const char *version)
+{
+    make_image_for(RADIO_IMAGE_CHIP_ID, project, version);
 }
 
 static esp_err_t hs_detect(bool *present)
@@ -706,9 +723,9 @@ TEST_CASE("On push to ESP-Hosted of a c6_installer of another release: image rej
 TEST_CASE("On push to ESP-Hosted of any other image: image rejected asking for c6_installer.bin, nothing sent", "[hosted]")
 {
     hosted_setup(true);
-    make_image("c6_rcp", "20261101T000000Z-aaaaaaa");
+    make_image(RADIO_SHORT "_rcp", "20261101T000000Z-aaaaaaa");
     TEST_ASSERT_EQUAL(RCP_SYNC_ERR_IMAGE_REJECTED, hosted_push());
-    TEST_ASSERT_NOT_NULL(strstr(detail, "upload c6_installer.bin first"));
+    TEST_ASSERT_NOT_NULL(strstr(detail, "upload " RADIO_SHORT "_installer.bin first"));
     TEST_ASSERT_EQUAL(0, hs.ota_count);
     TEST_ASSERT_FALSE(base_only);
 }
@@ -795,6 +812,77 @@ TEST_CASE("On a normal push after an installer push: base_only is false again", 
     hosted_setup(false);
     TEST_ASSERT_EQUAL(ESP_OK, hosted_push());
     TEST_ASSERT_FALSE(base_only);
+}
+
+/* ---- the image's chip: refused up front when it is not the radio's ---- */
+
+TEST_CASE("With an RCP image whose header chip id is the radio's: accepts it", "[rcp_sync]")
+{
+    hosted_setup(false);
+    make_image(RADIO_SHORT "_rcp", "20261101T000000Z-aaaaaaa");
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_push());
+    TEST_ASSERT_EQUAL(1, c6.begin_count);
+    TEST_ASSERT_EQUAL(1, c6.end_count);
+    TEST_ASSERT_EQUAL_MEMORY(image, c6.flash, IMAGE_SIZE);
+}
+
+TEST_CASE("With an RCP image whose header chip id is another chip's: refuses it with wrong_radio_chip", "[rcp_sync]")
+{
+    hosted_setup(false);
+    make_image_for(OTHER_IMAGE_CHIP_ID, "c6_rcp", "20261101T000000Z-aaaaaaa");
+    TEST_ASSERT_EQUAL(RCP_SYNC_ERR_WRONG_CHIP, hosted_push());
+    TEST_ASSERT_EQUAL_STRING("the image is for another radio chip", detail);
+}
+
+TEST_CASE("With an RCP image whose header chip id is another chip's: no frame of the image goes to the radio", "[rcp_sync]")
+{
+    hosted_setup(false);
+    make_image_for(OTHER_IMAGE_CHIP_ID, "c6_rcp", "20261101T000000Z-aaaaaaa");
+    rcp_fw_source_t src = source(true, IMAGE_SIZE);
+    TEST_ASSERT_EQUAL(RCP_SYNC_ERR_WRONG_CHIP, rcp_sync_push_firmware_with(&hosted_link, &src, detail, sizeof(detail), &base_only));
+    TEST_ASSERT_EQUAL(0, c6.begin_count);
+    TEST_ASSERT_EQUAL(0, c6.data_count);
+    TEST_ASSERT_EQUAL(0, c6.end_count);
+    TEST_ASSERT_EQUAL(0, src_reopen_count); /* not retried */
+    TEST_ASSERT_EQUAL(1, c6.release_count);
+}
+
+TEST_CASE("With an installer image for another chip: refuses it with wrong_radio_chip", "[rcp_sync]")
+{
+    hosted_setup(false); /* our updater answers */
+    make_image_for(OTHER_IMAGE_CHIP_ID, RCP_SYNC_INSTALLER_PROJECT, BASE_VERSION);
+    TEST_ASSERT_EQUAL(RCP_SYNC_ERR_WRONG_CHIP, hosted_push());
+    TEST_ASSERT_EQUAL(0, c6.begin_count);
+    hosted_setup(true); /* factory ESP-Hosted: nothing goes through its OTA */
+    make_image_for(OTHER_IMAGE_CHIP_ID, RCP_SYNC_INSTALLER_PROJECT, BASE_VERSION);
+    TEST_ASSERT_EQUAL(RCP_SYNC_ERR_WRONG_CHIP, hosted_push());
+    TEST_ASSERT_EQUAL_STRING("the image is for another radio chip", detail);
+    TEST_ASSERT_EQUAL(0, hs.ota_count);
+    TEST_ASSERT_FALSE(base_only);
+}
+
+TEST_CASE("With an installer image whose project is the radio's installer: recognises it as the installer", "[rcp_sync]")
+{
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_EQUAL_STRING("c5_installer", RCP_SYNC_INSTALLER_PROJECT);
+#else
+    TEST_ASSERT_EQUAL_STRING("c6_installer", RCP_SYNC_INSTALLER_PROJECT); /* the name P4 firmware in the field knows */
+#endif
+    hosted_setup(true);
+    make_image(RCP_SYNC_INSTALLER_PROJECT, BASE_VERSION);
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_push());
+    TEST_ASSERT_EQUAL(1, hs.ota_count);
+    hosted_setup(false);
+    make_image(RCP_SYNC_INSTALLER_PROJECT, BASE_VERSION);
+    TEST_ASSERT_EQUAL(RCP_SYNC_ERR_IMAGE_REJECTED, hosted_push()); /* an installer is never sent to our updater */
+    TEST_ASSERT_EQUAL(0, c6.begin_count);
+}
+
+TEST_CASE("With an image too short or without the image magic: leaves the check to the radio", "[rcp_sync]")
+{
+    hosted_setup(false);
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_push()); /* the default test pattern is no app image */
+    TEST_ASSERT_EQUAL(1, c6.begin_count);
 }
 
 void app_main(void)

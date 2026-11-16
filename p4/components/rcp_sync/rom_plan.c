@@ -1,12 +1,22 @@
 #include "rom_plan.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 
+#include "esp_log.h"
 #include "radio_board.h"
+
+static const char *TAG = "rcp_sync";
 
 #define FLASH_SECTOR 0x1000u
 
-// Room each blob has: up to the next thing in the C6 layout (partitions_radio.csv).
+/* Chip names by esp-serial-flasher's target_chip_t value (esp_loader.h; rom_flash.c checks the two radio chips' values). */
+static const char *const LOADER_TARGET_NAMES[] = {
+    "ESP8266", "ESP32", "ESP32-S2", "ESP32-C3", "ESP32-S3", "ESP32-C2", "ESP32-C5", "ESP32-H2", "ESP32-C6", "ESP32-P4",
+};
+#define LOADER_TARGET_COUNT (sizeof(LOADER_TARGET_NAMES) / sizeof(LOADER_TARGET_NAMES[0]))
+
+// Room each blob has: up to the next thing in the radio layout (partitions_radio.csv).
 #define BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
 #define PTABLE_ROOM     (RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET)
 
@@ -42,6 +52,28 @@ esp_err_t rom_plan_build_base(rom_plan_t *plan, const uint8_t *bootloader, size_
     };
     plan->count = 4;
     return ESP_OK;
+}
+
+/* The chip's name, or its number in `buf` for one the table does not know. */
+static const char *target_name(int target, char buf[16])
+{
+    if (target >= 0 && (size_t)target < LOADER_TARGET_COUNT) {
+        return LOADER_TARGET_NAMES[target];
+    }
+    snprintf(buf, 16, "unknown (%d)", target);
+    return buf;
+}
+
+esp_err_t rcp_sync_rom_target_check(int found, int expected)
+{
+    if (found == expected) {
+        return ESP_OK;
+    }
+    char found_buf[16], expected_buf[16];
+
+    ESP_LOGE(TAG, "the ROM loader found an %s, this firmware is for a board whose radio is an %s", target_name(found, found_buf),
+             target_name(expected, expected_buf));
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t rom_plan_build_erase(rom_plan_t *plan, const char *name, uint32_t offset, uint32_t size)

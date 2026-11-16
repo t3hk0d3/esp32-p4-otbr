@@ -12,6 +12,7 @@
 #include "board.h"
 #include "base_image.h"
 #include "jumper.h"
+#include "radio_board.h"
 #include "rcp_sync.h"
 #include "rom_plan.h"
 
@@ -21,6 +22,9 @@ static const char *TAG = "rcp_sync";
 #define BLOCK_SIZE        4096u
 #define MD5_LEN           16
 #define ERASED_BYTE       0xff
+
+// rom_plan.c names the loader targets by these values.
+_Static_assert(ESP32C5_CHIP == 6 && ESP32C6_CHIP == 8, "esp-serial-flasher target_chip_t values changed");
 
 static struct {
     bool port_up;   // loader_port_esp32_init succeeded: its UART is to be deleted, the C6 can be reset
@@ -60,10 +64,11 @@ static esp_err_t op_connect(uint32_t baud)
     }
     esp_loader_error_t err = esp_loader_connect(&args);
 
-    ESP_RETURN_ON_FALSE(err == ESP_LOADER_SUCCESS, ESP_FAIL, TAG, "no ROM download mode on the C6 (%d)", err);
-    ESP_RETURN_ON_FALSE(esp_loader_get_target() == ESP32C6_CHIP, ESP_ERR_NOT_SUPPORTED, TAG, "the target is not an ESP32-C6 (%d)",
-                        (int)esp_loader_get_target());
-    if (baud == CONNECT_BAUD) {
+    ESP_RETURN_ON_FALSE(err == ESP_LOADER_SUCCESS, ESP_FAIL, TAG, "no ROM download mode on the " RADIO_CHIP_NAME " (%d)", err);
+    ESP_RETURN_ON_ERROR(rcp_sync_rom_target_check((int)esp_loader_get_target(), (int)RADIO_LOADER_TARGET), TAG,
+                        "wrong radio chip");
+    if (baud == CONNECT_BAUD || !RADIO_ROM_BAUD_CHANGE) {
+        // Without RADIO_ROM_BAUD_CHANGE (the C5) every rung of the ladder stays at the ROM's own rate (spec 3.8).
         return ESP_OK;
     }
     if (esp_loader_change_transmission_rate(baud) == ESP_LOADER_SUCCESS) {

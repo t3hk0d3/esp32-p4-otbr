@@ -135,14 +135,14 @@ TEST_CASE("On an RPCEvt TLV: unwraps as an event; another endpoint or a short bu
 
 TEST_CASE("On the PRIV init event: returns the chip ID TLV, skipping other TLVs", "[frame]")
 {
-    const uint8_t ev[] = {HOSTED_PRIV_EVENT_INIT, 7, 0x11, 1, 0x3F, HOSTED_PRIV_TAG_CHIP_ID, 1, HOSTED_CHIP_ID_ESP32C6, 0};
+    const uint8_t ev[] = {HOSTED_PRIV_EVENT_INIT, 7, 0x11, 1, 0x3F, HOSTED_PRIV_TAG_CHIP_ID, 1, 0x0D /* ESP32-C6 */, 0};
     const hosted_packet_t pkt = {
         .if_type = HOSTED_IF_PRIV, .pkt_type = HOSTED_PRIV_PKT_EVENT, .payload = ev, .len = sizeof(ev),
     };
     uint8_t chip = 0;
 
     TEST_ASSERT_EQUAL(ESP_OK, hosted_priv_init_chip_id(&pkt, &chip));
-    TEST_ASSERT_EQUAL_HEX8(HOSTED_CHIP_ID_ESP32C6, chip);
+    TEST_ASSERT_EQUAL_HEX8(0x0D, chip);
 }
 
 TEST_CASE("On another PRIV packet or an init event without the chip TLV: ESP_ERR_NOT_FOUND", "[frame]")

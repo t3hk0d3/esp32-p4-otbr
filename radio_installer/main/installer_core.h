@@ -1,7 +1,9 @@
 #pragma once
 
-// c6_installer logic, pure: what to do from where the installer runs, and the install of the three images it embeds (our
-// bootloader, partition table and updater). The flash is behind installer_flash_t, so the host tests run it on a fake flash.
+// Installer logic (c6_installer, c5_installer), pure: what to do from where the installer runs, and the install of the three
+// images it embeds (our bootloader, partition table and updater). The flash is behind installer_flash_t, so the host tests run
+// it on a fake flash. The radio facts (radio_board.h) give the chip's bootloader offset; the factory ESP-Hosted app slots the
+// installer can run from are RADIO_STOCK_OTA0_OFFSET / RADIO_STOCK_OTA1_OFFSET / RADIO_STOCK_SLOT_SIZE there.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,22 +15,17 @@
 extern "C" {
 #endif
 
-/** Erase granularity of the C6 flash; every region the installer erases starts on it. */
+/** Erase granularity of the radio flash; every region the installer erases starts on it. */
 #define INSTALLER_SECTOR 0x1000
 
 /** Everything the install writes or erases lies below this: up to the end of the updater (test) and the first ota_0 sector. */
 #define INSTALLER_TARGET_END (RADIO_FLASH_OTA0_OFFSET + INSTALLER_SECTOR)
 
-/** Factory ESP-Hosted layout (slave/partitions.esp32c6.csv): the two app slots the installer can run from. */
-#define INSTALLER_STOCK_OTA0_OFFSET 0x10000
-#define INSTALLER_STOCK_OTA1_OFFSET 0x190000
-#define INSTALLER_STOCK_SLOT_SIZE   0x180000
-
 /** Room of each destination: the bootloader ends where the partition table starts, the table where nvs starts. */
 #define INSTALLER_BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
 #define INSTALLER_PTABLE_ROOM     (RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET)
 
-/** A region of the C6 flash: an app partition of the foreign table, or the one the installer runs from. */
+/** A region of the radio flash: an app partition of the foreign table, or the one the installer runs from. */
 typedef struct {
     uint32_t offset;
     uint32_t size;
@@ -39,7 +36,7 @@ typedef struct {
     uint32_t len;
 } installer_blob_t;
 
-/** The images the installer carries (EMBED_FILES of the c6_updater build). */
+/** The images the installer carries (EMBED_FILES of the updater build of the same radio chip). */
 typedef struct {
     installer_blob_t bootloader;
     installer_blob_t ptable;
@@ -84,10 +81,11 @@ esp_err_t installer_images_check(const installer_images_t *images);
 bool installer_ptable_is_ours(const installer_flash_t *flash, const installer_images_t *images);
 
 /**
- * Install: updater to test, bootloader, partition table (in that order), then erase the first sector of ota_0 and our
- * otadata. A region already holding its image is skipped. Otherwise it is erased, written and verified (byte compare, plus an
- * image verification for the updater); a failure gets one more try, the second failure ends the install and later regions are
- * not touched. Call installer_images_check first. The caller restarts the C6 after ESP_OK.
+ * Install: updater to test, bootloader (at RADIO_FLASH_BOOTLOADER_OFFSET), partition table (in that order), then erase the
+ * first sector of ota_0 and our otadata. A region already holding its image is skipped. Otherwise it is erased, written and
+ * verified (byte compare, plus an image verification for the updater); a failure gets one more try, the second failure ends
+ * the install and later regions are not touched. Call installer_images_check first. The caller restarts the radio after
+ * ESP_OK.
  */
 esp_err_t installer_install(const installer_flash_t *flash, const installer_images_t *images);
 

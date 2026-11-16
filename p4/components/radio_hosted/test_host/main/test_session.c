@@ -5,6 +5,7 @@
 #include "hosted_frame.h"
 #include "hosted_rpc.h"
 #include "hosted_session.h"
+#include "radio_board.h"
 
 /* ---- scripted ESP-Hosted slave ---- */
 
@@ -44,7 +45,7 @@ static void setup(void)
 {
     memset(&sl, 0, sizeof(sl));
     sl.esp_hosted = true;
-    sl.chip_id = HOSTED_CHIP_ID_ESP32C6;
+    sl.chip_id = RADIO_HOSTED_CHIP_ID;
     sl.fail_read_at = -1;
     for (int i = 0; i < IMAGE_SIZE; i++) {
         image[i] = (uint8_t)(i * 13 + 1);
@@ -246,7 +247,7 @@ static int count_msg(uint32_t id)
 
 /* ---- hosted_session_detect ---- */
 
-TEST_CASE("On PRIV with chip ID ESP32-C6: present is true and the link is released", "[session]")
+TEST_CASE("On PRIV with the radio's chip ID: present is true and the link is released", "[session]")
 {
     setup();
     bool present = false;
@@ -278,6 +279,42 @@ TEST_CASE("On another chip ID: present is false", "[session]")
     TEST_ASSERT_EQUAL(ESP_OK, hosted_session_detect(&s_link, &present));
     TEST_ASSERT_FALSE(present);
 }
+
+static bool detect_chip(uint8_t chip_id)
+{
+    setup();
+    sl.chip_id = chip_id;
+    bool present = chip_id != RADIO_HOSTED_CHIP_ID; /* the opposite of the expected answer: the detect must set it */
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_detect(&s_link, &present));
+    return present;
+}
+
+#if OTBR_RADIO_CHIP_ESP32C5
+
+TEST_CASE("On an esp32c5 board with a slave that reports chip id 0x17: reports ESP-Hosted present", "[session]")
+{
+    TEST_ASSERT_TRUE(detect_chip(0x17));
+}
+
+TEST_CASE("On an esp32c5 board with a slave that reports chip id 0x0D: reports ESP-Hosted not present", "[session]")
+{
+    TEST_ASSERT_FALSE(detect_chip(0x0D));
+}
+
+#else
+
+TEST_CASE("On an esp32c6 board with a slave that reports chip id 0x0D: reports ESP-Hosted present", "[session]")
+{
+    TEST_ASSERT_TRUE(detect_chip(0x0D));
+}
+
+TEST_CASE("On an esp32c6 board with a slave that reports chip id 0x17: reports ESP-Hosted not present", "[session]")
+{
+    TEST_ASSERT_FALSE(detect_chip(0x17));
+}
+
+#endif
 
 TEST_CASE("On no SDIO slave at card init: present is false, ESP_OK, released", "[session]")
 {

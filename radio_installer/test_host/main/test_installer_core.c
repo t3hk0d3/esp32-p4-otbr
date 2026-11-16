@@ -139,8 +139,8 @@ static bool all_ff(uint32_t addr, uint32_t len)
 }
 
 static const installer_slot_t k_stock_slots[] = {
-    {INSTALLER_STOCK_OTA0_OFFSET, INSTALLER_STOCK_SLOT_SIZE},
-    {INSTALLER_STOCK_OTA1_OFFSET, INSTALLER_STOCK_SLOT_SIZE},
+    {RADIO_STOCK_OTA0_OFFSET, RADIO_STOCK_SLOT_SIZE},
+    {RADIO_STOCK_OTA1_OFFSET, RADIO_STOCK_SLOT_SIZE},
 };
 
 #define IMAGE_LEN 0x65123u
@@ -165,8 +165,8 @@ TEST_CASE("On running in stock ota_0: RELOCATE to stock ota_1", "[installer]")
     installer_slot_t to = {0};
 
     TEST_ASSERT_EQUAL(INSTALLER_RELOCATE, installer_decide(&s, &to));
-    TEST_ASSERT_EQUAL_HEX32(INSTALLER_STOCK_OTA1_OFFSET, to.offset);
-    TEST_ASSERT_EQUAL_HEX32(INSTALLER_STOCK_SLOT_SIZE, to.size);
+    TEST_ASSERT_EQUAL_HEX32(RADIO_STOCK_OTA1_OFFSET, to.offset);
+    TEST_ASSERT_EQUAL_HEX32(RADIO_STOCK_SLOT_SIZE, to.size);
 }
 
 TEST_CASE("On our partition table already at 0x8000: ALREADY_OURS wherever it runs", "[installer]")
@@ -183,7 +183,7 @@ TEST_CASE("On our partition table already at 0x8000: ALREADY_OURS wherever it ru
 
 TEST_CASE("On running in stock ota_0 with no clear slot to relocate into: STUCK", "[installer]")
 {
-    const installer_slot_t small[] = {k_stock_slots[0], {INSTALLER_STOCK_OTA1_OFFSET, 0x10000}};
+    const installer_slot_t small[] = {k_stock_slots[0], {RADIO_STOCK_OTA1_OFFSET, 0x10000}};
     const installer_situation_t s = {.running = k_stock_slots[0], .image_len = IMAGE_LEN, .slots = small, .slot_count = 2};
     installer_slot_t to = {0};
 
@@ -198,6 +198,26 @@ TEST_CASE("On a running slot starting inside the first ota_0 sector: never INSTA
 
     TEST_ASSERT_EQUAL(INSTALLER_STUCK, installer_decide(&s, &to));
 }
+
+#if OTBR_RADIO_CHIP_ESP32C5
+
+TEST_CASE("Built for esp32c5: uses the C5 factory slots from the radio facts", "[installer]")
+{
+    const installer_slot_t c5_slots[] = {{0x10000, 0x1C0000}, {0x1D0000, 0x1C0000}};
+    const installer_situation_t s = {
+        .running = c5_slots[0], .image_len = IMAGE_LEN, .slots = c5_slots, .slot_count = 2,
+    };
+    installer_slot_t to = {0};
+
+    TEST_ASSERT_EQUAL_HEX32(0x10000, k_stock_slots[0].offset);
+    TEST_ASSERT_EQUAL_HEX32(0x1D0000, k_stock_slots[1].offset);
+    TEST_ASSERT_EQUAL_HEX32(0x1C0000, k_stock_slots[1].size);
+    TEST_ASSERT_EQUAL(INSTALLER_RELOCATE, installer_decide(&s, &to));
+    TEST_ASSERT_EQUAL_HEX32(0x1D0000, to.offset);
+    TEST_ASSERT_EQUAL_HEX32(0x1C0000, to.size);
+}
+
+#endif
 
 /* ---- installer_images_check ---- */
 
@@ -337,26 +357,55 @@ TEST_CASE("On the embedded partition table at 0x8000: ptable_is_ours is true, ot
     TEST_ASSERT_TRUE(installer_ptable_is_ours(&s_ops, &s_images));
 }
 
+#if OTBR_RADIO_CHIP_ESP32C5
+
+TEST_CASE("Built for esp32c5: writes the bootloader at 0x2000 and leaves the first 8 KB alone", "[installer]")
+{
+    reset_flash();
+    TEST_ASSERT_EQUAL(ESP_OK, installer_install(&s_ops, &s_images));
+    TEST_ASSERT_TRUE(first_erase_of(0x2000) >= 0);
+    TEST_ASSERT_TRUE(flash_holds(0x2000, s_bootloader, sizeof(s_bootloader)));
+    for (int i = 0; i < s_log_n; i++) {
+        TEST_ASSERT_TRUE(s_log[i].addr >= 0x2000);
+    }
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xA5, s_flash, 0x2000);
+}
+
+TEST_CASE("Built for esp32c5: a bootloader filling the 24 KB before the partition table fits, one byte more does not", "[installer]")
+{
+    static uint8_t big[0x6001];
+
+    reset_flash();
+    s_images.bootloader = (installer_blob_t) {
+        big, 0x6000
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, installer_images_check(&s_images));
+    s_images.bootloader.len = 0x6001;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, installer_images_check(&s_images));
+}
+
+#endif
+
 /* ---- installer_relocate ---- */
 
 TEST_CASE("On running in stock ota_0: relocate copies the image into stock ota_1, writing nothing else", "[installer]")
 {
     reset_flash();
-    fill(s_flash + INSTALLER_STOCK_OTA0_OFFSET, IMAGE_LEN, 0x33);
+    fill(s_flash + RADIO_STOCK_OTA0_OFFSET, IMAGE_LEN, 0x33);
 
-    TEST_ASSERT_EQUAL(ESP_OK, installer_relocate(&s_ops, INSTALLER_STOCK_OTA0_OFFSET, k_stock_slots[1], IMAGE_LEN));
-    TEST_ASSERT_EQUAL_MEMORY(s_flash + INSTALLER_STOCK_OTA0_OFFSET, s_flash + INSTALLER_STOCK_OTA1_OFFSET, IMAGE_LEN);
+    TEST_ASSERT_EQUAL(ESP_OK, installer_relocate(&s_ops, RADIO_STOCK_OTA0_OFFSET, k_stock_slots[1], IMAGE_LEN));
+    TEST_ASSERT_EQUAL_MEMORY(s_flash + RADIO_STOCK_OTA0_OFFSET, s_flash + RADIO_STOCK_OTA1_OFFSET, IMAGE_LEN);
     for (int i = 0; i < s_log_n; i++) {
-        TEST_ASSERT_TRUE(s_log[i].addr >= INSTALLER_STOCK_OTA1_OFFSET);
+        TEST_ASSERT_TRUE(s_log[i].addr >= RADIO_STOCK_OTA1_OFFSET);
     }
 }
 
 TEST_CASE("On relocating more than the target slot holds: ESP_ERR_INVALID_SIZE, nothing written", "[installer]")
 {
     reset_flash();
-    const installer_slot_t small = {INSTALLER_STOCK_OTA1_OFFSET, 0x1000};
+    const installer_slot_t small = {RADIO_STOCK_OTA1_OFFSET, 0x1000};
 
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, installer_relocate(&s_ops, INSTALLER_STOCK_OTA0_OFFSET, small, 0x2000));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, installer_relocate(&s_ops, RADIO_STOCK_OTA0_OFFSET, small, 0x2000));
     TEST_ASSERT_EQUAL(0, s_log_n);
 }
 

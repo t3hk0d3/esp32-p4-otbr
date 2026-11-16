@@ -5,6 +5,7 @@
 #include "hosted_frame.h"
 #include "hosted_rpc.h"
 #include "hosted_session.h"
+#include "radio_board.h"
 
 static const char *TAG = "radio_hosted";
 
@@ -87,7 +88,7 @@ static esp_err_t next_packet(session_t *s, uint32_t deadline, hosted_packet_t *o
     }
 }
 
-/* Open the data path and wait for the PRIV startup event. *present: it came from an ESP32-C6. */
+/* Open the data path and wait for the PRIV startup event. *present: it came from the radio's chip. */
 static esp_err_t await_startup(session_t *s, bool *present)
 {
     *present = false;
@@ -100,9 +101,10 @@ static esp_err_t await_startup(session_t *s, bool *present)
     while ((err = next_packet(s, deadline, &pkt)) == ESP_OK) {
         uint8_t chip = 0;
         if (hosted_priv_init_chip_id(&pkt, &chip) == ESP_OK) {
-            *present = chip == HOSTED_CHIP_ID_ESP32C6;
+            *present = chip == RADIO_HOSTED_CHIP_ID;
             if (!*present) {
-                ESP_LOGW(TAG, "ESP-Hosted answered with chip ID 0x%02x, not an ESP32-C6", chip);
+                ESP_LOGW(TAG, "ESP-Hosted answered with chip ID 0x%02x, not an " RADIO_CHIP_NAME " (0x%02x)", chip,
+                         (unsigned)RADIO_HOSTED_CHIP_ID);
             }
             return ESP_OK;
         }

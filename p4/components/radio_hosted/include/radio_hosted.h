@@ -22,8 +22,8 @@ typedef struct {
 
 /**
  * Reset the C6 into its normal boot (GPIO6 high) and see whether ESP-Hosted answers on SDIO: present is true when it sent
- * its startup event with the chip ID of an ESP32-C6 within a few seconds. Writes nothing to the C6. Takes and releases the
- * SDIO bus; the pins are free for the SPI link afterwards. ESP_OK whether or not it answered; an error only when the bus
+ * its startup event with the radio's ESP-Hosted chip ID (RADIO_HOSTED_CHIP_ID) within a few seconds. Writes nothing to the
+ * C6. Takes and releases the SDIO bus; the pins are free for the SPI link afterwards. ESP_OK whether or not it answered; an error only when the bus
  * itself could not be set up.
  */
 esp_err_t radio_hosted_detect(bool *present);

@@ -20,7 +20,6 @@ extern "C" {
 #define HOSTED_PRIV_PKT_EVENT 0x33
 #define HOSTED_PRIV_EVENT_INIT 0x22
 #define HOSTED_PRIV_TAG_CHIP_ID 0x12
-#define HOSTED_CHIP_ID_ESP32C6 0x0D
 
 /** Serial TLV overhead: type, length, endpoint name "RPCRsp", type, length. */
 #define HOSTED_SERIAL_OVERHEAD (1 + 2 + 6 + 1 + 2)
@@ -60,7 +59,8 @@ esp_err_t hosted_serial_unwrap(const uint8_t *buf, size_t len, bool *is_event, c
 
 /**
  * The PRIV startup event (pkt_type HOSTED_PRIV_PKT_EVENT, event HOSTED_PRIV_EVENT_INIT): *chip_id gets the value of its
- * chip ID TLV. ESP_ERR_NOT_FOUND for another PRIV packet or an init event without that TLV.
+ * chip ID TLV (the radio's is RADIO_HOSTED_CHIP_ID in radio_board.h). ESP_ERR_NOT_FOUND for another PRIV packet or an
+ * init event without that TLV.
  */
 esp_err_t hosted_priv_init_chip_id(const hosted_packet_t *pkt, uint8_t *chip_id);
 

@@ -1,7 +1,9 @@
 // ROM recovery plan and runner (spec 5.10) against a scripted flasher.
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_log.h"
 #include "unity.h"
 #include "radio_board.h"
 #include "rom_plan.h"
@@ -59,16 +61,97 @@ TEST_CASE("On base image of valid sizes: plans bootloader, partition table, otad
     TEST_ASSERT_EQUAL_UINT32(0x30000, plan.regions[3].size);
 }
 
-TEST_CASE("On the radio's chip: writes the bootloader at the chip's offset and the partition table at 0x8000", "[rcp_sync][rom_plan]")
-{
 #if OTBR_RADIO_CHIP_ESP32C5
-    const uint32_t bootloader_offset = 0x2000;
-#else
-    const uint32_t bootloader_offset = 0x0;
-#endif
+
+TEST_CASE("On an esp32c5 board: writes the bootloader at 0x2000 and the partition table at 0x8000", "[rcp_sync][rom_plan]")
+{
     TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, 0x30000));
-    TEST_ASSERT_EQUAL_UINT32(bootloader_offset, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_STRING("bootloader", plan.regions[0].name);
+    TEST_ASSERT_EQUAL_UINT32(0x2000, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_STRING("partition table", plan.regions[1].name);
     TEST_ASSERT_EQUAL_UINT32(0x8000, plan.regions[1].offset);
+}
+
+TEST_CASE("On an esp32c5 board: leaves ota_0 and everything after it untouched", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x6000, blob, 0x1000, blob, RADIO_FLASH_TEST_SIZE));
+    for (size_t i = 0; i < plan.count; i++) {
+        TEST_ASSERT_TRUE(plan.regions[i].offset + plan.regions[i].size <= 0xa0000);
+    }
+}
+
+TEST_CASE("On an esp32c5 board: a bootloader filling the 24 KB before the partition table fits, one byte more does not", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x6000, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x6001, blob, 0xc00, blob, 0x30000));
+}
+
+#else
+
+TEST_CASE("On an esp32c6 board: writes what it writes today", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL(4, plan.count);
+    TEST_ASSERT_EQUAL_UINT32(0x0, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_UINT32(0x8000, plan.regions[1].offset);
+    TEST_ASSERT_EQUAL_UINT32(0xf000, plan.regions[2].offset);
+    TEST_ASSERT_EQUAL_UINT32(0x2000, plan.regions[2].size);
+    TEST_ASSERT_EQUAL_UINT32(0x20000, plan.regions[3].offset);
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x8000, blob, 0xc00, blob, 0x30000));
+}
+
+#endif
+
+/* ---- loader target check ---- */
+
+/* esp-serial-flasher's target_chip_t values (esp_loader.h), which the host build does not have. */
+#define LOADER_ESP32C5 6
+#define LOADER_ESP32C6 8
+
+static char s_log[512];
+
+static int capture_log(const char *fmt, va_list ap)
+{
+    const size_t used = strlen(s_log);
+
+    return vsnprintf(s_log + used, sizeof(s_log) - used, fmt, ap);
+}
+
+static esp_err_t target_check_logged(int found, int expected)
+{
+    s_log[0] = '\0';
+    vprintf_like_t prev = esp_log_set_vprintf(capture_log);
+    const esp_err_t err = rcp_sync_rom_target_check(found, expected);
+
+    esp_log_set_vprintf(prev);
+    return err;
+}
+
+TEST_CASE("With the expected loader target: returns ESP_OK", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, target_check_logged(LOADER_ESP32C5, LOADER_ESP32C5));
+    TEST_ASSERT_EQUAL(ESP_OK, target_check_logged(LOADER_ESP32C6, LOADER_ESP32C6));
+}
+
+TEST_CASE("With another loader target: returns ESP_ERR_NOT_SUPPORTED", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(LOADER_ESP32C5, LOADER_ESP32C6));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(42, LOADER_ESP32C6));
+}
+
+TEST_CASE("With another loader target: logs the found and the expected chip", "[rcp_sync][rom_plan]")
+{
+    target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5);
+    const char *found = strstr(s_log, "ESP32-C6");
+    const char *expected = strstr(s_log, "ESP32-C5");
+
+    TEST_ASSERT_NOT_NULL(found);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_TRUE(found < expected); /* the found chip first */
+    target_check_logged(42, LOADER_ESP32C6);
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "42"));
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "ESP32-C6"));
 }
 
 TEST_CASE("On base image of valid sizes: writes no RCP firmware and touches neither RCP slot", "[rcp_sync][rom_plan]")
