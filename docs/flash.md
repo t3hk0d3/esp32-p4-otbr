@@ -7,7 +7,7 @@ hide: [navigation, toc]
 ## How it works
 
 This page writes the firmware of the [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest)
-without installing anything: first the P4, then the radio firmware on the C6. It needs Chrome, Edge or another browser
+without installing anything: first the P4, then the radio firmware on the C6 (the NANO-WIFI6-DB has a C5 instead; the page uses the files of the board's radio). It needs Chrome, Edge or another browser
 with Web Serial, on a desktop.
 
 1. Connect the board's P4 USB-C port to this computer.
@@ -16,7 +16,7 @@ with Web Serial, on a desktop.
    fit (the 16 MB boards share their chip), it asks which one yours is; each choice names its radio. Look at the board
    name printed on the PCB.
 3. Press **Install**. The page writes the P4, waits for the board's network address and links to it.
-4. The page then asks the board about its C6 radio and offers the radio firmware of the same release. Press
+4. The page then asks the board about its radio (C6 or C5) and offers the radio firmware of the same release. Press
    **Install radio firmware**.
 
 If the page can't read the chip, put the board in download mode (hold BOOT, press and release RESET, release BOOT) and
@@ -34,7 +34,7 @@ configuration.
 
 ## The radio firmware
 
-The page sends the C6's files to the board over the same cable; the board installs them on the C6, the same way as an
+The page sends the radio's files (`c6_*.bin` for a C6, `c5_*.bin` for a C5; below, the C6's) to the board over the same cable; the board installs them on the radio, the same way as an
 upload on its Firmware page.
 
 - **New board** (the C6 still runs its factory firmware): the page sends `c6_installer.bin`, waits until the C6 has
@@ -51,7 +51,7 @@ When it can't:
   Use way B or C of [First install](first-install.md#2-put-the-radio-firmware-on-the-c6).
 - **The installer doesn't fit this firmware** (`wrong c6_installer.bin: <version>, need <version>`): the installer and
   the board's firmware come from different releases. Nothing was sent; reload the page and install again.
-- **The C6 doesn't answer**: neither the factory firmware nor the updater answers. Use way B or C.
+- **The C6 doesn't answer**: neither the factory firmware nor the updater answers. Check the board name printed on the PCB: a C6 image on the NANO-WIFI6-DB (C5), or the reverse, gives a radio that never answers; install the right board's firmware from this page. Otherwise use way B or C.
 - **The radio firmware didn't install**, with the board's error code. `install_failed` after the installer means the
   C6 may still run its factory firmware or may already have taken the installer: wait a minute without powering off,
   then press **Check the radio**. The codes are those of the Firmware page (see [First install](first-install.md#a-no-wires)).

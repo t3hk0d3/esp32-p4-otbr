@@ -146,8 +146,20 @@
   }
 
   /* The text the board gives when an installer is from another release (rcp_sync push_installer). */
-  function wrongInstaller(version, base) {
-    return 'wrong c6_installer.bin: ' + version + ', need ' + (base && base !== '-' ? base : 'none');
+  function wrongInstaller(file, version, base) {
+    return 'wrong ' + file + ': ' + version + ', need ' + (base && base !== '-' ? base : 'none');
+  }
+
+  function radioOf(radios, chosen) {
+    return (radios && chosen && radios[chosen.radio_chip]) || null;
+  }
+
+  function isInstaller(file) {
+    return file.endsWith('_installer.bin');
+  }
+
+  function baseName(path) {
+    return path.slice(path.lastIndexOf('/') + 1);
   }
 
   function distinct(values) {
@@ -158,7 +170,8 @@
     const state = {
       stage: 'loading', targets: [], candidates: [], board: null, chip: null, erase: false, revision: null, flashMb: null, chipName: '',
       log: [], percent: 0, part: '', file: '', host: '', ip: '', addressWaiting: false,
-      radio: null, /* radio.json of the release: {version, rcp: {path, version}, installer?: {path, base_version}} */
+      /* radio.json of the release: {version, radios: {<radio chip>: {rcp: {path, version}, installer?: {path, base_version}}}} */
+      radios: null,
       radioStatus: null, radioPlan: [], radioFile: '', radioPercent: 0, radioElapsed: 0, radioInstalled: '',
       radioCode: '', radioDetail: '', radioPhase: '',
     };
@@ -173,6 +186,11 @@
 
     function target() {
       return state.candidates.find((t) => t.board === state.board && t.chip === state.chip) || null;
+    }
+
+    /* The radio files of the chosen board's radio chip; null when the release has none for it. */
+    function radio() {
+      return radioOf(state.radios, target());
     }
 
     function only(values) {
@@ -546,13 +564,18 @@
       await findAddress(port);
       if (state.stage !== 'done')
         return; /* started over meanwhile */
-      if (state.radio)
+      if (radio())
         await checkRadio(); /* without a usable port it offers Reconnect */
       else
         await closeLink();
     }
 
     /* ---- the radio step ---- */
+
+    function radioShortName() {
+      const chosen = target();
+      return ((chosen && chosen.radio_name) || 'ESP32-C6').replace(/^ESP32-/, '');
+    }
 
     function radioLost() {
       return {lost: true};
@@ -583,7 +606,7 @@
 
     async function radioImage(role) {
       if (!images[role]) {
-        const entry = state.radio[role];
+        const entry = radio()[role];
         const name = entry.path.slice(entry.path.lastIndexOf('/') + 1);
         let data;
         try {
@@ -623,7 +646,7 @@
         const status = await radioStatus(link);
         emit({radioStatus: status});
         if (status.state === 'esp_hosted') {
-          if (!state.radio.installer) {
+          if (!radio().installer) {
             emit({stage: 'radio_no_installer'});
             return;
           }
@@ -631,12 +654,12 @@
           await radioImage('rcp');
           const desc = appDesc(installer.data);
           if (!desc || desc.version !== status.base) {
-            emit({stage: 'radio_wrong_installer', radioDetail: wrongInstaller(desc ? desc.version : '?', status.base)});
+            emit({stage: 'radio_wrong_installer', radioDetail: wrongInstaller(installer.name, desc ? desc.version : '?', status.base)});
             return;
           }
           emit({stage: 'radio_ready', radioPlan: ['installer', 'rcp']});
         } else if (status.state === 'updater') {
-          if (status.installed === state.radio.rcp.version) {
+          if (status.installed === radio().rcp.version) {
             emit({stage: 'radio_current', radioInstalled: status.installed});
             return;
           }
@@ -735,7 +758,7 @@
             const status = await radioStatus(link);
             emit({radioStatus: status});
             if (status.state !== 'updater')
-              throw radioError('install_failed', 'The C6 did not come back with the updater after the installer.');
+              throw radioError('install_failed', 'The ' + radioShortName() + ' did not come back with the updater after the installer.');
           }
           const installed = await sendImage(link, await radioImage(role));
           emit({radioInstalled: installed});
@@ -774,9 +797,9 @@
         if (heard.kind === 'error')
           throw radioError(heard.words[0] || 'push_failed', heard.words.slice(1).join(' '));
         const installed = heard.kind === 'done' ? (heard.fields.installed || '').replace(/^-$/, '') :
-          await waitForPush(link, state.radioFile === 'c6_installer.bin' ? 'installer' : 'rcp');
+          await waitForPush(link, isInstaller(state.radioFile) ? 'installer' : 'rcp');
         emit({radioInstalled: installed});
-        if (installed && installed === state.radio.rcp.version)
+        if (installed && installed === radio().rcp.version)
           emit({stage: 'radio_done'});
         else
           await checkRadio();
@@ -807,9 +830,9 @@
       }
       try {
         const response = await deps.fetch(deps.base + 'radio.json');
-        state.radio = response.ok ? await response.json() : null;
+        state.radios = response.ok ? (await response.json()).radios || null : null;
       } catch (e) {
-        state.radio = null; /* the P4 can still be installed */
+        state.radios = null; /* the P4 can still be installed */
       }
       if (!deps.md5) {
         /* the checksum library failed to load: found out here, not half way through a write */
@@ -874,9 +897,12 @@
   function view(state, chosen) {
     const stage = state.stage;
     const busy = stage === 'erasing' || stage === 'writing';
+    const radio = radioOf(state.radios, chosen);
+    const radioName = chosen && chosen.radio_name ? chosen.radio_name : 'ESP32-C6';
+    const radioShort = radioName.replace(/^ESP32-/, '');
     const known = state.revision !== null && ['detected', 'downloading', 'erasing', 'writing', 'done', 'no_firmware'].includes(stage);
     /* without radio files the install is the last step */
-    const stepIndex = stage === 'done' && !state.radio ? 4 : STEP_OF[stage];
+    const stepIndex = stage === 'done' && !radio ? 4 : STEP_OF[stage];
     const radioStage = stage.startsWith('radio_');
     const radioBusy = stage === 'radio_sending' || stage === 'radio_installing';
     const plan = state.radioPlan || [];
@@ -933,23 +959,26 @@
       addressWaiting: state.addressWaiting,
       canOpen: (stage === 'done' || radioStage) && !state.addressWaiting,
       /* the radio step */
-      radioAvailable: !!state.radio,
-      radioMissing: !state.radio,
-      radioRelease: state.radio ? state.radio.rcp.version : '',
-      radioPlanText: installerPlanned ? 'c6_installer.bin, then c6_rcp.bin' : 'c6_rcp.bin',
+      radioAvailable: !!radio,
+      radioMissing: !radio,
+      radioRelease: radio ? radio.rcp.version : '',
+      radioName,
+      radioShort,
+      radioPlanText: radio ? (installerPlanned ? baseName(radio.installer.path) + ', then ' : '') + baseName(radio.rcp.path) : '',
       radioWarnInstaller: installerPlanned,
       radioWarnRcp: !installerPlanned,
       radioFile: state.radioFile,
       radioPercentText: state.radioPercent + '%',
       radioSendingLabel: 'Sending ' + state.radioFile,
       radioElapsedText: state.radioElapsed + ' s',
-      radioInstalling: state.radioFile === 'c6_installer.bin' ? 'The C6 is installing the installer, then starts its updater.' :
-        'The C6 is writing the radio firmware.',
-      radioInstallingInstaller: state.radioFile === 'c6_installer.bin',
+      radioInstalling: isInstaller(state.radioFile) ? 'The ' + radioShort + ' is installing the installer, then starts its updater.' :
+        'The ' + radioShort + ' is writing the radio firmware.',
+      radioInstallingInstaller: isInstaller(state.radioFile),
       radioInstalled: state.radioInstalled || (state.radioStatus && state.radioStatus.installed !== '-' ? state.radioStatus.installed : ''),
       radioCode: state.radioCode,
       radioDetail: state.radioDetail,
-      radioInstallerFailed: state.radioCode === 'install_failed' && state.radioFile === 'c6_installer.bin',
+      radioNoAnswer: state.radioCode === 'no_answer',
+      radioInstallerFailed: state.radioCode === 'install_failed' && isInstaller(state.radioFile),
       lostWhileChecking: state.radioPhase === 'checking' || state.radioPhase === '',
       lostWhileSending: state.radioPhase === 'sending',
       lostWhileFinishing: state.radioPhase === 'finishing',

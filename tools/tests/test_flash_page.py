@@ -201,15 +201,16 @@ SIZED_16 = [
     "ESP32-P4-Module-DEV-KIT",
     "ESP32-P4-NANO",
 ]
+NANO_DB = "ESP32-P4-NANO-WIFI6-DB"
 
 
 class TestDetectV3With16Mb:
     def result(self):
         return run_sized(DETECT, revision=302, flashSize=16)
 
-    def test_offers_the_two_kits_and_the_nano(self):
+    def test_offers_the_two_kits_the_nano_and_the_nano_db(self):
         view = self.result()["view"]
-        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16 + [NANO_DB]
 
     def test_asks_which_board(self):
         view = self.result()["view"]
@@ -218,18 +219,20 @@ class TestDetectV3With16Mb:
 
     def test_names_each_choices_radio(self):
         view = self.result()["view"]
-        assert [c["radio"] for c in view["boardChoices"]] == ["ESP32-C6"] * 3
+        assert [c["radio"] for c in view["boardChoices"]] == ["ESP32-C6"] * 3 + [
+            "ESP32-C5"
+        ]
         assert 'data-list="boardChoices"' in panel("detected")
 
     def test_shows_each_choices_radio_in_its_label(self):
         view = self.result()["view"]
-        assert all("ESP32-C6" in c["label"] for c in view["boardChoices"])
+        assert all(c["radio"] in c["label"] for c in view["boardChoices"])
 
     def test_choose_by_hand_after_it_offers_only_boards_of_that_flash_size(self):
         view = run_sized(DETECT + "t.flow.chooseByHand();", revision=302, flashSize=16)[
             "view"
         ]
-        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16 + [NANO_DB]
 
 
 class TestDetectV1With16Mb:
@@ -920,7 +923,8 @@ class TestRadioAfterInstall:
         assert not result["portOpen"]
 
     def test_done_says_what_comes_next(self):
-        assert "checks the C6 radio" in text_of("done")
+        assert 'data-text="radioShort"' in panel("done")
+        assert "radio and offers its firmware" in text_of("done")
 
 
 class TestRadioCheck:
@@ -985,6 +989,95 @@ class TestRadioCheck:
         assert result["view"]["stage"] == "radio_failed"
         assert result["view"]["radioCode"] == "download_failed"
         assert "c6_installer.bin" in result["view"]["radioDetail"]
+
+
+PICK_NANO_DB = f"t.flow.pickBoard('{NANO_DB}');"
+SIZED_DETECT = INIT + "await t.flow.detect();"
+
+
+def radio_sized(board_id, body="", **board):
+    """A v3 chip with 16 MB flash, board_id picked, installed; the radio step follows."""
+    return run_sized(
+        SIZED_DETECT
+        + f"t.flow.pickBoard('{board_id}'); t.flow.setErase(false); await t.flow.install();"
+        + body,
+        revision=302,
+        flashSize=16,
+        radio=True,
+        board=board,
+    )
+
+
+def fetched(result):
+    return [
+        e.removeprefix("fetch:") for e in result["events"] if e.startswith("fetch:")
+    ]
+
+
+class TestRadioFilesOfTheBoardsRadioChip:
+    def test_on_the_nano_db_loads_the_c5_files(self):
+        result = radio_sized(NANO_DB)
+        assert result["view"]["stage"] == "radio_ready"
+        assert "fw/c5/c5_installer.bin" in fetched(result)
+        assert "fw/c5/c5_rcp.bin" in fetched(result)
+
+    def test_on_the_nano_db_does_not_load_the_c6_files(self):
+        assert not [f for f in fetched(radio_sized(NANO_DB)) if "/c6/" in f]
+
+    def test_on_the_nano_db_names_the_c5_files_and_the_chip(self):
+        view = radio_sized(NANO_DB)["view"]
+        assert view["radioPlanText"] == "c5_installer.bin, then c5_rcp.bin"
+        assert view["radioName"] == "ESP32-C5"
+        assert view["radioShort"] == "C5"
+
+    def test_on_the_nano_db_sends_the_c5_images(self):
+        result = radio_sized(NANO_DB, "await t.flow.installRadio();")
+        assert result["view"]["stage"] == "radio_done"
+        assert [i["project"] for i in result["radio"]["images"]] == [
+            "c5_installer",
+            "c5_rcp",
+        ]
+
+    def test_on_a_c6_board_loads_the_c6_files(self):
+        result = radio_sized("ESP32-P4-NANO")
+        assert result["view"]["stage"] == "radio_ready"
+        assert "fw/c6/c6_installer.bin" in fetched(result)
+        assert not [f for f in fetched(result) if "/c5/" in f]
+        assert result["view"]["radioPlanText"] == "c6_installer.bin, then c6_rcp.bin"
+
+    def test_a_release_without_files_for_the_chip_ends_at_done(self):
+        result = run_sized(
+            SIZED_DETECT + PICK_NANO_DB + "await t.flow.install();",
+            revision=302,
+            flashSize=16,
+            radio=True,
+            radiosWithout="esp32c5",
+            console=[GOT_IP],
+        )
+        assert result["view"]["stage"] == "done"
+        assert result["view"]["radioAvailable"] is False
+
+
+class TestRadioStepFindsNoRadio:
+    def result(self):
+        return radio_sized(NANO_DB, state="fault")
+
+    def test_says_the_radio_does_not_answer(self):
+        view = self.result()["view"]
+        assert view["stage"] == "radio_fault"
+        assert view["radioShort"] == "C5"
+
+    def test_advises_checking_the_board_name_on_the_pcb(self):
+        text = text_of("radio_fault")
+        assert "check the board name printed on the PCB" in text
+        assert "install that board's firmware" in text
+
+    def test_a_silent_radio_step_gives_the_same_advice(self):
+        text = text_of("radio_failed")
+        assert "check the board name printed on the PCB" in text
+        view = radio_sized(NANO_DB, statusSilent=True)["view"]
+        assert view["stage"] == "radio_failed"
+        assert view["radioNoAnswer"] is True
 
 
 class TestRadioInstallFactoryC6:

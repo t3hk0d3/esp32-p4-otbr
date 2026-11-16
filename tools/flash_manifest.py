@@ -8,7 +8,7 @@ from before targets has only p4-flash.zip, which is published as the default tar
 the list of what was published, with each board's flash_mb and its radio chip (radio_chip, radio_name). The release's
 radio images (<short>_rcp.bin, and <short>_installer.bin when it has one; c6 and c5) go to <firmware dir>/<short>/ with
 <firmware dir>/radio.json: a `radios` object keyed by radio chip (esp32c6, esp32c5), each with its rcp and installer
-versions from their app descriptions. The C6's rcp and installer are repeated at the top for pages that predate it.
+versions from their app descriptions.
 """
 
 import json
@@ -102,8 +102,8 @@ def radio_entry(release: Path, firmware: Path, short: str) -> dict | None:
 
 
 def publish_radios(release: Path, firmware: Path, version: str, registry: dict) -> None:
-    """The radio images of the release and radio.json: a `radios` object keyed by radio chip, and the C6's entry again
-    at the top (rcp, installer) for pages from before the object. Nothing when the release has no <short>_rcp.bin."""
+    """The radio images of the release and radio.json: a `radios` object keyed by radio chip.
+    Nothing when the release has no <short>_rcp.bin."""
     radios = {}
     for chip, facts in registry["radios"].items():
         entry = radio_entry(release, firmware, facts["short"])
@@ -111,7 +111,7 @@ def publish_radios(release: Path, firmware: Path, version: str, registry: dict) 
             radios[chip] = entry
     if not radios:
         return
-    index = {"version": version, "radios": radios, **radios.get("esp32c6", {})}
+    index = {"version": version, "radios": radios}
     (firmware / "radio.json").write_text(json.dumps(index, indent=2) + "\n")
 
 

@@ -307,7 +307,6 @@ class TestRadioFiles:
         assert read_json(out / "radio.json") == {
             "version": "v1",
             "radios": {"esp32c6": C6_RADIO},
-            **C6_RADIO,
         }
 
     def test_writes_firmware_c6_and_firmware_c5_and_a_radios_object_by_radio_chip(
@@ -374,7 +373,9 @@ class TestRadioFiles:
         add_c5(release_with_targets)
         site = make_docs_firmware(tmp_path, release_with_targets)
         index = read_json(site / "firmware" / "radio.json")
-        assert index["rcp"]["version"] == RCP_VERSION
+        assert index["radios"]["esp32c6"]["rcp"]["version"] == RCP_VERSION
+        assert "rcp" not in index
+        assert "installer" not in index
         assert index["radios"]["esp32c5"]["rcp"]["version"] == C5_RCP_VERSION
         assert (site / "firmware" / "c6" / "c6_installer.bin").is_file()
         assert (site / "firmware" / "c5" / "c5_installer.bin").is_file()
