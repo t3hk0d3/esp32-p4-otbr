@@ -23,6 +23,7 @@
 #define RADIO_IMAGE_CHIP_ID        0x000D /* chip id in the app image header */
 #define RADIO_HOSTED_CHIP_ID       0x0D   /* chip id in the ESP-Hosted INIT event */
 #define RADIO_OTHER_HOSTED_CHIP_ID 0x17
+#define RADIO_OTHER_CHIP_ID        "esp32c5" /* the other radio family's chip id of the registry (RADIO_CHIP_ID of its board) */
 
 #define RADIO_FLASH_BOOTLOADER_OFFSET 0x0 /* second-stage bootloader; ends where the partition table starts */
 

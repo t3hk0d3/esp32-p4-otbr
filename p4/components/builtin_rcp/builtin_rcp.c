@@ -8,6 +8,7 @@
 #include "builtin_rcp_priv.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "radio_board.h"
 #include "freertos/FreeRTOS.h"
 
 static const char *TAG = "builtin_rcp";
@@ -21,11 +22,32 @@ void builtin_rcp_note_probe(const rcp_sync_probe_result_t *probe)
 {
     taskENTER_CRITICAL(&s_lock);
     s_status.installed_known = probe->updater_reachable;
+    if (probe->updater_reachable) {
+        s_status.wrong_chip[0] = '\0'; // an updater that answers is this board's own chip
+    }
     strlcpy(s_status.installed, probe->installed_version, sizeof(s_status.installed));
     s_status.rom_recovery_failed = builtin_rcp_next_recovery_failed(s_status.rom_recovery_failed,
                                                                     probe->rom_recovery_failed || probe->rom_recovered,
                                                                     probe->rom_recovered);
     taskEXIT_CRITICAL(&s_lock);
+}
+
+bool builtin_rcp_note_chip(int hosted_chip_id, int loader_target)
+{
+    const bool wrong = builtin_rcp_wrong_family(hosted_chip_id, loader_target);
+
+    if (wrong) {
+        ESP_LOGE(TAG, "the radio is not an " RADIO_CHIP_NAME ": this firmware is for a board with an " RADIO_CHIP_NAME
+                 ", the board has an %s", RADIO_OTHER_CHIP_ID);
+    }
+    taskENTER_CRITICAL(&s_lock);
+    if (wrong) {
+        strlcpy(s_status.wrong_chip, RADIO_OTHER_CHIP_ID, sizeof(s_status.wrong_chip));
+    } else if (hosted_chip_id >= 0 || loader_target >= 0) {
+        s_status.wrong_chip[0] = '\0';
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    return wrong;
 }
 
 void builtin_rcp_note_recovery(bool attempted, bool succeeded)

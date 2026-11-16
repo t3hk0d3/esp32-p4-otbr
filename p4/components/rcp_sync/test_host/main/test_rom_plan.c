@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "unity.h"
 #include "radio_board.h"
+#include "rcp_sync.h"
 #include "rom_plan.h"
 
 #define OK 0
@@ -464,4 +465,12 @@ TEST_CASE("On a reconnect that fails: returns its error, does not write again an
     TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, rom_plan_run(&run_plan, &ops));
     TEST_ASSERT_EQUAL(1, count_events("write bootloader"));
     TEST_ASSERT_EQUAL(1, fl.release_count);
+}
+
+TEST_CASE("On a target check: the loader target it saw is reported, whether it matched or not", "[rcp_sync][rom_plan]")
+{
+    target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5);
+    TEST_ASSERT_EQUAL_INT(LOADER_ESP32C6, rcp_sync_last_loader_target());
+    target_check_logged(LOADER_ESP32C5, LOADER_ESP32C5);
+    TEST_ASSERT_EQUAL_INT(LOADER_ESP32C5, rcp_sync_last_loader_target());
 }

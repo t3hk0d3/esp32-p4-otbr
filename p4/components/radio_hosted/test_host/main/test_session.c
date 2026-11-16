@@ -481,3 +481,25 @@ void app_main(void)
     int failures = (int)UNITY_END();
     exit(failures == 0 ? 0 : 1);
 }
+
+/* ---- radio_hosted_last_chip_id: what the detect saw ---- */
+
+TEST_CASE("On a detect that got the PRIV event: the chip id it carried is reported", "[session]")
+{
+    detect_chip(RADIO_HOSTED_CHIP_ID);
+    TEST_ASSERT_EQUAL_INT(RADIO_HOSTED_CHIP_ID, radio_hosted_last_chip_id());
+    detect_chip(RADIO_OTHER_HOSTED_CHIP_ID);
+    TEST_ASSERT_EQUAL_INT(RADIO_OTHER_HOSTED_CHIP_ID, radio_hosted_last_chip_id());
+}
+
+TEST_CASE("On a detect that gets no PRIV event: the earlier chip id is forgotten (-1)", "[session]")
+{
+    bool present = true;
+
+    detect_chip(RADIO_OTHER_HOSTED_CHIP_ID);
+    setup();
+    sl.esp_hosted = false;
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_detect(&s_link, &present));
+    TEST_ASSERT_FALSE(present);
+    TEST_ASSERT_EQUAL_INT(-1, radio_hosted_last_chip_id());
+}

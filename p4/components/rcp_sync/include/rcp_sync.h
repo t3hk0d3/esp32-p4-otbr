@@ -49,6 +49,12 @@ typedef struct {
  */
 esp_err_t rcp_sync_probe(rcp_sync_probe_result_t *out);
 
+/**
+ * The chip the ROM loader reported at the last ROM download connection (esp-serial-flasher's target_chip_t value), -1
+ * when there was none. A chip other than the radio's own means the board's radio is another chip family.
+ */
+int rcp_sync_last_loader_target(void);
+
 /** Copy of the result of the most recent rcp_sync_probe (all zero before the first run). Safe from any task. */
 void rcp_sync_get_last_probe(rcp_sync_probe_result_t *out);
 

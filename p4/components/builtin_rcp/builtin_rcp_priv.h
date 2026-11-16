@@ -21,5 +21,9 @@ extern const builtin_rcp_board_t builtin_rcp_board;
 
 // The status follows a probe: the installed version, and the recovery flag after the recovery it may have run.
 void builtin_rcp_note_probe(const rcp_sync_probe_result_t *probe);
+// What the last checks saw of the radio's chip family: sets the status's wrong_chip to the other family's chip id when
+// builtin_rcp_wrong_family says so, clears it when a chip was seen and it was the own one, and leaves it when nothing
+// was seen. Returns true when the radio is the other family.
+bool builtin_rcp_note_chip(int hosted_chip_id, int loader_target);
 // A manual ROM recovery: the flag follows it when it was an attempt.
 void builtin_rcp_note_recovery(bool attempted, bool succeeded);

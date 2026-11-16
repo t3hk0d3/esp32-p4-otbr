@@ -675,6 +675,13 @@ the sequence above.
    has no free slot. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`).
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
+48. Applied (more P4 boards, Task 18, 2026-11-16). Frontend: `static/status.js` gains the board fault reason
+   `wrong radio chip` (in `BOARD_FAULTS`, no firmware link) with `StatusLogic.wrongChipText` / `chipName`: "This
+   firmware is for a board with an ESP32-C6; this board has an ESP32-C5. Install the right board's firmware from the
+   Flash page." (chips swapped on a C5 build), from the `radio_chip` and `radio_wrong_chip` fields of `/device/status`;
+   `faultText` takes the status as a second argument. Page tests: `tools/tests/test_status_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.5)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

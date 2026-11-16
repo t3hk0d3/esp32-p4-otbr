@@ -4,6 +4,23 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "radio_board.h"
+
+/* esp-serial-flasher's target_chip_t values of the two radio chips (esp_loader.h; rom_flash.c asserts them): the host
+ * build has no esp_loader.h. */
+#define LOADER_TARGET_ESP32C5 6
+#define LOADER_TARGET_ESP32C6 8
+#ifdef RADIO_CHIP_C6
+#define OTHER_LOADER_TARGET LOADER_TARGET_ESP32C5
+#else
+#define OTHER_LOADER_TARGET LOADER_TARGET_ESP32C6
+#endif
+
+bool builtin_rcp_wrong_family(int hosted_chip_id, int loader_target)
+{
+    return hosted_chip_id == RADIO_OTHER_HOSTED_CHIP_ID || loader_target == OTHER_LOADER_TARGET;
+}
+
 bool builtin_rcp_present(const rcp_sync_probe_result_t *probe, radio_mux_fault_kind_t *kind, char *reason, size_t cap)
 {
     const char *why = NULL;

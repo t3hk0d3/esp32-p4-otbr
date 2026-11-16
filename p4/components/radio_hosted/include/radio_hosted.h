@@ -29,6 +29,12 @@ typedef struct {
 esp_err_t radio_hosted_detect(bool *present);
 
 /**
+ * The chip id the last detect (or OTA) saw in ESP-Hosted's startup event: -1 when none came (no ESP-Hosted, or the
+ * link failed). A chip id other than RADIO_HOSTED_CHIP_ID means the board's radio is another chip family.
+ */
+int radio_hosted_last_chip_id(void);
+
+/**
  * Send the source unchanged as one image through the ESP-Hosted OTA. The C6 erases its other app slot (seconds), stores the
  * image, checks it, selects it to boot and restarts by itself about 5 s after the reply to OTAEnd. On failure err_detail
  * (may be NULL) names the step, e.g. "no ESP-Hosted answer" or "OTAWrite refused (-1)". The bus is released on every path.

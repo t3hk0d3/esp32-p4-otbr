@@ -12,7 +12,21 @@
 
 var StatusLogic = (function() {
 
-function faultText(reason) {
+/** "esp32c6" -> "ESP32-C6" (a registry radio chip id as the board's silkscreen names it). */
+function chipName(id) { return String(id).replace(/^esp32(\w+)$/, function(_, v) { return 'ESP32-' + v.toUpperCase(); }); }
+
+/** The wrong-radio-chip advice: this build's radio chip (s.radio_chip) against the one found (s.radio_wrong_chip). */
+function wrongChipText(s) {
+  var advice = 'Install the right board\'s firmware from the Flash page.';
+  if (!s || !s.radio_chip || !s.radio_wrong_chip)
+    return 'This firmware is for a board with another radio chip than this board has. ' + advice;
+  return 'This firmware is for a board with an ' + chipName(s.radio_chip) + '; this board has an ' +
+         chipName(s.radio_wrong_chip) + '. ' + advice;
+}
+
+function faultText(reason, s) {
+  if (reason === 'wrong radio chip')
+    return wrongChipText(s);
   if (reason === 'no rcp firmware')
     return 'The radio has no firmware, so the Thread network cannot start. Install c6_rcp.bin on the Firmware page.';
   if (reason === 'rcp incompatible')
@@ -39,9 +53,9 @@ function dongleFaultText(reason) {
 }
 
 /* /device/status's mode is Thread's status. Only these RADIO_FAULT reasons concern the whole board: the board line
- * says them, whatever runs Thread. The two firmware ones are the C6's, so they count only while no USB radio is
+ * says them, whatever runs Thread. The firmware ones and the wrong radio chip are the built-in radio's, so they count only while no USB radio is
  * Thread's radio; the settings storage is the board's whatever the radio. */
-var BOARD_FAULTS = [ 'storage unavailable', 'esp-hosted firmware', 'no rcp firmware' ];
+var BOARD_FAULTS = [ 'storage unavailable', 'esp-hosted firmware', 'no rcp firmware', 'wrong radio chip' ];
 
 function isDongle(s) { return !!s.otbr_channel && s.otbr_channel.indexOf('builtin-') !== 0; }
 
@@ -58,8 +72,10 @@ function boardHealthFor(s) {
   return {
     tone : 'fault',
     title : 'Board fault',
-    text : faultText(s.fault_reason),
-    link : s.fault_reason === 'storage unavailable' ? null : {href : '/firmware.html', label : 'Open firmware'}
+    text : faultText(s.fault_reason, s),
+    link : s.fault_reason === 'storage unavailable' || s.fault_reason === 'wrong radio chip'
+               ? null
+               : {href : '/firmware.html', label : 'Open firmware'}
   };
 }
 

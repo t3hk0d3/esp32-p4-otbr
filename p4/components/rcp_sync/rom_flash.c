@@ -40,6 +40,9 @@ static void release_pin(int pin)
 
 // Fresh ROM download session at `baud` (rom_plan.h). The first call sets up the buffer, the UART and the pins; later ones (a
 // retry after an error) switch the UART back to the ROM's default rate and connect again, which resets the C6 into its loader.
+/* builtin_rcp_core.c (host-testable, so without esp_loader.h) compares loader targets by these numbers. */
+_Static_assert(ESP32C5_CHIP == 6 && ESP32C6_CHIP == 8, "esp_loader's target_chip_t values moved: update builtin_rcp_core.c");
+
 static esp_err_t op_connect(uint32_t baud)
 {
     const loader_esp32_config_t config = {

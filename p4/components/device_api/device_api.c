@@ -397,6 +397,8 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->rcp_compatible_known = bs.rcp_compatible_known;
     s->jumper_present = rs.jumper;
     s->jumper_recovery_failed = rs.rom_recovery_failed;
+    s->radio_chip = RADIO_CHIP_ID;
+    s->radio_wrong_chip = rs.wrong_chip;
     s->base_expected = base_expected;
     s->base_installed = probe.updater_reachable ? probe.updater_version : "";
     fill_eth(s, ipv4_text, sizeof(ipv4_text));

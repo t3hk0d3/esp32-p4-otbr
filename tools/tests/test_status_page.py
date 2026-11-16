@@ -236,13 +236,57 @@ class TestDashboardLogic:
             "link": None,
         }
 
-    def test_board_faults_lists_the_three_reasons(self):
-        # BOARD_FAULTS: exactly the three board-wide reasons.
+    def test_board_faults_lists_the_four_reasons(self):
+        # BOARD_FAULTS: exactly the four board-wide reasons.
         assert sorted(st("L.BOARD_FAULTS")) == [
             "esp-hosted firmware",
             "no rcp firmware",
             "storage unavailable",
+            "wrong radio chip",
         ]
+
+    @pytest.mark.parametrize(
+        ("build", "found", "text"),
+        [
+            (
+                "esp32c6",
+                "esp32c5",
+                (
+                    "This firmware is for a board with an ESP32-C6; this board has an ESP32-C5. "
+                    "Install the right board's firmware from the Flash page."
+                ),
+            ),
+            (
+                "esp32c5",
+                "esp32c6",
+                (
+                    "This firmware is for a board with an ESP32-C5; this board has an ESP32-C6. "
+                    "Install the right board's firmware from the Flash page."
+                ),
+            ),
+        ],
+    )
+    def test_wrong_radio_chip_names_both_chips(self, build, found, text):
+        # On RADIO_FAULT "wrong radio chip" with radio_chip (this build) and radio_wrong_chip (found): a board fault
+        # whose text names the build's chip and the found chip, with no firmware link (the Flash page is elsewhere).
+        h = st(
+            "L.boardHealthFor({mode: 'RADIO_FAULT', fault_reason: 'wrong radio chip', sniffer: {}, "
+            f"radio_chip: '{build}', radio_wrong_chip: '{found}'}})"
+        )
+        assert (h["tone"], h["title"], h["text"], h["link"]) == (
+            "fault",
+            "Board fault",
+            text,
+            None,
+        )
+
+    def test_wrong_radio_chip_without_the_chips_still_gives_the_advice(self):
+        # On the fault with the chip fields missing (older JSON): the advice without the chip names.
+        h = st(
+            "L.boardHealthFor({mode: 'RADIO_FAULT', fault_reason: 'wrong radio chip', sniffer: {}})"
+        )
+        assert "another radio chip" in h["text"]
+        assert "Flash page" in h["text"]
 
     def test_thread_is_inactive_without_a_thread_channel(self):
         # On otbr_channel null: false.

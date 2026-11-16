@@ -11,6 +11,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "nvs.h"
+#include "radio_hosted.h"
 
 static const char *TAG = "builtin_rcp";
 
@@ -44,6 +45,16 @@ static esp_err_t run_probe(rcp_sync_probe_result_t *probe)
 static bool c6_present(radio_mux_fault_kind_t *kind, char *reason, size_t cap)
 {
     rcp_sync_probe_result_t r;
+    builtin_rcp_status_t status;
+
+    builtin_rcp_get_status(&status);
+    if (status.wrong_chip[0]) {
+        if (kind) {
+            *kind = RADIO_MUX_FAULT_FIRMWARE;
+        }
+        strlcpy(reason, BUILTIN_RCP_WRONG_CHIP_REASON, cap);
+        return false;
+    }
 
     rcp_sync_get_last_probe(&r);
     return builtin_rcp_present(&r, kind, reason, cap);
@@ -63,7 +74,10 @@ static esp_err_t c6_boot_steps(radio_mux_fault_kind_t *kind, char *reason, size_
         memset(&probe, 0, sizeof(probe));
     }
     builtin_rcp_note_probe(&probe);
-    if (builtin_rcp_rom_failure_is_fault(&probe)) {
+    if (!probe.updater_reachable && builtin_rcp_note_chip(radio_hosted_last_chip_id(), rcp_sync_last_loader_target())) {
+        // The radio is the other chip family: the firmware was installed for the other board (spec 3.5).
+        fault = BUILTIN_RCP_WRONG_CHIP_REASON;
+    } else if (builtin_rcp_rom_failure_is_fault(&probe)) {
         // Spec 7: the updater was silent and the recovery failed; no further automatic attempt this boot.
         ESP_LOGE(TAG, "the ROM recovery of the C6 base image failed");
         fault = FAULT_ROM_RECOVERY;
@@ -112,6 +126,8 @@ static esp_err_t c6_push(const void *source, char *detail, size_t cap, bool *bas
 static esp_err_t c6_rom_recover(char *detail, size_t cap)
 {
     const esp_err_t err = rcp_sync_rom_recover();
+
+    builtin_rcp_note_chip(radio_hosted_last_chip_id(), rcp_sync_last_loader_target());
 
     // Refusals (no jumper, busy, no image) are no attempt; anything else is, and decides the status flag.
     builtin_rcp_note_recovery(err != ESP_ERR_NOT_SUPPORTED && err != ESP_ERR_INVALID_STATE, err == ESP_OK);

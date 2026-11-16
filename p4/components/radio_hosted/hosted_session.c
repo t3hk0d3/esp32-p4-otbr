@@ -88,6 +88,14 @@ static esp_err_t next_packet(session_t *s, uint32_t deadline, hosted_packet_t *o
     }
 }
 
+/* The chip id of the last PRIV startup event (-1: none came). Written by the one task that owns the C6 pins. */
+static int s_last_chip_id = -1;
+
+int radio_hosted_last_chip_id(void)
+{
+    return s_last_chip_id;
+}
+
 /* Open the data path and wait for the PRIV startup event. *present: it came from the radio's chip. */
 static esp_err_t await_startup(session_t *s, bool *present)
 {
@@ -101,6 +109,7 @@ static esp_err_t await_startup(session_t *s, bool *present)
     while ((err = next_packet(s, deadline, &pkt)) == ESP_OK) {
         uint8_t chip = 0;
         if (hosted_priv_init_chip_id(&pkt, &chip) == ESP_OK) {
+            s_last_chip_id = chip;
             *present = chip == RADIO_HOSTED_CHIP_ID;
             if (!*present) {
                 ESP_LOGW(TAG, "ESP-Hosted answered with chip ID 0x%02x, not an " RADIO_CHIP_NAME " (0x%02x)", chip,
@@ -116,6 +125,7 @@ static esp_err_t await_startup(session_t *s, bool *present)
 static esp_err_t start(session_t *s, bool *present)
 {
     *present = false;
+    s_last_chip_id = -1;
     const esp_err_t err = s->link->start();
     if (err == ESP_ERR_NOT_FOUND) {
         return ESP_OK;

@@ -64,8 +64,16 @@ static const char *target_name(int target, char buf[16])
     return buf;
 }
 
+static int s_last_target = -1;
+
+int rcp_sync_last_loader_target(void)
+{
+    return s_last_target;
+}
+
 esp_err_t rcp_sync_rom_target_check(int found, int expected)
 {
+    s_last_target = found;
     if (found == expected) {
         return ESP_OK;
     }

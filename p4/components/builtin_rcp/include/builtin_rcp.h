@@ -19,6 +19,8 @@ typedef struct {
     char installed[32];       // the RCP version the last probe read; "" = none (or unknown)
     bool rom_recovery_failed; // a ROM recovery failed and none worked since
     bool jumper;              // the maintenance jumper is fitted
+    char wrong_chip[16];      // the registry id of the chip found when the radio is another chip family ("esp32c5" on a
+    // C6 build); "" = none seen
 } builtin_rcp_status_t;
 
 // Describes the built-in RCP to the radio mux (radio_mux_set_builtin). Before radio_mux_start.

@@ -202,6 +202,8 @@ typedef struct {
     bool rcp_compatible;
     bool rcp_compatible_known;  /**< false: OpenThread never ran on the C6 this boot, rcp.compatible is null */
     bool jumper_present;
+    const char *radio_chip;     /**< RADIO_CHIP_ID of this build ("esp32c6"/"esp32c5") */
+    const char *radio_wrong_chip; /**< the chip found when the radio is another family; NULL or "" = none (field absent) */
     bool jumper_recovery_failed; /**< a ROM recovery failed and none worked since */
     const char *base_expected;
     const char *base_installed;
