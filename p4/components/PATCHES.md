@@ -682,6 +682,17 @@ the sequence above.
    `faultText` takes the status as a second argument. Page tests: `tools/tests/test_status_page.py`.
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.5)
 
+49. Applied (more P4 boards, Task 19, 2026-11-16). Frontend: the radio file names and the built-in radio's label come
+   from the board. `static/firmware.js` gains `FirmwareLogic.radioFiles(chip)` (`esp32c5` -> `c5_rcp.bin`,
+   `c5_installer.bin`, "ESP32-C5"; the C6 without a chip) and `installerDoneText`; `faultHint` takes `status.radio_chip`
+   as a third argument and answers `wrong radio chip` (no highlight, install the right board's firmware from the Flash
+   page); the Updates card texts use `radio_chip` of `/device/update`; `installerFailureText` takes the chip as a third
+   argument; a refused installer is recognised by `wrong c<N>_installer.bin`. `firmware.html` gets the ids `fn-chip`,
+   `fn-installer`, `fn-installer-2`, `fn-rcp` (set by the page) for the file names. `static/status.js` names the files in
+   the board fault texts by `radio_chip`, and `radiosView` takes the built-in row's label from `/device/channels`
+   (`index.html`: `#t-radio-c6-label`). Page tests: `tools/tests/test_status_page.py`, `test_firmware_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.8)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

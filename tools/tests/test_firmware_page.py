@@ -126,6 +126,73 @@ class TestFirmwareLogic:
         # On no or another fault reason: no highlight.
         assert fw(f"L.faultHint({reason})")["highlight"] is False
 
+    def test_fault_hints_name_the_files_of_the_radio_chip(self):
+        # On radio_chip esp32c5: the hints name c5_rcp.bin / c5_installer.bin; without a chip, the c6 names.
+        t = fw("L.faultHint('esp-hosted firmware', 'builtin-c5', 'esp32c5')")["text"]
+        assert t.index("c5_installer.bin") < t.index("c5_rcp.bin") and "c6_" not in t
+        assert (
+            "c5_rcp.bin"
+            in fw("L.faultHint('no rcp firmware', null, 'esp32c5')")["text"]
+        )
+        assert (
+            "c5_rcp.bin"
+            in fw("L.faultHint('rcp incompatible', null, 'esp32c5')")["text"]
+        )
+        assert (
+            "c6_rcp.bin"
+            in fw("L.faultHint('no rcp firmware', null, 'esp32c6')")["text"]
+        )
+
+    def test_wrong_radio_chip_hints_the_flash_page_without_highlight(self):
+        # On "wrong radio chip": a hint to install the right board's firmware from the Flash page, no highlight.
+        hint = fw("L.faultHint('wrong radio chip', 'builtin-c5', 'esp32c5')")
+        assert hint["highlight"] is False
+        assert "Flash page" in hint["text"]
+
+    def test_update_card_texts_name_the_installer_of_the_radio_chip(self):
+        # On an update body with radio_chip esp32c5: the factory texts name c5_installer.bin and c5_rcp.bin.
+        u = fupd(radio_chip="esp32c5")
+        for expr in (
+            f"L.updateHint({u}, {FACTORY})",
+            f"L.updateQuestion({u}, 'X', {FACTORY})",
+            f"L.installerProgressText({u})",
+        ):
+            t = fw(expr)
+            assert "c5_installer.bin" in t and "c6_" not in t
+        assert "c5_rcp.bin" in fw(f"L.updateHint({u}, {FACTORY})")
+        assert fw("L.installerDoneText('esp32c5')") == "c5_installer.bin installed."
+        t = fw(
+            "L.installerFailureText({status: 502, body: {error: 'fetch_failed'}}, 'x', 'esp32c5')"
+        )
+        assert "no c5_installer.bin" in t
+
+    def test_a_refused_c5_installer_still_lets_the_update_run(self):
+        # On "wrong c5_installer.bin" with a newer bundle: the update still runs.
+        r = "{status: 400, body: {error: 'invalid_image', detail: 'wrong c5_installer.bin: base-1, need base-2'}}"
+        assert (
+            fw(f"L.updateAfterWrongInstaller({upd(radio_chip='esp32c5')}, {r})") is True
+        )
+
+    def test_page_names_the_radio_files_of_the_status_radio_chip(self):
+        # On a status with radio_chip esp32c5: the card's texts and the URL placeholder name the c5 files.
+        r = scenario(
+            page(
+                "firmware",
+                routes(
+                    status_with("s.radio_chip = 'esp32c5'"), "{status: 200, body: {}}"
+                ),
+            )
+            + "t.page.init(); await t.advance(100);"
+            + "return [t.el('fn-chip').textContent, t.el('fn-installer').textContent, t.el('fn-rcp').textContent,"
+            " t.el('rcpUrl').placeholder];"
+        )
+        assert r == [
+            "ESP32-C5",
+            "c5_installer.bin",
+            "c5_rcp.bin",
+            "https://host/c5_rcp.bin",
+        ]
+
     def test_recovery_follows_the_jumper(self):
         # On jumper present true/false/missing: true only for true.
         assert fw(

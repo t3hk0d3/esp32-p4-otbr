@@ -15,6 +15,12 @@ var StatusLogic = (function() {
 /** "esp32c6" -> "ESP32-C6" (a registry radio chip id as the board's silkscreen names it). */
 function chipName(id) { return String(id).replace(/^esp32(\w+)$/, function(_, v) { return 'ESP32-' + v.toUpperCase(); }); }
 
+/** The radio file names of a radio chip id ("esp32c5" -> c5_rcp.bin, c5_installer.bin; the C6 without one). */
+function radioFiles(chip) {
+  var m = /^esp32(c\d+)$/.exec(String(chip || '')), short = m ? m[1] : 'c6';
+  return {rcp : short + '_rcp.bin', installer : short + '_installer.bin'};
+}
+
 /** The wrong-radio-chip advice: this build's radio chip (s.radio_chip) against the one found (s.radio_wrong_chip). */
 function wrongChipText(s) {
   var advice = 'Install the right board\'s firmware from the Flash page.';
@@ -25,16 +31,17 @@ function wrongChipText(s) {
 }
 
 function faultText(reason, s) {
+  var f = radioFiles(s && s.radio_chip);
   if (reason === 'wrong radio chip')
     return wrongChipText(s);
   if (reason === 'no rcp firmware')
-    return 'The radio has no firmware, so the Thread network cannot start. Install c6_rcp.bin on the Firmware page.';
+    return 'The radio has no firmware, so the Thread network cannot start. Install ' + f.rcp + ' on the Firmware page.';
   if (reason === 'rcp incompatible')
     return 'The radio firmware does not match this build, so the Thread network cannot start. Install the ' +
-           'c6_rcp.bin of the same release.';
+           f.rcp + ' of the same release.';
   if (reason === 'esp-hosted firmware')
-    return 'The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install c6_installer.bin ' +
-           'once, then c6_rcp.bin of the same release.';
+    return 'The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install ' + f.installer + ' ' +
+           'once, then ' + f.rcp + ' of the same release.';
   if (reason === 'rom recovery failed')
     return 'Rewriting the radio over the maintenance jumper failed. Reboot the board, or use Recover radio on the ' +
            'Firmware page.';
@@ -84,15 +91,16 @@ function isThreadActive(s) { return s.otbr_channel !== null; }
 
 var MODE_WORDS = {otbr : 'Thread', ziggurat : 'Zigbee', 'rcp-proxy' : 'RCP proxy', off : 'Off', unavailable : 'Unavailable'};
 
-/** The Radios card from /device/channels (null: not read): always the two slots, C6 and USB. */
+/** The Radios card from /device/channels (null: not read): always the two slots, the built-in radio (named by its channel label) and USB. */
 function radiosView(body) {
   function word(c) { return MODE_WORDS[c.mode] || String(c.mode); }
   if (!body || !body.channels)
     return [ {slot : 'ESP32-C6 (built-in)', mode : '-'}, {slot : 'USB radio', mode : '-'} ];
   var c6 = body.channels.filter(function(c) { return c.kind === 'builtin'; })[0];
+  var label = c6 && c6.label ? c6.label : 'ESP32-C6 (built-in)';
   var usb = body.channels.filter(function(c) { return c.kind === 'usb' && c.mode !== 'unavailable'; })[0];
   return [
-    {slot : 'ESP32-C6 (built-in)', mode : c6 ? word(c6) : '-'},
+    {slot : label, mode : c6 ? word(c6) : '-'},
     {slot : 'USB radio', mode : usb ? word(usb) : 'Not connected'}
   ];
 }
@@ -121,7 +129,7 @@ function threadHeroFor(s) {
     return {
       tone : 'fault',
       title : 'Radio fault',
-      text : dongle ? dongleFaultText(s.fault_reason) : faultText(s.fault_reason),
+      text : dongle ? dongleFaultText(s.fault_reason) : faultText(s.fault_reason, s),
       link : dongle ? {href : '/radios.html', label : 'Open Radios'} : {href : '/firmware.html', label : 'Open firmware'}
     };
   if (s.mode === 'NO_RADIO')
@@ -396,6 +404,7 @@ function refreshZigbee() {
 /* The Radios card: the two slots and their modes from /device/channels; "-" when it cannot be read. */
 function renderRadios(body) {
   var rows = L.radiosView(body);
+  setText('t-radio-c6-label', rows[0].slot);
   setText('t-radio-c6', rows[0].mode);
   setText('t-radio-usb', rows[1].mode);
 }

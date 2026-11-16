@@ -322,6 +322,45 @@ class TestDashboardLogic:
             {"slot": "USB radio", "mode": "Not connected"},
         ]
 
+    def test_builtin_row_takes_the_channel_label(self):
+        # On a C5 board's channels (builtin-c5, label "ESP32-C5 (built-in)"): the first row names the C5.
+        body = {
+            "channels": [
+                {
+                    "id": "builtin-c5",
+                    "kind": "builtin",
+                    "label": "ESP32-C5 (built-in)",
+                    "mode": "otbr",
+                }
+            ]
+        }
+        rows = st(f"L.radiosView({json.dumps(body)})")
+        assert rows[0] == {"slot": "ESP32-C5 (built-in)", "mode": "Thread"}
+
+    @pytest.mark.parametrize(
+        ("reason", "text", "fn"),
+        [
+            (
+                "no rcp firmware",
+                "Install c5_rcp.bin on the Firmware page.",
+                "boardHealthFor",
+            ),
+            ("rcp incompatible", "c5_rcp.bin of the same release", "threadHeroFor"),
+            (
+                "esp-hosted firmware",
+                "install c5_installer.bin once, then c5_rcp.bin",
+                "boardHealthFor",
+            ),
+        ],
+    )
+    def test_radio_faults_name_the_files_of_the_radio_chip(self, reason, text, fn):
+        # On a fault with radio_chip esp32c5: the board/Thread line names c5_* files, not c6_*.
+        h = st(
+            f"L.{fn}({{mode: 'RADIO_FAULT', fault_reason: '{reason}', sniffer: {{}}, radio_chip: 'esp32c5'}})"
+        )
+        assert text in h["text"]
+        assert "c6_" not in h["text"]
+
     def test_unread_channels_show_dashes(self):
         # On null (the request failed): both rows read "-".
         assert st("L.radiosView(null)") == [
