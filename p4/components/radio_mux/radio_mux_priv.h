@@ -35,6 +35,7 @@ typedef struct {
     uint16_t vid, pid;
     uint8_t addr;
     radio_mux_driver_t driver;
+    bool hub; // device class 0x09: not a radio, never listed as a channel
     char serial[RADIO_MUX_SERIAL_MAX];
     char product[RADIO_MUX_LABEL_MAX];
 } mux_usb_dev_t;

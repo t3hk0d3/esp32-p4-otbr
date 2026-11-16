@@ -48,6 +48,31 @@ function modeAvailable(mode, snapshot) {
   return mode !== 'ziggurat';
 }
 
+/*
+ * The USB port speed card (GET and PUT /device/usb: {speed, default, active, hub}). The setting applies at the next
+ * USB host start, which is a restart.
+ */
+var USB_SPEEDS = [ 'high', 'full' ];
+var USB_NAMES = {high : 'High-Speed', full : 'Full-Speed'};
+var USB_COST = 'Full-Speed runs everything on the port at 12 Mbit/s, so USB/IP of High-Speed devices such as flash ' +
+               'drives is slower. Radios are Full-Speed anyway. The change applies after a restart.';
+var USB_HUB_NOTE = 'Radios behind a hub need USB port speed Full-Speed';
+
+/* Is this a /device/usb body this page can show? */
+function usbValid(u) {
+  return !!u && USB_SPEEDS.indexOf(u.speed) >= 0 && USB_SPEEDS.indexOf(u.active) >= 0 &&
+         USB_SPEEDS.indexOf(u.default) >= 0 && typeof u.hub === 'boolean';
+}
+
+/* The warning while a hub is attached and the running USB host would drop Full-Speed devices behind it. */
+function usbHubNote(u) { return usbValid(u) && u.hub && u.active === 'high' ? USB_HUB_NOTE : ''; }
+
+/* Does the stored speed wait for a restart? */
+function usbRestartNeeded(u) { return usbValid(u) && u.speed !== u.active; }
+
+/* The line under the control: what the stored value costs, and the board's default. */
+function usbCost(u) { return USB_COST + ' Board default: ' + USB_NAMES[u.default] + '.'; }
+
 function present(ch) { return ch.mode !== 'unavailable'; }
 
 var USBIP_REASON = 'USB is exported over USB/IP';
@@ -330,6 +355,13 @@ return {
   labelOf : labelOf,
   threadElsewhere : threadElsewhere,
   rebootNote : rebootNote,
+  USB_SPEEDS : USB_SPEEDS,
+  USB_NAMES : USB_NAMES,
+  USB_HUB_NOTE : USB_HUB_NOTE,
+  usbValid : usbValid,
+  usbHubNote : usbHubNote,
+  usbRestartNeeded : usbRestartNeeded,
+  usbCost : usbCost,
   cardWhy : cardWhy,
   rowView : rowView,
   subtitle : subtitle,
@@ -343,7 +375,7 @@ return {
 function RadiosPage(env) {
 var C = typeof DeviceCommon !== 'undefined' ? DeviceCommon : require('./device_common.js');
 var L = RadiosLogic;
-var kit = C.DeviceKit(env, {actionIds : [ 'mSave', 'mForget' ]});
+var kit = C.DeviceKit(env, {actionIds : [ 'mSave', 'mForget', 'usb-high', 'usb-full', 'usbRestart' ]});
 var $ = kit.$, el = kit.el, clear = kit.clear, setText = kit.setText, show = kit.show, note = kit.note;
 var doc = env.document;
 var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -355,6 +387,8 @@ var status = null;     // last GET /device/status
 var openId = null;     // the channel the dialog shows
 var draft = null;
 var moving = null;     // {from, to}: a move of Thread that was accepted and has not settled
+var usb = null;        // last valid GET /device/usb
+var usbPending = false; // a PUT /device/usb answered restart_required
 var poll = null;
 var fastTimer = null;
 
@@ -513,7 +547,7 @@ function render() {
   }
 }
 
-function refresh() {
+function refreshChannels() {
   return kit.request('GET', '/device/channels', {timeoutMs : 5000}).then(function(r) {
     if (r.status !== 200 || !r.body || !Array.isArray(r.body.channels)) {
       setText('radios-stale', 'The radio list could not be read: ' + kit.failure(r));
@@ -535,6 +569,72 @@ function refresh() {
     setText('radios-stale', e.message);
     show('radios-stale', true);
     return false;
+  });
+}
+
+/* ---- the USB port speed card ---- */
+
+function renderUsb() {
+  show('usbSection', !!usb);
+  if (!usb)
+    return;
+  L.USB_SPEEDS.forEach(function(v) { $('usb-' + v).setAttribute('aria-pressed', v === usb.speed ? 'true' : 'false'); });
+  setText('usbCost', L.usbCost(usb));
+  var hub = L.usbHubNote(usb);
+  show('usbHubNote', !!hub);
+  setText('usbHubNote', hub);
+  show('usbRestart', usbPending || L.usbRestartNeeded(usb));
+}
+
+/* A board without the endpoint (or an answer this page does not know) hides the card. */
+function refreshUsb() {
+  return kit.request('GET', '/device/usb', {timeoutMs : 5000}).then(function(r) {
+    usb = r.status === 200 && L.usbValid(r.body) ? r.body : null;
+    renderUsb();
+  }, function() {
+    usb = null;
+    renderUsb();
+  });
+}
+
+function refresh() {
+  return refreshChannels().then(function(ok) { return refreshUsb().then(function() { return ok; }); });
+}
+
+function setUsbSpeed(speed) {
+  if (!usb || kit.isBusy() || usb.speed === speed && !usbPending)
+    return Promise.resolve(null);
+  return kit.runOp(function() {
+    note('usbMsg', 'Saving...', false);
+    return kit.request('PUT', '/device/usb', {headers : {'Content-Type' : 'application/json'},
+                                              body : JSON.stringify({speed : speed}), timeoutMs : 10000})
+        .then(function(r) {
+          if (r.status !== 200 || !r.body) {
+            note('usbMsg', kit.failure(r), true);
+            return r;
+          }
+          usbPending = r.body.restart_required === true;
+          note('usbMsg', usbPending ? 'Saved ' + L.USB_NAMES[speed] + '. It applies after a restart.'
+                                    : 'Saved ' + L.USB_NAMES[speed] + '. The port already runs at this speed.',
+               false);
+          return refreshUsb().then(function() { return r; });
+        }, function(e) { note('usbMsg', e.message, true); });
+  });
+}
+
+function restartBoard() {
+  if (kit.isBusy() || !env.confirm('Restart the board now? Thread devices lose the border router for about a minute.'))
+    return Promise.resolve(null);
+  return kit.runOp(function() {
+    return kit.request('POST', '/device/reboot').then(function(r) {
+      if (r.status !== 200) {
+        note('usbMsg', kit.failure(r), true);
+        return r;
+      }
+      note('usbMsg', 'Restarting; this page reloads when the board is back.', false);
+      kit.waitForBoard('usbMsg');
+      return {handoff : true};
+    }, function(e) { note('usbMsg', e.message, true); });
   });
 }
 
@@ -782,6 +882,8 @@ function init() {
   wireSeg('dir', 'direction', [ 'listen', 'connect' ]);
   wireSeg('ad', 'adapter', [ 'tcp', 'udp' ]);
   wireSeg('fr', 'framing', [ 'hdlc', 'raw' ]);
+  L.USB_SPEEDS.forEach(function(v) { $('usb-' + v).addEventListener('click', function() { setUsbSpeed(v); }); });
+  $('usbRestart').addEventListener('click', restartBoard);
   $('mSave').addEventListener('click', save);
   $('mForget').addEventListener('click', forget);
   $('mCancel').addEventListener('click', closeDialog);

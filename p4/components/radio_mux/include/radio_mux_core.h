@@ -236,8 +236,11 @@ radio_mux_mode_t radio_mux_after_detect(const radio_mux_rules_t *rules, radio_mu
 
 void radio_mux_proxy_defaults(radio_mux_proxy_settings_t *out);
 
-// VID/PID tables (CP210x, CH34x) first, then the CDC rule: an interface of class 0x0A plus either the device class
-// or an interface of class 0x02. Anything else is NONE.
+// Device class 0x09: a USB hub. A hub is not a radio: it gets no driver and is not listed as a channel.
+bool radio_mux_class_is_hub(uint8_t dev_class);
+
+// A hub (device class 0x09) is NONE. Otherwise the VID/PID tables (CP210x, CH34x) first, then the CDC rule: an
+// interface of class 0x0A plus either the device class or an interface of class 0x02. Anything else is NONE.
 radio_mux_driver_t radio_mux_pick_driver(uint16_t vid, uint16_t pid, uint8_t dev_class,
                                          const uint8_t *intf_classes, size_t n_intf);
 

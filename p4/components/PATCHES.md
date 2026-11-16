@@ -446,6 +446,15 @@ reason, spec reference.
    depend on `self_update`. The translation happens here, before `device_api`'s bundle step could map
    `ESP_ERR_INVALID_ARG` to 502. Host test: `test_host/main/test_ota_stream.c` (app_check cases). (spec
    docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.4)
+45. Applied (more P4 boards, Task 6). Frontend, the Radios page: `radios.html` gets a "USB port speed" card (the
+   High-Speed / Full-Speed control, the cost in one line, the note that radios behind a hub need Full-Speed, a Restart
+   button); `static/radios.js` gets `RadiosLogic` helpers `usbValid`, `usbCost`, `usbHubNote`, `usbRestartNeeded` and
+   the page code that reads `GET /device/usb`, sends `PUT /device/usb` and restarts through `POST /device/reboot`
+   (the card stays hidden on a board without the endpoint). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 43 -> 45, for
+   the two `device_api` routes `GET`/`PUT /device/usb` (40 registrations, the catch-all, `/zigbee` and three slots of
+   headroom). Reason: the setting applies at the next USB host start; without the card a user whose radio is behind a
+   hub has no way to see or change it. Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.3)
 
 ### REST guard classification (patches 2 and 9)
 

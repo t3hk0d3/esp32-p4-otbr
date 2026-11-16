@@ -613,6 +613,7 @@ esp_err_t usbip_usb_open(usbip_dev_rec_t *rec, const uint8_t **cfg, size_t *cfg_
         usbip_usb_close();
         return err != ESP_OK ? err : ESP_FAIL;
     }
+    usb_port_hub_note(info.dev_addr, dd->bDeviceClass); // the Radios page says so when radios sit behind a hub
     err = usbip_core_dev_record((const uint8_t *)dd, (const uint8_t *)cd, cd->wTotalLength, info.dev_addr,
                                 linux_speed(info.speed), rec, why, cap);
     if (err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_ARG) {

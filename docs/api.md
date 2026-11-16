@@ -43,6 +43,8 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `GET /device/channels` | every radio channel and the modes the board offers, see [Radio channels](#radio-channels) | |
 | `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `mode_taken`, `probe_failed`, `port_taken`, `busy`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
 | `DELETE /device/channels/{id}` | forget an unplugged radio and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6 or a plugged-in radio); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
+| `GET /device/usb` | the USB port speed, see [USB port speed](#usb-port-speed) | 500 `storage_failed` |
+| `PUT /device/usb` | `{"speed": "full"|"high"}`: stores the speed (it applies at the next USB host start, a restart) and answers `{"restart_required": bool}` | 400 `invalid_request`, `length_required`; 413 `payload_too_large` (over 64 bytes); 500 `storage_failed` |
 | `GET /device/zigbee` | Zigbee mode status, see [Zigbee coordinator](#zigbee-coordinator-experimental) | 409 `not_zigbee` (no channel runs `ziggurat`) |
 | `POST /device/reboot` | reboot | 409 `busy` while an update or push runs (other reboots, such as the network trial revert, `net reset` and `DELETE /node`, wait until it ends) |
 | `GET /metrics` | device health and Thread figures in the Prometheus text format, see [metrics](metrics.md) | 500 `no_memory` |
@@ -436,6 +438,24 @@ when the value is the stored one already. `PUT /device/usbip {"kick": true}` dro
 | 409 `usb_channel_in_use` | switching on while a USB channel's stored mode is `otbr` or `ziggurat`; `detail` is "`<id>` runs `<mode>`: move it or switch it off first" |
 | 409 `busy` | "an update or firmware push is running or waits for its reboot" |
 | 500 `storage_failed` | the setting could not be written to flash; nothing changed |
+
+### USB port speed
+
+With `full` the P4's USB controller never negotiates High-Speed, so a hub (the CH334F on the DEV-KITs' hub jumper
+setting) runs at Full-Speed and the Full-Speed radio dongles behind it work; at `high` the USB host drops every
+Full-Speed device behind a hub (no transaction translator). `GET /device/usb` answers:
+
+```
+{"speed": "full", "default": "full", "active": "high", "hub": true}
+```
+
+- `speed` is the stored value (the board default when none is stored), `default` the board default (`full` on the
+  DEV-KITs, `high` elsewhere), `active` what the running USB host uses.
+- `hub` is `true` while a USB hub (a device whose device class is 0x09) is attached. Hubs are not radios: they are not
+  listed as channels.
+- `PUT /device/usb {"speed": "full"|"high"}` answers `{"restart_required": true}` when the stored value differs from
+  `active`: it applies after the next restart (the API does not restart the board; use `POST /device/reboot`).
+  Anything else is 400 `invalid_request` and nothing is stored.
 
 ### Zigbee coordinator (experimental)
 

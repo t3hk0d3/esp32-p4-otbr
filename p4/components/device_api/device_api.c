@@ -54,6 +54,8 @@
 #include "zigbee.h"
 #include "zigbee_json.h"
 #include "usbip.h"
+#include "usb_json.h"
+#include "usb_port.h"
 #include "usbip_json.h"
 #include "netnames.h"
 #include "radio_mux.h"
@@ -1840,6 +1842,63 @@ static esp_err_t usbip_put_handler(httpd_req_t *req)
     }
 }
 
+/* ---- /device/usb ---- */
+
+#ifndef OTBR_USB_FULL_SPEED
+#error "OTBR_USB_FULL_SPEED is a board fact from tools/target.cmake"
+#endif
+
+static esp_err_t usb_get_handler(httpd_req_t *req)
+{
+    usb_json_status_t st = {
+        .board_default = usb_port_speed_resolve(NULL, OTBR_USB_FULL_SPEED),
+        .hub = usb_port_hub_attached(),
+    };
+    char body[USB_JSON_MAX];
+    size_t len;
+
+    if (usb_port_speed_get(&st.speed, &st.active) != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the USB port speed could not be read", false);
+    }
+    if (usb_json_status(&st, body, sizeof(body), &len) != ESP_OK) {
+        return send_error(req, 500, "internal", "the status does not fit its buffer", false);
+    }
+    return send_json(req, body);
+}
+
+// {"speed": "full"|"high"} stores the setting; it applies at the next USB host start, so the answer says whether that
+// needs a restart (the page offers it; this does not restart the board).
+static esp_err_t usb_put_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, USB_JSON_PUT_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the change as a JSON body", true);
+    }
+    char *in = read_small_body(req);
+
+    if (!in) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    usb_port_speed_t active;
+    char body[USB_JSON_MAX];
+    size_t len;
+    esp_err_t err = usb_port_speed_get(NULL, &active);
+
+    if (err == ESP_OK) {
+        err = usb_json_put(in, active, usb_port_speed_set, body, sizeof(body), &len);
+    }
+    free(in);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_error(req, 400, "invalid_request", "send exactly {\"speed\": \"full\"|\"high\"}", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the setting could not be stored; nothing changed", false);
+    }
+    return send_json(req, body);
+}
+
 /* ---- /device/names ---- */
 
 #define NAMES_BODY_MAX 512
@@ -2657,6 +2716,8 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/zigbee", HTTP_GET, zigbee_get_handler},
         {"/device/usbip", HTTP_GET, usbip_get_handler},
         {"/device/usbip", HTTP_PUT, usbip_put_handler},
+        {"/device/usb", HTTP_GET, usb_get_handler},
+        {"/device/usb", HTTP_PUT, usb_put_handler},
         {"/device/names", HTTP_GET, names_get_handler},
         {"/device/names", HTTP_PUT, names_put_handler},
         {"/device/time", HTTP_GET, time_get_handler},

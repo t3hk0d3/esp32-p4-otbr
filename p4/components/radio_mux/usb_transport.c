@@ -114,8 +114,11 @@ static void new_dev_cb(usb_device_handle_t dev)
             .pid = dd->idProduct,
             .addr = info.dev_addr,
             .driver = radio_mux_pick_driver(dd->idVendor, dd->idProduct, dd->bDeviceClass, classes, n),
+            .hub = radio_mux_class_is_hub(dd->bDeviceClass),
         },
     };
+
+    usb_port_hub_note(info.dev_addr, dd->bDeviceClass); // the Radios page says so when radios sit behind a hub
 
     str_ascii(info.str_desc_serial_num, m.dev.serial, sizeof(m.dev.serial));
     str_ascii(info.str_desc_product, m.dev.product, sizeof(m.dev.product));

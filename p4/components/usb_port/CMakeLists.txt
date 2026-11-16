@@ -10,4 +10,4 @@ endif()
 idf_component_register(SRCS "usb_port_core.c" "usb_port.c"
                        INCLUDE_DIRS "include"
                        REQUIRES espressif__usb
-                       PRIV_REQUIRES esp_hal_usb log nvs_flash soc)
+                       PRIV_REQUIRES esp_hal_usb freertos log nvs_flash soc)

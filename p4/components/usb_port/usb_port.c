@@ -7,6 +7,8 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "hal/usb_dwc_ll.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 
 static const char *TAG = "usb_port";
@@ -19,6 +21,10 @@ static const char *TAG = "usb_port";
 #error "OTBR_USB_FULL_SPEED is a board fact from tools/target.cmake"
 #endif
 
+#define ADDRS_MAX 16 // devices the USB host lists (the host allows 127 addresses; a board has a handful)
+
+static portMUX_TYPE s_hubs_lock = portMUX_INITIALIZER_UNLOCKED;
+static usb_port_hubs_t s_hubs;
 static atomic_bool s_installed;
 static atomic_int s_active; // usb_port_speed_t, valid once s_installed
 
@@ -78,6 +84,27 @@ esp_err_t usb_port_speed_set(usb_port_speed_t speed)
     }
     nvs_close(handle);
     return err;
+}
+
+void usb_port_hub_note(uint8_t addr, uint8_t dev_class)
+{
+    taskENTER_CRITICAL(&s_hubs_lock);
+    usb_port_hubs_note(&s_hubs, addr, dev_class);
+    taskEXIT_CRITICAL(&s_hubs_lock);
+}
+
+bool usb_port_hub_attached(void)
+{
+    uint8_t present[ADDRS_MAX];
+    int n = 0;
+
+    if (!atomic_load(&s_installed) || usb_host_device_addr_list_fill(sizeof(present), present, &n) != ESP_OK || n < 0) {
+        return false;
+    }
+    taskENTER_CRITICAL(&s_hubs_lock);
+    const bool hub = usb_port_hubs_attached(&s_hubs, present, (size_t)n);
+    taskEXIT_CRITICAL(&s_hubs_lock);
+    return hub;
 }
 
 // Makes the High-Speed OTG controller Full/Low-Speed only (the DWC core's HCFG.FSLSSupp). The host is installed, so

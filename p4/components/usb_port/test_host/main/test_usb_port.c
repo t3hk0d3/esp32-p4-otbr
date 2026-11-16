@@ -62,6 +62,73 @@ TEST_CASE("With a stored value that is neither full nor high: logs it", "[usb_po
     TEST_ASSERT_NOT_NULL(strstr(s_log, "fast"));
 }
 
+/* ---- the hub tracker (provisional: any attached device of class 0x09) ---- */
+
+TEST_CASE("With no device noted: no hub is attached", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    const uint8_t present[] = {1, 2};
+
+    usb_port_hubs_init(&hubs);
+    TEST_ASSERT_FALSE(usb_port_hubs_attached(&hubs, present, 2));
+}
+
+TEST_CASE("With a class 0x09 device noted and listed: a hub is attached", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    const uint8_t present[] = {1, 2};
+
+    usb_port_hubs_init(&hubs);
+    usb_port_hubs_note(&hubs, 1, 0x09);
+    usb_port_hubs_note(&hubs, 2, 0x02);
+    TEST_ASSERT_TRUE(usb_port_hubs_attached(&hubs, present, 2));
+}
+
+TEST_CASE("With only other classes noted: no hub is attached", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    const uint8_t present[] = {1, 2};
+
+    usb_port_hubs_init(&hubs);
+    usb_port_hubs_note(&hubs, 1, 0x00);
+    usb_port_hubs_note(&hubs, 2, 0xEF);
+    TEST_ASSERT_FALSE(usb_port_hubs_attached(&hubs, present, 2));
+}
+
+TEST_CASE("With the hub gone from the device list: no hub is attached", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    const uint8_t present[] = {2};
+
+    usb_port_hubs_init(&hubs);
+    usb_port_hubs_note(&hubs, 1, 0x09);
+    TEST_ASSERT_FALSE(usb_port_hubs_attached(&hubs, present, 1));
+}
+
+TEST_CASE("With the hub's address taken by another class: no hub is attached", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    const uint8_t present[] = {1};
+
+    usb_port_hubs_init(&hubs);
+    usb_port_hubs_note(&hubs, 1, 0x09);
+    usb_port_hubs_note(&hubs, 1, 0x02);
+    TEST_ASSERT_FALSE(usb_port_hubs_attached(&hubs, present, 1));
+}
+
+TEST_CASE("With more hubs than the table holds: the newest are kept and found", "[usb_port]")
+{
+    usb_port_hubs_t hubs;
+    uint8_t present[USB_PORT_HUBS_MAX + 4];
+
+    usb_port_hubs_init(&hubs);
+    for (uint8_t i = 0; i < USB_PORT_HUBS_MAX + 4; i++) {
+        present[i] = (uint8_t)(i + 1);
+        usb_port_hubs_note(&hubs, present[i], 0x09);
+    }
+    TEST_ASSERT_TRUE(usb_port_hubs_attached(&hubs, &present[USB_PORT_HUBS_MAX + 3], 1));
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();

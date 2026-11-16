@@ -1163,6 +1163,9 @@ static void on_new_dev(const mux_usb_dev_t *dev)
              dev->driver == RADIO_MUX_DRV_NONE ? "none (unsupported)" : radio_mux_driver_name(dev->driver));
     heal_lost_unplug(p); // a new device while the old one still looks open: its unplug may have been lost
     drop_unopened(p, dev);
+    if (dev->hub) {
+        return; // a hub is not a radio: no channel, no "no driver" entry (the port speed card reports it)
+    }
     if (dev->driver == RADIO_MUX_DRV_NONE) {
         list_unsupported(dev);
         p->presence_check_us = esp_timer_get_time();

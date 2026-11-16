@@ -9,6 +9,7 @@
 
 #define CDC_CLASS_COMM 0x02
 #define CDC_CLASS_DATA 0x0A
+#define USB_CLASS_HUB 0x09
 
 #define VID_SILABS 0x10C4
 #define VID_WCH 0x1A86
@@ -180,12 +181,20 @@ void radio_mux_proxy_defaults(radio_mux_proxy_settings_t *out)
     out->framing = RADIO_MUX_PROXY_HDLC;
 }
 
+bool radio_mux_class_is_hub(uint8_t dev_class)
+{
+    return dev_class == USB_CLASS_HUB;
+}
+
 radio_mux_driver_t radio_mux_pick_driver(uint16_t vid, uint16_t pid, uint8_t dev_class,
                                          const uint8_t *intf_classes, size_t n_intf)
 {
     bool has_data = false;
     bool has_comm = (dev_class == CDC_CLASS_COMM);
 
+    if (radio_mux_class_is_hub(dev_class)) {
+        return RADIO_MUX_DRV_NONE;
+    }
     if (vid == VID_SILABS && (pid == 0xEA60 || pid == 0xEA70 || pid == 0xEA71)) {
         return RADIO_MUX_DRV_CP210X;
     }

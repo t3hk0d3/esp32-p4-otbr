@@ -1695,3 +1695,162 @@ class TestUsbipOn:
         assert r[0] == evil
         assert evil in r[1]
         assert r[2] == []
+
+
+# The USB port speed card (spec 2026-11-15-more-p4-boards-design.md section 3.3): GET and PUT /device/usb.
+USB_KIT = {"speed": "full", "default": "full", "active": "full", "hub": False}
+USB_ROUTES = """(u, o) => {
+  if (u === '/device/usb' && o.method === 'PUT')
+    return t.usbPut ? t.usbPut(JSON.parse(o.body)) : {status: 200, body: {restart_required: false}};
+  if (u === '/device/usb') return t.usbGone ? {status: 404, body: {}} : {status: 200, body: t.usb};
+  if (u === '/device/reboot') return {status: 200, body: {status: 'ok'}};
+  if (u === '/device/channels') return {status: 200, body: t.snap};
+  if (u === '/device/status') return {status: 200, body: Object.assign(H.fixture(H.STATUS), t.status || {})};
+  if (u === '/device/network') return {status: 200, body: H.NETWORK};
+  return {status: 200, body: {}};
+}"""
+
+
+def usb_setup(usb=USB_KIT):
+    return (
+        page("radios", USB_ROUTES)
+        + f"t.snap = {json.dumps(SNAP)}; t.status = {json.dumps(RUNNING)}; t.usb = {json.dumps(usb)};"
+        + "t.page.init(); await t.advance(10);"
+    )
+
+
+def pressed():
+    return "['usb-high', 'usb-full'].filter((i) => t.el(i).attrs['aria-pressed'] === 'true')"
+
+
+@needs_node
+class TestUsbSpeed:
+    """RadiosLogic.usbValid, usbHubNote, usbRestartNeeded, RadiosPage USB port speed card"""
+
+    def test_a_body_with_the_four_fields_is_valid(self):
+        # On the four fields: valid; a missing field, an unknown speed or a non-boolean hub: not valid.
+        assert logic_of(
+            "[L.usbValid({speed: 'full', default: 'full', active: 'high', hub: true}),"
+            " L.usbValid({speed: 'full', default: 'full', active: 'high'}),"
+            " L.usbValid({speed: 'fast', default: 'full', active: 'high', hub: false}),"
+            " L.usbValid({speed: 'full', default: 'full', active: 'high', hub: 1}), L.usbValid({}), L.usbValid(null)]"
+        ) == [True, False, False, False, False, False]
+
+    def test_the_hub_note_shows_only_for_a_hub_on_a_high_speed_port(self):
+        # On hub true and active high: the note; hub false, or active full: none.
+        r = logic_of(
+            "['high', 'full'].flatMap((a) => [true, false].map((h) =>"
+            " L.usbHubNote({speed: 'full', default: 'full', active: a, hub: h})))"
+        )
+        assert r == [
+            "Radios behind a hub need USB port speed Full-Speed",
+            "",
+            "",
+            "",
+        ]
+
+    def test_a_restart_is_needed_while_the_stored_speed_differs_from_the_active_one(
+        self,
+    ):
+        assert logic_of(
+            "[L.usbRestartNeeded({speed: 'full', default: 'full', active: 'high', hub: false}),"
+            " L.usbRestartNeeded({speed: 'full', default: 'full', active: 'full', hub: false})]"
+        ) == [True, False]
+
+    def test_the_card_shows_the_stored_speed_and_the_cost_line(self):
+        # On a kit (stored and active full): Full-Speed pressed, the cost line names 12 Mbit/s and the board default.
+        r = scenario(
+            usb_setup()
+            + f"return [t.el('usbSection').hidden(), {pressed()}, t.el('usbCost').textContent,"
+            " t.el('usbRestart').hidden(), t.el('usbHubNote').hidden()];"
+        )
+        assert r[0] is False
+        assert r[1] == ["usb-full"]
+        assert "12 Mbit/s" in r[2] and "Board default: Full-Speed" in r[2]
+        assert r[3] is True
+        assert r[4] is True
+
+    def test_the_card_shows_a_stored_value_that_differs_from_the_active_one_with_a_restart_button(
+        self,
+    ):
+        # On stored full, active high (saved, not restarted yet): Full-Speed pressed and the restart button is there.
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + f"return [{pressed()}, t.el('usbRestart').hidden()];"
+        )
+        assert r == [["usb-full"], False]
+
+    def test_with_a_hub_and_active_high_the_card_says_radios_behind_a_hub_need_full_speed(
+        self,
+    ):
+        r = scenario(
+            usb_setup(
+                {"speed": "high", "default": "full", "active": "high", "hub": True}
+            )
+            + "return [t.el('usbHubNote').hidden(), t.el('usbHubNote').textContent];"
+        )
+        assert r == [False, "Radios behind a hub need USB port speed Full-Speed"]
+
+    def test_with_a_hub_and_active_full_the_card_has_no_hub_note(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "hub": True}) + "return t.el('usbHubNote').hidden();"
+        )
+        assert r is True
+
+    def test_a_board_without_the_endpoint_hides_the_card(self):
+        r = scenario(
+            page("radios", USB_ROUTES)
+            + f"t.snap = {json.dumps(SNAP)}; t.status = {json.dumps(RUNNING)}; t.usbGone = true;"
+            + "t.page.init(); await t.advance(10); return t.el('usbSection').hidden();"
+        )
+        assert r is True
+
+    def test_picking_a_speed_sends_it_and_offers_a_restart_when_the_board_asks_for_one(
+        self,
+    ):
+        # On a PUT answering restart_required true: the body has the speed; the restart button shows; the message says so.
+        r = scenario(
+            usb_setup({**USB_KIT, "speed": "high", "default": "high", "active": "high"})
+            + "t.usbPut = () => ({status: 200, body: {restart_required: true}});"
+            + "t.el('usb-full').click(); await t.advance(10);"
+            + "return [t.calls.filter((c) => c.method === 'PUT').map((c) => [c.url, JSON.parse(c.body)]),"
+            " t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] == [["/device/usb", {"speed": "full"}]]
+        assert r[1] is False
+        assert "restart" in r[2].lower()
+
+    def test_a_put_of_the_active_speed_answering_no_restart_offers_none(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.usbPut = () => ({status: 200, body: {restart_required: false}});"
+            + "t.usb = Object.assign({}, t.usb, {speed: 'high'});"
+            + "t.el('usb-high').click(); await t.advance(10);"
+            + "return [t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] is True
+
+    def test_a_refused_put_shows_the_reason_and_no_restart(self):
+        r = scenario(
+            usb_setup()
+            + "t.usbPut = () => ({status: 400, body: {error: 'invalid_request', message: 'send exactly speed'}});"
+            + "t.el('usb-high').click(); await t.advance(10);"
+            + "return [t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] is True
+        assert r[1]
+
+    def test_the_restart_button_asks_then_posts_reboot_and_waits_for_the_board(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.el('usbRestart').click(); await t.advance(10);"
+            + "return [t.confirms().length, t.calls.filter((c) => c.method === 'POST').map((c) => c.url),"
+            " t.el('usbMsg').textContent];"
+        )
+        assert r[0] == 1
+        assert r[1] == ["/device/reboot"]
+        assert "Restarting" in r[2]
+
+    def test_the_card_is_written_as_text(self):
+        r = scenario(usb_setup() + "return t.doc.markupWrites;")
+        assert r == []
