@@ -3,7 +3,7 @@
 The board runs two pieces of firmware, both updated over the network on **Device > Firmware**:
 
 - **Border Router**: the P4's firmware and the web UI, one file per board and chip ([firmware target](glossary.md)), named
-  `<board_id>_<chip_id>.ota`. An update reboots the board.
+  `<board_id>_<chip_id>.ota`; the [supported boards](first-install.md#supported-boards) each have their own. An update reboots the board.
 - **Radio Co-Processor**: the C6's radio firmware, `c6_rcp.bin`. An update restarts the radio, not the board.
 
 Keep both from the same release.

@@ -1,22 +1,47 @@
 # First install
 
-How to turn a new Waveshare ESP32-P4-WIFI6-POE-ETH into a working Thread border router. It takes three steps:
+How to turn a new Waveshare board into a working Thread border router. It takes three steps:
 
 1. [Flash the P4](#1-flash-the-p4), the main chip, over USB-C.
 2. [Put the radio firmware on the C6](#2-put-the-radio-firmware-on-the-c6), the radio chip, from the board's web page.
 3. [Give the board a Thread network](#3-give-the-board-a-thread-network), from Home Assistant or the web page.
 
+## Supported boards
+
+| Board | Flash | Built-in radio | PoE | USB-A for a dongle |
+| --- | --- | --- | --- | --- |
+| ESP32-P4-WIFI6-POE-ETH | 32 MB | ESP32-C6 | on the board | one port |
+| ESP32-P4-WIFI6-DEV-KIT | 16 MB | ESP32-C6 | add-on module | 3 ports behind a hub, or one direct (jumper H3) |
+| ESP32-P4-Module-DEV-KIT | 16 MB | ESP32-C6 | add-on module | 3 ports behind a hub, or one direct (jumper H3) |
+| ESP32-P4-NANO | 16 MB | ESP32-C6 | add-on module | one port |
+
+All of them are Waveshare boards with the same ESP32-P4 pins for Ethernet and the radio. Only the
+ESP32-P4-WIFI6-POE-ETH has PoE built in; the others take power over USB-C, or over PoE with Waveshare's add-on module.
+
+- **Check the board name printed on the PCB** before you pick a board in the flasher. Boards with the same chip
+  revision and flash size look alike to it, and the page asks which one is yours.
+- **The DEV-KIT's chip revision depends on its board revision**: Rev1.1 carries an ESP32-P4 v1.3, Rev1.2 a v3.1.
+  The flasher reads the chip, so you don't need to know it; the release files name it
+  (`ESP32-P4-rev1.3` or `ESP32-P4-rev3.0`).
+- On the two DEV-KITs, jumper **H3** puts the USB port either behind the 3-port hub or on one direct USB-A port.
+  Radio dongles behind the hub need the [USB port speed](radios.md#usb-port-speed) set to Full-Speed, which is the
+  default on these boards.
+- The photo and the pad names below are of the ESP32-P4-WIFI6-POE-ETH. For the other boards see
+  [Maintenance jumper wiring](#maintenance-jumper-wiring).
+
 ## What you need
 
-- The board: Waveshare ESP32-P4-WIFI6-POE-ETH.
+- A supported board (above).
 - A **2.4 GHz antenna** on the C6's antenna connector. Without it the radio reaches a few centimetres and the Thread
   network will not form reliably.
 - A **USB-C cable** to a computer with Chrome or Edge, for the first flash.
-- **Ethernet** with DHCP. The board is powered over PoE, or over USB-C when your switch has no PoE.
+- **Ethernet** with DHCP. The board is powered over PoE (built in on the ESP32-P4-WIFI6-POE-ETH, an add-on module
+  on the others), or over USB-C when your switch has no PoE.
 - From the [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest): `c6_installer.bin` and
   `c6_rcp.bin`. Take every file from the same release.
 
-The connectors you need:
+The connectors you need, on the ESP32-P4-WIFI6-POE-ETH (the other boards carry the same parts in other places; the
+silkscreen names them):
 
 ![Top view of the board: the 40-pin header along the top, the ESP32-P4 and ESP32-C6 modules, the C6's IPEX antenna connector, and along the bottom edge RESET and BOOT, the stacked USB-A and USB-C ports, Ethernet, the TF card slot and the H7 pads](images/board.svg)
 
@@ -172,7 +197,15 @@ The board never forms or joins a network by itself:
 ## Maintenance jumper wiring
 
 Optional, for way B and for repairing the C6 later ([Maintenance jumper](maintenance-jumper.md)). Three wires between
-the C6 pads H7 and the P4's 40-pin header. H7 is the column of four 2.54 mm pads right of the TF card slot; the back of
+the C6's serial and boot pins and three P4 pins. Where they are depends on the board.
+
+!!! warning "Keep off the radio's control pins"
+    The P4's GPIO 6 and GPIO 54 are the radio's UPDATE and reset lines. Header pins that carry them (on the NANO
+    P2-12 and P2-13) must not be wired to anything: the board stops talking to its radio.
+
+### ESP32-P4-WIFI6-POE-ETH
+
+Three wires between the C6 pads H7 and the P4's 40-pin header. H7 is the column of four 2.54 mm pads right of the TF card slot; the back of
 the board names them TXD, RXD, GND and IO9 (pin 1, the square pad, is TXD). The header pins are in the row along the
 board edge.
 
@@ -193,6 +226,40 @@ to each other on both ends, so a two-pin Dupont housing fits there; IO9 to pin 1
 Leave header pins 15 and 32 alone: they are already wired to the C6 on the board. The board detects the jumper by
 itself at boot.
 
+### ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT
+
+!!! note "From the schematic, not yet checked on the board"
+    The pin numbers below come from Waveshare's schematics. Check them against the silkscreen before you wire.
+
+The C6's signals are on the 4-pin header **P2**: C6 TXD, C6 RXD, GND, C6 IO9 (the Module-DEV-KIT's P2 is a 1.0 mm
+SH1.0 socket, pins 1 to 4 in that order). The P4's GPIO 4, 5 and 22 are on the 40-pin header:
+
+| C6 signal | P4 GPIO | WIFI6-DEV-KIT 40-pin header | Module-DEV-KIT 40-pin header |
+| --- | --- | --- | --- |
+| TXD (C6 transmits) | GPIO4 | pin 15 | pin 17 |
+| RXD (C6 receives) | GPIO5 | pin 13 | pin 15 |
+| IO9 (C6 boot mode) | GPIO22 | pin 9 | pin 11 |
+| GND | not needed | | |
+
+The header also carries GPIO 6 and GPIO 54 (on the Module-DEV-KIT pins 16 and 29). Leave them alone.
+
+### ESP32-P4-NANO
+
+!!! note "From the schematic, not yet checked on the board"
+    The pin numbers below come from Waveshare's schematic and FAQ. Check them against the silkscreen before you wire.
+
+The NANO has no jumper on the board. Three Dupont wires make one, from the P1 header (P4 side) to the P2 header (C6
+side):
+
+| P4 GPIO | P4 side | C6 signal | C6 side |
+| --- | --- | --- | --- |
+| GPIO5 | P1-11 | TX | P2-22 |
+| GPIO4 | P1-12 | RX | P2-20 |
+| GPIO22 | P1-16 | IO9 (C6 boot mode) | P2-24 |
+
+Leave P2-12 and P2-13 alone: they are P4 GPIO 6 and 54. As on
+the other boards, a NANO without the wires works the same, it just has no repair at boot.
+
 Board photo: Waveshare ([ESP32-P4-WIFI6-POE-ETH documentation](https://docs.waveshare.com/ESP32-P4-WIFI6-POE-ETH)),
 dimension lines removed and wiring drawn on.
 
@@ -204,6 +271,8 @@ See [Troubleshooting](troubleshooting.md). The common first-install problems:
   **Install** on the Updates from GitHub card again, or upload `c6_installer.bin` again.
 - **Radio fault "rcp incompatible"**: `c6_rcp.bin` comes from another release than the board's firmware. Upload the
   one from the same release.
+- **The radio is dead after wiring the jumper** on a NANO or a kit: a wire sits on a pin carrying GPIO 6 or 54. Check
+  [the pins](#maintenance-jumper-wiring) again.
 - **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 wire is loose, or TXD and RXD
   are swapped.
 - **No address:** check the Ethernet cable and DHCP. The board's console (USB-C, 115200 baud) prints its state with

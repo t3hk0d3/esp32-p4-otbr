@@ -172,6 +172,33 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
 
+### The DEV-KITs and the NANO
+
+Built, host-tested and page-tested only; nothing below has been run on a board. To check on both kits, the NANO and the
+ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action). Record results here when done.
+
+- First install from the Flash page on each kit and the NANO, without erase, over the Waveshare factory firmware (v3
+  chip and, where a board has one, a v1.3 chip); then a second board with erase. The page asks which board when
+  several fit, and names the radio of each.
+- Ethernet comes up; form a Thread network; Home Assistant sees it; the Thread network diagnostics vendor name is the
+  board id.
+- C6: the factory ESP-Hosted firmware is detected; the installer, then the RCP; `radio-fw status`.
+- Kits at the default Full-Speed: a dongle behind the hub and on the direct port (jumper H3), in `otbr`, `ziggurat` and
+  `rcp-proxy`; two dongles behind the hub keep their channels across a reboot; USB/IP of a flash drive (note the
+  rate). Set `high` and restart: the dongle behind the hub is missing and the Radios page says why.
+- After unplugging and replugging the hub, and after a USB/IP session ends, the port is still at Full-Speed (the root
+  port recovery resets the DWC core and may clear the bit).
+- NANO: a dongle on its port in each mode; USB/IP.
+- Self-update from GitHub to the board's own bundle. Uploading a POE-ETH bundle is refused with 409 `wrong_board`, or
+  400 `invalid_bundle` (the "another board" detail) when its web image is too large; the running slot is unchanged.
+- Maintenance jumper on a kit (header P2 and the 40-pin pins from the schematic: check them, and the GPIO 6 and 54
+  pins) and on the NANO (three wires on P1-11/12/16 and P2-22/20/24): repair at boot, the radio log. The NANO without
+  wires shows the recovery card's "fit the jumper" text. Check that the NANO's P1/P2 pin numbers and the C6 TX/RX
+  order match the board.
+- POE-ETH regression: self-update and an upload still work; a dongle on the root port and behind a High-Speed hub
+  (dropped, explained) and, after setting `full`, behind it (works); USB/IP at both speeds.
+- Chip revision of each DEV-KIT against its board revision (Rev1.1 v1.3, Rev1.2 v3.1); the bench kits read v3.2.
+
 ### Radio firmware from the browser flasher
 
 Built and tested on the host (`radio_console` host tests, `tools/tests/test_flash_page.py` against a scripted board),

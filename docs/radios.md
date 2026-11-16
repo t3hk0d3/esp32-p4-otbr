@@ -1,7 +1,7 @@
 # Radios and USB dongles
 
-The board has one radio built in, the ESP32-C6, and a USB-A port for a second one: a USB radio dongle such as the
-ZigStar OllyZig. Each radio runs in one **mode** that you pick on the **Radios** page:
+The board has one radio built in, the ESP32-C6 (on every [supported board](first-install.md#supported-boards)), and a
+USB-A port for a second one: a USB radio dongle such as the ZigStar OllyZig. Each radio runs in one **mode** that you pick on the **Radios** page:
 
 | Mode | What the radio does |
 | --- | --- |
@@ -54,6 +54,31 @@ Open **Device > Radios** (`http://<board>/radios.html`).
 <img src="images/radios.png" width="640" alt="Radios page: Thread runs on ESP32-C6 (built-in); the table lists the ESP32-C6 with spinel firmware in Thread border router mode, Running, and a USB2.0-Serial dongle (usb-1a86-7523) with spinel 1.4.0 firmware on a CC13XX_CC26XX chip, Off and Idle, each with a Configure button">
 
 <img src="images/radios-configure.png" width="480" alt="Configure dialog of the USB dongle: the mode cards Off (selected), Thread border router, RCP proxy and Zigbee in a carousel, the serial line with Baud 460800 and Hardware flow control (not supported by this USB bridge), Cancel and Save">
+
+## USB port speed
+
+The P4's USB port can run at High-Speed (480 Mbit/s) or at Full-Speed only (12 Mbit/s). Radio dongles are Full-Speed
+devices. A High-Speed USB hub cannot pass them on to the board: a dongle behind a hub is dropped. Full-Speed only makes
+the port, and a hub on it, run at 12 Mbit/s, which they can use.
+
+- On the **Radios** page, **USB port speed** picks **High-Speed** or **Full-Speed only**, and says what it costs. A
+  change applies after a restart; the page offers the restart button.
+- The ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT start at Full-Speed only, since their USB port can sit behind
+  a hub. The other boards start at High-Speed.
+- **The cost:** everything on the port runs at 12 Mbit/s, and a High-Speed device exported over [USB/IP](usbip.md), a
+  flash drive for example, is slower. Radios are not affected.
+- When a hub is attached and the port is at High-Speed, the page says that radios behind the hub need Full-Speed only.
+  A hub is not a radio and is not listed in the table.
+- **Hub or direct port:** on the two DEV-KITs, jumper **H3** puts the port either behind the CH334F hub (3 USB-A ports)
+  or on one direct USB-A port.
+
+??? note "From the command line"
+    ```
+    curl http://<board>/device/usb
+    curl -X PUT -d '{"speed": "full"}' http://<board>/device/usb
+    ```
+
+    `full` or `high`; the answer says whether a restart is needed ([HTTP API](api.md#usb-port-speed)).
 
 ## USB/IP
 
@@ -141,6 +166,6 @@ A dongle's firmware is updated with its own tools, not through the board.
 
 ## More
 
-- The API: `GET /device/channels`, `PUT /device/channels/{id}` ([HTTP API](api.md#radio-channels)). The API calls a
+- The API: `GET /device/usb`, `GET /device/channels`, `PUT /device/channels/{id}` ([HTTP API](api.md#radio-channels)). The API calls a
   radio a **channel**: `builtin-c6` for the C6, `usb-<vid>-<pid>[-<serial>]` for a dongle.
 - How detection, moves, unplugs and the proxy work in detail: [Internals](reference/internals.md#radios).

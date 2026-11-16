@@ -11,7 +11,8 @@ coordinator for ZHA (experimental) beside it, or a radio served to another host 
 the browser. Or export the USB port itself to a PC over the network with USB/IP.
 
 Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm),
-[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF).
+[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF). Three more Waveshare boards with
+the same chips run it too, see [Supported boards](#supported-boards).
 
 [![build](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml/badge.svg)](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/t3hk0d3/esp32-p4-otbr)](https://github.com/t3hk0d3/esp32-p4-otbr/releases)
@@ -19,6 +20,19 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
 [![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
 ![Matter and Thread devices reach the ESP32-C6 radio over 802.15.4; the ESP32-P4 border router on the same board bridges them over Ethernet and PoE to Home Assistant, Matter controllers, Wireshark and the web UI](docs/images/hero.svg)
+
+## Supported boards
+
+| Board | Flash | Built-in radio | PoE |
+| --- | --- | --- | --- |
+| Waveshare ESP32-P4-WIFI6-POE-ETH | 32 MB | ESP32-C6 | on the board |
+| Waveshare ESP32-P4-WIFI6-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-Module-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-NANO | 16 MB | ESP32-C6 | add-on module |
+
+Every board has Ethernet and one USB port for a radio dongle. The browser flasher picks the firmware by the chip's
+revision and the flash size, and asks which board it is when several fit. The list with the details, such as the
+DEV-KIT's chip revision: [First install](docs/first-install.md#supported-boards).
 
 ## Why
 
@@ -107,7 +121,7 @@ down, the others keep the network reachable.
 
 ## Get started
 
-You need [the board](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm), a 2.4 GHz antenna on the C6's antenna
+You need [a supported board](#supported-boards), a 2.4 GHz antenna on the C6's antenna
 connector, a USB-C cable for the first flash, and Ethernet.
 
 1. Flash the board over USB-C from Chrome or Edge with the

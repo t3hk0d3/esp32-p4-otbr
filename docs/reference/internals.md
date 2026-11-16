@@ -286,6 +286,50 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
 - Compatibility of `c6_rcp.bin` is decided by OpenThread when it starts: it rejects a radio firmware whose spinel/RCP
   API version does not match the P4's OpenThread build (`rcp incompatible`). The version string is only informative.
 
+## Boards
+
+Board facts come from `p4/targets/targets.json`: `flash_mb`, `radio_chip` and `usb_full_speed` per board. The P4 pins
+are the same on all four boards (checked from the schematics), so `p4/main/board.h` is one file; a board's overlay
+(`p4/targets/boards/<board_id>.defaults`) carries only what differs.
+
+### Flash layout, 16 MB
+
+The three 16 MB boards use `p4/partitions_16mb.csv`; the POE-ETH keeps `p4/partitions.csv` (32 MB).
+
+| Name | Offset | Size |
+| --- | --- | --- |
+| nvs | 0x9000 | 64 KB |
+| otadata | after nvs | 8 KB |
+| coredump | after otadata | 128 KB |
+| ota_0, ota_1 | 0x100000 | 6 MB each |
+| web_0, web_1 | after ota_1 | 1 MB each |
+| (free) | 0xF00000 | 1 MB |
+
+The partition names are the same as on the 32 MB layout, so the code that finds them by name and subtype is the same.
+Running `ota_N` uses `web_N`. The radio firmware is in the C6, not in the P4 flash.
+
+### Board descriptor
+
+Every P4 app image carries a descriptor in the `.rodata_custom_desc` section, right after `esp_app_desc_t`, at offset
+0x120 of the image: a magic (`OTBD`), a format version (1), the `board_id` and the `radio_chip`. An update (GitHub or
+`POST /device/ota`) reads it from the app's first bytes, before the app slot is opened, and refuses a mismatch with 409
+`wrong_board`. An image without the descriptor is a release from before the check and is accepted only on the
+ESP32-P4-WIFI6-POE-ETH. Later formats may only append to the format-1 prefix. The check does not reach the web image,
+which streams first: a bundle whose web image is larger than this board's slot fails at that step with `invalid_bundle`,
+and a same-size bundle for another board rewrites the inactive web slot before the app check refuses it (the running
+slots are untouched). `tools/make_bundle.py --inspect` prints the descriptor.
+
+### USB port speed
+
+With Full-Speed set, the firmware installs the USB host with the root port unpowered, sets the DWC core's HCFG.FSLSSupp
+bit through the ESP-IDF LL call `usb_dwc_ll_hcfg_set_fsls_supp_only`, then powers the root port. The core then never
+negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behind it enumerate. Without it, the USB host
+(espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
+translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
+speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
+power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub. ESP-IDF HAL
+versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
+
 ## Self-update
 
 - **The check** reads `versions.txt` of the latest release (`.../releases/latest/download/versions.txt`, about 120

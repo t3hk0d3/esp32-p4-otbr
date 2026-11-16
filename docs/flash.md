@@ -12,14 +12,18 @@ with Web Serial, on a desktop.
 
 1. Connect the board's P4 USB-C port to this computer.
 2. Press **Detect board** and pick the board's serial port (a CH343, often named "USB Single Serial"). The page reads
-   the [chip revision](glossary.md) and picks the firmware built for it.
+   the [chip revision](glossary.md) and the flash size, and picks the firmware built for them. When several boards
+   fit (the 16 MB boards share their chip), it asks which one yours is; each choice names its radio. Look at the board
+   name printed on the PCB.
 3. Press **Install**. The page writes the P4, waits for the board's network address and links to it.
 4. The page then asks the board about its C6 radio and offers the radio firmware of the same release. Press
    **Install radio firmware**.
 
 If the page can't read the chip, put the board in download mode (hold BOOT, press and release RESET, release BOOT) and
-try again, or use **Choose firmware by hand**. A wrong choice writes without an error, but then the board doesn't start;
-install again with the other one to fix it.
+try again, or use **Choose firmware by hand**. A wrong choice of chip revision writes without an error, but then the board
+doesn't start; install again with the other one to fix it. The boards that share a chip and flash size run each other's
+firmware, but the board then reports the wrong name and later updates fetch that board's file; install again with the
+right board.
 
 It writes the same images as the release's `full_<board_id>_<chip_id>.zip` for your chip (bootloader, partition table,
 OTA data, app, web UI) at the offsets of its `flash_args`. Tick **Erase the flash first** on a new board or one that ran
