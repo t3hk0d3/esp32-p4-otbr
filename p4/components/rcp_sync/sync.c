@@ -210,7 +210,7 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
     ESP_LOGI(TAG, "BEGIN %u bytes", (unsigned)size);
     err = exchange(ctx, RCP_SYNC_MSG_BEGIN, size_payload, sizeof(size_payload), BEGIN_TIMEOUT_MS, &reply);
     if (err != ESP_OK) {
-        set_text(detail, cap, "C6 refused or did not answer BEGIN");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " refused or did not answer BEGIN");
         return err;
     }
 
@@ -228,17 +228,17 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
         err = exchange(ctx, RCP_SYNC_MSG_DATA, chunk, (uint16_t)(DATA_OFFSET_LEN + n), DATA_TIMEOUT_MS, &reply);
         if (err == ESP_FAIL && offset == 0 && ctx->err_code == RCP_SYNC_ERR_FLASH) {
             // esp_ota_write on the C6 validates the image header with the first chunk: a refusal there is a bad image.
-            set_text(detail, cap, "the C6 rejected the image header (a flash write error on the first chunk is reported the same way)");
+            set_text(detail, cap, "the " RADIO_CHIP_NAME " rejected the image header (a flash write error on the first chunk is reported the same way)");
             *end = ATTEMPT_FINAL;
             return RCP_SYNC_ERR_IMAGE_REJECTED;
         }
         if (err != ESP_OK) {
-            set_text(detail, cap, "transfer to the C6 failed");
+            set_text(detail, cap, "transfer to the " RADIO_CHIP_NAME " failed");
             return err;
         }
         uint32_t next = reply.len == 4 ? get_u32(reply.payload) : 0;
         if (next != offset + n) {
-            set_text(detail, cap, "C6 acknowledged an unexpected offset");
+            set_text(detail, cap, "the " RADIO_CHIP_NAME " acknowledged an unexpected offset");
             return ESP_ERR_INVALID_RESPONSE;
         }
         offset = next;
@@ -246,11 +246,11 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
 
     err = exchange(ctx, RCP_SYNC_MSG_END, NULL, 0, END_TIMEOUT_MS, &reply);
     if (err == ESP_FAIL && ctx->err_code == RCP_SYNC_ERR_VERIFY) {
-        set_text(detail, cap, "the C6 rejected the image (verification failed)");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " rejected the image (verification failed)");
         *end = ATTEMPT_FINAL; // the same bytes would fail again
         return RCP_SYNC_ERR_IMAGE_REJECTED;
     } else if (err != ESP_OK) {
-        set_text(detail, cap, "C6 did not confirm END");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " did not confirm END");
     }
     return err;
 }
@@ -370,7 +370,7 @@ static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, 
     }
     if (err == ESP_ERR_TIMEOUT) {
         // An unanswered OTAEnd may still have switched the C6 to the installer: wait as after a success, never reset.
-        ESP_LOGW(TAG, "ESP-Hosted OTA timed out (%s); waiting for the updater in case the C6 took the image", detail);
+        ESP_LOGW(TAG, "ESP-Hosted OTA timed out (%s); waiting for the updater in case the " RADIO_CHIP_NAME " took the image", detail);
     }
     const esp_err_t ota_err = err;
     err = wait_updater(ctx);
@@ -378,7 +378,7 @@ static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, 
         if (ota_err != ESP_OK) {
             return RCP_SYNC_ERR_HOSTED_OTA; // detail names the OTA step that timed out
         }
-        set_text(detail, cap, "the C6 did not come back after the installer");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " did not come back after the installer");
         return err;
     }
     set_text(detail, cap, "");
@@ -418,7 +418,7 @@ esp_err_t rcp_sync_probe_with(const rcp_sync_link_t *link, rcp_sync_probe_result
     };
     if (link->rom_recover && rcp_sync_recovery_wanted(&input)) {
         s_auto_recovery_done = true;
-        ESP_LOGW(TAG, "ROM recovery of the C6 base image (%s)",
+        ESP_LOGW(TAG, "ROM recovery of the " RADIO_CHIP_NAME " base image (%s)",
                  out->updater_reachable ? "updater version differs from the embedded one" : "updater not responding");
         link->release();
         const esp_err_t err = link->rom_recover();
@@ -503,9 +503,9 @@ esp_err_t rcp_sync_push_firmware_with(const rcp_sync_link_t *link, const rcp_fw_
             continue;
         }
         if (source->total_size == 0 || source->total_size > h.slot_size) {
-            ESP_LOGE(TAG, "image size %u does not fit the C6 slot (%u)", (unsigned)source->total_size,
+            ESP_LOGE(TAG, "image size %u does not fit the " RADIO_CHIP_NAME " slot (%u)", (unsigned)source->total_size,
                      (unsigned)h.slot_size);
-            set_text(err_detail, err_cap, "image size is 0 or exceeds the C6 slot");
+            set_text(err_detail, err_cap, "image size is 0 or exceeds the " RADIO_CHIP_NAME " slot");
             result = ESP_ERR_INVALID_SIZE;
             break;
         }

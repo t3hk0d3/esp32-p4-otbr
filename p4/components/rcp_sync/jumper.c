@@ -167,7 +167,7 @@ esp_err_t jumper_start(void)
     esp_err_t err = install_uart();
 
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "C6 console receiver: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "radio console receiver: %s", esp_err_to_name(err));
         return err;
     }
     if (xTaskCreatePinnedToCore(log_task, "c6_log", LOG_TASK_STACK, NULL, LOG_TASK_PRIORITY, NULL, LOG_CORE) != pdPASS) {

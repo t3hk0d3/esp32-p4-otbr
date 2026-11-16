@@ -912,7 +912,7 @@ static void maybe_inject_reset(size_t offset, size_t len)
 
     if (at != 0 && offset <= at && at < offset + len) {
         s_inject_reset_at = 0;
-        ESP_LOGW(TAG, "test build: resetting the C6 at offset %u", (unsigned)offset);
+        ESP_LOGW(TAG, "test build: resetting the radio at offset %u", (unsigned)offset);
         gpio_set_level(P4_PIN_C6_RESET, 0);
         vTaskDelay(pdMS_TO_TICKS(20));
         gpio_set_level(P4_PIN_C6_RESET, 1);
@@ -1035,7 +1035,7 @@ static device_api_error_t map_url_source_error(esp_err_t err)
 {
     if (err == DEVICE_API_ERR_TOO_LARGE) {
         return (device_api_error_t) {
-            413, "payload_too_large", "the image is larger than the C6 slot"
+            413, "payload_too_large", "the image is larger than the " RADIO_CHIP_NAME " slot"
         };
     }
     if (err == ESP_ERR_INVALID_SIZE) {
@@ -1163,7 +1163,7 @@ static esp_err_t radio_firmware_post_handler(httpd_req_t *req)
         const int length_status = device_api_length_check(req->content_len, RADIO_OTA_SLOT_SIZE);
 
         if (length_status != 0) {
-            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the C6 slot"
+            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the " RADIO_CHIP_NAME " slot"
                                      : "the image needs a Content-Length");
         }
     }

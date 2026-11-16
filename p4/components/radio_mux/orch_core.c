@@ -33,10 +33,10 @@ const char *radio_mux_busy_reason(radio_mux_work_t w)
 {
     switch (w) {
     case RADIO_MUX_WORK_BOOT_STEPS:
-        return "the C6's boot steps run";
+        return "the radio's boot steps run";
     case RADIO_MUX_WORK_PUSH:
     case RADIO_MUX_WORK_ROM_RECOVERY:
-        return "a C6 job holds the radio";
+        return "a radio job holds the radio";
     default:
         return "";
     }

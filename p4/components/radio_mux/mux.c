@@ -34,7 +34,7 @@ static const char *TAG = "radio_mux";
 #define EVQ_LEN (RADIO_MUX_POOL_SLOTS + 4) // frames hold a slot each, so control events always fit
 #define DEFAULT_BAUD 460800
 #define EPOCH_VALID 1577836800 // 2020-01-01: an earlier clock was never set
-#define C6_JOB_FAILED_REASON "the last C6 job left the C6 not answering"
+#define C6_JOB_FAILED_REASON "the last radio job left the radio not answering"
 #define BOOT_TASK_STACK 6144 // rcp_sync's probe and ROM recovery ran on net_init's 4 KB before
 #define BOOT_TASK_PRIORITY 5
 
@@ -1989,7 +1989,7 @@ esp_err_t radio_mux_start(void)
             pdPASS) {
         // Without its boot steps the C6 is still used: the reinit ends as if they passed (its installed firmware is
         // tried, as when the probe could not run).
-        ESP_LOGE(TAG, "the boot steps' task could not be created: the C6 is used without them");
+        ESP_LOGE(TAG, "the boot steps' task could not be created: the radio is used without them");
         mux_call_t *call = calloc(1, sizeof(*call));
 
         if (call) {
@@ -1999,7 +1999,7 @@ esp_err_t radio_mux_start(void)
             const mux_msg_t m = {.type = MUX_MSG_MAINT_DONE, .call = call};
 
             if (!call->done || xQueueSend(g_mux.queue, &m, portMAX_DELAY) != pdTRUE) {
-                ESP_LOGE(TAG, "the C6 stays in reinit");
+                ESP_LOGE(TAG, "the radio stays in reinit");
             }
         }
     }

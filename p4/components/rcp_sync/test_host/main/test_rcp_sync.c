@@ -770,7 +770,7 @@ TEST_CASE("On no HELLO after the installer: ESP_ERR_TIMEOUT, the C6 did not come
     make_image(RCP_SYNC_INSTALLER_PROJECT, BASE_VERSION);
     hs.comes_back = false;
     TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, hosted_push());
-    TEST_ASSERT_EQUAL_STRING("the C6 did not come back after the installer", detail);
+    TEST_ASSERT_EQUAL_STRING("the " RADIO_CHIP_NAME " did not come back after the installer", detail);
     TEST_ASSERT_EQUAL(1, c6.enter_count);
     TEST_ASSERT_FALSE(base_only);
 }

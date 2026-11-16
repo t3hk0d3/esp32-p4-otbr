@@ -3,6 +3,7 @@
 // recovery over the maintenance jumper, the check for the factory ESP-Hosted firmware, and the test build's overrides.
 #include <string.h>
 
+#include "radio_board.h"
 #include "board.h"
 #include "builtin_rcp.h"
 #include "builtin_rcp_core.h"
@@ -79,19 +80,19 @@ static esp_err_t c6_boot_steps(radio_mux_fault_kind_t *kind, char *reason, size_
         fault = BUILTIN_RCP_WRONG_CHIP_REASON;
     } else if (builtin_rcp_rom_failure_is_fault(&probe)) {
         // Spec 7: the updater was silent and the recovery failed; no further automatic attempt this boot.
-        ESP_LOGE(TAG, "the ROM recovery of the C6 base image failed");
+        ESP_LOGE(TAG, "the ROM recovery of the " RADIO_CHIP_NAME " base image failed");
         fault = FAULT_ROM_RECOVERY;
     } else if (probe.esp_hosted) {
         // A factory C6: OpenThread cannot run on it. The device page asks for c6_installer.bin.
-        ESP_LOGE(TAG, "the C6 runs its factory ESP-Hosted firmware: upload c6_installer.bin, then c6_rcp.bin");
+        ESP_LOGE(TAG, "the " RADIO_CHIP_NAME " runs its factory ESP-Hosted firmware: upload " RADIO_SHORT "_installer.bin, then " RADIO_SHORT "_rcp.bin");
         fault = RCP_SYNC_ESP_HOSTED_ERROR;
     } else if (probe.updater_reachable && !probe.installed_valid) {
-        ESP_LOGE(TAG, "the C6 holds no RCP firmware");
+        ESP_LOGE(TAG, "the " RADIO_CHIP_NAME " holds no RCP firmware");
         fault = FAULT_NO_RCP;
     }
     if (probe.rom_recovery_failed && !fault) {
         // The updater answered (base version mismatch): an RCP may be installed, so the boot goes on with it.
-        ESP_LOGE(TAG, "the ROM recovery of the C6 base image failed; continuing with the installed RCP (see status "
+        ESP_LOGE(TAG, "the ROM recovery of the " RADIO_CHIP_NAME " base image failed; continuing with the installed RCP (see status "
                  "jumper.recovery_failed)");
     }
     if (!fault && !probe.updater_reachable) {
@@ -101,7 +102,7 @@ static esp_err_t c6_boot_steps(radio_mux_fault_kind_t *kind, char *reason, size_
     }
 #ifdef OTBR_TEST_BUILD
     if (!fault && builtin_rcp_test_c6_hold()) {
-        ESP_LOGW(TAG, "test build: holding the C6 in reset");
+        ESP_LOGW(TAG, "test build: holding the radio in reset");
         gpio_set_level(P4_PIN_C6_RESET, 0);
         fault = FAULT_C6_HELD;
         held = true;
@@ -133,7 +134,7 @@ static esp_err_t c6_rom_recover(char *detail, size_t cap)
     builtin_rcp_note_recovery(err != ESP_ERR_NOT_SUPPORTED && err != ESP_ERR_INVALID_STATE, err == ESP_OK);
     if (err != ESP_OK && detail && cap > 0) {
         strlcpy(detail, err == ESP_ERR_NOT_SUPPORTED ? "no maintenance jumper" :
-                "ROM recovery of the C6 base image failed", cap);
+                "ROM recovery of the " RADIO_CHIP_NAME " base image failed", cap);
     }
     return err;
 }

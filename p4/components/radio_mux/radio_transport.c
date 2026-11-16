@@ -353,7 +353,7 @@ esp_err_t radio_transport_open(char *err, size_t cap)
     }
     ret = alloc_bufs(p);
     if (ret != ESP_OK) {
-        snprintf(err, cap, "no memory for the C6 buffers");
+        snprintf(err, cap, "no memory for the radio buffers");
         return ret;
     }
     xSemaphoreTake(p->tx_lock, portMAX_DELAY);
@@ -367,7 +367,7 @@ esp_err_t radio_transport_open(char *err, size_t cap)
     }
     xSemaphoreGive(p->tx_lock);
     if (ret != ESP_OK) {
-        snprintf(err, cap, "C6 SPI open failed: %s", esp_err_to_name(ret));
+        snprintf(err, cap, "radio SPI open failed: %s", esp_err_to_name(ret));
         return ret;
     }
     // Out of reset only now that INT is armed: a C6 held in reset (mode off) boots and its first request is seen.
@@ -392,7 +392,7 @@ static void shut(bool hold_reset)
         s_pins_ours = false;
     }
     if (was_open) {
-        ESP_LOGI(TAG, "c6: SPI2 closed%s", hold_reset ? ", C6 held in reset" : "");
+        ESP_LOGI(TAG, "c6: SPI2 closed%s", hold_reset ? ", radio held in reset" : "");
     }
 }
 
@@ -442,7 +442,7 @@ esp_err_t radio_transport_start(void)
         return ESP_ERR_NO_MEM;
     }
     if (xSemaphoreTake(s_ready, pdMS_TO_TICKS(C6_READY_WAIT_MS)) != pdTRUE) {
-        ESP_LOGW(TAG, "c6: the C6 task did not start in %d ms", C6_READY_WAIT_MS); // the semaphore stays
+        ESP_LOGW(TAG, "c6: the radio task did not start in %d ms", C6_READY_WAIT_MS); // the semaphore stays
         return ESP_OK;
     }
     vSemaphoreDelete(s_ready);

@@ -734,7 +734,7 @@ static bool note_no_radio_reason(radio_mux_chan_t *ran_on, bool *fault)
 
     free(snap);
     if (stored && (!found || m == BR_MODE_STARTING)) { // no snapshot, or a C6 job holds it
-        snprintf(reason, sizeof(reason), "%s (%s)", busy ? "a C6 job holds the radio" : "the OTBR channel went away",
+        snprintf(reason, sizeof(reason), "%s (%s)", busy ? "a radio job holds the radio" : "the OTBR channel went away",
                  otbr);
     }
     strlcpy(s_no_radio_reason, reason, sizeof(s_no_radio_reason));
@@ -1042,7 +1042,7 @@ esp_err_t br_core_move_otbr(const char *from, const char *to, char *reason, size
     if (radio_mux_maintenance_running() && ((from && strcmp(from, RADIO_MUX_BUILTIN_ID) == 0) ||
                                             strcmp(to, RADIO_MUX_BUILTIN_ID) == 0)) {
         atomic_store(&s_move.running, false);
-        snprintf(reason, cap, "a C6 firmware push or recovery runs");
+        snprintf(reason, cap, "a radio firmware push or recovery runs");
         return ESP_ERR_INVALID_STATE;
     }
     strlcpy(s_move.from, from ? from : "", sizeof(s_move.from));

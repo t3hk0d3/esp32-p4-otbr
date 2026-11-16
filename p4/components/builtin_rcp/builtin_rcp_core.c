@@ -26,11 +26,11 @@ bool builtin_rcp_present(const rcp_sync_probe_result_t *probe, radio_mux_fault_k
     const char *why = NULL;
 
     if (probe->esp_hosted) {
-        why = "the C6 runs its factory ESP-Hosted firmware";
+        why = "the " RADIO_CHIP_NAME " runs its factory ESP-Hosted firmware";
     } else if (probe->rom_recovery_failed && !probe->updater_reachable) {
-        why = "the ROM recovery of the C6 failed";
+        why = "the ROM recovery of the " RADIO_CHIP_NAME " failed";
     } else if (probe->updater_reachable && !probe->installed_valid) {
-        why = "no RCP firmware on the C6";
+        why = "no RCP firmware on the " RADIO_CHIP_NAME;
     }
     if (kind) {
         *kind = why ? RADIO_MUX_FAULT_FIRMWARE : RADIO_MUX_FAULT_NONE;

@@ -75,7 +75,7 @@ static esp_err_t maintain(radio_mux_work_t work, const rcp_fw_source_t *source, 
 
     if (!done.ran) {
         if (err == RADIO_MUX_ERR_PEER_CONNECTED && detail && cap > 0) {
-            strlcpy(detail, "c6_busy: rcp-proxy on the C6 has a peer", cap); // the reply's detail as before
+            strlcpy(detail, "c6_busy: rcp-proxy on the radio has a peer", cap); // the reply's detail as before
         }
         ESP_LOGW(TAG, "%s refused: %s (%s)", what, esp_err_to_name(err), detail ? detail : "");
         return err; // nothing was touched

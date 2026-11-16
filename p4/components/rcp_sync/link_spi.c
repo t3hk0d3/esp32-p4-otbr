@@ -237,7 +237,7 @@ static esp_err_t link_transact(const uint8_t *req, size_t req_len, uint8_t *repl
     *reply_len = 0;
 
     // Request phase: C6 pulls INT low when its receive buffer is queued.
-    ESP_RETURN_ON_FALSE(wait_int(0, READY_TIMEOUT_MS), ESP_ERR_TIMEOUT, TAG, "C6 not ready for request");
+    ESP_RETURN_ON_FALSE(wait_int(0, READY_TIMEOUT_MS), ESP_ERR_TIMEOUT, TAG, "radio not ready for request");
     memset(s_tx, 0, BUF_LEN);
     memcpy(s_tx, req, req_len);
     ESP_RETURN_ON_ERROR(clock_bytes((req_len + 3) & ~3u), TAG, "request clock");

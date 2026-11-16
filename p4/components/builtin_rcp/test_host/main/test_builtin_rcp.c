@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "builtin_rcp_core.h"
+#include "radio_board.h"
 #include "unity.h"
 #include "unity_test_runner.h"
 
@@ -40,7 +41,7 @@ TEST_CASE("On the factory ESP-Hosted firmware: unavailable, the reason names it"
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("the C6 runs its factory ESP-Hosted firmware", why);
+    TEST_ASSERT_EQUAL_STRING("the " RADIO_CHIP_NAME " runs its factory ESP-Hosted firmware", why);
 }
 
 TEST_CASE("On a failed ROM recovery with a silent updater: unavailable, the reason names it", "[builtin_rcp]")
@@ -49,7 +50,7 @@ TEST_CASE("On a failed ROM recovery with a silent updater: unavailable, the reas
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("the ROM recovery of the C6 failed", why);
+    TEST_ASSERT_EQUAL_STRING("the ROM recovery of the " RADIO_CHIP_NAME " failed", why);
 }
 
 TEST_CASE("On a failed ROM recovery with the updater answering and an RCP installed: present", "[builtin_rcp]")
@@ -65,7 +66,7 @@ TEST_CASE("On the updater answering with no RCP installed: unavailable, the reas
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("no RCP firmware on the C6", why);
+    TEST_ASSERT_EQUAL_STRING("no RCP firmware on the " RADIO_CHIP_NAME, why);
 }
 
 TEST_CASE("On no RCP firmware, the ESP-Hosted image or a failed ROM recovery: a firmware fault with today's reason",

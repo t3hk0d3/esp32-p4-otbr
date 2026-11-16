@@ -690,9 +690,9 @@ TEST_CASE("On each maintenance work: returns the reinit reason of the spec", "[r
 
 TEST_CASE("On each maintenance work: returns today's busy text of the channel", "[radio_mux]")
 {
-    TEST_ASSERT_EQUAL_STRING("the C6's boot steps run", radio_mux_busy_reason(RADIO_MUX_WORK_BOOT_STEPS));
-    TEST_ASSERT_EQUAL_STRING("a C6 job holds the radio", radio_mux_busy_reason(RADIO_MUX_WORK_PUSH));
-    TEST_ASSERT_EQUAL_STRING("a C6 job holds the radio", radio_mux_busy_reason(RADIO_MUX_WORK_ROM_RECOVERY));
+    TEST_ASSERT_EQUAL_STRING("the radio's boot steps run", radio_mux_busy_reason(RADIO_MUX_WORK_BOOT_STEPS));
+    TEST_ASSERT_EQUAL_STRING("a radio job holds the radio", radio_mux_busy_reason(RADIO_MUX_WORK_PUSH));
+    TEST_ASSERT_EQUAL_STRING("a radio job holds the radio", radio_mux_busy_reason(RADIO_MUX_WORK_ROM_RECOVERY));
     TEST_ASSERT_EQUAL_STRING("", radio_mux_busy_reason(RADIO_MUX_WORK_DETECT));
     TEST_ASSERT_EQUAL_STRING("", radio_mux_busy_reason(RADIO_MUX_WORK_NONE));
 }

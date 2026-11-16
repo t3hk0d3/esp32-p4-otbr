@@ -80,7 +80,7 @@ static esp_err_t op_connect(uint32_t baud)
                             "switching the UART to %u baud failed", (unsigned)baud);
         ESP_LOGI(TAG, "ROM loader link at %u baud", (unsigned)baud);
     } else {
-        ESP_LOGW(TAG, "the C6 stays at %u baud (slow)", (unsigned)CONNECT_BAUD);
+        ESP_LOGW(TAG, "the " RADIO_CHIP_NAME " stays at %u baud (slow)", (unsigned)CONNECT_BAUD);
     }
     return ESP_OK;
 }
@@ -174,7 +174,7 @@ static esp_err_t run_plan(const rom_plan_t *plan)
     if (err == ESP_OK) {
         err = rom_plan_run(plan, &s_ops);
     } else {
-        ESP_LOGE(TAG, "the C6 log receiver did not release the UART");
+        ESP_LOGE(TAG, "the " RADIO_CHIP_NAME " log receiver did not release the UART");
     }
     jumper_log_resume();
     atomic_store(&s_busy, false);
@@ -200,8 +200,8 @@ esp_err_t rcp_sync_rom_recover(void)
     ESP_RETURN_ON_ERROR(rom_plan_build_base(&plan, image->bootloader_start, (size_t)(image->bootloader_end - image->bootloader_start),
                                             image->ptable_start, (size_t)(image->ptable_end - image->ptable_start),
                                             image->updater_start, (size_t)(image->updater_end - image->updater_start)),
-                        TAG, "the embedded base image does not fit the C6 layout");
-    ESP_LOGW(TAG, "ROM recovery: rewriting the C6 base image");
+                        TAG, "the embedded base image does not fit the " RADIO_CHIP_NAME " layout");
+    ESP_LOGW(TAG, "ROM recovery: rewriting the " RADIO_CHIP_NAME " base image");
     const esp_err_t err = run_plan(&plan);
 
     if (err == ESP_OK) {

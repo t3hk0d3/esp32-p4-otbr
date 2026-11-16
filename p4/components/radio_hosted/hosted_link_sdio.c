@@ -123,7 +123,7 @@ static esp_err_t link_start(void)
         err = sdmmc_card_init(&host, s_card);
     }
     if (err != ESP_OK) {
-        ESP_LOGI(TAG, "no SDIO slave on the C6 lines (%s)", esp_err_to_name(err));
+        ESP_LOGI(TAG, "no SDIO slave on the radio lines (%s)", esp_err_to_name(err));
         return ESP_ERR_NOT_FOUND;
     }
     const essl_sdio_config_t cfg = {.card = s_card, .recv_buffer_size = SLAVE_RX_BUF};

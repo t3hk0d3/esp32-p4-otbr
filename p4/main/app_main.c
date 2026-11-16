@@ -173,12 +173,12 @@ void app_main(void)
         .version_start = radio_base_version_start, .version_end = radio_base_version_end,
     });
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "the embedded C6 base image is unusable, ROM recovery is off: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "the embedded radio base image is unusable, ROM recovery is off: %s", esp_err_to_name(err));
     }
     // The board's built-in RCP (the C6): its descriptor and maintenance ops, before the mux starts.
     err = builtin_rcp_register();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "builtin_rcp_register: %s, the C6 is listed without its probe", esp_err_to_name(err));
+        ESP_LOGE(TAG, "builtin_rcp_register: %s, the radio is listed without its probe", esp_err_to_name(err));
     }
     // The rcp-proxy instances register before the mux starts (the orchestrator binds one to each channel stored in
     // rcp-proxy).
