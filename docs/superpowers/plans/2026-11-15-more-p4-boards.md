@@ -82,6 +82,9 @@ Spike branch `spike/usb-fs-hub`, not merged. Board: one DEV-KIT, jumper H3 on th
 - [ ] **H3:** same with the jumper on the direct port: the dongle works at Full-Speed; USB/IP of a High-Speed flash
   drive works, slower (note the throughput).
 - [ ] **H4:** two dongles behind the hub keep their channels across a reboot (matched by serial).
+- [ ] **H5:** with Full-Speed set, unplug and replug the hub, and end a USB/IP session: the port comes back at
+  Full-Speed. Root-port recovery soft-resets the DWC core (`hcd_dwc.c`) and IDF does not set HCFG.FSLSSupp again; if
+  the port comes back at High-Speed, `usb_port` must set the bit again after recovery (a fix to Task 5's code).
 - [ ] Record results in `docs/development.md` and, if anything contradicts spec 3.3, in the spec; commit both to the
   feature branch (`docs: USB Full-Speed PoC results`). If H2 fails, stop and revise spec 3.3 with the user.
 
