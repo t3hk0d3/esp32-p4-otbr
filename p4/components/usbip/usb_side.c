@@ -21,6 +21,7 @@
 #include "usb/usb_helpers.h"
 #include "usb/usb_host.h"
 #include "usb/usb_types_ch9.h"
+#include "usb_port.h"
 #include "usbip_priv.h"
 
 static const char *TAG = "usbip";
@@ -238,7 +239,7 @@ static void lib_task(void *arg)
     };
     uint32_t flags;
 
-    start->err = usb_host_install(&host_cfg);
+    start->err = usb_port_install(&host_cfg); // the port speed setting applies here
     const bool up = start->err == ESP_OK;
 
     xSemaphoreGive(start->done); // `start` is the caller's: not touched after this
@@ -287,7 +288,7 @@ esp_err_t usbip_usb_start(QueueHandle_t events)
     }
     xSemaphoreTake(start.done, portMAX_DELAY);
     vSemaphoreDelete(start.done);
-    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_host_install");
+    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_port_install");
 
     const usb_host_client_config_t client_cfg = {
         .is_synchronous = false,

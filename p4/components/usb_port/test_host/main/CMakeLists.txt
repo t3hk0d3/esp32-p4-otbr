@@ -1,0 +1,3 @@
+idf_component_register(SRCS "test_usb_port.c"
+                       REQUIRES usb_port unity log
+                       WHOLE_ARCHIVE)

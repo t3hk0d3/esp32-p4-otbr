@@ -22,6 +22,7 @@
 #include "usb/usb_types_ch9.h"
 #include "usb/vcp_ch34x.h"
 #include "usb/vcp_cp210x.h"
+#include "usb_port.h"
 
 static const char *TAG = "radio_mux";
 
@@ -219,7 +220,7 @@ static void lib_task(void *arg)
     };
     uint32_t flags;
 
-    start->err = usb_host_install(&host_cfg);
+    start->err = usb_port_install(&host_cfg); // the port speed setting applies here
     const bool up = start->err == ESP_OK;
 
     xSemaphoreGive(start->done); // `start` is the caller's: not touched after this
@@ -247,7 +248,7 @@ esp_err_t usb_transport_start(void)
     }
     xSemaphoreTake(start.done, portMAX_DELAY);
     vSemaphoreDelete(start.done);
-    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_host_install");
+    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_port_install");
     const cdc_acm_host_driver_config_t cdc_cfg = {
         .driver_task_stack_size = CDC_TASK_STACK,
         .driver_task_priority = CDC_TASK_PRIORITY,
