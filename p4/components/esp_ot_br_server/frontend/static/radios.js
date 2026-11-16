@@ -87,22 +87,60 @@ function openChannels(snapshot) {
   return list.filter(function(c) { return !!c.usb && c.open === true; });
 }
 
-/*
- * What a save of `pick` on a standby dongle does to the open one: it closes it (the open dongle goes off), and otbr or
- * ziggurat also reboot the board. '' when the dongle is not on standby, the pick is off (only stored), or a slot is
- * free (usb_open_max above the open count).
- */
-function closingNote(snapshot, ch, pick) {
+/* The open dongle a save of `pick` on standby dongle `ch` closes, or null (not on standby, off, or a slot is free). */
+function closedBy(snapshot, ch, pick) {
   if (!standby(ch) || pick === 'off')
-    return '';
+    return null;
   var open = openChannels(snapshot);
   var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
-  if (open.length === 0 || open.length < max)
-    return '';
-  var text = 'Saving closes ' + open[0].label + '; it goes off.';
-  if (pick === 'otbr' || pick === 'ziggurat')
-    text += ' The board also reboots.';
-  return text;
+  return open.length === 0 || open.length < max ? null : open[0];
+}
+
+/*
+ * The unplugged (or standby) USB radios holding Thread that a save of `pick` on USB radio `ch` stores off by the
+ * one-USB-mode rule: with `ch` counted first, other USB radios keep a stored mode while fewer than usb_open_max do
+ * (in list order); the closed dongle `closed` goes off anyway. None when the pick is off or otbr (Thread moves here),
+ * or for the built-in radio.
+ */
+function threadHoldersOff(snapshot, ch, pick, closed) {
+  if (!ch.usb || pick === 'off' || pick === 'otbr' || pick === savedMode(ch))
+    return [];
+  var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
+  var list = snapshot && snapshot.channels ? snapshot.channels : [];
+  var kept = 1, out = [];
+  list.forEach(function(c) {
+    if (!c.usb || c.id === ch.id || (closed && c.id === closed.id) || c.stored_mode === 'off')
+      return;
+    if (kept < max)
+      kept++;
+    else if (c.stored_mode === 'otbr')
+      out.push(c);
+  });
+  return out;
+}
+
+/*
+ * What a save of `pick` does to the other USB radios. On a standby dongle it closes the open one (it goes off), and
+ * otbr or ziggurat also reboot the board; when the closed one runs Thread or Zigbee (and the pick does not take it
+ * over) that stops and the board reboots. A radio that holds Thread and is stored off by the one-USB-mode rule is
+ * named. '' when nothing else changes.
+ */
+function closingNote(snapshot, ch, pick) {
+  var parts = [];
+  var closed = closedBy(snapshot, ch, pick);
+  if (closed) {
+    var was = closed.stored_mode;
+    var stops = was === 'otbr' && pick !== 'otbr' ? 'Thread' : (was === 'ziggurat' && pick !== 'ziggurat' ? 'Zigbee' : '');
+    if (stops)
+      parts.push('Saving closes ' + closed.label + '; it goes off and ' + stops + ' stops. The board reboots.');
+    else
+      parts.push('Saving closes ' + closed.label + '; it goes off.' +
+                 (pick === 'otbr' || pick === 'ziggurat' ? ' The board also reboots.' : ''));
+  }
+  threadHoldersOff(snapshot, ch, pick, closed).forEach(function(c) {
+    parts.push(c.label + ' stops holding Thread: only one USB radio keeps a mode, so it is stored off.');
+  });
+  return parts.join(' ');
 }
 
 var USBIP_REASON = 'USB is exported over USB/IP';

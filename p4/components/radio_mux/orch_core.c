@@ -106,8 +106,11 @@ static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const r
     if (move_from != NULL) {
         *move_from = holder < n ? holder : evict;
     }
-    if (want == RADIO_MUX_MODE_OTBR || want == RADIO_MUX_MODE_ZIGGURAT || reboots(rule) ||
-            reboots(radio_mux_rule_of(rules, chans[evict].mode))) {
+    // Thread or Zigbee entering the target or leaving the evicted channel: never torn down or started live by a switch.
+    const radio_mux_mode_t closing = chans[evict].mode;
+
+    if (want == RADIO_MUX_MODE_OTBR || want == RADIO_MUX_MODE_ZIGGURAT || closing == RADIO_MUX_MODE_OTBR ||
+            closing == RADIO_MUX_MODE_ZIGGURAT || reboots(rule) || reboots(radio_mux_rule_of(rules, closing))) {
         return RADIO_MUX_APPLY_REBOOT;
     }
     return RADIO_MUX_APPLY_SWITCH;

@@ -376,6 +376,14 @@ chosen by the user. Everything below is the one-open behaviour; the "deferred" l
   <label>; it goes off". For `rcp-proxy` the switch happens at once; for `otbr` or `ziggurat` the board also reboots
   (the page says so), because moving Thread or Zigbee live between two USB dongles needs a stop-swap-detect-lease
   sequence with rollback that is deferred. Choosing `off` on a standby dongle only stores it.
+- **A switch never stops Thread or Zigbee live** (decided 2026-11-16 after the Task 22 review, I3). When the open
+  dongle it closes stores `otbr` or `ziggurat` (and the new mode does not take that over), the change is stored and the
+  board reboots (`APPLY_REBOOT`), also for `rcp-proxy`. The page says "Saving closes <label>; it goes off and Thread
+  stops. The board reboots." (Zigbee likewise). After the reboot no radio runs that mode until the user sets one.
+- **The one-USB-mode rule may store an unplugged remembered `otbr` holder off** (ruling R17): setting a USB channel to
+  a mode other than `off` or `otbr` stores every other USB channel `off`, including one that holds `otbr` but is not
+  plugged in (Thread does not run there). The page names it: "<label> stops holding Thread". It reads this from the
+  `stored_mode` of every channel in `/device/channels`, so the API is unchanged.
 - Unplugging the open dongle opens a standby one (the lowest slot, in `off`, so its firmware is detected). Plugging back
   a dongle whose stored mode is not `off` takes the slot from a dongle that was opened in `off`; it never pushes out a
   dongle that is running a mode.
@@ -731,6 +739,12 @@ radio_mux_orch_check_bind / modes_after (standby)                   [radio_mux h
         - APPLY_SWITCH
     otbr or ziggurat on a standby channel
         - APPLY_REBOOT, with the evicted channel stored off
+    rcp-proxy on a standby channel while the open dongle stores otbr
+        - APPLY_REBOOT (no live teardown of Thread); the evicted channel is stored off
+    rcp-proxy on a standby channel while the open dongle stores ziggurat (also when its rule does not reboot)
+        - APPLY_REBOOT
+    off on a standby channel while the open dongle stores otbr
+        - APPLY, no channel named
     ziggurat on a standby channel with unknown firmware
         - is not REFUSE_INCOMPATIBLE
     a switch
@@ -767,6 +781,14 @@ Radios page (device_pages_harness)
         - the note says "Saving closes <label>"
     picking otbr or ziggurat on a standby row
         - the note also says the board reboots
+    picking rcp-proxy on a standby row while the open dongle runs otbr (or ziggurat)
+        - the note says "Saving closes <label>; it goes off and Thread stops. The board reboots." (Zigbee likewise)
+    picking otbr on a standby row while the open dongle runs otbr
+        - the note says the board also reboots, not that Thread stops
+    picking a mode other than off or otbr on a USB row while an unplugged USB radio holds otbr
+        - the note says "<label> stops holding Thread"
+    picking otbr or off there, or the holder is the built-in radio, or it holds another mode
+        - no such note
     usb_open_max above 1 with a free slot
         - no closing note
 

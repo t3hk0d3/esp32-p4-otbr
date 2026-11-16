@@ -71,10 +71,11 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // Unknown firmware fits every mode there (it is detected once the dongle is open); known firmware is checked as usual.
 // Off only stores (APPLY, *move_from n). otbr while another channel than the target and the evicted one holds it:
 // APPLY_REBOOT, *move_from that holder (Thread moves with the reboot; the holder is stored off too). Any other limited
-// mode such a channel runs: REFUSE_MODE_TAKEN. otbr, ziggurat, or a mode entered or left (on the evicted channel)
-// whose rule has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between dongles are deferred), with
-// *move_from the evicted channel when no holder is named. Anything else (rcp-proxy): APPLY_SWITCH, *move_from the
-// evicted channel.
+// mode such a channel runs: REFUSE_MODE_TAKEN. otbr or ziggurat on the target, otbr or ziggurat stored on the evicted
+// channel (a switch never stops Thread or Zigbee live), or a mode entered or left (on the evicted channel) whose rule
+// has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between dongles are deferred), with *move_from
+// the evicted channel when no holder is named. Anything else (rcp-proxy): APPLY_SWITCH, *move_from the evicted
+// channel.
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from);

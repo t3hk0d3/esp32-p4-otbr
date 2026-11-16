@@ -1017,6 +1017,52 @@ TEST_CASE("standby: otbr on a standby channel while the open dongle runs otbr: A
     TEST_ASSERT_EQUAL(1, from);
 }
 
+TEST_CASE("standby: rcp-proxy on a standby channel while the open dongle runs otbr: APPLY_REBOOT, it is stored off",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    radio_mux_mode_t out[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[1].mode = RADIO_MUX_MODE_OTBR; // Thread runs on the open dongle: a switch would tear it down live
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
+                      radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+    radio_mux_orch_modes_after(c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, from, USB_OPEN_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
+}
+
+TEST_CASE("standby: rcp-proxy on a standby channel while the open dongle runs ziggurat: APPLY_REBOOT, also when its "
+          "rule does not reboot", "[radio_mux]")
+{
+    radio_mux_rules_t zig = ziggurat_rules(); // no reboot_on_change: the eviction reboots anyway
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[1].mode = MODE_ZIGGURAT;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_REBOOT,
+                      radio_mux_orch_check_bind(&zig, c, N_CHANS, 2, RADIO_MUX_MODE_RCP_PROXY, false, &from));
+    TEST_ASSERT_EQUAL(1, from);
+}
+
+TEST_CASE("standby: off on a standby channel while the open dongle runs otbr: APPLY (store only), no channel named",
+          "[radio_mux]")
+{
+    radio_mux_rules_t none = no_rules();
+    radio_mux_chan_view_t c[N_CHANS];
+    size_t from = 99;
+
+    standby_channels(c);
+    c[1].mode = RADIO_MUX_MODE_OTBR;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_orch_check_bind(&none, c, N_CHANS, 2, RADIO_MUX_MODE_OFF, false, &from));
+    TEST_ASSERT_EQUAL(N_CHANS, from);
+}
+
 TEST_CASE("modes_after: a switch: the target gets the new mode, the evicted channel gets off, others unchanged",
           "[radio_mux]")
 {

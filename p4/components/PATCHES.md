@@ -699,6 +699,13 @@ the sequence above.
    `tools/tests/test_status_page.py` (`test_usb_row_shows_the_open_dongle_before_a_standby_one`).
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
+51. Applied (more P4 boards, Task 22 review I3, 2026-11-16). Frontend: `static/radios.js` `closingNote` says what a
+   save does to the other USB radios. A switch that closes a dongle storing otbr or ziggurat (the pick does not take it
+   over) says "it goes off and Thread stops" (or Zigbee) and "The board reboots."; a remembered USB radio holding otbr
+   that the one-USB-mode rule stores off is named ("<label> stops holding Thread"), also on an open dongle. New helpers
+   `closedBy` and `threadHoldersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`,
+   `TestUnpluggedThreadHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

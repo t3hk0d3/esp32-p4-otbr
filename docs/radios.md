@@ -67,6 +67,13 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
 - To use a standby dongle, open its **Configure** dialog and pick a mode. The page says "Saving closes *the open
   dongle*; it goes off". With **RCP proxy** the switch happens at once. With **Thread border router** or **Zigbee** the
   board also reboots, and the page says so. Picking **Off** on a standby dongle only stores it.
+- If the open dongle runs **Thread border router** or **Zigbee**, a switch never stops it live: the board stores the
+  change and reboots, also for **RCP proxy**. Unless you picked that same mode (it then moves to the new dongle), the
+  page says "Saving closes *the open dongle*; it goes off and Thread stops. The board reboots." (or Zigbee), and after
+  the reboot no radio runs it until you set one.
+- Only one USB radio keeps a mode. Picking a mode other than **Off** on a dongle stores every other USB radio **Off**,
+  also one that is unplugged. If that one held Thread, the page says "*its name* stops holding Thread": Thread does not
+  come back when you plug it in again. Picking **Thread border router** moves Thread instead.
 - Unplugging the open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
   whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
   dongle that is running a mode.

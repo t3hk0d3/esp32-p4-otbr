@@ -1865,7 +1865,13 @@ class TestUsbSpeed:
 
 
 # Several USB radios, one open (spec 2026-11-15-more-p4-boards-design.md section 3.11): a standby dongle.
-OLLY_OPEN = {**OLLY, "open": True, "usb_owner": "mux", "channel_state": "running", "channel_reason": None}
+OLLY_OPEN = {
+    **OLLY,
+    "open": True,
+    "usb_owner": "mux",
+    "channel_state": "running",
+    "channel_reason": None,
+}
 SONOFF_STANDBY = {
     **EZSP,
     "id": "usb-10c4-ea60-0002",
@@ -1880,16 +1886,25 @@ SONOFF_STANDBY = {
     "channel_state": "standby",
     "channel_reason": "usb-10c4-ea60-abc123 is open",
 }
-SNAP_STANDBY = {**SNAP_ZIG, "usb_open_max": 1, "channels": [C6, OLLY_OPEN, SONOFF_STANDBY]}
+SNAP_STANDBY = {
+    **SNAP_ZIG,
+    "usb_open_max": 1,
+    "channels": [C6, OLLY_OPEN, SONOFF_STANDBY],
+}
+OLLY_THREAD = {
+    **OLLY_OPEN,
+    "mode": "otbr",
+    "stored_mode": "otbr",
+    "rcp_proxy": {**OLLY["rcp_proxy"], "state": None},
+}
+SONOFF_OFF = {**SONOFF_STANDBY, "stored_mode": "off"}
 SNAP_STANDBY_TWO = {**SNAP_STANDBY, "usb_open_max": 2}
 SONOFF_ROW = 2
 
 
 def standby_pick(snap, mode):
     return (
-        setup(snap)
-        + open_row(SONOFF_ROW)
-        + f"{card(mode)}.click(); await t.flush();"
+        setup(snap) + open_row(SONOFF_ROW) + f"{card(mode)}.click(); await t.flush();"
     )
 
 
@@ -1931,7 +1946,9 @@ class TestStandbyRow:
 
     def test_picking_rcp_proxy_says_saving_closes_the_open_radio(self):
         # On rcp-proxy picked on a standby dongle: the note names the open dongle and says it goes off; no reboot.
-        r = scenario(standby_pick(SNAP_STANDBY, "rcp-proxy") + f"return {close_note()};")
+        r = scenario(
+            standby_pick(SNAP_STANDBY, "rcp-proxy") + f"return {close_note()};"
+        )
         assert r[0] is False
         assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
         assert "reboot" not in r[1]
@@ -1958,14 +1975,68 @@ class TestStandbyRow:
     def test_open_dongle_has_no_closing_note(self):
         # On an open dongle's dialog: no closing note.
         r = scenario(
-            setup(SNAP_STANDBY) + open_row(1) + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+            setup(SNAP_STANDBY)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
         )
         assert r[0] is True
 
     def test_a_free_slot_has_no_closing_note(self):
         # On usb_open_max 2 with one open: picking rcp-proxy closes nothing, so no note.
-        r = scenario(standby_pick(SNAP_STANDBY_TWO, "rcp-proxy") + f"return {close_note()};")
+        r = scenario(
+            standby_pick(SNAP_STANDBY_TWO, "rcp-proxy") + f"return {close_note()};"
+        )
         assert r[0] is True
+
+    def test_picking_rcp_proxy_while_the_open_radio_runs_thread_says_thread_stops_and_the_board_reboots(
+        self,
+    ):
+        # On rcp-proxy picked on a standby dongle while the open one runs otbr: it goes off, Thread stops, a reboot.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [
+                {**C6, "mode": "off", "stored_mode": "off"},
+                OLLY_THREAD,
+                SONOFF_OFF,
+            ],
+        }
+        r = scenario(standby_pick(snap, "rcp-proxy") + f"return {close_note()};")
+        assert r[0] is False
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off and Thread stops. The board reboots."
+            in r[1]
+        )
+
+    def test_picking_rcp_proxy_while_the_open_radio_runs_zigbee_says_zigbee_stops_and_the_board_reboots(
+        self,
+    ):
+        # On rcp-proxy picked on a standby dongle while the open one runs ziggurat: it goes off, Zigbee stops, a reboot.
+        olly = {**OLLY_OPEN, "mode": "ziggurat", "stored_mode": "ziggurat"}
+        snap = {**SNAP_STANDBY, "channels": [C6, olly, SONOFF_OFF]}
+        r = scenario(standby_pick(snap, "rcp-proxy") + f"return {close_note()};")
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off and Zigbee stops. The board reboots."
+            in r[1]
+        )
+
+    def test_picking_otbr_while_the_open_radio_runs_thread_does_not_say_thread_stops(
+        self,
+    ):
+        # On otbr picked on a standby dongle while the open one runs otbr: Thread moves with the reboot.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [
+                {**C6, "mode": "off", "stored_mode": "off"},
+                OLLY_THREAD,
+                SONOFF_OFF,
+            ],
+        }
+        r = scenario(standby_pick(snap, "otbr") + f"return {close_note()};")
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off. The board also reboots."
+            in r[1]
+        )
+        assert "stops" not in r[1]
 
     def test_saving_a_mode_on_a_standby_dongle_sends_it(self):
         # On otbr picked on a standby dongle whose stored mode is otbr: the PUT carries the mode.
@@ -1976,3 +2047,89 @@ class TestStandbyRow:
             + f"{card('otbr')}.click(); await t.flush(); t.el('mSave').click(); await t.advance(100); return sent;"
         )
         assert r == [["/device/channels/usb-10c4-ea60-0002", {"mode": "otbr"}]]
+
+
+# One USB radio keeps a mode (spec 3.11, ruling R17): a mode on a USB radio stores an unplugged remembered radio that
+# holds otbr off, and the page says so.
+OLLY_IDLE = {
+    **OLLY_OPEN,
+    "mode": "off",
+    "stored_mode": "off",
+    "state": "idle",
+    "rcp_proxy": {**OLLY["rcp_proxy"]},
+}
+SLZB_THREAD = {
+    **SLZB,
+    "stored_mode": "otbr",
+    "open": False,
+    "usb_owner": "mux",
+    "channel_state": "absent",
+}
+SNAP_HOLDER = {
+    **SNAP_ZIG,
+    "usb_open_max": 1,
+    "channels": [{**C6, "mode": "off", "stored_mode": "off"}, OLLY_IDLE, SLZB_THREAD],
+}
+
+
+@needs_node
+class TestUnpluggedThreadHolder:
+    """RadiosPage a mode on a USB radio while an unplugged one holds otbr"""
+
+    def test_picking_rcp_proxy_says_the_unplugged_radio_stops_holding_thread(self):
+        # On rcp-proxy picked on the open dongle: the unplugged one that holds otbr is stored off, and the note says so.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is False
+        assert "SLZB-06 stops holding Thread" in r[1]
+
+    def test_picking_otbr_has_no_holder_note(self):
+        # On otbr picked: Thread moves to this radio, so nothing stops holding it here.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding" not in r[1]
+
+    def test_picking_off_has_no_holder_note(self):
+        # On off picked: off changes no other radio.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [SNAP_HOLDER["channels"][0], {**OLLY_OPEN}, SLZB_THREAD],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('off')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True
+
+    def test_an_unplugged_radio_in_rcp_proxy_has_no_holder_note(self):
+        # On rcp-proxy picked while the unplugged one is stored in rcp-proxy (not otbr): no Thread note.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [SNAP_HOLDER["channels"][0], OLLY_IDLE, SLZB],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding" not in r[1]
+
+    def test_the_built_in_radio_in_otbr_has_no_holder_note(self):
+        # On rcp-proxy picked on a dongle while the C6 holds otbr: the one-USB-mode rule never touches the C6.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [C6, OLLY_IDLE, {**SLZB, "stored_mode": "off"}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True
