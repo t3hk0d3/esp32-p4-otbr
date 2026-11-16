@@ -121,7 +121,8 @@ static usbip_xfer_status_t map_status(usb_transfer_status_t st)
 // Reads the transfer and posts; the transfer is left alone afterwards (the network task may free it at once).
 static void xfer_cb(usb_transfer_t *t)
 {
-    // NO_DEVICE comes only when the root port lost its device (no hubs). esp-usb runs these callbacks before the
+    // NO_DEVICE comes when the device is gone: the root port lost it, or, behind a hub, the hub or its port did.
+    // esp-usb runs these callbacks before the
     // client's DEV_GONE message, and the engine ends the session on this completion: mark the device gone first, so
     // port_power_cycle does not power off a port that is already recovering.
     if (t->status == USB_TRANSFER_STATUS_NO_DEVICE) {
@@ -614,6 +615,8 @@ esp_err_t usbip_usb_open(usbip_dev_rec_t *rec, const uint8_t **cfg, size_t *cfg_
         return err != ESP_OK ? err : ESP_FAIL;
     }
     usb_port_hub_note(info.dev_addr, dd->bDeviceClass); // the Radios page says so when radios sit behind a hub
+    // Only a device USB/IP opens is noted (descriptors need an open handle): a hub that attaches while another device
+    // is exported goes unnoticed under USB/IP (docs/radios.md).
     err = usbip_core_dev_record((const uint8_t *)dd, (const uint8_t *)cd, cd->wTotalLength, info.dev_addr,
                                 linux_speed(info.speed), rec, why, cap);
     if (err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_ARG) {
