@@ -186,6 +186,10 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 - Kits at the default Full-Speed: a dongle behind the hub and on the direct port (jumper H3), in `otbr`, `ziggurat` and
   `rcp-proxy`; two dongles behind the hub keep their channels across a reboot; USB/IP of a flash drive (note the
   rate). Set `high` and restart: the dongle behind the hub is missing and the Radios page says why.
+- Several USB radios: two dongles behind a kit's hub give one open and one standby. Switching to the standby one with
+  `rcp-proxy` takes no reboot; with `otbr` the board reboots and the first dongle is stored `off`. Unplugging the open
+  one opens the standby one. A hub plugged in while a dongle is listed drops nothing. Two identical dongles (two
+  `10c4:ea60` CP210x) switch both ways and each opens, detects its firmware and attaches (PATCHES.md patch 46).
 - After unplugging and replugging the hub, and after a USB/IP session ends, the port is still at Full-Speed (the root
   port recovery resets the DWC core and may clear the bit).
 - NANO: a dongle on its port in each mode; USB/IP.

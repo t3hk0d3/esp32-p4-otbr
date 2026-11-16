@@ -18,8 +18,22 @@ this section uses the API's words.
 
 - Ids are lowercase hex (`usb-10c4-ea60-abc123`); characters outside letters and digits are dropped from the serial,
   and an id has at most 47 characters. A stored mode follows the id, so the same dongle gets its settings back.
-- One dongle is supported at a time. Two identical bridges without serial numbers share an id; the second cannot be
-  opened while the first is attached.
+- Every supported dongle that is plugged in is listed; only `RADIO_MUX_USB_OPEN_MAX` of them (1 today, in
+  `radio_mux.h`) are open. The mux has that many open slots (a slot is the attach machine, the open device, detection
+  and the bound instance of one port); a USB channel records its slot (`open_slot`, -1 when not open). A dongle that is
+  plugged in but not open is in channel state `standby`, with the reason "<open id> is open" and its stored mode kept.
+  Which are open is decided by `radio_mux_usb_open_set` and what a mode change does by `radio_mux_usb_admit` (open in
+  a free slot, evict an open channel, already open, or store only): pure functions that take `open_max`. At most one
+  USB channel stores a mode other than `off`; a switch stores the closed dongle as `off` in the same commit. The
+  attach machine's `RELEASE` event closes a device but keeps it plugged in (standby), unlike `UNPLUG`.
+- Each USB channel has an owner, `mux` or `usbip` (`usb_owner` in the API; null on the built-in radio). USB/IP still
+  takes the whole USB host at boot, so every USB channel shows `usbip` while it is on. Two identical bridges without
+  serial numbers share an id; the second is refused, with a log line.
+- Deferred (not built): more than one open USB device (`RADIO_MUX_USB_OPEN_MAX` above 1), which needs more eventfds
+  (`RADIO_MUX_EVENTFD_COUNT`, 2 today, and the VFS total in `app_main.c`), one frame pool and PSRAM buffer set per slot
+  (memory unmeasured), and a check that two CDC-ACM devices and their bandwidth work through a Full-Speed hub; USB/IP
+  borrowing one device from a host shared with the mux; live moves of Thread or Zigbee between two USB dongles (a
+  stop-swap-detect-lease sequence with rollback).
 - Supported USB drivers: cp210x, ch34x and plain CDC-ACM. Anything else (FTDI, for example) is listed as `unavailable`.
 - A CH34x bridge (CH340, the OllyZig) reports receive errors on the dongle's UART (overrun, parity, framing) in its
   status packets: each one counts in the channel's `uart_errors` counter, and the log shows at most one warning per

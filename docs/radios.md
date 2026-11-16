@@ -23,7 +23,7 @@ stops Thread until you set another radio to Thread. An RCP proxy can run beside 
 ## Supported dongles
 
 - USB bridges: CP210x, CH34x (CH340) and plain CDC-ACM. Other bridges (FTDI, for example) are listed but can't be used.
-- One dongle at a time.
+- Several dongles can be plugged in, and one is open at a time: see [Several dongles](#several-dongles).
 - Tested with the ZigStar OllyZig (CH340 bridge, TI CC2652 with OpenThread RCP firmware).
 
 When you plug a dongle in, the board checks its firmware (about 3 s) and shows it in the **Firmware** column:
@@ -54,6 +54,21 @@ Open **Device > Radios** (`http://<board>/radios.html`).
 <img src="images/radios.png" width="640" alt="Radios page: Thread runs on ESP32-C6 (built-in); the table lists the ESP32-C6 with spinel firmware in Thread border router mode, Running, and a USB2.0-Serial dongle (usb-1a86-7523) with spinel 1.4.0 firmware on a CC13XX_CC26XX chip, Off and Idle, each with a Configure button">
 
 <img src="images/radios-configure.png" width="480" alt="Configure dialog of the USB dongle: the mode cards Off (selected), Thread border router, RCP proxy and Zigbee in a carousel, the serial line with Baud 460800 and Hardware flow control (not supported by this USB bridge), Cancel and Save">
+
+## Several dongles
+
+You can plug in more than one dongle, for example two behind a hub. All of them are listed on the Radios page, but only
+one is **open**: the board uses one USB radio at a time, and you pick which.
+
+- The open dongle runs its mode. The others show **Standby**, with their stored mode and the reason ("... is open").
+  A standby row is not greyed out: the dongle is plugged in and working, just not open.
+- To use a standby dongle, open its **Configure** dialog and pick a mode. The page says "Saving closes *the open
+  dongle*; it goes off". With **RCP proxy** the switch happens at once. With **Thread border router** or **Zigbee** the
+  board also reboots, and the page says so. Picking **Off** on a standby dongle only stores it.
+- Unplugging the open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
+  whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
+  dongle that is running a mode.
+- Two dongles of the same model that report no serial number get the same id, and the board lists only the first.
 
 ## USB port speed
 

@@ -667,6 +667,14 @@ the sequence above.
    none (no USB host mocks, see patch 30); not yet checked on the board with two identical dongles.
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
+47. Applied (more P4 boards, Task 27, 2026-11-16). Frontend: `radios.html` gains `#closeNote` under `#zigbeeNote`;
+   `static/radios.js` gains `RadiosLogic.standby`, `closingNote` and `savedMode`. A channel with `channel_state`
+   `standby` (a dongle plugged in while another is open) shows "Standby", its stored mode and the reason in its row and
+   is not greyed; choosing a mode on it is sent even when it equals the stored one (it is off); the dialog says
+   "Saving closes <label>; it goes off." (plus "The board also reboots." for otbr and ziggurat) while `usb_open_max`
+   has no free slot. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

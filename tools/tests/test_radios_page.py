@@ -1862,3 +1862,117 @@ class TestUsbSpeed:
     def test_the_card_is_written_as_text(self):
         r = scenario(usb_setup() + "return t.doc.markupWrites;")
         assert r == []
+
+
+# Several USB radios, one open (spec 2026-11-15-more-p4-boards-design.md section 3.11): a standby dongle.
+OLLY_OPEN = {**OLLY, "open": True, "usb_owner": "mux", "channel_state": "running", "channel_reason": None}
+SONOFF_STANDBY = {
+    **EZSP,
+    "id": "usb-10c4-ea60-0002",
+    "label": "Sonoff standby",
+    "mode": "off",
+    "stored_mode": "otbr",
+    "state": "idle",
+    "error": None,
+    "firmware": {**OLLY["firmware"]},
+    "open": False,
+    "usb_owner": "mux",
+    "channel_state": "standby",
+    "channel_reason": "usb-10c4-ea60-abc123 is open",
+}
+SNAP_STANDBY = {**SNAP_ZIG, "usb_open_max": 1, "channels": [C6, OLLY_OPEN, SONOFF_STANDBY]}
+SNAP_STANDBY_TWO = {**SNAP_STANDBY, "usb_open_max": 2}
+SONOFF_ROW = 2
+
+
+def standby_pick(snap, mode):
+    return (
+        setup(snap)
+        + open_row(SONOFF_ROW)
+        + f"{card(mode)}.click(); await t.flush();"
+    )
+
+
+def close_note():
+    return "[t.el('closeNote').hidden(), t.el('closeNote').textContent]"
+
+
+@needs_node
+class TestStandbyRow:
+    """RadiosPage a standby row, picking a mode on a standby row, usb_open_max above 1 with a free slot"""
+
+    def test_standby_row_shows_standby_the_stored_mode_and_the_reason(self):
+        # On a standby dongle: the state says Standby, the mode cell the stored mode, the activity cell the reason.
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"const row = {rows_js()}[{SONOFF_ROW}];"
+            + "return [row.children[3].allText(), row.children[2].allText(), row.children[4].allText()];"
+        )
+        assert r[0] == "Standby"
+        assert r[1] == "Thread border router (stored)"
+        assert "usb-10c4-ea60-abc123 is open" in r[2]
+
+    def test_standby_row_is_not_greyed(self):
+        # On a standby dongle: its row does not carry "gone".
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"return {rows_js()}[{SONOFF_ROW}].classList.contains('gone');"
+        )
+        assert r is False
+
+    def test_standby_row_is_not_off_stored_or_unplugged(self):
+        # On a standby dongle: the row does not read "Unplugged" and the mode cell does not read "Off, stored".
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"const row = {rows_js()}[{SONOFF_ROW}]; return row.allText();"
+        )
+        assert "Unplugged" not in r
+        assert "Off, stored" not in r
+
+    def test_picking_rcp_proxy_says_saving_closes_the_open_radio(self):
+        # On rcp-proxy picked on a standby dongle: the note names the open dongle and says it goes off; no reboot.
+        r = scenario(standby_pick(SNAP_STANDBY, "rcp-proxy") + f"return {close_note()};")
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboot" not in r[1]
+
+    def test_picking_otbr_says_the_board_also_reboots(self):
+        # On otbr picked on a standby dongle: the closing note and the reboot.
+        r = scenario(standby_pick(SNAP_STANDBY, "otbr") + f"return {close_note()};")
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboots" in r[1]
+
+    def test_picking_ziggurat_says_the_board_also_reboots(self):
+        # On ziggurat picked on a standby dongle: the closing note and the reboot.
+        r = scenario(standby_pick(SNAP_STANDBY, "ziggurat") + f"return {close_note()};")
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboots" in r[1]
+
+    def test_picking_off_has_no_closing_note(self):
+        # On off picked on a standby dongle: it only stores, so no note.
+        r = scenario(standby_pick(SNAP_STANDBY, "off") + f"return {close_note()};")
+        assert r[0] is True
+
+    def test_open_dongle_has_no_closing_note(self):
+        # On an open dongle's dialog: no closing note.
+        r = scenario(
+            setup(SNAP_STANDBY) + open_row(1) + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True
+
+    def test_a_free_slot_has_no_closing_note(self):
+        # On usb_open_max 2 with one open: picking rcp-proxy closes nothing, so no note.
+        r = scenario(standby_pick(SNAP_STANDBY_TWO, "rcp-proxy") + f"return {close_note()};")
+        assert r[0] is True
+
+    def test_saving_a_mode_on_a_standby_dongle_sends_it(self):
+        # On otbr picked on a standby dongle whose stored mode is otbr: the PUT carries the mode.
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + "const sent = []; t.put = (u, b) => { sent.push([u, b]); return {status: 200, body: {}}; };"
+            + open_row(SONOFF_ROW)
+            + f"{card('otbr')}.click(); await t.flush(); t.el('mSave').click(); await t.advance(100); return sent;"
+        )
+        assert r == [["/device/channels/usb-10c4-ea60-0002", {"mode": "otbr"}]]

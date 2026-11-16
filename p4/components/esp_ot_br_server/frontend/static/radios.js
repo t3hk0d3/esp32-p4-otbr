@@ -75,6 +75,36 @@ function usbCost(u) { return USB_COST + ' Board default: ' + USB_NAMES[u.default
 
 function present(ch) { return ch.mode !== 'unavailable'; }
 
+/* Is this dongle plugged in and listed but not open (another one is open)? Its mode is off; stored_mode is kept. */
+function standby(ch) { return ch.channel_state === 'standby'; }
+
+/* The mode a Save compares the pick with: a standby dongle is off, whatever is stored for it. */
+function savedMode(ch) { return standby(ch) ? ch.mode : ch.stored_mode; }
+
+/* The open USB channels of a snapshot. */
+function openChannels(snapshot) {
+  var list = snapshot && snapshot.channels ? snapshot.channels : [];
+  return list.filter(function(c) { return !!c.usb && c.open === true; });
+}
+
+/*
+ * What a save of `pick` on a standby dongle does to the open one: it closes it (the open dongle goes off), and otbr or
+ * ziggurat also reboot the board. '' when the dongle is not on standby, the pick is off (only stored), or a slot is
+ * free (usb_open_max above the open count).
+ */
+function closingNote(snapshot, ch, pick) {
+  if (!standby(ch) || pick === 'off')
+    return '';
+  var open = openChannels(snapshot);
+  var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
+  if (open.length === 0 || open.length < max)
+    return '';
+  var text = 'Saving closes ' + open[0].label + '; it goes off.';
+  if (pick === 'otbr' || pick === 'ziggurat')
+    text += ' The board also reboots.';
+  return text;
+}
+
 var USBIP_REASON = 'USB is exported over USB/IP';
 
 /* Is this channel's USB port exported over USB/IP? The snapshot says so ("usbip": true) for every USB channel. */
@@ -199,6 +229,12 @@ function rowView(ch, snapshot) {
     v.modeText = modeOf(ch.stored_mode).name + ' (when USB/IP is off)';
     v.state = {text : 'USB/IP', tone : ''};
     v.activity = ch.channel_reason || USBIP_REASON;
+  } else if (standby(ch)) {
+    // Plugged in, not open: not greyed; the stored mode applies once it is opened, the reason says what is open.
+    v.icon = modeOf(ch.stored_mode).icon;
+    v.modeText = modeOf(ch.stored_mode).name + ' (stored)';
+    v.state = {text : 'Standby', tone : ''};
+    v.activity = ch.channel_reason || '';
   } else if (gone) {
     v.icon = 'i-gone';
     v.modeText = modeOf(ch.stored_mode).name + ' (when back)';
@@ -277,7 +313,7 @@ function plan(ch, snapshot, draft, status) {
   if (Object.keys(settings).length)
     requests.push(settings);
   var move = false;
-  if (plugged && draft.touched && draft.pick !== ch.stored_mode) {
+  if (plugged && draft.touched && draft.pick !== savedMode(ch)) {
     if (draft.pick === 'otbr' && ch.mode === 'rcp-proxy')
       requests.push({mode : 'off'});
     requests.push({mode : draft.pick});
@@ -348,6 +384,8 @@ return {
   modeOf : modeOf,
   modeAvailable : modeAvailable,
   present : present,
+  standby : standby,
+  closingNote : closingNote,
   external : external,
   USBIP_REASON : USBIP_REASON,
   currentMode : currentMode,
@@ -696,6 +734,9 @@ function renderDialog() {
     setText('otbrNote', reboot || moveText(ch));
   show('zigbeeNote', !!reboot && !moveHere);
   setText('zigbeeNote', moveHere ? '' : reboot);
+  var closing = L.closingNote(snap, ch, draft.pick);
+  show('closeNote', !!closing);
+  setText('closeNote', closing);
   show('panelProxy', draft.pick === 'rcp-proxy');
   setSeg('dir', [ 'listen', 'connect' ], draft.direction);
   setSeg('ad', [ 'tcp', 'udp' ], draft.adapter);
