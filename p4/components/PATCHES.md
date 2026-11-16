@@ -453,7 +453,9 @@ reason, spec reference.
    (the card stays hidden on a board without the endpoint). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 43 -> 45, for
    the two `device_api` routes `GET`/`PUT /device/usb` (40 registrations, the catch-all, `/zigbee` and three slots of
    headroom). Reason: the setting applies at the next USB host start; without the card a user whose radio is behind a
-   hub has no way to see or change it. Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
+   hub has no way to see or change it. Review fix: `device_common.js` `errorMessage` leads `wrong_board` and `up_to_date`
+   with their own text instead of "The device is busy"; the restart confirm says "about 20 s" like the rest of the page.
+   Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
    docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.3)
 
 ### REST guard classification (patches 2 and 9)

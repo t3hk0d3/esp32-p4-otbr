@@ -42,6 +42,19 @@ class TestCommonLogic:
         assert "d" in msg
 
     @pytest.mark.parametrize(
+        ("code", "lead"),
+        [("wrong_board", "wrong board"), ("up_to_date", "up to date")],
+    )
+    def test_error_message_leads_a_409_that_is_not_busy_with_its_own_text(
+        self, code, lead
+    ):
+        # On a 409 wrong_board or up_to_date: its own lead, never "busy", then the detail.
+        msg = common(f"L.errorMessage(409, {{error: '{code}', detail: 'the why'}})")
+        assert msg.lower().startswith(lead)
+        assert "busy" not in msg.lower()
+        assert msg.endswith("the why")
+
+    @pytest.mark.parametrize(
         ("status", "chip"),
         [
             (

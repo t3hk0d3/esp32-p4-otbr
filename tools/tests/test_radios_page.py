@@ -1851,6 +1851,14 @@ class TestUsbSpeed:
         assert r[1] == ["/device/reboot"]
         assert "Restarting" in r[2]
 
+    def test_the_restart_confirm_names_the_same_outage_as_the_rest_of_the_page(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.el('usbRestart').click(); await t.advance(10); return t.confirms();"
+        )
+        assert "about 20 s" in r[0]
+        assert "minute" not in r[0]
+
     def test_the_card_is_written_as_text(self):
         r = scenario(usb_setup() + "return t.doc.markupWrites;")
         assert r == []

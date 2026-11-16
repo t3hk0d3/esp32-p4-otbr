@@ -623,7 +623,7 @@ function setUsbSpeed(speed) {
 }
 
 function restartBoard() {
-  if (kit.isBusy() || !env.confirm('Restart the board now? Thread devices lose the border router for about a minute.'))
+  if (kit.isBusy() || !env.confirm('Restart the board now? Thread devices lose the border router for about 20 s.'))
     return Promise.resolve(null);
   return kit.runOp(function() {
     return kit.request('POST', '/device/reboot').then(function(r) {
