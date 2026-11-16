@@ -653,6 +653,20 @@ the sequence above.
    The notification interface counts as separate only when open claimed it, i.e. with an interrupt transfer (a device
    whose notification element is EP0 has none and its interface is never claimed, so releasing it would fail forever).
 
+46. Applied (more P4 boards, Task 26, 2026-11-16). `usb_host_cdc_acm`: the VID/PID open selects a USB address.
+   `include/usb/cdc_host_types.h`: `cdc_acm_host_device_config_t` gains `dev_addr` (appended after `user_arg`, so no
+   upstream field moves; 0 is `CDC_HOST_ANY_DEV_ADDR`, so a config that does not set it, as every designated
+   initializer upstream and in `esp-serial-flasher` leaves it, still matches any address). `cdc_acm_host.c`
+   `cdc_acm_host_open_v1_dispatch` passes it on to `cdc_acm_host_open_v2` instead of `CDC_HOST_ANY_DEV_ADDR`.
+   Reason: the managed VCP drivers (`usb_host_cp210x_vcp` 2.2.0, `usb_host_ch34x_vcp` 2.2.1) open through the VID/PID
+   form and take no address, so with two identical bridges (two Sonoff 10c4:ea60 dongles behind a hub, one open and one
+   in standby) the open picked the first one enumerated; a switch to the other dongle then failed with "an identical
+   device at address N answered the open" and neither radio ran. radio_mux's `usb_transport.c` sets the slot's device
+   address in the config, so `cp210x_vcp_open` and `ch34x_vcp_open` pass it through unchanged (no change to the
+   managed components) and open the device the slot was given; its address check stays as a safety net. Host test:
+   none (no USB host mocks, see patch 30); not yet checked on the board with two identical dongles.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

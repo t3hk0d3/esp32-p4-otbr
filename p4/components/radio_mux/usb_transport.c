@@ -405,6 +405,10 @@ esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t b
         .event_cb = event_cb,
         .data_cb = data_cb,
         .user_arg = p,
+        // The VCP drivers open through the VID/PID form, which picks the first device with that VID/PID: with two
+        // identical bridges (one open, one in standby) that can be the other one. PATCHES.md patch 46 carries the
+        // address through it, so the slot opens the device it was given.
+        .dev_addr = dev->addr,
     };
     cdc_acm_dev_hdl_t hdl = NULL;
     esp_err_t ret;
@@ -444,12 +448,11 @@ esp_err_t usb_transport_open(mux_port_t *p, const mux_usb_dev_t *dev, uint32_t b
         ESP_LOGW(TAG, "%04x:%04x %s", dev->vid, dev->pid, err);
         return ret;
     }
-    // The VCP drivers open the first device with the VID/PID (any address): with two identical bridges that can be
-    // the other one. Only the detected device may be opened.
+    // A safety net behind patch 46 (and the CDC-ACM open by address): only the device the slot was given may be open.
     const uint8_t addr = opened_addr(hdl);
 
     if (addr != dev->addr) {
-        snprintf(err, cap, "an identical device at address %u answered the open (one at a time)", addr);
+        snprintf(err, cap, "an identical device at address %u answered the open", addr);
         ESP_LOGW(TAG, "%04x:%04x at %u: %s", dev->vid, dev->pid, dev->addr, err);
         if (cdc_acm_host_close(hdl) != ESP_OK) {
             u->close_hdl = hdl; // closed again by usb_transport_close_retry
