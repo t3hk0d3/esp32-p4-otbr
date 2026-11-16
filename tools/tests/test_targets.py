@@ -305,6 +305,7 @@ def test_radio_build_esp32c6_uses_the_project_build_and_sdkconfig():
     assert info["sdkconfig"] == "radio_rcp/sdkconfig"
     assert info["short"] == "c6"
     assert info["bootloader_offset"] == "0x0"
+    assert info["image_chip_id"] == "0x000D"
 
 
 def test_radio_build_esp32c5_uses_its_own_build_dir_and_sdkconfig():
@@ -315,6 +316,7 @@ def test_radio_build_esp32c5_uses_its_own_build_dir_and_sdkconfig():
     assert info["sdkconfig"] == "radio_updater/sdkconfig_esp32c5"
     assert info["short"] == "c5"
     assert info["bootloader_offset"] == "0x2000"
+    assert info["image_chip_id"] == "0x0017"
 
 
 @pytest.mark.parametrize(

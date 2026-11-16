@@ -100,7 +100,7 @@ jobs:
           # version.cmake reads the git hash; the checkout belongs to another user than the container's root
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make build-release
-      - name: Board descriptor of every built image
+      - name: Board descriptor and radio chip of every built image
         run: |
           # The no-build jobs skip these tests: here every target is built, so a skip means a missing image (fail).
           . "$IDF_EXPORT" >/dev/null && python3 -m pip install -q pytest

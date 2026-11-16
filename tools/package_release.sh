@@ -112,6 +112,62 @@ for entry in "${targets[@]}"; do
     fi
 done
 
+# Each radio file is for its chip: an app image (0xE9) whose header chip id (offset 12) is the chip's RADIO_IMAGE_CHIP_ID,
+# each installer embeds its own chip's updater, and each target's p4.bin embeds the updater of its board's radio chip
+# (a wrong one would have an installer or the ROM recovery write another chip's updater onto the radio).
+python3 -I - "$root" <<'PY' || exit 1
+import struct
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "tools"))
+import targets
+
+data = targets.load()
+failed = False
+
+
+def fail(text):
+    global failed
+    print(f"{text}; rebuild with make build-release", file=sys.stderr)
+    failed = True
+
+
+def image(project, chip, role):
+    info = targets.radio_build(data, project, chip)
+    path = root / info["build_dir"] / f"{info['short']}_{role}.bin"
+    if not path.is_file():
+        fail(f"{path.relative_to(root)} is missing")
+        return path.name, b"", int(info["image_chip_id"], 16)
+    return path.name, path.read_bytes(), int(info["image_chip_id"], 16)
+
+
+updaters = {}
+for chip in targets.radio_chips(data):
+    for role in ("rcp", "installer", "updater"):
+        name, body, want = image(f"radio_{role}", chip, role)
+        if not body:
+            continue  # missing: said above
+        if len(body) < 14 or body[0] != 0xE9:
+            fail(f"{name} ({chip}) is no app image")
+        elif struct.unpack_from("<H", body, 12)[0] != want:
+            have = struct.unpack_from("<H", body, 12)[0]
+            fail(f"{name} has image chip id 0x{have:04X}, {chip} is 0x{want:04X}")
+    updaters[chip] = image("radio_updater", chip, "updater")[1]
+    name, body, _ = image("radio_installer", chip, "installer")
+    if body and updaters[chip] and updaters[chip] not in body:
+        fail(f"{name} does not embed the {chip} updater")
+for pair in targets.pairs(data):
+    info = targets.resolve(data, *pair.split("/"))
+    app = root / info["build_dir"] / "p4.bin"
+    if not app.is_file():
+        fail(f"{pair}: {app.relative_to(root)} is missing")
+    elif updaters[info["radio_chip"]] and updaters[info["radio_chip"]] not in app.read_bytes():
+        fail(f"{pair}: p4.bin does not embed the {info['radio_chip']} updater of its board's radio")
+sys.exit(1 if failed else 0)
+PY
+
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

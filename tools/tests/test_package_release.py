@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import zipfile
 from pathlib import Path
@@ -48,6 +49,29 @@ def target_files(tree, pair):
 
 
 RADIOS = {"esp32c6": "c6", "esp32c5": "c5"}
+IMAGE_CHIP_IDS = {
+    "esp32c6": 0x000D,
+    "esp32c5": 0x0017,
+}  # RADIO_IMAGE_CHIP_ID of the facts headers
+
+
+def app_image(chip_id, payload):
+    """An app image with the 0xE9 magic and `chip_id` in its header (offset 12), then `payload`."""
+    return b"\xe9" + bytes(11) + struct.pack("<H", chip_id) + bytes(10) + payload
+
+
+def radio_image(chip, role):
+    """The fake <short>_<role>.bin of a radio chip; the installer embeds the chip's updater."""
+    short = RADIOS[chip]
+    payload = f"{short}_{role}".encode()
+    if role == "installer":
+        payload += radio_image(chip, "updater")
+    return app_image(IMAGE_CHIP_IDS[chip], payload)
+
+
+def p4_image(pair, radio_chip):
+    """The fake p4.bin of a target: it embeds the updater of its board's radio chip."""
+    return f"app of {pair}".encode() + radio_image(radio_chip, "updater")
 
 
 def radio_build(tree, project, chip):
@@ -61,7 +85,7 @@ def radio_build(tree, project, chip):
     return tree / dict(line.split("=", 1) for line in out.splitlines())["build_dir"]
 
 
-def fake_p4_build(tree, pair, min_rev, max_rev):
+def fake_p4_build(tree, pair, min_rev, max_rev, radio_chip):
     build, sdkconfig = target_files(tree, pair)
     write(build / "project_description.json", json.dumps({"project_version": VERSION}))
     write(build / "CMakeCache.txt", "OTBR_TEST_BUILD:BOOL=0\n")
@@ -73,7 +97,7 @@ def fake_p4_build(tree, pair, min_rev, max_rev):
         "0x1100000 web_0.bin\n",
     )
     write(build / "bootloader" / "bootloader.bin", f"bootloader of {pair}")
-    write(build / "p4.bin", f"app of {pair}")
+    (build / "p4.bin").write_bytes(p4_image(pair, radio_chip))
     write(build / "web_0.bin", f"web of {pair}")
     write(
         sdkconfig,
@@ -96,6 +120,7 @@ def tree(tmp_path):
             f"{target['board']}/{target['chip']}",
             chip["min_rev"],
             chip["max_rev"],
+            registry["boards"][target["board"]]["radio_chip"],
         )
     (tmp_path / "common" / "radio_board").mkdir(parents=True)
     for header in (ROOT / "common" / "radio_board").glob("radio_esp32*.h"):
@@ -108,7 +133,7 @@ def tree(tmp_path):
                 json.dumps({"project_version": f"{short}-{role}-1"}),
             )
             write(build / "CMakeCache.txt", "OTBR_TEST_BUILD:BOOL=0\n")
-            write(build / f"{short}_{role}.bin", f"{short}_{role}")
+            (build / f"{short}_{role}.bin").write_bytes(radio_image(chip, role))
         updater = radio_build(tmp_path, "radio_updater", chip)
         write(updater / "flash_args", "--flash-mode dio\n")
         write(updater / "bootloader" / "bootloader.bin", f"{short} bootloader")
@@ -169,7 +194,7 @@ def test_each_target_zip_and_bundle_come_from_its_own_build(tree):
     assert result.returncode == 0, result.stderr
     name = REV3.replace("/", "_")
     with zipfile.ZipFile(out / f"full_{name}.zip") as archive:
-        assert archive.read("p4.bin") == f"app of {REV3}".encode()
+        assert archive.read("p4.bin") == p4_image(REV3, "esp32c6")
     assert f"app of {REV3}".encode() in (out / f"{name}.ota").read_bytes()
 
 
@@ -280,8 +305,10 @@ def test_it_writes_the_radio_files_of_both_chips_with_the_c6_names_unchanged(tre
         "c5-updater-flash.zip",
     ):
         assert (out / name).is_file(), name
-    assert (out / "c5_rcp.bin").read_text() == "c5_rcp"
-    assert (out / "c6_installer.bin").read_text() == "c6_installer"
+    assert (out / "c5_rcp.bin").read_bytes() == radio_image("esp32c5", "rcp")
+    assert (out / "c6_installer.bin").read_bytes() == radio_image(
+        "esp32c6", "installer"
+    )
 
 
 def test_it_lists_the_radio_files_in_sha256sums(tree):
@@ -304,7 +331,8 @@ def test_the_c5_updater_zip_puts_the_bootloader_at_0x2000_and_the_c6_one_at_0x0(
     for short, offset in (("c6", "0x0"), ("c5", "0x2000")):
         with zipfile.ZipFile(out / f"{short}-updater-flash.zip") as archive:
             flash_args = archive.read("flash_args").decode().splitlines()
-            assert archive.read(f"{short}_updater.bin") == f"{short}_updater".encode()
+            chip = next(c for c, s in RADIOS.items() if s == short)
+            assert archive.read(f"{short}_updater.bin") == radio_image(chip, "updater")
         assert flash_args[1:] == [
             f"{offset} bootloader.bin",
             "0x8000 partition-table.bin",
@@ -347,4 +375,55 @@ def test_a_radio_build_that_targets_py_cannot_resolve_fails_with_its_error(tree)
     assert result.returncode != 0
     assert "no build" not in result.stderr
     assert "short" in result.stderr
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("role", ["rcp", "installer", "updater"])
+@pytest.mark.parametrize(
+    ("chip", "other"), [("esp32c5", "esp32c6"), ("esp32c6", "esp32c5")]
+)
+def test_a_radio_file_with_another_chips_header_id_exits_1_naming_it_and_writes_nothing(
+    tree, role, chip, other
+):
+    short = RADIOS[chip]
+    image = radio_build(tree, f"radio_{role}", chip) / f"{short}_{role}.bin"
+    image.write_bytes(app_image(IMAGE_CHIP_IDS[other], b"wrong chip"))
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert f"{short}_{role}.bin" in result.stderr
+    assert chip in result.stderr
+    assert not out.exists()
+
+
+def test_a_radio_file_without_the_app_image_magic_exits_1_and_writes_nothing(tree):
+    image = radio_build(tree, "radio_rcp", "esp32c5") / "c5_rcp.bin"
+    image.write_bytes(b"not an image" + bytes(20))
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert "c5_rcp.bin" in result.stderr
+    assert not out.exists()
+
+
+def test_an_installer_without_its_chips_updater_exits_1_naming_it_and_writes_nothing(
+    tree,
+):
+    image = radio_build(tree, "radio_installer", "esp32c5") / "c5_installer.bin"
+    image.write_bytes(
+        app_image(IMAGE_CHIP_IDS["esp32c5"], b"c5_installer")
+        + radio_image("esp32c6", "updater")
+    )
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert "c5_installer.bin" in result.stderr
+    assert "esp32c5" in result.stderr
+    assert not out.exists()
+
+
+def test_a_p4_image_without_its_boards_radio_updater_exits_1_naming_the_target(tree):
+    pair = "ESP32-P4-NANO-WIFI6-DB/ESP32-P4-rev3.0"
+    (build_dir(tree, pair) / "p4.bin").write_bytes(p4_image(pair, "esp32c6"))
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert pair in result.stderr
+    assert "esp32c5" in result.stderr
     assert not out.exists()

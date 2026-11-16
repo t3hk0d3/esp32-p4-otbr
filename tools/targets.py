@@ -15,8 +15,8 @@ radio-chips  prints each radio chip used by a listed target once, one per line, 
 radio-build  prints key=value lines for one radio project (radio_rcp, radio_updater, radio_installer) built for a radio
          chip: build_dir and sdkconfig (esp32c6: <project>/build and <project>/sdkconfig; any other chip:
          <project>/build_<radio_chip> and <project>/sdkconfig_<radio_chip>; --test appends .test to the sdkconfig),
-         the chip's short name, and bootloader_offset, read from the radio facts header
-         common/radio_board/radio_<radio_chip>.h. Every build of a radio project names its target and paths from here:
+         the chip's short name, and bootloader_offset and image_chip_id (the chip id in an app image header), read
+         from the radio facts header common/radio_board/radio_<radio_chip>.h. Every build of a radio project names its target and paths from here:
          without -DIDF_TARGET, ESP-IDF would build it for the esp32. Exits 2 for a radio chip that is not in radios.
 """
 
@@ -33,6 +33,9 @@ RADIO_BOARD = ROOT / "common" / "radio_board"
 RADIO_BUILD_DEFAULT = "esp32c6"  # the radio chip whose builds keep the plain <project>/build and <project>/sdkconfig
 BOOTLOADER_OFFSET = re.compile(
     r"^#define\s+RADIO_FLASH_BOOTLOADER_OFFSET\s+(0x[0-9a-fA-F]+)", re.MULTILINE
+)
+IMAGE_CHIP_ID = re.compile(
+    r"^#define\s+RADIO_IMAGE_CHIP_ID\s+(0x[0-9a-fA-F]+)", re.MULTILINE
 )
 FLASH_SIZE = re.compile(r"^CONFIG_ESPTOOLPY_FLASHSIZE_(\d+)MB=y$", re.MULTILINE)
 FILE_NAME_MAX = (
@@ -140,21 +143,27 @@ def radio_chips(data):
 
 
 def radio_build(data, project, radio_chip, test=False):
-    """Build dir, sdkconfig, short name and bootloader offset of a radio project; SystemExit(2) for an unknown chip."""
+    """Build dir, sdkconfig, short name, bootloader offset and image chip id of a radio project; SystemExit(2) for an
+    unknown chip."""
     if radio_chip not in data["radios"]:
         refuse(f"unknown radio chip '{radio_chip}'; radios: {' '.join(data['radios'])}")
     suffix = "" if radio_chip == RADIO_BUILD_DEFAULT else f"_{radio_chip}"
     header = RADIO_BOARD / f"radio_{radio_chip}.h"
     if not header.is_file():
         refuse(f"radio chip '{radio_chip}' has no facts header {header}")
-    offset = BOOTLOADER_OFFSET.search(header.read_text())
+    facts = header.read_text()
+    offset = BOOTLOADER_OFFSET.search(facts)
     if offset is None:
         refuse(f"{header.name} defines no RADIO_FLASH_BOOTLOADER_OFFSET")
+    chip_id = IMAGE_CHIP_ID.search(facts)
+    if chip_id is None:
+        refuse(f"{header.name} defines no RADIO_IMAGE_CHIP_ID")
     return {
         "build_dir": f"{project}/build{suffix}",
         "sdkconfig": f"{project}/sdkconfig{suffix}" + (".test" if test else ""),
         "short": data["radios"][radio_chip]["short"],
         "bootloader_offset": offset.group(1),
+        "image_chip_id": chip_id.group(1),
     }
 
 
