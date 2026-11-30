@@ -23,6 +23,9 @@ release's `versions.txt`.
 
 ### Fixed
 
+- The first install of a factory radio whose ESP-Hosted firmware is 2.x (the ESP32-C5 of the NANO-WIFI6-DB runs
+  2.12.9) no longer ends in "did not come back after the installer": the board now asks the radio to switch to the
+  installer after sending it, as these ESP-Hosted versions require. Older ESP-Hosted firmware works as before.
 - Boards with a P4 of chip revision v3.1 and later no longer panic on the first boot after an update or a USB flash,
   and no longer risk the rare crash while running that has the same cause. Before, an update on these boards was
   rolled back by the bootloader and the board stayed on its old version. The cause is a chip flaw Espressif confirmed

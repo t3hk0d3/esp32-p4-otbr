@@ -353,6 +353,10 @@ bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors o
 
 - **The C5 stock-slot layout** was read from a factory NANO-WIFI6-DB (ESP-Hosted-MCU 2.12.9). Its partition table sits
   at 0xC000, where the C5 installer as built (table at 0x8000) does not look; see the spec's Task 11 results.
+- **The ESP-Hosted push** (`radio_hosted`) sends OTABegin, OTAWrite in 1400-byte chunks, OTAEnd, then OTAActivate.
+  ESP-Hosted 2.x (the factory C5 runs 2.12.9) switches to the new image and restarts only on OTAActivate; older slaves
+  (the C6 test slave, esp-hosted-mcu 0.0.27) do that on OTAEnd by themselves and answer OTAActivate with "not
+  supported" or, once restarting, not at all. Both count as done; a refused OTAActivate fails the push.
 - **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
   the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
   minute.

@@ -22,6 +22,23 @@ TEST_CASE("On OTAEnd: msg_id 274 and an empty oneof field 274", "[rpc]")
     TEST_ASSERT_EQUAL_MEMORY(want, out, sizeof(want));
 }
 
+TEST_CASE("On OTAActivate: msg_type 1, msg_id 266, uid and an empty oneof field 266", "[rpc]")
+{
+    const uint8_t want[] = {0x08, 0x01, 0x10, 0x8A, 0x02, 0x18, 0x03, 0xD2, 0x10, 0x00};
+    uint8_t out[32];
+
+    TEST_ASSERT_EQUAL(sizeof(want), hosted_rpc_encode_req(HOSTED_RPC_REQ_OTA_ACTIVATE, 3, NULL, 0, out, sizeof(out)));
+    TEST_ASSERT_EQUAL_MEMORY(want, out, sizeof(want));
+}
+
+TEST_CASE("On OTAActivate with data: returns 0", "[rpc]")
+{
+    uint8_t out[32];
+    const uint8_t data[4] = {0};
+
+    TEST_ASSERT_EQUAL(0, hosted_rpc_encode_req(HOSTED_RPC_REQ_OTA_ACTIVATE, 1, data, sizeof(data), out, sizeof(out)));
+}
+
 TEST_CASE("On OTAWrite of 1400 bytes: field 273 holds Req_OTAWrite{ota_data = 1} with the bytes", "[rpc]")
 {
     static uint8_t data[HOSTED_RPC_OTA_CHUNK];
@@ -59,6 +76,27 @@ TEST_CASE("On Resp_OTABegin with resp 0: msg_type 2, msg_id 528, uid, resp 0", "
     TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_BEGIN + HOSTED_RPC_RESP_OFFSET, m.msg_id);
     TEST_ASSERT_EQUAL(5, m.uid);
     TEST_ASSERT_EQUAL(0, m.resp);
+}
+
+TEST_CASE("On Resp_OTAActivate with resp 259: msg_id 522, resp 259", "[rpc]")
+{
+    const uint8_t in[] = {0x08, 0x02, 0x10, 0x8A, 0x04, 0x18, 0x04, 0xD2, 0x20, 0x03, 0x08, 0x83, 0x02};
+    hosted_rpc_msg_t m;
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_rpc_decode(in, sizeof(in), &m));
+    TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_ACTIVATE + HOSTED_RPC_RESP_OFFSET, m.msg_id);
+    TEST_ASSERT_EQUAL(259, m.resp);
+}
+
+TEST_CASE("On Resp_Base (msg id 512, no payload): msg_type 2, msg_id 512", "[rpc]")
+{
+    const uint8_t in[] = {0x08, 0x02, 0x10, 0x80, 0x04, 0x18, 0x09};
+    hosted_rpc_msg_t m;
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_rpc_decode(in, sizeof(in), &m));
+    TEST_ASSERT_EQUAL(HOSTED_RPC_TYPE_RESP, m.msg_type);
+    TEST_ASSERT_EQUAL(HOSTED_RPC_RESP_NOT_SUPPORTED, m.msg_id);
+    TEST_ASSERT_EQUAL(9, m.uid);
 }
 
 TEST_CASE("On a response with resp -1 (10-byte varint): resp is -1", "[rpc]")

@@ -16,10 +16,12 @@ extern "C" {
 #define HOSTED_RPC_TYPE_RESP  2
 #define HOSTED_RPC_TYPE_EVENT 3
 
+#define HOSTED_RPC_REQ_OTA_ACTIVATE 266 /* ESP-Hosted 2.x: sets the boot slot and restarts; older slaves do that on OTAEnd */
 #define HOSTED_RPC_REQ_OTA_BEGIN 272
 #define HOSTED_RPC_REQ_OTA_WRITE 273
 #define HOSTED_RPC_REQ_OTA_END   274
 #define HOSTED_RPC_RESP_OFFSET   256 /* response id = request id + 256 */
+#define HOSTED_RPC_RESP_NOT_SUPPORTED 512 /* Resp_Base, no payload: the slave has no handler for the request */
 
 /** Largest OTAWrite chunk: keeps header, serial TLV and protobuf inside one 1536-byte packet. */
 #define HOSTED_RPC_OTA_CHUNK 1400
@@ -29,7 +31,8 @@ extern "C" {
 
 /**
  * Encode a request: msg_type Req, msg_id, uid and the oneof payload (field number = msg_id). For OTAWrite the payload is
- * Req_OTAWrite { bytes ota_data = 1 } with `data`; OTABegin and OTAEnd carry an empty message (data must be NULL).
+ * Req_OTAWrite { bytes ota_data = 1 } with `data`; OTABegin, OTAEnd and OTAActivate carry an empty message (data must be
+ * NULL).
  * Returns the length, 0 on a bad argument or if it does not fit `cap`.
  */
 size_t hosted_rpc_encode_req(uint32_t msg_id, uint32_t uid, const uint8_t *data, size_t len, uint8_t *out, size_t cap);

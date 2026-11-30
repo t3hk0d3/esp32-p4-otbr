@@ -157,12 +157,15 @@ static const char *step_name(uint32_t msg_id)
         return "OTABegin";
     case HOSTED_RPC_REQ_OTA_WRITE:
         return "OTAWrite";
+    case HOSTED_RPC_REQ_OTA_ACTIVATE:
+        return "OTAActivate";
     default:
         return "OTAEnd";
     }
 }
 
-/* One RPC: send the request, wait for its response (events and other packets are skipped). */
+/* One RPC: send the request, wait for its response (events and other packets are skipped). A "not supported" answer
+ * (the slave has no handler for the request) returns ESP_ERR_NOT_SUPPORTED. */
 static esp_err_t request(session_t *s, uint32_t msg_id, const uint8_t *data, size_t len, uint32_t timeout_ms, char *detail,
                          size_t cap)
 {
@@ -191,8 +194,15 @@ static esp_err_t request(session_t *s, uint32_t msg_id, const uint8_t *data, siz
         size_t n = 0;
         hosted_rpc_msg_t msg;
         if (pkt.if_type != HOSTED_IF_SERIAL || hosted_serial_unwrap(pkt.payload, pkt.len, &is_event, &proto, &n) != ESP_OK ||
-                is_event || hosted_rpc_decode(proto, n, &msg) != ESP_OK || msg.msg_type != HOSTED_RPC_TYPE_RESP ||
-                msg.msg_id != msg_id + HOSTED_RPC_RESP_OFFSET) {
+                is_event || hosted_rpc_decode(proto, n, &msg) != ESP_OK || msg.msg_type != HOSTED_RPC_TYPE_RESP) {
+            continue;
+        }
+        if (msg.msg_id == HOSTED_RPC_RESP_NOT_SUPPORTED) {
+            snprintf(text, sizeof(text), "%s not supported", step_name(msg_id));
+            set_text(detail, cap, text);
+            return ESP_ERR_NOT_SUPPORTED;
+        }
+        if (msg.msg_id != msg_id + HOSTED_RPC_RESP_OFFSET) {
             continue;
         }
         if (msg.resp != 0) {
@@ -232,6 +242,18 @@ static esp_err_t ota(session_t *s, const radio_hosted_source_t *src, char *detai
     }
     if (err == ESP_OK) {
         err = request(s, HOSTED_RPC_REQ_OTA_END, NULL, 0, HOSTED_END_TIMEOUT_MS, detail, cap);
+    }
+    if (err != ESP_OK) {
+        return err;
+    }
+    // ESP-Hosted 2.x switches slots and restarts on OTAActivate only. Older slaves do that on OTAEnd by themselves: they
+    // answer OTAActivate with "not supported", or not at all once they restart.
+    err = request(s, HOSTED_RPC_REQ_OTA_ACTIVATE, NULL, 0, HOSTED_ACTIVATE_TIMEOUT_MS, detail, cap);
+    if (err == ESP_ERR_NOT_SUPPORTED || err == ESP_ERR_TIMEOUT) {
+        ESP_LOGI(TAG, "no OTAActivate (%s): the slave switches to the new image on OTAEnd by itself",
+                 err == ESP_ERR_TIMEOUT ? "no answer" : "not supported");
+        set_text(detail, cap, "");
+        return ESP_OK;
     }
     return err;
 }

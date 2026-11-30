@@ -34,6 +34,7 @@ typedef struct {
 #define HOSTED_BEGIN_TIMEOUT_MS  30000 /* the C6 erases its 1.5 MB slot before it answers */
 #define HOSTED_WRITE_TIMEOUT_MS  5000
 #define HOSTED_END_TIMEOUT_MS    30000 /* it verifies the image before it answers */
+#define HOSTED_ACTIVATE_TIMEOUT_MS 5000 /* answered at once; a slave restarting after OTAEnd never answers */
 
 /** Room for one receive: several whole packets. */
 #define HOSTED_RX_BUF (4 * 1536)

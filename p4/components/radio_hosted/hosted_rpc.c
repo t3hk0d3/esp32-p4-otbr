@@ -50,7 +50,8 @@ size_t hosted_rpc_encode_req(uint32_t msg_id, uint32_t uid, const uint8_t *data,
 {
     const bool is_write = msg_id == HOSTED_RPC_REQ_OTA_WRITE;
 
-    if (!out || (msg_id != HOSTED_RPC_REQ_OTA_BEGIN && !is_write && msg_id != HOSTED_RPC_REQ_OTA_END) ||
+    if (!out || (msg_id != HOSTED_RPC_REQ_OTA_BEGIN && !is_write && msg_id != HOSTED_RPC_REQ_OTA_END &&
+                 msg_id != HOSTED_RPC_REQ_OTA_ACTIVATE) ||
             (is_write ? (!data && len) : (data || len))) {
         return 0;
     }
@@ -169,8 +170,9 @@ esp_err_t hosted_rpc_decode(const uint8_t *buf, size_t len, hosted_rpc_msg_t *ou
             } else {
                 m.uid = (uint32_t)v;
             }
-        } else if (wt == WT_LEN && field >= HOSTED_RPC_REQ_OTA_BEGIN + HOSTED_RPC_RESP_OFFSET &&
-                   field <= HOSTED_RPC_REQ_OTA_END + HOSTED_RPC_RESP_OFFSET) {
+        } else if (wt == WT_LEN && ((field >= HOSTED_RPC_REQ_OTA_BEGIN + HOSTED_RPC_RESP_OFFSET &&
+                                     field <= HOSTED_RPC_REQ_OTA_END + HOSTED_RPC_RESP_OFFSET) ||
+                                    field == HOSTED_RPC_REQ_OTA_ACTIVATE + HOSTED_RPC_RESP_OFFSET)) {
             if (!get_varint(&r, &v) || v > r.len - r.pos || !decode_resp(r.p + r.pos, (size_t)v, &m.resp)) {
                 return ESP_ERR_INVALID_RESPONSE;
             }

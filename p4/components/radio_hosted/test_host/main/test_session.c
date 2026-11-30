@@ -19,6 +19,8 @@ typedef struct {
     bool esp_hosted;        /* sends the PRIV init event once the data path opens */
     uint8_t chip_id;
     int32_t resp[3];        /* resp per BEGIN / WRITE / END */
+    int32_t activate_resp;  /* resp of Resp_OTAActivate */
+    bool no_activate;       /* answers OTAActivate as an unknown request (msg id 512, no payload), as 2.x slaves do */
     int silent_msg;         /* this request id never gets an answer (0: all answered) */
     bool event_before_resp; /* an RPC event goes out right before every response */
     int fail_read_at;       /* source read at this offset fails (-1: never) */
@@ -121,6 +123,21 @@ static void queue_rpc(uint32_t msg_type, uint32_t msg_id, uint32_t uid, int32_t 
     queue_packet(HOSTED_IF_SERIAL, 0, serial, (uint16_t)ns);
 }
 
+/* A response without a payload, as the slave sends for a request it has no handler for. */
+static void queue_rpc_bare(uint32_t msg_id, uint32_t uid)
+{
+    uint8_t proto[32], serial[64];
+    size_t np = 0;
+    np += put_varint(proto + np, (1 << 3) | 0);
+    np += put_varint(proto + np, HOSTED_RPC_TYPE_RESP);
+    np += put_varint(proto + np, (2 << 3) | 0);
+    np += put_varint(proto + np, msg_id);
+    np += put_varint(proto + np, (3 << 3) | 0);
+    np += put_varint(proto + np, uid);
+    const size_t ns = hosted_serial_wrap(proto, np, serial, sizeof(serial));
+    queue_packet(HOSTED_IF_SERIAL, 0, serial, (uint16_t)ns);
+}
+
 static esp_err_t f_start(void)
 {
     sl.start_count++;
@@ -188,8 +205,12 @@ static esp_err_t f_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
         if (sl.event_before_resp) {
             queue_rpc(HOSTED_RPC_TYPE_EVENT, 769, 0, 0);
         }
-        queue_rpc(HOSTED_RPC_TYPE_RESP, m.msg_id + HOSTED_RPC_RESP_OFFSET, m.uid,
-                  sl.resp[m.msg_id - HOSTED_RPC_REQ_OTA_BEGIN]);
+        if (m.msg_id == HOSTED_RPC_REQ_OTA_ACTIVATE && sl.no_activate) {
+            queue_rpc_bare(HOSTED_RPC_RESP_NOT_SUPPORTED, m.uid);
+        } else {
+            queue_rpc(HOSTED_RPC_TYPE_RESP, m.msg_id + HOSTED_RPC_RESP_OFFSET, m.uid,
+                      m.msg_id == HOSTED_RPC_REQ_OTA_ACTIVATE ? sl.activate_resp : sl.resp[m.msg_id - HOSTED_RPC_REQ_OTA_BEGIN]);
+        }
         if (s_split_next_resp) {
             split_last_queued();
         }
@@ -340,7 +361,7 @@ TEST_CASE("On the bus failing to start: the error, present false, released", "[s
 
 /* ---- hosted_session_ota ---- */
 
-TEST_CASE("On a slave answering everything: BEGIN, WRITEs carrying the source in order, END", "[session]")
+TEST_CASE("On a slave answering everything: BEGIN, WRITEs carrying the source in order, END, then ACTIVATE", "[session]")
 {
     setup();
     char detail[64];
@@ -348,8 +369,9 @@ TEST_CASE("On a slave answering everything: BEGIN, WRITEs carrying the source in
     TEST_ASSERT_EQUAL(ESP_OK, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
     TEST_ASSERT_EQUAL_STRING("", detail);
     TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_BEGIN, sl.log[0]);
-    TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_END, sl.log[sl.log_n - 1]);
-    TEST_ASSERT_EQUAL(sl.log_n - 2, count_msg(HOSTED_RPC_REQ_OTA_WRITE));
+    TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_END, sl.log[sl.log_n - 2]);
+    TEST_ASSERT_EQUAL(HOSTED_RPC_REQ_OTA_ACTIVATE, sl.log[sl.log_n - 1]);
+    TEST_ASSERT_EQUAL(sl.log_n - 3, count_msg(HOSTED_RPC_REQ_OTA_WRITE));
     TEST_ASSERT_EQUAL(IMAGE_SIZE, sl.written_len);
     TEST_ASSERT_EQUAL_MEMORY(image, sl.written, IMAGE_SIZE);
     TEST_ASSERT_TRUE(sl.max_chunk <= HOSTED_RPC_OTA_CHUNK);
@@ -423,6 +445,62 @@ TEST_CASE("On OTAEnd refused: ESP_FAIL naming the step", "[session]")
 
     TEST_ASSERT_EQUAL(ESP_FAIL, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
     TEST_ASSERT_EQUAL_STRING("OTAEnd refused (5)", detail);
+}
+
+TEST_CASE("On OTAActivate not supported (msg id 512): ESP_OK, released", "[session]")
+{
+    setup();
+    sl.no_activate = true;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("", detail);
+    TEST_ASSERT_EQUAL(1, count_msg(HOSTED_RPC_REQ_OTA_ACTIVATE));
+    TEST_ASSERT_TRUE(sl.now < HOSTED_ACTIVATE_TIMEOUT_MS);
+    TEST_ASSERT_EQUAL(1, sl.release_count);
+}
+
+TEST_CASE("On no answer to OTAActivate: ESP_OK after the activate timeout, released", "[session]")
+{
+    setup();
+    sl.silent_msg = HOSTED_RPC_REQ_OTA_ACTIVATE;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("", detail);
+    TEST_ASSERT_TRUE(sl.now >= HOSTED_ACTIVATE_TIMEOUT_MS);
+    TEST_ASSERT_TRUE(sl.now < HOSTED_END_TIMEOUT_MS);
+    TEST_ASSERT_EQUAL(1, sl.release_count);
+}
+
+TEST_CASE("On OTAActivate refused: ESP_FAIL naming the step", "[session]")
+{
+    setup();
+    sl.activate_resp = 0x103;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("OTAActivate refused (259)", detail);
+}
+
+TEST_CASE("On OTAEnd refused: no OTAActivate", "[session]")
+{
+    setup();
+    sl.resp[2] = 5;
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, hosted_session_ota(&s_link, &s_src, NULL, 0));
+    TEST_ASSERT_EQUAL(0, count_msg(HOSTED_RPC_REQ_OTA_ACTIVATE));
+}
+
+TEST_CASE("On no answer to OTAEnd: ESP_ERR_TIMEOUT, no OTAActivate", "[session]")
+{
+    setup();
+    sl.silent_msg = HOSTED_RPC_REQ_OTA_END;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("no answer to OTAEnd", detail);
+    TEST_ASSERT_EQUAL(0, count_msg(HOSTED_RPC_REQ_OTA_ACTIVATE));
 }
 
 TEST_CASE("On no answer to OTABegin: ESP_ERR_TIMEOUT naming the step after the begin timeout, released", "[session]")
