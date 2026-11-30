@@ -305,8 +305,9 @@ side it is `OTBR_RADIO_CHIP_ESP32C6/C5`; anything else is a compile error. The `
 | ROM recovery baud change after connect | yes | no: stays at 115200 |
 
 The factory ESP-Hosted app slots are not a header fact: the installer reads them from the partition table on the
-radio's flash at run time (C6, from the PoC: 0x10000 / 0x190000, 0x180000; C5, provisional from esp-hosted-mcu v3.1.0:
-0x10000 / 0x1D0000, 0x1C0000). Only the installer's host tests spell them, as fixtures.
+radio's flash at run time (C6, from the PoC: 0x10000 / 0x190000, 0x180000; C5, from the NANO-DB's factory image in the
+Task 11 PoC: 0x20000 / 0x200000, 0x1E0000). Only the installer's host tests spell them, as fixtures. The C5's factory
+partition table is at **0xC000**, not 0x8000 (section 6, Task 11 results).
 
 The radio flash layout (`partitions_radio.csv`, today `partitions_c6.csv`: 4 MB with the partition table at 0x8000)
 is shared. A C5 bootloader at 0x2000 has 24 KB before the table; the C5 updater's bootloader logs errors only
@@ -542,7 +543,7 @@ radio_hosted session                                            [radio_hosted ho
 
 radio_installer core                                            [radio_installer host test]
     Built for esp32c5
-        - finds the C5 factory slots in the partition table it reads (the C5 fixture: 0x10000 / 0x1D0000, 0x1C0000)
+        - finds the C5 factory slots in the partition table it reads (the C5 fixture: 0x20000 / 0x200000, 0x1E0000)
         - writes the bootloader at 0x2000
     returning to the factory firmware
         With the other slot holding an installer named c6_installer or radio_installer
@@ -855,3 +856,33 @@ Open:
 
 1. Which chip revisions the kits and the NANO on hand carry (read on the first install); a board with v1.3 also checks
    the `rev1.3` targets in the C6-board pass.
+
+**Task 11 results (NANO-DB PoC, 2026-11-30, unit nano-db-a: P4 v3.2, C5 v1.2, 4 MB).** Everything ran over the three
+maintenance-jumper wires only; a throwaway P4 bridge firmware (`~/esp/phase0/c5_bridge`) passed esptool through to the
+C5's UART0 for H0, the backup and the PoC reads.
+
+- **H0 pass.** eFuses: flash encryption off (`SPI_BOOT_CRYPT_CNT` 0), secure boot off, download mode enabled. Factory
+  firmware: ESP-Hosted-MCU slave 2.12.9 (ESP-IDF v5.5.4), SDIO only. Factory partition table at **0xC000**:
+  `esp_secure_cert` 0xD000, `nvs_key` 0xF000, `nvs` 0x10000, `otadata` 0x16000, `phy_init` 0x18000, `ota_0` 0x20000 and
+  `ota_1` 0x200000 (each 0x1E0000), `reserved` 0x3E0000, `fctry` 0x3FA000. Factory bootloader at 0x2000, 0x5D90 bytes.
+  Full C5 backup: `~/esp/phase0/backup/nano-db-a-c5-factory-20261130.bin` (sha256 `9136545b…`).
+- **H1 pass.** `c5_rcp` runs spinel over SPI at 10 MHz; OpenThread forms a network (channel 26). Across ten C5
+  hardware resets (Thread off and on) the transport's `resets` and `rx_errors` stay 0; leader again in 16 s each time.
+- **H2 fail as built, pass with two fixes (tried on board with a throwaway build and a manual activation).**
+  - The ESP-Hosted OTA writes `c5_installer` into `ota_1` intact, but the C5 keeps booting the factory app: ESP-Hosted
+    2.12.x's `OTAEnd` only ends the OTA; the slave switches slots and restarts only on `OTAActivate` (RPC 0x10A, no
+    payload), which `radio_hosted` never sends. The P4 then waits about 190 s and answers `push_failed`.
+  - The installer is built with the partition table at 0x8000 (`CONFIG_PARTITION_TABLE_OFFSET`, compiled into
+    `esp_partition`), so under the factory bootloader it finds no partitions. Built with 0xC000 and started by hand
+    (otadata selecting `ota_1`), it installs the updater, bootloader and partition table and restarts into
+    `c6_updater base-305dd0e9`; the P4 then installs `c5_rcp` and Thread forms.
+- **H3 pass.** With the jumper the P4 ROM-recovers the factory C5 by itself at boot: bootloader at 0x2000 (19,744 bytes),
+  partition table, otadata erased, updater at 0x20000, in 26 s at 115200. `PCR_SYSCLK_CONF` (0x60096110) = 0xB0000200:
+  bits 24–30 = 48 (48 MHz crystal).
+- **H4 pass.** The P4 enters the C5 updater with IO2 held low at reset (probe and RCP install); with IO2 released every
+  boot runs the RCP.
+
+Open:
+
+2. H2's two fixes (send `OTAActivate` after `OTAEnd` for slaves that have it; build the C5 installer with its partition
+   table at the factory offset 0xC000) change section 3 and the plan; decide them with the user before Task 12.

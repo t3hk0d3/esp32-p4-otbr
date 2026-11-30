@@ -344,16 +344,15 @@ The firmware reads them at compile time; nothing here is a Kconfig option.
 | ESP-Hosted chip id | 0x0D | 0x17 |
 | Second-stage bootloader offset | 0x0 | 0x2000 |
 | ROM recovery baud change after connect | yes | no: stays at 115200 |
-| Factory ESP-Hosted slots the installer relocates into: `ota_0`, `ota_1`, size | 0x10000, 0x190000, 0x180000 | 0x10000, 0x1D0000, 0x1C0000 (provisional) |
+| Factory ESP-Hosted slots the installer relocates into: `ota_0`, `ota_1`, size | 0x10000, 0x190000, 0x180000 | 0x20000, 0x200000, 0x1E0000 |
+| Factory partition table offset | 0x8000 | 0xC000 |
 
 The radio flash layout (`common/radio_board/partitions_radio.csv`, 4 MB, partition table at 0x8000) is shared. The C5's
 bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors only
 (`CONFIG_BOOTLOADER_LOG_LEVEL_ERROR`); ESP-IDF's size check fails the build if it does not fit.
 
-- **The C5 stock-slot layout is provisional.** The slots of the factory ESP-Hosted image come from esp-hosted-mcu
-  v3.1.0's published partition table (`partitions_eh_cp_ota_4m.csv`), not from a read of a factory board. The
-  installer relocates itself out of them, so a wrong layout would show only on a board; it is checked on the first
-  factory C5 and this table is then corrected. The C6's slots were read from a factory board.
+- **The C5 stock-slot layout** was read from a factory NANO-WIFI6-DB (ESP-Hosted-MCU 2.12.9). Its partition table sits
+  at 0xC000, where the C5 installer as built (table at 0x8000) does not look; see the spec's Task 11 results.
 - **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
   the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
   minute.

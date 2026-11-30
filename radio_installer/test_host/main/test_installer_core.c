@@ -138,12 +138,12 @@ static bool all_ff(uint32_t addr, uint32_t len)
     return true;
 }
 
-/* A factory ESP-Hosted layout as the installer reads it from the partition table: the C6's from the PoC; the C5's
- * provisional, esp-hosted-mcu examples/ext_coex/cp/partitions_eh_cp_ota_4m.csv at v3.1.0 (to be checked on board). */
+/* A factory ESP-Hosted layout as the installer reads it from the partition table: the C6's from the PoC; the C5's from
+ * the NANO-WIFI6-DB's factory image (ESP-Hosted-MCU 2.12.9, read in the Task 11 PoC). */
 #if RADIO_CHIP_C5
-#define STOCK_OTA0_OFFSET 0x10000
-#define STOCK_OTA1_OFFSET 0x1D0000
-#define STOCK_SLOT_SIZE   0x1C0000
+#define STOCK_OTA0_OFFSET 0x20000
+#define STOCK_OTA1_OFFSET 0x200000
+#define STOCK_SLOT_SIZE   0x1E0000
 #else
 #define STOCK_OTA0_OFFSET 0x10000
 #define STOCK_OTA1_OFFSET 0x190000
@@ -215,18 +215,18 @@ TEST_CASE("On a running slot starting inside the first ota_0 sector: never INSTA
 
 TEST_CASE("Built for esp32c5: uses the C5 factory slots from the radio facts", "[installer]")
 {
-    const installer_slot_t c5_slots[] = {{0x10000, 0x1C0000}, {0x1D0000, 0x1C0000}};
+    const installer_slot_t c5_slots[] = {{0x20000, 0x1E0000}, {0x200000, 0x1E0000}};
     const installer_situation_t s = {
         .running = c5_slots[0], .image_len = IMAGE_LEN, .slots = c5_slots, .slot_count = 2,
     };
     installer_slot_t to = {0};
 
-    TEST_ASSERT_EQUAL_HEX32(0x10000, k_stock_slots[0].offset);
-    TEST_ASSERT_EQUAL_HEX32(0x1D0000, k_stock_slots[1].offset);
-    TEST_ASSERT_EQUAL_HEX32(0x1C0000, k_stock_slots[1].size);
+    TEST_ASSERT_EQUAL_HEX32(0x20000, k_stock_slots[0].offset);
+    TEST_ASSERT_EQUAL_HEX32(0x200000, k_stock_slots[1].offset);
+    TEST_ASSERT_EQUAL_HEX32(0x1E0000, k_stock_slots[1].size);
     TEST_ASSERT_EQUAL(INSTALLER_RELOCATE, installer_decide(&s, &to));
-    TEST_ASSERT_EQUAL_HEX32(0x1D0000, to.offset);
-    TEST_ASSERT_EQUAL_HEX32(0x1C0000, to.size);
+    TEST_ASSERT_EQUAL_HEX32(0x200000, to.offset);
+    TEST_ASSERT_EQUAL_HEX32(0x1E0000, to.size);
 }
 
 #endif

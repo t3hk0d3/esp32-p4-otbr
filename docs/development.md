@@ -204,14 +204,18 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 
 ### The NANO-WIFI6-DB (ESP32-C5)
 
-Built, host-tested and page-tested only; nothing below has been run on a board, and no result is recorded yet. To check
+**PoC results (Task 11, 2026-11-30):** H0, H1, H3 and H4 pass on nano-db-a; H2 (first install through ESP-Hosted)
+fails as built and passes with two fixes not yet made (details in the spec's section 6). The factory C5 runs
+ESP-Hosted-MCU 2.12.9 with its partition table at 0xC000 and slots 0x20000 / 0x200000, 0x1E0000; its bootloader at
+0x2000 is 0x5D90 bytes. The ROM recovery over the jumper takes 26 s. A full backup of the factory C5 is in
+`~/esp/phase0/backup/nano-db-a-c5-factory-20261130.bin`. Until H2 is fixed, a factory C5 is installed over the jumper.
+
+Built, host-tested and page-tested only otherwise; nothing below has been run on a board, and no result is recorded yet. To check
 on the NANO-WIFI6-DB, the POE-ETH and a C6 kit (lease each board, read `app.version` before every action). Record
 results here, and commit them as `docs: part B on-board results`.
 
 - First install from the Flash page without erase over the factory firmware: the radio step loads the C5 files; the
-  Updates card hands the factory C5 over to `c5_installer.bin`, then `c5_rcp.bin` installs. The factory slot layout in
-  `radio_esp32c5.h` is provisional (esp-hosted-mcu v3.1.0's published table): confirm it here, and correct the header and
-  [Internals](reference/internals.md#radio-chip-facts) if the factory image differs.
+  Updates card hands the factory C5 over to `c5_installer.bin`, then `c5_rcp.bin` installs (needs the H2 fixes).
 - Ethernet, a Thread network on `builtin-c5`, Home Assistant, a Thread device joins. Zigbee on the C5 with a dongle
   beside it in `otbr`, `rcp-proxy` and USB/IP.
 - Uploading `c6_rcp.bin` answers 400 `wrong_radio_chip`.
