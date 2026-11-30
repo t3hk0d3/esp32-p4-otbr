@@ -213,6 +213,22 @@ TEST_CASE("On a running slot starting inside the first ota_0 sector: never INSTA
 
 #if OTBR_RADIO_CHIP_ESP32C5
 
+TEST_CASE("Built for esp32c5: the factory partition table is at 0xC000", "[installer]")
+{
+    TEST_ASSERT_EQUAL_HEX32(0xC000, RADIO_STOCK_PTABLE_OFFSET);
+}
+
+#else
+
+TEST_CASE("Built for esp32c6: the factory partition table is at 0x8000", "[installer]")
+{
+    TEST_ASSERT_EQUAL_HEX32(0x8000, RADIO_STOCK_PTABLE_OFFSET);
+}
+
+#endif
+
+#if OTBR_RADIO_CHIP_ESP32C5
+
 TEST_CASE("Built for esp32c5: uses the C5 factory slots from the radio facts", "[installer]")
 {
     const installer_slot_t c5_slots[] = {{0x20000, 0x1E0000}, {0x200000, 0x1E0000}};

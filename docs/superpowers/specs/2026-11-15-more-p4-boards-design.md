@@ -306,8 +306,10 @@ side it is `OTBR_RADIO_CHIP_ESP32C6/C5`; anything else is a compile error. The `
 
 The factory ESP-Hosted app slots are not a header fact: the installer reads them from the partition table on the
 radio's flash at run time (C6, from the PoC: 0x10000 / 0x190000, 0x180000; C5, from the NANO-DB's factory image in the
-Task 11 PoC: 0x20000 / 0x200000, 0x1E0000). Only the installer's host tests spell them, as fixtures. The C5's factory
-partition table is at **0xC000**, not 0x8000 (section 6, Task 11 results).
+Task 11 PoC: 0x20000 / 0x200000, 0x1E0000). Only the installer's host tests spell them, as fixtures. The factory
+partition table's offset is a chip fact, `RADIO_STOCK_PTABLE_OFFSET` (C6 0x8000, C5 **0xC000**): the installer runs
+under the factory bootloader, so its own build uses that offset (`radio_installer/sdkconfig.defaults.esp32c5`), and a
+compile-time check in the installer fails the build when the two differ. Our own radio layout keeps its table at 0x8000.
 
 The radio flash layout (`partitions_radio.csv`, today `partitions_c6.csv`: 4 MB with the partition table at 0x8000)
 is shared. A C5 bootloader at 0x2000 has 24 KB before the table; the C5 updater's bootloader logs errors only
@@ -882,7 +884,8 @@ C5's UART0 for H0, the backup and the PoC reads.
 - **H4 pass.** The P4 enters the C5 updater with IO2 held low at reset (probe and RCP install); with IO2 released every
   boot runs the RCP.
 
-Open:
+Decided 2026-11-30 (plan `docs/superpowers/plans/2026-11-30-c5-first-install-fix.md`):
 
-2. H2's two fixes (send `OTAActivate` after `OTAEnd` for slaves that have it; build the C5 installer with its partition
-   table at the factory offset 0xC000) change section 3 and the plan; decide them with the user before Task 12.
+- The ESP-Hosted push sends `OTAActivate` after `OTAEnd`; a slave that answers "not supported" or nothing (older
+  slaves switch on `OTAEnd` themselves) counts as done, a refusal fails the push.
+- The C5 installer is built with its partition table at the factory offset 0xC000 (section 3.7).

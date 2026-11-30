@@ -14,6 +14,10 @@
 
 static const char *TAG = "c6_installer";
 
+// esp_partition finds the factory slots only at the factory table's offset (sdkconfig.defaults.<radio chip>).
+_Static_assert(CONFIG_PARTITION_TABLE_OFFSET == RADIO_STOCK_PTABLE_OFFSET,
+               "CONFIG_PARTITION_TABLE_OFFSET must be the factory table's RADIO_STOCK_PTABLE_OFFSET: see sdkconfig.defaults.<radio chip>");
+
 #define MAX_SLOTS 8
 
 /*

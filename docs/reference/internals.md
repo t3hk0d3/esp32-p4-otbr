@@ -345,14 +345,18 @@ The firmware reads them at compile time; nothing here is a Kconfig option.
 | Second-stage bootloader offset | 0x0 | 0x2000 |
 | ROM recovery baud change after connect | yes | no: stays at 115200 |
 | Factory ESP-Hosted slots the installer relocates into: `ota_0`, `ota_1`, size | 0x10000, 0x190000, 0x180000 | 0x20000, 0x200000, 0x1E0000 |
-| Factory partition table offset | 0x8000 | 0xC000 |
+| Factory partition table offset (`RADIO_STOCK_PTABLE_OFFSET`; the installer's build uses it) | 0x8000 | 0xC000 |
 
 The radio flash layout (`common/radio_board/partitions_radio.csv`, 4 MB, partition table at 0x8000) is shared. The C5's
 bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors only
 (`CONFIG_BOOTLOADER_LOG_LEVEL_ERROR`); ESP-IDF's size check fails the build if it does not fit.
 
 - **The C5 stock-slot layout** was read from a factory NANO-WIFI6-DB (ESP-Hosted-MCU 2.12.9). Its partition table sits
-  at 0xC000, where the C5 installer as built (table at 0x8000) does not look; see the spec's Task 11 results.
+  at 0xC000. The installer runs under the factory bootloader and finds its slots through `esp_partition`, which reads
+  the table at the build's `CONFIG_PARTITION_TABLE_OFFSET`: the C5 installer is built with 0xC000
+  (`radio_installer/sdkconfig.defaults.esp32c5`), and `installer_main.c` fails the build when that differs from
+  `RADIO_STOCK_PTABLE_OFFSET`. The factory table stays behind at 0xC000, inside our radio NVS region; the updater and
+  the RCP run unaffected.
 - **The ESP-Hosted push** (`radio_hosted`) sends OTABegin, OTAWrite in 1400-byte chunks, OTAEnd, then OTAActivate.
   ESP-Hosted 2.x (the factory C5 runs 2.12.9) switches to the new image and restarts only on OTAActivate; older slaves
   (the C6 test slave, esp-hosted-mcu 0.0.27) do that on OTAEnd by themselves and answer OTAActivate with "not

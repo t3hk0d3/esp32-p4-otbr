@@ -27,5 +27,9 @@
 
 #define RADIO_FLASH_BOOTLOADER_OFFSET 0x0 /* second-stage bootloader; ends where the partition table starts */
 
+/* Partition table offset of the radio's factory ESP-Hosted image (the factory C6 of the phase-0 PoC). The installer runs under the factory
+ * bootloader, so its own build reads the table there: radio_installer's CONFIG_PARTITION_TABLE_OFFSET must match. */
+#define RADIO_STOCK_PTABLE_OFFSET 0x8000
+
 /* ROM recovery changes the baud rate after connecting (esp-serial-flasher corrects for the C6's crystal). */
 #define RADIO_ROM_BAUD_CHANGE 1

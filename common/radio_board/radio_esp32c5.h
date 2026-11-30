@@ -27,6 +27,10 @@
 
 #define RADIO_FLASH_BOOTLOADER_OFFSET 0x2000 /* the C5's second-stage bootloader; ends where the partition table starts */
 
+/* Partition table offset of the radio's factory ESP-Hosted image (the NANO-WIFI6-DB's factory C5, ESP-Hosted-MCU 2.12.9, Task 11 PoC). The installer runs under the factory
+ * bootloader, so its own build reads the table there: radio_installer's CONFIG_PARTITION_TABLE_OFFSET must match. */
+#define RADIO_STOCK_PTABLE_OFFSET 0xC000
+
 /* ROM recovery keeps 115200: esp-serial-flasher's baud change does not correct for the C5's crystal the way esptool
  * does, and a wrong rate would leave the radio unrecoverable. */
 #define RADIO_ROM_BAUD_CHANGE 0
