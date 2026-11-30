@@ -246,12 +246,13 @@ static esp_err_t ota(session_t *s, const radio_hosted_source_t *src, char *detai
     if (err != ESP_OK) {
         return err;
     }
-    // ESP-Hosted 2.x switches slots and restarts on OTAActivate only. Older slaves do that on OTAEnd by themselves: they
-    // answer OTAActivate with "not supported", or not at all once they restart.
+    // ESP-Hosted 2.x switches slots and restarts on OTAActivate only. Older slaves (0.0.x, 1.x) do that 5 s after OTAEnd
+    // by themselves and never answer an unknown request; a 2.x slave without the handler answers "not supported". Only a
+    // refusal is a failure: anything else after a good OTAEnd (no answer, not supported, a link error) means the slave
+    // switches by itself, and the caller's wait for the installer decides.
     err = request(s, HOSTED_RPC_REQ_OTA_ACTIVATE, NULL, 0, HOSTED_ACTIVATE_TIMEOUT_MS, detail, cap);
-    if (err == ESP_ERR_NOT_SUPPORTED || err == ESP_ERR_TIMEOUT) {
-        ESP_LOGI(TAG, "no OTAActivate (%s): the slave switches to the new image on OTAEnd by itself",
-                 err == ESP_ERR_TIMEOUT ? "no answer" : "not supported");
+    if (err != ESP_OK && err != ESP_FAIL) {
+        ESP_LOGI(TAG, "no OTAActivate (%s): the slave switches to the new image on OTAEnd by itself", esp_err_to_name(err));
         set_text(detail, cap, "");
         return ESP_OK;
     }

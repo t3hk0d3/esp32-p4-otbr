@@ -359,8 +359,10 @@ bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors o
   the RCP run unaffected.
 - **The ESP-Hosted push** (`radio_hosted`) sends OTABegin, OTAWrite in 1400-byte chunks, OTAEnd, then OTAActivate.
   ESP-Hosted 2.x (the factory C5 runs 2.12.9) switches to the new image and restarts only on OTAActivate; older slaves
-  (the C6 test slave, esp-hosted-mcu 0.0.27) do that on OTAEnd by themselves and answer OTAActivate with "not
-  supported" or, once restarting, not at all. Both count as done; a refused OTAActivate fails the push.
+  (0.0.x and 1.x, such as the C6 test slave 0.0.27) restart into it 5 s after OTAEnd by themselves and never answer
+  OTAActivate. The push waits 1.5 s for that answer, well before such a restart; no answer, "not supported" or a link
+  error then counts as done (the wait for the installer decides), and only a refused OTAActivate fails the push. A
+  push to an old slave takes 1.5 s longer than before.
 - **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
   the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
   minute.

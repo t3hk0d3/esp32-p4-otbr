@@ -21,6 +21,8 @@ typedef struct {
     int32_t resp[3];        /* resp per BEGIN / WRITE / END */
     int32_t activate_resp;  /* resp of Resp_OTAActivate */
     bool no_activate;       /* answers OTAActivate as an unknown request (msg id 512, no payload), as 2.x slaves do */
+    esp_err_t activate_send_err; /* sending OTAActivate fails with this (ESP_OK: it goes out) */
+    esp_err_t activate_recv_err; /* once OTAActivate went out, receives fail with this (the slave is restarting) */
     int silent_msg;         /* this request id never gets an answer (0: all answered) */
     bool event_before_resp; /* an RPC event goes out right before every response */
     int fail_read_at;       /* source read at this offset fails (-1: never) */
@@ -166,6 +168,8 @@ static uint64_t get_varint(const uint8_t **p)
     }
 }
 
+static int count_msg(uint32_t id);
+
 static esp_err_t f_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
     (void)timeout_ms;
@@ -201,6 +205,9 @@ static esp_err_t f_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
             sl.max_chunk = dlen;
         }
     }
+    if (m.msg_id == HOSTED_RPC_REQ_OTA_ACTIVATE && sl.activate_send_err != ESP_OK) {
+        return sl.activate_send_err;
+    }
     if ((int)m.msg_id != sl.silent_msg) {
         if (sl.event_before_resp) {
             queue_rpc(HOSTED_RPC_TYPE_EVENT, 769, 0, 0);
@@ -220,6 +227,10 @@ static esp_err_t f_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 
 static esp_err_t f_recv(uint8_t *buf, size_t cap, size_t *len, uint32_t timeout_ms)
 {
+    if (sl.activate_recv_err != ESP_OK && count_msg(HOSTED_RPC_REQ_OTA_ACTIVATE) > 0) {
+        sl.now += 1;
+        return sl.activate_recv_err;
+    }
     if (sl.rxq_head == sl.rxq_tail) {
         sl.now += timeout_ms;
         return ESP_ERR_TIMEOUT;
@@ -470,6 +481,34 @@ TEST_CASE("On no answer to OTAActivate: ESP_OK after the activate timeout, relea
     TEST_ASSERT_EQUAL_STRING("", detail);
     TEST_ASSERT_TRUE(sl.now >= HOSTED_ACTIVATE_TIMEOUT_MS);
     TEST_ASSERT_TRUE(sl.now < HOSTED_END_TIMEOUT_MS);
+    TEST_ASSERT_EQUAL(1, sl.release_count);
+}
+
+TEST_CASE("On no answer to OTAActivate: gives up well before an old slave's 5 s restart after OTAEnd", "[session]")
+{
+    TEST_ASSERT_TRUE(HOSTED_ACTIVATE_TIMEOUT_MS <= 2000);
+}
+
+TEST_CASE("On a receive error while waiting for the OTAActivate answer: ESP_OK, released", "[session]")
+{
+    setup();
+    sl.silent_msg = HOSTED_RPC_REQ_OTA_ACTIVATE;
+    sl.activate_recv_err = ESP_ERR_INVALID_CRC;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("", detail);
+    TEST_ASSERT_EQUAL(1, sl.release_count);
+}
+
+TEST_CASE("On sending OTAActivate failing: ESP_OK, released", "[session]")
+{
+    setup();
+    sl.activate_send_err = ESP_ERR_INVALID_RESPONSE;
+    char detail[64];
+
+    TEST_ASSERT_EQUAL(ESP_OK, hosted_session_ota(&s_link, &s_src, detail, sizeof(detail)));
+    TEST_ASSERT_EQUAL_STRING("", detail);
     TEST_ASSERT_EQUAL(1, sl.release_count);
 }
 
