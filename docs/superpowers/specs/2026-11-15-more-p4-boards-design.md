@@ -889,3 +889,8 @@ Decided 2026-11-30 (plan `docs/superpowers/plans/2026-11-30-c5-first-install-fix
 - The ESP-Hosted push sends `OTAActivate` after `OTAEnd`; a slave that answers "not supported" or nothing (older
   slaves switch on `OTAEnd` themselves) counts as done, a refusal fails the push.
 - The C5 installer is built with its partition table at the factory offset 0xC000 (section 3.7).
+
+Checked on board 2026-11-30 with both fixes: a factory C5 (ESP-Hosted-MCU 2.12.9, nano-db-a) takes `c5_installer.bin`
+from `POST /device/radio/firmware` in 43 s (base installed as expected), then `c5_rcp.bin`, and leads a Thread network
+on channel 26. A factory C6 on ESP-Hosted-MCU 0.0.6 (moddevkit-a) does the same in 47 s: no answer to `OTAActivate`,
+logged, and the slave switches on `OTAEnd` by itself.
