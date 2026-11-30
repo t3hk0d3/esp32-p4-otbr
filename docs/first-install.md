@@ -100,10 +100,10 @@ Every way ends with [uploading the radio firmware](#upload-the-radio-firmware).
 The board sends a small installer through the radio's factory firmware; the installer then sets up the radio for this
 project. The NANO-WIFI6-DB's ESP32-C5 goes the same way as the C6. You give the board the files either from [Flash in the browser](flash.md) or from its own web page.
 
-!!! note "Tested on a factory C6"
-    This way ran end to end on a new board with the C6 untouched since the factory (2026-11-13, release v0.6.0). On the
-    NANO-WIFI6-DB's C5 it has not been run yet. If it
-    fails, the radio still runs its factory firmware or the installer, and way B or C still works.
+!!! note "Tested on factory radios"
+    This way ran end to end on a new board with the C6 untouched since the factory (2026-11-13, release v0.6.0), and
+    on a NANO-WIFI6-DB with its factory C5 (2026-11-30). If it fails, the radio still runs its factory firmware or the
+    installer, and way B or C still works.
 
 **From the browser flasher.** Right after it has flashed the P4, the page asks the board about its radio. On a new board
 it offers `c6_installer.bin`, then `c6_rcp.bin`, both from the same release. Press **Install radio firmware** and keep
@@ -259,8 +259,9 @@ not yet checked: read them off the schematic before wiring, and keep off them. L
 
 ### ESP32-P4-NANO and ESP32-P4-NANO-WIFI6-DB
 
-!!! note "From the schematic, not yet checked on the board"
-    The pin numbers below come from Waveshare's schematic and FAQ. Check them against the silkscreen before you wire.
+!!! note "Checked on the NANO-WIFI6-DB only"
+    The pin numbers below come from Waveshare's schematic and FAQ. On the NANO-WIFI6-DB they were checked on a board
+    (2026-11-30); on the NANO, check them against the silkscreen before you wire.
 
 These boards have no jumper on the board. Three Dupont wires make one, from the P1 header (P4 side) to the P2 header
 (radio side). The wiring is the same on both boards; only the radio's boot pin differs: the NANO's C6 boot pin is IO9, the
@@ -271,6 +272,8 @@ NANO-WIFI6-DB's C5 boot pin is IO28, and both are on P2-24:
 | GPIO4 (P4 RX) | P1-12 | TX | P2-22 |
 | GPIO5 (P4 TX) | P1-11 | RX | P2-20 |
 | GPIO22 | P1-16 | IO9 (NANO's C6) or IO28 (NANO-WIFI6-DB's C5), boot mode | P2-24 |
+
+![Maintenance jumper on the NANO-WIFI6-DB, top view with USB-C up: P1-11 to P2-20, P1-12 to P2-22, P1-16 to P2-24, no ground wire; P2-12 and P2-13 stay free](images/nano-db-c5-wiring.svg)
 
 Leave P2-12 and P2-13 alone: they are P4 GPIO 6 and 54. As on the other boards, a NANO without the wires works the
 same, it just has no repair at boot.
