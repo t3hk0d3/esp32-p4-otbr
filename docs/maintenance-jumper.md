@@ -1,7 +1,7 @@
 # Maintenance jumper
 
 Three optional wires between the built-in radio's serial and boot pins and the P4's header ([wiring for each board](first-install.md#maintenance-jumper-wiring):
-the pads H7 on the ESP32-P4-WIFI6-POE-ETH, the header P2 on the DEV-KITs, three Dupont wires on the NANO and the NANO-WIFI6-DB).
+the pads H7 on the ESP32-P4-WIFI6-POE-ETH, the C6 connector on the DEV-KITs (C6_UART, or P2 with a header soldered in), three Dupont wires on the NANO and the NANO-WIFI6-DB).
 The radio is a C6 on all boards but the NANO-WIFI6-DB, which has a C5; the wires are the same, only the radio's boot
 pin differs (the C6's IO9, the C5's IO28, both on P2-24).
 With them fitted, the board can repair its own radio chip and show what the radio prints.

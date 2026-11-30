@@ -241,21 +241,24 @@ itself at boot.
 
 ### ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT
 
-!!! note "From the schematic, not yet checked on the board"
-    The pin numbers below come from Waveshare's schematics. Check them against the silkscreen before you wire.
+!!! note "Checked on the Module-DEV-KIT only"
+    The pins below follow Waveshare's pinout of the 40-pin header (odd pins on the left row). They were checked on a
+    Module-DEV-KIT (2026-11-30); on the WIFI6-DEV-KIT, check them against the silkscreen before you wire.
 
-The C6's signals are on the 4-pin header **P2**: C6 TXD, C6 RXD, GND, C6 IO9 (the Module-DEV-KIT's P2 is a 1.0 mm
-SH1.0 socket, pins 1 to 4 in that order). The P4's GPIO 4, 5 and 22 are on the 40-pin header:
+Both kits have the same 40-pin header. The C6's signals are on a 4-pin connector: **C6_UART**, a 1.0 mm SH1.0 socket,
+on the Module-DEV-KIT; **P2** on the WIFI6-DEV-KIT, four bare pads where you solder a 2.54 mm pin header first. Use
+the signal names printed beside it:
 
-| C6 signal | P4 GPIO | WIFI6-DEV-KIT 40-pin header | Module-DEV-KIT 40-pin header |
-| --- | --- | --- | --- |
-| TXD (C6 transmits) | GPIO4 | pin 15 | pin 17 |
-| RXD (C6 receives) | GPIO5 | pin 13 | pin 15 |
-| IO9 (C6 boot mode) | GPIO22 | pin 9 | pin 11 |
-| GND | not needed | | |
+| C6 signal | P4 GPIO | 40-pin header |
+| --- | --- | --- |
+| TXD (C6 transmits) | GPIO4 (P4 RX) | pin 18 |
+| RXD (C6 receives) | GPIO5 (P4 TX) | pin 16 |
+| IO9 (C6 boot mode) | GPIO22 | pin 12 |
+| GND | not needed | |
 
-The header also carries GPIO 6 and GPIO 54: on the Module-DEV-KIT pins 16 and 29. On the WIFI6-DEV-KIT their pins are
-not yet checked: read them off the schematic before wiring, and keep off them. Leave them alone.
+![Maintenance jumper on the DEV-KITs: 40-pin header pin 12 to C6 IO9, pin 16 to C6 RXD, pin 18 to C6 TXD; pins 15 and 32 stay free](images/devkit-c6-wiring.svg)
+
+The header also carries GPIO 6 (pin 15) and GPIO 54 (pin 32), the C6's control lines. Leave them alone.
 
 ### ESP32-P4-NANO and ESP32-P4-NANO-WIFI6-DB
 
