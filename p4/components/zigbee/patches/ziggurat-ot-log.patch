@@ -1,4 +1,4 @@
-From 9f49ac1fc8279ea2d5907cbae00757607a5d26e2 Mon Sep 17 00:00:00 2001
+From 9e1409cfa7591d944c896e38dc8c7d3c13c67d9d Mon Sep 17 00:00:00 2001
 From: Igor Yamolov <clouster@yandex.ru>
 Date: Mon, 9 Nov 2026 14:13:33 +0100
 Subject: [PATCH] Add a tracing subscriber that hands events to
@@ -21,19 +21,19 @@ checked on every event.
  create mode 100644 crates/ziggurat-ot/src/log.rs
 
 diff --git a/crates/ziggurat-ot/Cargo.lock b/crates/ziggurat-ot/Cargo.lock
-index e4524da..75ecfa4 100644
+index 6cb1d0f..aacdb82 100644
 --- a/crates/ziggurat-ot/Cargo.lock
 +++ b/crates/ziggurat-ot/Cargo.lock
-@@ -1448,6 +1448,7 @@ dependencies = [
-  "embassy-time-driver",
+@@ -1499,6 +1499,7 @@ dependencies = [
   "embassy-time-queue-utils",
+  "embedded-alloc",
   "riscv",
 + "tracing",
   "ziggurat-driver",
   "ziggurat-ieee-802154",
   "ziggurat-ncp-api",
 diff --git a/crates/ziggurat-ot/Cargo.toml b/crates/ziggurat-ot/Cargo.toml
-index 7497aae..f3f9fe5 100644
+index 146cf68..84215fa 100644
 --- a/crates/ziggurat-ot/Cargo.toml
 +++ b/crates/ziggurat-ot/Cargo.toml
 @@ -23,6 +23,8 @@ embassy-time = "0.5"
@@ -46,10 +46,10 @@ index 7497aae..f3f9fe5 100644
  # (bin/thumbv8m...o) that arm-none-eabi-objcopy --strip-debug chokes on.
  cortex-m = { version = "0.7.9", features = ["critical-section-single-core", "inline-asm"], optional = true }
 diff --git a/crates/ziggurat-ot/src/lib.rs b/crates/ziggurat-ot/src/lib.rs
-index 259aab3..b6f6f19 100644
+index 44b5cfe..4d5e672 100644
 --- a/crates/ziggurat-ot/src/lib.rs
 +++ b/crates/ziggurat-ot/src/lib.rs
-@@ -28,6 +28,7 @@ use riscv as _;
+@@ -55,6 +55,7 @@ use target::PLATFORM_INFO;
  
  mod crypto;
  mod link_ops;
@@ -57,7 +57,7 @@ index 259aab3..b6f6f19 100644
  mod platform;
  mod time_driver;
  
-@@ -332,6 +333,7 @@ static STARTED: AtomicBool = AtomicBool::new(false);
+@@ -386,6 +387,7 @@ static STARTED: AtomicBool = AtomicBool::new(false);
  #[unsafe(no_mangle)]
  pub extern "C" fn ziggurat_start() {
      assert!(!STARTED.swap(true, Ordering::AcqRel));
@@ -175,5 +175,5 @@ index 0000000..09e326f
 +    let _ = tracing::dispatcher::set_global_default(tracing::Dispatch::new(PlatformLog));
 +}
 -- 
-2.56.0
+2.56.1
 
