@@ -202,6 +202,33 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
   (dropped, explained) and, after setting `full`, behind it (works); USB/IP at both speeds.
 - Chip revision of each DEV-KIT against its board revision (Rev1.1 v1.3, Rev1.2 v3.1); the bench kits read v3.2.
 
+**USB Full-Speed PoC (Task 1, 2026-12-02)** on moddevkit-a (Module-DEV-KIT, build 20261130T003651Z-d2116a9), with a
+nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetFlash 16 GB drive (8564:1000):
+
+- **Jumper H3 does not reach the hub on this kit.** H3's middle pin is SEL of the FSUSB42 switch (U15; low = CH334F
+  hub, high = direct socket J8-lower). SEL has a 47 kΩ pull-up to VBUS, and the HOST position grounds it only through
+  R46 (0 Ω), which looks unfitted: with the cap on HOST the nano still worked on J8-lower and nothing behind the hub was
+  seen. A wire from H3's middle pin to GND selects the hub. Hub sockets: both of J2 (next to the RJ45) and J8-upper.
+- **H1 pass.** At High-Speed the hub enumerates (`EXT_HUB: Transaction Translator has not been implemented yet`) and
+  the nano behind it never reaches the radio mux (no `NEW_DEV`; the channel stays `not detected`). The hub itself never
+  reaches the radio mux either: no `NEW_DEV` for it, so `hub` in `GET /device/usb` stays `false` with a hub attached
+  (Task 6's detection does not work as built).
+- **H2 pass.** At Full-Speed the nano behind the hub opens (address 2, the hub is 1) and `otbr` runs on it: leader of
+  the test network on channel 26, frames both ways, no errors. Twice the first spinel exchange after a plug or a boot
+  got no answer (`probe_failed`; once `RADIO_FAULT waiting for ...`); a retry or a replug worked. Once, a nano plugged
+  in at boot was not seen until replugged; the next reboot found it.
+- **H3 pass.** On the direct port the nano is probed and answers at Full-Speed. USB/IP of the drive works at Full-Speed:
+  0.97 MB/s read (16 MB with `dd iflag=direct`, twice), against 4.0 MB/s at High-Speed (2026-11-10).
+- **H4 pass with one dongle** (only one on the bench): after a reboot the nano behind the hub keeps `otbr` and Thread
+  comes back. Two dongles not checked.
+- **H5 fail, both halves.** Disconnecting the hub from the root port (the SEL wire pulled and put back) is never seen
+  again until a reboot; replugging the dongle behind it does not help (the same happens on the direct port: plug
+  changes while the port is idle go unseen). When a USB/IP session ends, the board powers the root port off and on and
+  the drive comes back at **High-Speed**: the recovery clears HCFG.FSLSSupp and nothing sets it again. `usb_port` must
+  set the bit again after every root port recovery.
+- **Radio replug:** after a USB radio running `otbr` is unplugged and replugged, Thread stays in `RADIO_FAULT radio
+  unplugged` until the mode is applied again (`PUT /device/channels/<id> {"mode":"otbr"}`).
+
 ### The NANO-WIFI6-DB (ESP32-C5)
 
 **PoC results (Task 11, 2026-11-30):** H0 to H4 pass on nano-db-a (details in the spec's section 6). H2, the first

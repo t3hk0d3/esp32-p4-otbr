@@ -196,6 +196,17 @@ with the HAL support, the setting maps to `fsls_only` instead.
   hub, including the radio mux's dongle. USB/IP already refuses to export a hub (`usbip/core.c`). The USB host users
   are audited for this and the other hub cases (plan Tasks 1 and 6).
 
+**PoC results (plan Task 1, 2026-12-02, details in `docs/development.md`):** Full-Speed works behind the CH334F (H2):
+a dongle behind the hub runs `otbr`. Four points contradict or extend the design above:
+
+- Jumper H3 in its HOST position did not select the hub on the bench Module-DEV-KIT (R46 looks unfitted); a wire
+  from H3's middle pin to GND did. The docs and the Radios page must not promise that H3 alone selects the hub.
+- A hub never reaches the USB host's clients as `NEW_DEV`, so `hub` cannot come from `NEW_DEV`; it stays `false` today.
+- After a USB/IP session ends, the root port comes back at High-Speed: `usb_port` must set FSLSSupp again after every
+  root port recovery, not only at install.
+- A root port disconnect without a power cycle from the firmware (the hub removed) is not recovered until a restart;
+  a USB radio replugged while it ran `otbr` leaves Thread in `RADIO_FAULT` until the mode is applied again.
+
 ### 3.4 Board check on updates
 
 Today a wrong-chip bundle is refused through the image's revision range; a bundle for another board with the same
