@@ -286,13 +286,13 @@ static int cdc_acm_release_rounds(cdc_dev_t *cdc_dev, esp_err_t *release_err)
 }
 
 /**
- * @brief A poll submit failed during the start (the device went away during the open) [patch 53]
+ * @brief A poll submit or the notification claim failed during the start (the device went away) [patch 53]
  *
  * Upstream aborted here (ESP_ERROR_CHECK). The device is not listed yet: its callbacks are cleared and the claimed
  * interfaces released in rounds like a close. `notif_claimed` says whether the notification interface was claimed
  * yet (it is claimed after the bulk IN polls start).
  *
- * @return `err`, the submit's error
+ * @return `err`, the failed call's error
  */
 static esp_err_t cdc_acm_start_failed(cdc_dev_t *cdc_dev, bool notif_claimed, esp_err_t err)
 {
@@ -354,13 +354,16 @@ static esp_err_t cdc_acm_start(cdc_dev_t *cdc_dev, cdc_acm_host_dev_callback_t e
     // If notification are supported, claim its interface and start polling its IN endpoint
     if (cdc_dev->notif.xfer) {
         if (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc) {
-            ESP_GOTO_ON_ERROR(
-                usb_host_interface_claim(
-                    p_cdc_acm_obj->cdc_acm_client_hdl,
-                    cdc_dev->dev_hdl,
-                    cdc_dev->notif.intf_desc->bInterfaceNumber,
-                    cdc_dev->notif.intf_desc->bAlternateSetting),
-                err, TAG, "Could not claim interface");
+            // [patch 53] The bulk IN polls run already: a failed claim (the device went away) releases in rounds too.
+            const esp_err_t claim_err = usb_host_interface_claim(
+                                            p_cdc_acm_obj->cdc_acm_client_hdl,
+                                            cdc_dev->dev_hdl,
+                                            cdc_dev->notif.intf_desc->bInterfaceNumber,
+                                            cdc_dev->notif.intf_desc->bAlternateSetting);
+            if (claim_err != ESP_OK) {
+                ESP_LOGE(TAG, "Could not claim interface");
+                return cdc_acm_start_failed(cdc_dev, false, claim_err);
+            }
         }
         ESP_LOGD(TAG, "Submitting poll for INTR IN transfer");
         const esp_err_t submit_err = cdc_acm_submit_poll(cdc_dev->notif.xfer, &cdc_dev->notif.xfer_polling,

@@ -215,9 +215,14 @@ On moddevkit-a (lease it; re-read `app.version` first), nice!nano RCP, H3 cap on
 Console captured the whole time.
 
 - [ ] Full-Speed, nano behind the hub: flip H3 at runtime (hub -> direct -> hub): "root port power cycle: hub 1
-  stuck" logged, the nano comes back each time without a reboot, `hub` true while on the hub.
+  stuck" then "... device 1 on the root port stuck" logged, the nano comes back each time without a reboot, `hub`
+  true while on the hub. Also a hub replugged right after a recovery: `GET /device/usb` and the dongle behind it (no
+  High-Speed lock-in). The watcher's stack high-water mark (`GET /device/diag`). No `EXT_HUB` errors caused by the
+  status requests on a healthy hub.
 - [ ] USB/IP session end with the flash drive on the direct port: it comes back at Full-Speed (`GET /device/usbip`
   `device.speed`).
-- [ ] Nano unplugged and replugged while `otbr` runs on it: Thread back without a PUT (attempt lines in the log).
+- [ ] Nano unplugged and replugged while `otbr` runs on it: Thread back without a PUT ("starting OpenThread (attempt
+  n of 3)" lines in the log).
+- [ ] A USB/IP session reset while a watcher cycle runs: the port comes back on, both later cycles still work.
 - [ ] High-Speed set: no watcher log lines over 2 minutes; `hub` true with the hub selected.
 - [ ] Record in `docs/development.md`; commit `docs: USB port recovery checked on board`.

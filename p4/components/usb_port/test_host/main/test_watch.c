@@ -65,8 +65,8 @@ TEST_CASE("On a hub that left the list between two failures: the count starts ag
 static usb_port_watch_in_t base_in(void)
 {
     return (usb_port_watch_in_t) {
-        .speed_full = true, .bit_set = true, .owner_off = false, .n_devices = 1, .stuck_hub = 0, .now_ms = 60000,
-        .last_cycle_ms = -1,
+        .speed_full = true, .bit_set = true, .connected = true, .port_high_speed = false, .owner_off = false,
+        .n_devices = 1, .stuck_addr = 0, .stuck_is_hub = false, .now_ms = 60000, .last_cycle_ms = -1,
     };
 }
 
@@ -76,24 +76,27 @@ TEST_CASE("On the port off by its owner: nothing to do", "[usb_port_watch]")
     char why[48] = "";
 
     in.owner_off = true;
-    in.bit_set = false;
-    in.stuck_hub = 1;
+    in.port_high_speed = true;
+    in.stuck_addr = 1;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
-TEST_CASE("On speed high with the bit cleared: nothing to do", "[usb_port_watch]")
+TEST_CASE("On speed high with a High-Speed device and the bit cleared: nothing to do", "[usb_port_watch]")
 {
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
     in.speed_full = false;
     in.bit_set = false;
+    in.port_high_speed = true;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
+    in.connected = false;
+    in.port_high_speed = false;
     in.n_devices = 0;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
-TEST_CASE("On speed full, bit set, no stuck hub: nothing to do", "[usb_port_watch]")
+TEST_CASE("On speed full, bit set, a Full-Speed device, nothing stuck: nothing to do", "[usb_port_watch]")
 {
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
@@ -101,35 +104,69 @@ TEST_CASE("On speed full, bit set, no stuck hub: nothing to do", "[usb_port_watc
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
-TEST_CASE("On speed full, bit cleared, no device listed: the bit is set", "[usb_port_watch]")
+TEST_CASE("On speed full, bit cleared, nothing connected and no device: the bit is set", "[usb_port_watch]")
 {
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
     in.bit_set = false;
+    in.connected = false;
     in.n_devices = 0;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_SET_BIT, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
-TEST_CASE("On speed full, bit cleared, no device listed, a cycle just ran: the bit is still set", "[usb_port_watch]")
+TEST_CASE("On speed full, bit cleared, nothing connected, a cycle just ran: the bit is still set", "[usb_port_watch]")
 {
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
     in.bit_set = false;
+    in.connected = false;
     in.n_devices = 0;
     in.last_cycle_ms = in.now_ms - 1000;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_SET_BIT, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
-TEST_CASE("On speed full, bit cleared, a device listed: a cycle, Full-Speed lost", "[usb_port_watch]")
+TEST_CASE("On a device connected but not listed yet (enumerating): no SET_BIT", "[usb_port_watch]")
 {
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
     in.bit_set = false;
+    in.connected = true;
+    in.n_devices = 0;
+    TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
+}
+
+TEST_CASE("On a gone device not freed yet: no SET_BIT", "[usb_port_watch]")
+{
+    usb_port_watch_in_t in = base_in();
+    char why[48] = "";
+
+    in.bit_set = false;
+    in.connected = false;
+    in.n_devices = 1;
+    TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
+}
+
+TEST_CASE("On a High-Speed device at speed full: a cycle, Full-Speed lost", "[usb_port_watch]")
+{
+    usb_port_watch_in_t in = base_in();
+    char why[48] = "";
+
+    in.bit_set = false;
+    in.port_high_speed = true;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_CYCLE, usb_port_watch_decide(&in, why, sizeof(why)));
     TEST_ASSERT_EQUAL_STRING("Full-Speed lost after a recovery", why);
+}
+
+TEST_CASE("On a Full-Speed device with the bit cleared: no cycle", "[usb_port_watch]")
+{
+    usb_port_watch_in_t in = base_in();
+    char why[48] = "";
+
+    in.bit_set = false;
+    TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
 }
 
 TEST_CASE("On a stuck hub: a cycle naming the hub", "[usb_port_watch]")
@@ -137,9 +174,20 @@ TEST_CASE("On a stuck hub: a cycle naming the hub", "[usb_port_watch]")
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
-    in.stuck_hub = 3;
+    in.stuck_addr = 3;
+    in.stuck_is_hub = true;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_CYCLE, usb_port_watch_decide(&in, why, sizeof(why)));
     TEST_ASSERT_EQUAL_STRING("hub 3 stuck", why);
+}
+
+TEST_CASE("On a stuck device on the root port that is no hub: a cycle naming it", "[usb_port_watch]")
+{
+    usb_port_watch_in_t in = base_in();
+    char why[48] = "";
+
+    in.stuck_addr = 1;
+    TEST_ASSERT_EQUAL(USB_PORT_WATCH_CYCLE, usb_port_watch_decide(&in, why, sizeof(why)));
+    TEST_ASSERT_EQUAL_STRING("device 1 on the root port stuck", why);
 }
 
 TEST_CASE("On a stuck hub at speed high: a cycle naming the hub", "[usb_port_watch]")
@@ -149,7 +197,9 @@ TEST_CASE("On a stuck hub at speed high: a cycle naming the hub", "[usb_port_wat
 
     in.speed_full = false;
     in.bit_set = false;
-    in.stuck_hub = 1;
+    in.port_high_speed = true;
+    in.stuck_addr = 1;
+    in.stuck_is_hub = true;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_CYCLE, usb_port_watch_decide(&in, why, sizeof(why)));
     TEST_ASSERT_EQUAL_STRING("hub 1 stuck", why);
 }
@@ -159,7 +209,7 @@ TEST_CASE("On a cycle wanted less than 10 s after the last one: nothing to do", 
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
-    in.stuck_hub = 1;
+    in.stuck_addr = 1;
     in.last_cycle_ms = in.now_ms - (USB_PORT_WATCH_CYCLE_MIN_GAP_MS - 1);
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_NONE, usb_port_watch_decide(&in, why, sizeof(why)));
 }
@@ -169,7 +219,49 @@ TEST_CASE("On a cycle wanted 10 s after the last one: a cycle", "[usb_port_watch
     usb_port_watch_in_t in = base_in();
     char why[48] = "";
 
-    in.stuck_hub = 1;
+    in.stuck_addr = 1;
     in.last_cycle_ms = in.now_ms - USB_PORT_WATCH_CYCLE_MIN_GAP_MS;
     TEST_ASSERT_EQUAL(USB_PORT_WATCH_CYCLE, usb_port_watch_decide(&in, why, sizeof(why)));
+}
+
+/* ---- usb_port_power_change: who holds the root port off ---- */
+
+TEST_CASE("On the first holder's off: the port is powered off", "[usb_port_watch]")
+{
+    uint8_t holders = 0;
+
+    TEST_ASSERT_EQUAL(USB_PORT_POWER_OFF, usb_port_power_change(&holders, USB_PORT_HOLDER_WATCH, false));
+    TEST_ASSERT_EQUAL_UINT8(USB_PORT_HOLDER_WATCH, holders);
+}
+
+TEST_CASE("On a second holder's off: no power change, both recorded", "[usb_port_watch]")
+{
+    uint8_t holders = USB_PORT_HOLDER_WATCH;
+
+    TEST_ASSERT_EQUAL(USB_PORT_POWER_NONE, usb_port_power_change(&holders, USB_PORT_HOLDER_OWNER, false));
+    TEST_ASSERT_EQUAL_UINT8(USB_PORT_HOLDER_WATCH | USB_PORT_HOLDER_OWNER, holders);
+}
+
+TEST_CASE("On one holder's on with another left: no power change", "[usb_port_watch]")
+{
+    uint8_t holders = USB_PORT_HOLDER_WATCH | USB_PORT_HOLDER_OWNER;
+
+    TEST_ASSERT_EQUAL(USB_PORT_POWER_NONE, usb_port_power_change(&holders, USB_PORT_HOLDER_WATCH, true));
+    TEST_ASSERT_EQUAL_UINT8(USB_PORT_HOLDER_OWNER, holders);
+}
+
+TEST_CASE("On the last holder's on: the port is powered on", "[usb_port_watch]")
+{
+    uint8_t holders = USB_PORT_HOLDER_OWNER;
+
+    TEST_ASSERT_EQUAL(USB_PORT_POWER_ON, usb_port_power_change(&holders, USB_PORT_HOLDER_OWNER, true));
+    TEST_ASSERT_EQUAL_UINT8(0, holders);
+}
+
+TEST_CASE("On an on by a holder that holds nothing, the port on: no power change", "[usb_port_watch]")
+{
+    uint8_t holders = 0;
+
+    TEST_ASSERT_EQUAL(USB_PORT_POWER_NONE, usb_port_power_change(&holders, USB_PORT_HOLDER_OWNER, true));
+    TEST_ASSERT_EQUAL_UINT8(0, holders);
 }

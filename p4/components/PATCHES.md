@@ -716,7 +716,9 @@ the sequence above.
 53. Applied (USB port recovery, Task 1, 2026-12-02). `usb_host_cdc_acm`: an open whose IN poll submit fails no
    longer aborts. `cdc_acm_host.c`: `cdc_acm_start` returns the submit error through the new
    `cdc_acm_start_failed` (callbacks cleared, `closing` set, the claimed interfaces released in rounds) instead of
-   `ESP_ERROR_CHECK`, for the bulk IN polls and the interrupt IN poll; patch 33's halt, flush, clear and release
+   `ESP_ERROR_CHECK`, for the bulk IN polls and the interrupt IN poll, and so does a failed claim of a separate
+   notification interface (the bulk IN polls run by then; before, it went to the error path that freed transfers in
+   flight); patch 33's halt, flush, clear and release
    rounds moved from `cdc_acm_host_close` into `cdc_acm_release_rounds`, which both use. The open's error path frees
    the device only when its interfaces are released (otherwise a transfer may be in flight: the unplugged device is
    leaked and logged, not freed). `cdc_acm_resume`'s two `ESP_ERROR_CHECK`s stay (suspend is not used). Reason: on

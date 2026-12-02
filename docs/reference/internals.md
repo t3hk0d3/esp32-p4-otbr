@@ -404,14 +404,20 @@ power-cycling the root port, which also drops every device behind a hub; USB/IP 
 
 The port watcher (`usb_port`, task `usb_port_watch`, its own USB host client) polls once a second. A hub never reaches
 the USB host's clients as `NEW_DEV` (espressif/usb keeps it for its hub driver), so the watcher reads the class of
-every listed device; that gives `hub` in `GET /device/usb`. It asks each hub for its status (standard `GET_STATUS`,
-500 ms): a hub that fails twice in a row is stuck, typically one whose interrupt endpoint failed without a disconnect
-on the root port (`EXT_HUB: ... wait device removal`, e.g. the DEV-KITs' H3 switch moved at Full-Speed), and only a
-root port power cycle clears it. A root port recovery soft-resets the DWC core and clears HCFG.FSLSSupp: with nothing
-listed the watcher sets the bit again; with a device listed (it may have enumerated at High-Speed) it power-cycles the
-port. A cycle logs `root port power cycle: hub <addr> stuck` or `... Full-Speed lost after a recovery`, keeps the port
-off at least 200 ms and until no device is listed, and powers it on with the bit set; at most one cycle per 10 s.
-Every power-on, USB/IP's included (`usb_port_root_port_power`), sets the bit first at Full-Speed. ESP-IDF HAL
+every listed device; that gives `hub` in `GET /device/usb`. It asks each hub, and the device on the root port itself
+whatever its class, for its status (standard `GET_STATUS`, 500 ms): one that fails twice in a row is stuck. A hub
+whose interrupt endpoint failed without a disconnect on the root port waits for a removal the port never reports
+(`EXT_HUB: ... wait device removal`; the DEV-KITs' H3 switch moved at Full-Speed swaps a hub and a direct device with
+no disconnect, either way round), and only a root port power cycle clears it. A root port recovery soft-resets the
+DWC core and clears HCFG.FSLSSupp: with nothing connected and no device known the watcher sets the bit again (with
+interrupts masked: the HCD's interrupt writes HCFG too); a port that negotiated High-Speed at Full-Speed is
+power-cycled; a Full-Speed device under a cleared bit is left alone (the next power-on sets it). A cycle logs `root
+port power cycle: hub <addr> stuck`, `... device <addr> on the root port stuck` or `... Full-Speed lost after a
+recovery`; it is skipped (logged) when the stuck device left the list or esp-usb knows a device it does not list (its
+own recovery of the port runs: powering the port off then would make it abort). It keeps the port off at least 200 ms
+and until the USB host knows no device, and powers it on with the bit set; at most one cycle per 10 s. The port owner
+(USB/IP's device reset, `usb_port_root_port_power`) and the watcher each hold the port off on their own: it is powered
+off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF HAL
 versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
 
 ## Self-update

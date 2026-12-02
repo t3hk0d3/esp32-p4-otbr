@@ -49,10 +49,11 @@ esp_err_t usb_port_speed_from_nvs(esp_err_t err, const char *stored, bool board_
 #define USB_PORT_POWER_OFF_MIN_MS 200           // a power cycle keeps the port off at least this long
 #define USB_PORT_POWER_FREE_WAIT_MS 5000        // and until no device is listed, logged and retried after this
 
-// A listed device: its address and bDeviceClass.
+// A listed device: its address, bDeviceClass, and whether it sits on the root port itself (no parent hub).
 typedef struct {
     uint8_t addr;
     uint8_t dev_class;
+    bool root_child;
 } usb_port_dev_t;
 
 // True when one of the `n` devices is a hub (bDeviceClass 0x09). `devs` may be NULL when `n` is 0.
@@ -85,18 +86,36 @@ typedef enum {
 typedef struct {
     bool speed_full;       // the active speed is full
     bool bit_set;          // HCFG.FSLSSupp reads 1
-    bool owner_off;        // the root port is off by its owner (USB/IP's reset, or a watcher cycle not finished)
-    size_t n_devices;      // devices the USB host lists, hubs included
-    uint8_t stuck_hub;     // usb_port_hub_fails_update's answer
+    bool connected;        // the root port sees a device connected (HPRT.PrtConnSts), listed yet or not
+    bool port_high_speed;  // the root port is enabled at High-Speed (HPRT.PrtSpd of an enabled port)
+    bool owner_off;        // the root port is held off (USB/IP's reset, or a watcher cycle not finished)
+    size_t n_devices;      // devices the USB host knows (usb_host_lib_info: also gone ones not freed yet)
+    uint8_t stuck_addr;    // usb_port_hub_fails_update's answer: a probed device that stopped answering, else 0
+    bool stuck_is_hub;     // that device is a hub (else the root port's direct child)
     int64_t now_ms;
     int64_t last_cycle_ms; // the last watcher cycle's start, -1 for none
 } usb_port_watch_in_t;
 
-// What the watcher does this poll. Nothing while the port is off by its owner. A stuck hub cycles (at either speed);
-// at speed full a cleared bit is set directly with no device listed, and cycles with a device listed. A cycle less
-// than USB_PORT_WATCH_CYCLE_MIN_GAP_MS after the last one waits. `why` gets "hub <addr> stuck" or "Full-Speed lost
-// after a recovery" for a cycle, "" otherwise.
+// What the watcher does this poll. Nothing while the port is held off. A stuck device cycles (at either speed); at
+// speed full a port that negotiated High-Speed cycles, and a cleared bit is set directly only with nothing connected
+// and no device known (a device that connected may be enumerating, not listed yet); a cleared bit under a Full-Speed
+// device waits (it changes nothing until the next power-on, which sets it). A cycle less than
+// USB_PORT_WATCH_CYCLE_MIN_GAP_MS after the last one waits. `why` gets "hub <addr> stuck", "device <addr> on the root
+// port stuck" or "Full-Speed lost after a recovery" for a cycle, "" otherwise.
 usb_port_watch_act_t usb_port_watch_decide(const usb_port_watch_in_t *in, char *why, size_t cap);
+
+// Who holds the root port off: the port's owner (USB/IP's device reset) and the watcher's cycle, each on its own. The
+// port is powered off by the first holder and on again when the last one lets go.
+#define USB_PORT_HOLDER_OWNER 0x01
+#define USB_PORT_HOLDER_WATCH 0x02
+
+typedef enum { USB_PORT_POWER_NONE, USB_PORT_POWER_OFF, USB_PORT_POWER_ON } usb_port_power_act_t;
+
+// Records `holder` taking the port off (`on` false) or letting go (`on` true) in `*holders` and says what to do to the
+// port: OFF when the first holder takes it, ON when the last one lets go, NONE otherwise (also for a let-go by a holder
+// that held nothing). A failed power change is undone by the caller (the holder bit restored on a failed ON, cleared
+// on a failed OFF).
+usb_port_power_act_t usb_port_power_change(uint8_t *holders, uint8_t holder, bool on);
 
 #ifndef CONFIG_IDF_TARGET_LINUX
 

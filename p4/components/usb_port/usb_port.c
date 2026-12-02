@@ -36,11 +36,14 @@ static const char *TAG = "usb_port";
 static atomic_bool s_installed;
 static atomic_int s_active; // usb_port_speed_t, valid once s_installed
 
-// Root port power: the owner's (usb_port_root_port_power) and the watcher's own cycle take s_power_lock.
+// Root port power: who holds the port off (USB_PORT_HOLDER_*, usb_port_power_change), under s_power_lock. The port
+// owner (USB/IP's device reset) and the watcher's cycle each hold it on their own; it is on again once both let go.
 static SemaphoreHandle_t s_power_lock;
-static atomic_bool s_owner_off; // off by the owner (USB/IP's device reset) until its power-on
-static bool s_watch_off;        // watcher task only: its cycle powered the port off and has not powered it on yet
-static int64_t s_watch_off_ms;
+static uint8_t s_holders;
+static int64_t s_watch_off_ms; // watcher task only: when its cycle powered the port off
+// HCFG is also written by the HCD's interrupt (on the USB lib task's core, where the watcher runs too): its bit is
+// set with interrupts masked on this core.
+static portMUX_TYPE s_hcfg_mux = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_last_cycle_ms = -1;
 
 static atomic_bool s_hub_seen; // the watcher's last poll listed a hub
@@ -120,7 +123,20 @@ bool usb_port_hub_attached(void)
 // USB_DWC_LL_GET_HW(0) maps to USB_DWC_HS (0x50000000, esp32p4.peripherals.ld).
 static void set_full_speed_only(void)
 {
+    taskENTER_CRITICAL(&s_hcfg_mux);
     usb_dwc_ll_hcfg_set_fsls_supp_only(&USB_DWC_HS);
+    taskEXIT_CRITICAL(&s_hcfg_mux);
+}
+
+static bool port_connected(void)
+{
+    return usb_dwc_ll_hprt_get_conn_status(&USB_DWC_HS);
+}
+
+// The root port is enabled at High-Speed (the speed field is valid only on an enabled port).
+static bool port_high_speed(void)
+{
+    return USB_DWC_HS.hprt_reg.prtena && usb_dwc_ll_hprt_get_speed(&USB_DWC_HS) == USB_DWC_SPEED_HIGH;
 }
 
 static bool full_speed_only(void)
@@ -142,17 +158,46 @@ static esp_err_t power_on_locked(void)
     return usb_host_lib_set_root_port_power(true);
 }
 
+// `holder` takes the port off or lets go; the port changes only for the first holder and the last (a failed change is
+// undone, so the holder tries again). The caller holds s_power_lock.
+static esp_err_t holder_power_locked(uint8_t holder, bool on)
+{
+    esp_err_t err = ESP_OK;
+
+    switch (usb_port_power_change(&s_holders, holder, on)) {
+    case USB_PORT_POWER_OFF:
+        err = usb_host_lib_set_root_port_power(false);
+        if (err != ESP_OK) {
+            s_holders = (uint8_t)(s_holders & ~holder);
+        }
+        break;
+    case USB_PORT_POWER_ON:
+        err = power_on_locked();
+        if (err != ESP_OK) {
+            s_holders = (uint8_t)(s_holders | holder);
+        }
+        break;
+    case USB_PORT_POWER_NONE:
+        break;
+    }
+    return err;
+}
+
 esp_err_t usb_port_root_port_power(bool on)
 {
     ESP_RETURN_ON_FALSE(s_power_lock != NULL, ESP_ERR_INVALID_STATE, TAG, "not installed");
     xSemaphoreTake(s_power_lock, portMAX_DELAY);
-    const esp_err_t err = on ? power_on_locked() : usb_host_lib_set_root_port_power(false);
-
-    if (err == ESP_OK) {
-        atomic_store(&s_owner_off, !on);
-    }
+    const esp_err_t err = holder_power_locked(USB_PORT_HOLDER_OWNER, on);
     xSemaphoreGive(s_power_lock);
     return err;
+}
+
+static uint8_t holders_now(void)
+{
+    xSemaphoreTake(s_power_lock, portMAX_DELAY);
+    const uint8_t holders = s_holders;
+    xSemaphoreGive(s_power_lock);
+    return holders;
 }
 
 /* ---- the watcher ---- */
@@ -197,9 +242,10 @@ static void handle_events_for(int64_t ms)
     }
 }
 
-// The hub at `addr` answers a standard GET_STATUS within USB_PORT_HUB_STATUS_TIMEOUT_MS. A request still in flight
-// from an earlier poll counts as a failure of its hub (no new request); another hub then waits for the next poll.
-static bool hub_answers(uint8_t addr, bool *checked)
+// The device at `addr` (a hub, or the root port's direct child) answers a standard GET_STATUS within
+// USB_PORT_HUB_STATUS_TIMEOUT_MS. A request still in flight from an earlier poll counts as a failure of its device (no
+// new request); another device then waits for the next poll.
+static bool device_answers(uint8_t addr, bool *checked)
 {
     *checked = true;
     if (s_status_in_flight) {
@@ -253,15 +299,16 @@ static size_t list_devices(usb_port_dev_t *devs, size_t cap)
         usb_device_handle_t dev = NULL;
         const bool reuse = s_status_dev != NULL && addrs[i] == s_status_addr;
         const usb_device_desc_t *dd = NULL;
+        usb_device_info_t info;
 
         if (reuse) {
             dev = s_status_dev;
         } else if (usb_host_device_open(s_client, addrs[i], &dev) != ESP_OK) {
             continue;
         }
-        if (usb_host_get_device_descriptor(dev, &dd) == ESP_OK && dd != NULL) {
+        if (usb_host_get_device_descriptor(dev, &dd) == ESP_OK && dd != NULL && usb_host_device_info(dev, &info) == ESP_OK) {
             devs[count++] = (usb_port_dev_t) {
-                .addr = addrs[i], .dev_class = dd->bDeviceClass
+                .addr = addrs[i], .dev_class = dd->bDeviceClass, .root_child = info.parent.dev_hdl == NULL
             };
         }
         if (!reuse) {
@@ -271,23 +318,28 @@ static size_t list_devices(usb_port_dev_t *devs, size_t cap)
     return count;
 }
 
-// The second half of a watcher cycle: on again once the port was off USB_PORT_POWER_OFF_MIN_MS and no device is listed
-// (powered on before the old devices are freed, the stale ones would never be). Logged once it waited
-// USB_PORT_POWER_FREE_WAIT_MS; tried again on every call until it succeeds.
+static bool watch_holding(void)
+{
+    return (holders_now() & USB_PORT_HOLDER_WATCH) != 0;
+}
+
+// The second half of a watcher cycle: its hold let go once the port was off USB_PORT_POWER_OFF_MIN_MS and no device is
+// known (powered on before the old devices are freed, the stale ones would never be); the port comes on unless the
+// owner still holds it. Logged once it waited USB_PORT_POWER_FREE_WAIT_MS; tried again on every call until it
+// succeeds.
 static void watch_power_on_check(bool *warned)
 {
     usb_host_lib_info_t info = {0};
     const int64_t off_ms = now_ms() - s_watch_off_ms;
 
-    if (!s_watch_off || off_ms < USB_PORT_POWER_OFF_MIN_MS) {
+    if (!watch_holding() || off_ms < USB_PORT_POWER_OFF_MIN_MS) {
         return;
     }
     if (usb_host_lib_info(&info) == ESP_OK && info.num_devices == 0) {
         xSemaphoreTake(s_power_lock, portMAX_DELAY);
-        const esp_err_t err = power_on_locked();
+        const esp_err_t err = holder_power_locked(USB_PORT_HOLDER_WATCH, true);
         xSemaphoreGive(s_power_lock);
         if (err == ESP_OK) {
-            s_watch_off = false;
             ESP_LOGI(TAG, "root port on again after %lld ms", (long long)off_ms);
         }
     } else if (off_ms >= USB_PORT_POWER_FREE_WAIT_MS && !*warned) {
@@ -297,28 +349,53 @@ static void watch_power_on_check(bool *warned)
     }
 }
 
+// Whether `addr` (0: any) is still listed and no listed device is gone-but-not-freed: a device the USB host knows but
+// does not list means esp-usb already saw a disconnect and its own recovery of the port runs; powering the port off
+// then would make esp-usb abort when that device is freed (root_port_recycle finds an unpowered port).
+static bool cycle_safe_locked(uint8_t addr)
+{
+    uint8_t addrs[ADDRS_MAX];
+    int n = 0;
+    usb_host_lib_info_t info = {0};
+    bool listed = addr == 0;
+
+    if (usb_host_device_addr_list_fill(sizeof(addrs), addrs, &n) != ESP_OK || n < 0 ||
+            usb_host_lib_info(&info) != ESP_OK || info.num_devices > n) {
+        return false;
+    }
+    for (int i = 0; i < n && !listed; i++) {
+        listed = addrs[i] == addr;
+    }
+    return listed;
+}
+
 // Powers the root port off, then on again with the bit set (watch_power_on_check), handling events meanwhile so the
-// owners close their gone devices and this client's status request completes.
-static void watch_cycle(const char *why)
+// owners close their gone devices and this client's status request completes. `stuck` is the device that stopped
+// answering (0 for the speed): the cycle is skipped when it left or esp-usb is already recovering the port.
+static void watch_cycle(const char *why, uint8_t stuck)
 {
     bool warned = false;
 
+    xSemaphoreTake(s_power_lock, portMAX_DELAY);
+    if (!cycle_safe_locked(stuck)) {
+        xSemaphoreGive(s_power_lock);
+        ESP_LOGI(TAG, "root port power cycle (%s) skipped: the device left or the port is recovering", why);
+        return;
+    }
     ESP_LOGW(TAG, "root port power cycle: %s", why);
     s_last_cycle_ms = now_ms();
-    xSemaphoreTake(s_power_lock, portMAX_DELAY);
-    const esp_err_t err = usb_host_lib_set_root_port_power(false);
+    const esp_err_t err = holder_power_locked(USB_PORT_HOLDER_WATCH, false);
     xSemaphoreGive(s_power_lock);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "root port off: %s", esp_err_to_name(err));
         return;
     }
-    s_watch_off = true;
     s_watch_off_ms = now_ms();
-    while (s_watch_off && now_ms() - s_watch_off_ms < USB_PORT_POWER_FREE_WAIT_MS + USB_PORT_WATCH_POLL_MS) {
+    while (watch_holding() && now_ms() - s_watch_off_ms < USB_PORT_POWER_FREE_WAIT_MS + USB_PORT_WATCH_POLL_MS) {
         handle_events_for(WATCH_EVENTS_SLICE_MS);
         watch_power_on_check(&warned);
     }
-    // Still off: the next polls keep trying (watch_task).
+    // Still held: the next polls keep trying (watch_task).
 }
 
 static void watch_poll(void)
@@ -327,15 +404,21 @@ static void watch_poll(void)
     usb_port_hub_check_t checks[USB_PORT_HUBS_MAX];
     size_t n_checks = 0;
     const size_t n = list_devices(devs, ADDRS_MAX);
+    usb_host_lib_info_t info = {0};
 
     atomic_store(&s_hub_seen, usb_port_hubs_from_list(devs, n));
+    if (holders_now() != 0) {
+        return; // the port is held off: nothing to probe or decide
+    }
+    // Hubs, and the root port's direct child whatever its class: on the DEV-KITs the H3 switch can put a hub in place
+    // of a direct device with no disconnect, and only that device's silence tells.
     for (size_t i = 0; i < n && n_checks < USB_PORT_HUBS_MAX; i++) {
         bool checked;
 
-        if (devs[i].dev_class != USB_PORT_CLASS_HUB) {
+        if (devs[i].dev_class != USB_PORT_CLASS_HUB && !devs[i].root_child) {
             continue;
         }
-        const bool ok = hub_answers(devs[i].addr, &checked);
+        const bool ok = device_answers(devs[i].addr, &checked);
 
         if (checked) {
             checks[n_checks++] = (usb_port_hub_check_t) {
@@ -343,12 +426,22 @@ static void watch_poll(void)
             };
         }
     }
+    const uint8_t stuck = usb_port_hub_fails_update(&s_hub_fails, checks, n_checks);
+    bool stuck_is_hub = false;
+
+    for (size_t i = 0; i < n; i++) {
+        stuck_is_hub = stuck_is_hub || (devs[i].addr == stuck && devs[i].dev_class == USB_PORT_CLASS_HUB);
+    }
+    (void)usb_host_lib_info(&info);
     const usb_port_watch_in_t in = {
         .speed_full = speed_full(),
         .bit_set = full_speed_only(),
-        .owner_off = atomic_load(&s_owner_off) || s_watch_off,
-        .n_devices = n,
-        .stuck_hub = usb_port_hub_fails_update(&s_hub_fails, checks, n_checks),
+        .connected = port_connected(),
+        .port_high_speed = port_high_speed(),
+        .owner_off = holders_now() != 0,
+        .n_devices = (size_t)info.num_devices,
+        .stuck_addr = stuck,
+        .stuck_is_hub = stuck_is_hub,
         .now_ms = now_ms(),
         .last_cycle_ms = s_last_cycle_ms,
     };
@@ -357,7 +450,7 @@ static void watch_poll(void)
     switch (usb_port_watch_decide(&in, why, sizeof(why))) {
     case USB_PORT_WATCH_SET_BIT:
         xSemaphoreTake(s_power_lock, portMAX_DELAY);
-        if (!atomic_load(&s_owner_off)) {
+        if (s_holders == 0 && !port_connected()) { // still nothing connected
             set_full_speed_only();
             ESP_LOGI(TAG, "Full-Speed-only bit set again (cleared by a root port recovery, nothing on the port)");
         }
@@ -367,7 +460,7 @@ static void watch_poll(void)
         s_hub_fails = (usb_port_hub_fails_t) {
             0
         };
-        watch_cycle(why);
+        watch_cycle(why, stuck);
         break;
     case USB_PORT_WATCH_NONE:
         break;
@@ -381,7 +474,7 @@ static void watch_task(void *arg)
 
     for (;;) {
         handle_events_for(USB_PORT_WATCH_POLL_MS);
-        if (s_watch_off) {
+        if (watch_holding()) {
             watch_power_on_check(&warned); // a cycle whose devices took long to be freed
             continue;
         }

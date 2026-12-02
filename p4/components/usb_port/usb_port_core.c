@@ -88,18 +88,17 @@ uint8_t usb_port_hub_fails_update(usb_port_hub_fails_t *t, const usb_port_hub_ch
 
 usb_port_watch_act_t usb_port_watch_decide(const usb_port_watch_in_t *in, char *why, size_t cap)
 {
-    const bool bit_lost = in->speed_full && !in->bit_set;
-
     why[0] = '\0';
     if (in->owner_off) {
         return USB_PORT_WATCH_NONE;
     }
-    if (in->stuck_hub != 0) {
-        snprintf(why, cap, "hub %u stuck", (unsigned)in->stuck_hub);
-    } else if (bit_lost && in->n_devices == 0) {
-        return USB_PORT_WATCH_SET_BIT; // nothing negotiated a speed since the recovery: no cycle needed
-    } else if (bit_lost) {
+    if (in->stuck_addr != 0) {
+        snprintf(why, cap, in->stuck_is_hub ? "hub %u stuck" : "device %u on the root port stuck",
+                 (unsigned)in->stuck_addr);
+    } else if (in->speed_full && in->port_high_speed) {
         snprintf(why, cap, "Full-Speed lost after a recovery");
+    } else if (in->speed_full && !in->bit_set && !in->connected && in->n_devices == 0) {
+        return USB_PORT_WATCH_SET_BIT; // nothing connected since the recovery: no cycle needed
     } else {
         return USB_PORT_WATCH_NONE;
     }
@@ -108,4 +107,16 @@ usb_port_watch_act_t usb_port_watch_decide(const usb_port_watch_in_t *in, char *
         return USB_PORT_WATCH_NONE;
     }
     return USB_PORT_WATCH_CYCLE;
+}
+
+usb_port_power_act_t usb_port_power_change(uint8_t *holders, uint8_t holder, bool on)
+{
+    const uint8_t before = *holders;
+
+    if (on) {
+        *holders = (uint8_t)(before & ~holder);
+        return (before & holder) != 0 && *holders == 0 ? USB_PORT_POWER_ON : USB_PORT_POWER_NONE;
+    }
+    *holders = (uint8_t)(before | holder);
+    return before == 0 ? USB_PORT_POWER_OFF : USB_PORT_POWER_NONE;
 }
