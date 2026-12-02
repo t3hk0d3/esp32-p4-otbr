@@ -241,6 +241,12 @@ nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetF
 - **Radio replug:** after a USB radio running `otbr` is unplugged and replugged, Thread stays in `RADIO_FAULT radio
   unplugged` until the mode is applied again (`PUT /device/channels/<id> {"mode":"otbr"}`).
 
+**Part A checks on moddevkit-a (2026-12-03, test build 20261202T230319Z-9098dd2):** a POE-ETH bundle uploaded to the
+kit is refused with 400 `invalid_bundle` ("the web image does not fit; is the bundle for another board?"), the running
+build and slot unchanged, no reboot. The Network Diagnostic vendor name from a topology scan is the board id
+(`ESP32-P4-Module-DEV-KIT`, model "OpenThread Border Router", software `20261202-9098dd2`). `radio-fw status`:
+`state=updater installed=20261130T003557Z-d2116a9 base=base-c697b63d jumper=0`.
+
 **USB port recovery pass (2026-12-02, moddevkit-a, test build 20261202T190146Z-89c793a; plan
 `docs/superpowers/plans/2026-12-02-usb-port-recovery.md` Task 5, with the USB checks of Task 10).** Radios: the
 nice!nano RCP, a SONOFF Dongle Plus CC2674P10 (ZNP) and a SONOFF Dongle Plus MG24 (EZSP), both CP2102N `10c4:ea60`,
