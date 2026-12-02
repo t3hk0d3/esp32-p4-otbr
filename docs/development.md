@@ -239,6 +239,44 @@ nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetF
 - **Radio replug:** after a USB radio running `otbr` is unplugged and replugged, Thread stays in `RADIO_FAULT radio
   unplugged` until the mode is applied again (`PUT /device/channels/<id> {"mode":"otbr"}`).
 
+**USB port recovery pass (2026-12-02, moddevkit-a, test build 20261202T190146Z-89c793a; plan
+`docs/superpowers/plans/2026-12-02-usb-port-recovery.md` Task 5, with the USB checks of Task 10).** Radios: the
+nice!nano RCP, a SONOFF Dongle Plus CC2674P10 (ZNP) and a SONOFF Dongle Plus MG24 (EZSP), both CP2102N `10c4:ea60`,
+on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevKitCs (CH343) in the other ports.
+
+- **Passes:**
+  - The port watcher: 0.1 % CPU, 2.5 KB of its 3.5 KB stack left at worst, no cycle on a healthy port; it probes the
+    direct device and both hubs every second without side effects (no `EXT_HUB` errors).
+  - Two hub levels at Full-Speed: every radio enumerates at boot; one is open, the others `standby`
+    (`usb_open_max` 1). Unplugging the open one opens a standby one. The two identical CP210x bridges are listed apart
+    by serial, and switching `rcp-proxy` from one to the other takes no reboot and opens the right one (patch 46).
+  - `rcp-proxy` over TCP on the CC2674P10 at 115200: a ZNP `SYS_VERSION` from the PC came back byte for byte as on
+    the PC (Z-Stack 2.7.1, 20250321); the board's detection names the firmware ("znp Z-Stack 3.0.x 2.7.1").
+  - Thread on the nano behind both hubs (leader, channel 26). `otbr` on a standby dongle reboots the board and stores
+    the open one `off` (spec 3.11). After a replug of the nano Thread comes back on its own: attempt 1 gets no answer,
+    attempt 2 starts it (the start retry, Task 3).
+  - High-Speed with the hubs: every dongle behind them is dropped (`EXT_HUB: Transaction Translator has not been
+    implemented yet`), `GET /device/usb` gives `hub: true`, `active: high` (the Radios page's note).
+  - A device vanishing during an open is handled (`open failed: ESP_ERR_INVALID_STATE`, no abort; patch 53).
+- **Fails and findings:**
+  - **Moving H3 while the board runs crashes it at Full-Speed**, before the watcher can act: esp-usb's
+    `device_status_change_handle` asserts (`ext_hub.c:368`, `length <= EXT_HUB_MAX_STATUS_BYTES_SIZE`) on an
+    interrupt answer longer than 4 bytes from where the hub was (likely the device switched in, which kept an old
+    address: VBUS stays on through the switch). Upstream code; move H3 only with the board off. The watcher's H3 checks
+    could not run.
+  - **Since that crash the direct socket (J8 lower) detects nothing** (the nano and the flash drive, both speeds,
+    after full power cycles), while the hub path works. The nano works on the PC. Cause not found (the FSUSB42's
+    direct side, the socket, or the CH334F's port sharing); the direct path is unverified for USB/IP on this kit.
+  - The nano misses the first spinel reset after its port opens and answers the second: a move onto it needs a
+    second PUT (a move does not retry), a bind retries on its own.
+  - The MG24 does not answer behind the board, though it does on the PC with DTR and RTS low: the radio mux asserts
+    both on every open (for ESP32 auto-reset circuits), which likely holds the MG24 in reset or its bootloader. Not
+    confirmed (USB/IP, which would let the PC drive the lines, refuses a port with a hub).
+  - Radios already plugged into a hub when it enumerates were missed once (the passive hub after a jumper move); a
+    replug of the hub found them. At boot all were found.
+- Not checked here: USB/IP (no direct port), two hubs replugged after a recovery, a USB/IP reset during a watcher
+  cycle, `ziggurat` on a dongle.
+
 ### The NANO-WIFI6-DB (ESP32-C5)
 
 **PoC results (Task 11, 2026-11-30):** H0 to H4 pass on nano-db-a (details in the spec's section 6). H2, the first
