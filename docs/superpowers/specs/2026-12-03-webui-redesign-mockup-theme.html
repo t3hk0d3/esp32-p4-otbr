@@ -1,0 +1,369 @@
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ---------- Direction A kit, light + dark tokens ---------- */
+  .ak { --chassis:#E6EAED; --panel:#FFFFFF; --bar:#17212B; --bartx:#E8EEF2; --barmut:#93A4B1; --ink:#17212B; --mut:#5B6670; --rule:#D5DBE0;
+        --ok:#1E9E5A; --warn:#C98500; --bad:#C8372D; --acc:#0B6E79; --accbg:#DCEFF1; --sel:#EEF3F5;
+        font-family:"IBM Plex Sans",system-ui,sans-serif; background:var(--chassis); color:var(--ink); font-size:12.5px; line-height:1.35; }
+  .ak.dark { --chassis:#131B22; --panel:#1B252E; --bar:#0E151B; --bartx:#E3EAEF; --barmut:#7F909C; --ink:#E3EAEF; --mut:#8D9BA6; --rule:#2A3640;
+        --ok:#34C47A; --warn:#E0A526; --bad:#E5594C; --acc:#46B9C3; --accbg:#183A40; --sel:#22303A; }
+  .ak * { box-sizing:border-box; }
+  .ak .top { display:flex; align-items:center; gap:14px; padding:9px 14px; background:var(--bar); color:var(--bartx); min-height:38px; }
+  .ak .top b { font-weight:600; white-space:nowrap; }
+  .ak .top nav { display:flex; gap:14px; margin-left:auto; color:var(--barmut); }
+  .ak .top nav .on { color:var(--bartx); box-shadow:inset 0 -2px 0 var(--acc); padding-bottom:2px; }
+  .ak .ico { width:22px; height:22px; border-radius:6px; border:1.5px solid var(--barmut); display:inline-grid; place-items:center; color:var(--barmut); font-size:11px; flex:none; }
+  .ak .strip { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--rule); margin:10px; border-radius:6px; overflow:hidden; }
+  .ak .seg { background:var(--panel); padding:9px 11px; display:grid; grid-template-columns:auto 1fr; column-gap:8px; }
+  .ak .seg h4 { margin:0; font-size:13px; font-weight:600; }
+  .ak .seg p { margin:0; color:var(--mut); font-size:11.5px; }
+  .ak .led { width:9px; height:9px; border-radius:50%; margin-top:4px; grid-row:span 2; display:inline-block; }
+  .ak .led.ok { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent), 0 0 7px color-mix(in srgb, var(--ok) 60%, transparent); }
+  .ak .led.warn { background:var(--warn); }
+  .ak .led.off { background:transparent; box-shadow:inset 0 0 0 2px var(--mut); }
+  .ak .mini { display:flex; gap:10px; align-items:center; margin-left:auto; }
+  .ak .mini .led { margin:0; width:8px; height:8px; }
+  .ak .panel { background:var(--panel); border-radius:6px; padding:4px 12px 8px; margin:0 10px 10px; }
+  .ak .panel h5 { margin:7px 0 3px; font-size:12.5px; font-weight:600; display:flex; }
+  .ak .panel h5 a { margin-left:auto; color:var(--acc); font-weight:500; text-decoration:none; }
+  .ak .row { display:flex; padding:4px 0; border-top:1px solid var(--rule); gap:8px; }
+  .ak .row span:first-child { color:var(--mut); }
+  .ak .row span:last-child { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+  .ak .btn { display:inline-block; padding:5px 10px; border-radius:5px; border:1px solid var(--rule); background:var(--panel); color:var(--ink); font-weight:500; }
+  .ak .btn.pri { background:var(--acc); border-color:var(--acc); color:var(--panel); }
+  .ak .cols { display:grid; grid-template-columns:1fr 1fr; }
+  .ak .cols .panel { margin-right:10px; }
+  .ak .cols .panel + .panel { margin-left:0; }
+  .ak .ptitle { margin:4px 10px 8px; font-size:16px; font-weight:600; }
+  .ak .ptitle small { display:block; font-size:11.5px; color:var(--mut); font-weight:400; }
+  .ak .subtabs { display:flex; gap:2px; margin:0 10px 10px; border-bottom:1px solid var(--rule); overflow:hidden; white-space:nowrap; }
+  .ak .subtabs span { padding:6px 10px; color:var(--mut); }
+  .ak .subtabs .on { color:var(--ink); font-weight:600; box-shadow:inset 0 -2px 0 var(--acc); }
+  .ak .chips { display:flex; gap:6px; padding:0 10px 10px; white-space:nowrap; overflow:hidden; }
+  .ak .chips span { padding:4px 10px; border-radius:20px; border:1px solid var(--rule); color:var(--mut); background:var(--panel); }
+  .ak .chips .on { background:var(--accbg); border-color:var(--acc); color:var(--ink); font-weight:600; }
+  .ak .side { width:150px; flex:none; background:var(--panel); border-right:1px solid var(--rule); padding:8px 0; }
+  .ak .side .g { padding:8px 14px 3px; color:var(--mut); font-size:11.5px; display:flex; align-items:center; gap:6px; }
+  .ak .side .g .led { margin:0; width:7px; height:7px; }
+  .ak .side .i { padding:4px 14px 4px 26px; }
+  .ak .side .i.on { background:var(--sel); box-shadow:inset 3px 0 0 var(--acc); font-weight:600; }
+  .ak .side .i.dim { color:var(--mut); opacity:.6; }
+  .ak .list { background:var(--panel); border-radius:6px; margin:0 10px 10px; overflow:hidden; }
+  .ak .list .li { display:flex; align-items:center; gap:8px; padding:7px 11px; border-top:1px solid var(--rule); }
+  .ak .list .li:first-child { border-top:0; }
+  .ak .list .li b { font-weight:500; }
+  .ak .list .li span { margin-left:auto; color:var(--mut); text-align:right; font-size:11.5px; font-variant-numeric:tabular-nums; }
+  .ak .list .li::after { content:"›"; color:var(--mut); margin-left:4px; }
+  .ak .list .li.on { background:var(--sel); box-shadow:inset 3px 0 0 var(--acc); }
+  .ak .gh { margin:4px 12px 4px; color:var(--mut); font-size:11.5px; }
+  .ak .map { height:150px; margin:0 10px 10px; border-radius:6px; background:var(--panel); position:relative; overflow:hidden; }
+  .ak .map svg { width:100%; height:100%; }
+  .ak .toc { width:130px; flex:none; padding:4px 0 0 10px; }
+  .ak .toc div { padding:4px 8px; color:var(--mut); border-left:2px solid var(--rule); }
+  .ak .toc .on { color:var(--ink); border-left-color:var(--acc); font-weight:600; }
+  .ak .menu { position:absolute; right:10px; top:40px; width:200px; background:var(--panel); border:1px solid var(--rule); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.25); padding:8px; z-index:2; }
+  .ak .menu p { margin:2px 4px 6px; color:var(--mut); font-size:11.5px; }
+  .ak .seg3 { display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--rule); border-radius:6px; overflow:hidden; }
+  .ak .seg3 span { text-align:center; padding:5px 0; color:var(--mut); }
+  .ak .seg3 .on { background:var(--accbg); color:var(--ink); font-weight:600; }
+
+  /* frames */
+  .stage { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; margin:8px 0 10px; }
+  .desk { flex:1 1 560px; max-width:740px; border-radius:10px; overflow:hidden; box-shadow:0 0 0 1px rgba(127,127,127,.35); position:relative; }
+  .phone { flex:0 0 230px; width:230px; height:470px; border-radius:28px; overflow:hidden; position:relative; box-shadow:0 0 0 6px #222, 0 0 0 7px #555; margin:7px; }
+  .phone .scroll { position:absolute; inset:0 0 50px 0; overflow:hidden; }
+  .phone .scroll.full { inset:0; }
+  .ak .tabs { position:absolute; left:0; right:0; bottom:0; height:50px; background:var(--panel); border-top:1px solid var(--rule); display:grid; text-align:center; font-size:10px; color:var(--mut); }
+  .ak .tabs div { padding-top:7px; }
+  .ak .tabs div::before { content:""; display:block; width:16px; height:16px; margin:0 auto 3px; border-radius:5px; border:2px solid currentColor; }
+  .ak .tabs .on { color:var(--acc); font-weight:600; }
+  .ak .tabs .gone { opacity:.35; }
+  .ak .scrim { position:absolute; inset:0; background:rgba(0,0,0,.45); }
+  .ak .drawer { position:absolute; top:0; bottom:0; left:0; width:180px; background:var(--panel); padding-top:8px; overflow:hidden; }
+  .lbl { font-size:.78rem; color:var(--text-secondary); text-align:center; margin-top:4px; }
+  .pm { flex:1 1 240px; max-width:320px; font-size:.82rem; line-height:1.5; }
+  .pm h4 { margin:0 0 4px; font-size:.85rem; }
+  .pm ul { margin:0 0 8px; padding-left:16px; }
+  .pm li { margin:0; }
+  .pm .new { color:#2a9d8f; font-weight:600; }
+  .pm .moved { color:#c98500; font-weight:600; }
+  .pm .tr { margin-top:8px; }
+  .pm .tr div { margin:2px 0; }
+  .pm .tr b { color:#2a9d8f; }
+  .pm .tr i { font-style:normal; color:#c0392b; font-weight:600; }
+  hr.sep { border:0; border-top:1px solid var(--border, rgba(127,127,127,.3)); margin:30px 0 22px; }
+  .note { font-size:.82rem; color:var(--text-secondary); margin:2px 0 0; max-width:900px; }
+</style>
+
+<h2>Theme and navigation, comprehensive</h2>
+<p class="subtitle">Part 1 is the theme. Part 2 is four ways to organise the 17 pages, each with a desktop page, two phone states and the full page map. Click the navigation option you lean to; say in chat if you'd mix them.</p>
+
+<!-- ================= PART 1: THEME ================= -->
+<h3>Part 1. Light, dark, and following the system</h3>
+<p class="note">Default is <b>System</b>: the page follows the computer or phone setting and switches live when it changes. The choice sits behind the half-moon icon in the top bar and is remembered per browser. The status colours stay recognisable in both themes.</p>
+<div class="stage">
+  <div class="desk ak" style="flex-basis:360px;max-width:440px">
+    <div class="top"><b>esp-otbr-d2cafc</b><nav><span class="on">Overview</span><span>Thread</span><span>Device</span></nav><span class="ico">◐</span></div>
+    <div class="strip">
+      <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+      <div class="seg"><span class="led ok"></span><h4>Thread router</h4><p>ha-thread-bbc1, ch 15</p></div>
+      <div class="seg"><span class="led warn"></span><h4>Zigbee starting</h4><p>Forming network</p></div>
+    </div>
+    <div class="panel"><h5>Board <a>Diagnostics</a></h5>
+      <div class="row"><span>CPU, 10 s</span><span>1.3 %</span></div><div class="row"><span>RAM free</span><span>209.1 KB</span></div><div class="row"><span>Chip temperature</span><span>37.5 °C</span></div></div>
+    <div style="padding:0 10px 10px"><span class="btn pri">Keep new settings</span> <span class="btn">Reboot</span></div>
+  </div>
+  <div class="desk ak dark" style="flex-basis:360px;max-width:440px">
+    <div class="top"><b>esp-otbr-d2cafc</b><nav><span class="on">Overview</span><span>Thread</span><span>Device</span></nav><span class="ico" style="border-color:var(--acc);color:var(--acc)">◐</span></div>
+    <div class="strip">
+      <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+      <div class="seg"><span class="led ok"></span><h4>Thread router</h4><p>ha-thread-bbc1, ch 15</p></div>
+      <div class="seg"><span class="led warn"></span><h4>Zigbee starting</h4><p>Forming network</p></div>
+    </div>
+    <div class="panel"><h5>Board <a>Diagnostics</a></h5>
+      <div class="row"><span>CPU, 10 s</span><span>1.3 %</span></div><div class="row"><span>RAM free</span><span>209.1 KB</span></div><div class="row"><span>Chip temperature</span><span>37.5 °C</span></div></div>
+    <div style="padding:0 10px 10px"><span class="btn pri">Keep new settings</span> <span class="btn">Reboot</span></div>
+    <div class="menu"><p>Theme</p><div class="seg3"><span class="on">System</span><span>Light</span><span>Dark</span></div>
+      <p style="margin-top:8px">Following your system: dark</p></div>
+  </div>
+</div>
+<p class="lbl" style="text-align:left">Left: light. Right: dark, with the theme menu open.</p>
+
+<hr class="sep">
+
+<!-- ================= PART 2: NAVIGATION ================= -->
+<h3>Part 2. How the pages are organised</h3>
+<p class="note">In every option: the three Espressif leftovers (Commissioner, Addresses, Tools) merge into one <b>Mesh tools</b> page; Zigbee gets a page of its own (today it lives only on the Dashboard); sections for a stack that isn't running stay visible but dimmed, with a line saying which radio to switch. Colour key in the page maps: <span style="color:#2a9d8f;font-weight:600">new</span>, <span style="color:#c98500;font-weight:600">moved or merged</span>.</p>
+
+<!-- ---------- 1 ---------- -->
+<div class="options" style="margin-top:18px"><div class="option" data-choice="nav-1-stack-tabs" onclick="toggleSelect(this)">
+  <div class="letter">1</div>
+  <div class="content"><h3>Stack tabs: Overview / Thread / Zigbee / Device</h3>
+  <p>Closest to today. Four sections in the top bar on desktop and as a bottom tab bar on phones. Inside a section, a row of sub-tabs (desktop) or swipeable chips (phone). Two taps to any page.</p></div>
+</div></div>
+<div class="stage">
+  <div class="desk ak">
+    <div class="top"><b>esp-otbr-d2cafc</b><nav><span>Overview</span><span class="on">Thread</span><span>Zigbee</span><span>Device</span></nav><span class="ico">◐</span></div>
+    <div class="strip">
+      <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+      <div class="seg"><span class="led ok"></span><h4>Thread router</h4><p>ha-thread-bbc1, ch 15</p></div>
+      <div class="seg"><span class="led off"></span><h4>Zigbee off</h4><p>No radio assigned</p></div>
+    </div>
+    <div class="subtabs"><span class="on">Network</span><span>Topology</span><span>Routing</span><span>Mesh tools</span><span>Console</span></div>
+    <div class="cols">
+      <div class="panel"><h5>Active dataset <a>Copy</a></h5>
+        <div class="row"><span>Network name</span><span>ha-thread-bbc1</span></div><div class="row"><span>Channel</span><span>15</span></div>
+        <div class="row"><span>PAN ID</span><span>0xbbc1</span></div><div class="row"><span>Extended PAN ID</span><span>5965b57e30c0def4</span></div>
+        <div class="row"><span>Network key</span><span>•••••••• Show</span></div></div>
+      <div class="panel"><h5>Leader</h5>
+        <div class="row"><span>Leader</span><span>0x5800, router 22</span></div><div class="row"><span>This board</span><span>Router 0x3c00</span></div>
+        <div class="row"><span>Leader weight</span><span>64</span></div>
+        <div style="padding-top:8px;display:flex;gap:6px"><span class="btn">Become leader</span><span class="btn">Leave network</span></div></div>
+    </div>
+  </div>
+  <div>
+    <div class="phone ak"><div class="scroll">
+      <div class="top"><b>Thread</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div style="height:10px"></div>
+      <div class="chips"><span class="on">Network</span><span>Topology</span><span>Routing</span><span>Mesh tools</span></div>
+      <div class="panel"><h5>Active dataset</h5>
+        <div class="row"><span>Name</span><span>ha-thread-bbc1</span></div><div class="row"><span>Channel</span><span>15</span></div><div class="row"><span>PAN ID</span><span>0xbbc1</span></div>
+        <div class="row"><span>Ext PAN ID</span><span>5965b57e30c0def4</span></div></div>
+      <div class="panel"><h5>Leader</h5><div class="row"><span>Leader</span><span>0x5800</span></div><div style="padding-top:6px"><span class="btn">Become leader</span></div></div></div>
+      <div class="tabs" style="grid-template-columns:repeat(4,1fr)"><div>Overview</div><div class="on">Thread</div><div>Zigbee</div><div>Device</div></div>
+    </div><p class="lbl">Thread section, chips scroll sideways</p>
+  </div>
+  <div>
+    <div class="phone ak dark"><div class="scroll">
+      <div class="top"><b>Device</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div style="height:10px"></div>
+      <div class="chips"><span>Radios</span><span class="on">Ethernet</span><span>Firmware</span><span>Logs</span></div>
+      <div class="panel"><h5>Setup <a>Edit</a></h5><div class="row"><span>Mode</span><span>Split, VLAN 49</span></div></div>
+      <div class="panel"><h5>Management</h5><div class="row"><span>IPv4</span><span>192.168.1.117</span></div><div class="row"><span>IPv6</span><span>2001:db8:c7:aa01:<br>82f1:b2ff:fed2:cafc</span></div></div>
+      <div class="panel"><h5>Thread backbone</h5><div class="row"><span>IPv4</span><span>192.168.50.49</span></div></div></div>
+      <div class="tabs" style="grid-template-columns:repeat(4,1fr)"><div>Overview</div><div>Thread</div><div>Zigbee</div><div class="on">Device</div></div>
+    </div><p class="lbl">Device section, 8 chips (dark)</p>
+  </div>
+  <div class="pm"><h4>Page map</h4>
+    <b>Overview</b>
+    <b>Thread</b><ul><li>Network</li><li>Topology</li><li>Routing</li><li class="moved">Mesh tools (Commissioner + Addresses + Tools)</li><li>Console</li></ul>
+    <b class="new">Zigbee</b><ul><li class="new">Coordinator (state, ZHA URL, client, network)</li></ul>
+    <b>Device</b><ul><li>Radios</li><li>Ethernet</li><li>USB/IP</li><li>Firmware</li><li>Logs</li><li>Diagnostics</li><li>Packet capture</li><li class="moved">About</li></ul>
+    <div class="tr"><div><b>+</b> Familiar; docs tour barely changes</div><div><b>+</b> One fixed spot for every page</div><div><i>−</i> Device holds 8 pages: chips run off a phone screen</div><div><i>−</i> Zigbee is a section with one page</div></div>
+  </div>
+</div>
+
+<!-- ---------- 2 ---------- -->
+<div class="options" style="margin-top:26px"><div class="option" data-choice="nav-2-sidebar" onclick="toggleSelect(this)">
+  <div class="letter">2</div>
+  <div class="content"><h3>Sidebar and drawer</h3>
+  <p>Every page always in view on desktop, in a left sidebar grouped by area, with each group's status light next to its name. On phones the sidebar becomes a slide-in drawer; the top bar keeps three tiny status lights. One click to any page on desktop.</p></div>
+</div></div>
+<div class="stage">
+  <div class="desk ak"><div class="top"><b>esp-otbr-d2cafc</b><span class="mini"><span class="ico">⌕</span><span class="ico">◐</span></span></div>
+    <div style="display:flex">
+      <div class="side">
+        <div class="i">Overview</div>
+        <div class="g"><span class="led ok"></span>Thread</div><div class="i">Network</div><div class="i on">Topology</div><div class="i">Routing</div><div class="i">Mesh tools</div><div class="i">Console</div>
+        <div class="g"><span class="led off"></span>Zigbee</div><div class="i dim">Coordinator</div>
+        <div class="g"><span class="led ok"></span>Hardware</div><div class="i">Radios</div><div class="i">Ethernet</div><div class="i">USB/IP</div>
+        <div class="g">System</div><div class="i">Firmware</div><div class="i">Logs</div><div class="i">Diagnostics</div><div class="i">Packet capture</div><div class="i">About</div>
+      </div>
+      <div style="flex:1;min-width:0">
+        <div class="strip">
+          <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+          <div class="seg"><span class="led ok"></span><h4>Thread router</h4><p>ha-thread-bbc1, ch 15</p></div>
+          <div class="seg"><span class="led off"></span><h4>Zigbee off</h4><p>No radio</p></div>
+        </div>
+        <div class="ptitle">Topology<small>5 routers, 11 devices. Click a node for its details.</small></div>
+        <div class="map"><svg viewBox="0 0 400 150"><g stroke="var(--rule)" stroke-width="2"><line x1="200" y1="75" x2="100" y2="40"/><line x1="200" y1="75" x2="300" y2="38"/><line x1="200" y1="75" x2="290" y2="115"/><line x1="200" y1="75" x2="110" y2="115"/><line x1="100" y1="40" x2="110" y2="115"/></g><g fill="var(--mut)"><circle cx="50" cy="25" r="4"/><circle cx="45" cy="80" r="4"/><circle cx="350" cy="25" r="4"/><circle cx="355" cy="85" r="4"/><circle cx="345" cy="130" r="4"/><circle cx="60" cy="130" r="4"/></g><g fill="var(--acc)"><circle cx="100" cy="40" r="8"/><circle cx="300" cy="38" r="8"/><circle cx="290" cy="115" r="8"/><circle cx="110" cy="115" r="8"/></g><circle cx="200" cy="75" r="11" fill="var(--ink)"/></svg></div>
+        <div class="panel"><h5>Router 0x5800 (leader)</h5><div class="row"><span>Link quality in / out</span><span>3 / 3</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="phone ak"><div class="scroll full">
+      <div class="top"><span class="ico">≡</span><b>Topology</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div class="ptitle" style="margin-top:10px">Topology<small>5 routers, 11 devices</small></div>
+      <div class="map" style="height:180px"><svg viewBox="60 0 280 150"><g stroke="var(--rule)" stroke-width="2"><line x1="200" y1="75" x2="100" y2="40"/><line x1="200" y1="75" x2="300" y2="38"/><line x1="200" y1="75" x2="290" y2="115"/><line x1="200" y1="75" x2="110" y2="115"/></g><g fill="var(--acc)"><circle cx="100" cy="40" r="9"/><circle cx="300" cy="38" r="9"/><circle cx="290" cy="115" r="9"/><circle cx="110" cy="115" r="9"/></g><circle cx="200" cy="75" r="12" fill="var(--ink)"/></svg></div>
+      <div class="panel"><h5>Router 0x5800</h5><div class="row"><span>Link in / out</span><span>3 / 3</span></div></div></div>
+    </div><p class="lbl">Page, drawer closed</p>
+  </div>
+  <div>
+    <div class="phone ak dark"><div class="scroll full">
+      <div class="top"><span class="ico">≡</span><b>Topology</b></div>
+      <div class="map" style="height:180px;margin-top:10px"></div>
+      <div class="scrim"></div>
+      <div class="drawer"><div style="padding:4px 14px 8px;font-weight:600">esp-otbr-d2cafc</div>
+        <div class="side" style="width:auto;border:0;padding:0">
+          <div class="i">Overview</div>
+          <div class="g"><span class="led ok"></span>Thread</div><div class="i">Network</div><div class="i on">Topology</div><div class="i">Routing</div><div class="i">Mesh tools</div><div class="i">Console</div>
+          <div class="g"><span class="led off"></span>Zigbee</div><div class="i dim">Coordinator</div>
+          <div class="g"><span class="led ok"></span>Hardware</div><div class="i">Radios</div><div class="i">Ethernet</div><div class="i">USB/IP</div>
+          <div class="g">System</div><div class="i">Firmware</div><div class="i">Logs</div><div class="i">Diagnostics</div>
+        </div></div></div>
+    </div><p class="lbl">Drawer open (dark)</p>
+  </div>
+  <div class="pm"><h4>Page map</h4>
+    <b>Overview</b>
+    <b>Thread</b><ul><li>Network</li><li>Topology</li><li>Routing</li><li class="moved">Mesh tools</li><li>Console</li></ul>
+    <b class="new">Zigbee</b><ul><li class="new">Coordinator</li></ul>
+    <b class="moved">Hardware</b><ul><li>Radios</li><li>Ethernet</li><li>USB/IP</li></ul>
+    <b class="moved">System</b><ul><li>Firmware</li><li>Logs</li><li>Diagnostics</li><li>Packet capture</li><li class="moved">About</li></ul>
+    <div class="tr"><div><b>+</b> Scales to any number of pages</div><div><b>+</b> Status of each area visible beside the menu</div><div><i>−</i> Takes ~150 px of width on desktop</div><div><i>−</i> On phones every page is two taps and a reach to the top corner</div></div>
+  </div>
+</div>
+
+<!-- ---------- 3 ---------- -->
+<div class="options" style="margin-top:26px"><div class="option" data-choice="nav-3-live-list" onclick="toggleSelect(this)">
+  <div class="letter">3</div>
+  <div class="content"><h3>Live list (settings-app style)</h3>
+  <p>The Overview <em>is</em> the menu: a grouped list where every row is a page and shows its live value on the right ("Routing — prefix delegated", "Firmware — update available"). On phones you tap a row and the page slides in with a back arrow, like the phone's own Settings app. On desktop the list stays on the left as the second pane. No tab bar.</p></div>
+</div></div>
+<div class="stage">
+  <div class="desk ak"><div class="top"><b>esp-otbr-d2cafc</b><span class="mini"><span class="ico">⌕</span><span class="ico">◐</span></span></div>
+    <div style="display:flex">
+      <div style="width:270px;flex:none;border-right:1px solid var(--rule);padding-top:10px">
+        <div class="strip" style="grid-template-columns:1fr;margin-top:0">
+          <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+        </div>
+        <div class="gh">Thread, router of ha-thread-bbc1</div>
+        <div class="list"><div class="li"><b>Network</b><span>ch 15, 0xbbc1</span></div><div class="li"><b>Topology</b><span>5 routers, 11 devices</span></div><div class="li on"><b>Routing</b><span>Prefix delegated</span></div><div class="li"><b>Mesh tools</b><span></span></div></div>
+        <div class="gh">Zigbee</div>
+        <div class="list"><div class="li"><b>Coordinator</b><span>Off</span></div></div>
+        <div class="gh">Board</div>
+        <div class="list"><div class="li"><b>Radios</b><span>C6 Thread, USB off</span></div><div class="li"><b>Ethernet</b><span>Split, 1 Gb/s</span></div><div class="li"><b>Firmware</b><span style="color:var(--acc)">Update available</span></div></div>
+      </div>
+      <div style="flex:1;min-width:0;padding-top:10px">
+        <div class="ptitle">Routing<small>How other networks reach the mesh</small></div>
+        <div class="panel"><h5>Prefix delegation <a>Settings</a></h5>
+          <div class="row"><span>Client</span><span>Running</span></div><div class="row"><span>Delegated prefix</span><span>2001:db8:c7:aa10::/64</span></div><div class="row"><span>Lifetime</span><span>23 h 12 min</span></div></div>
+        <div class="panel"><h5>BGP</h5><div class="row"><span>Peer</span><span>192.168.1.1, established</span></div><div class="row"><span>Routes announced</span><span>2</span></div></div>
+        <div class="panel"><h5>RIPng</h5><div class="row"><span>State</span><span>Off</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="phone ak"><div class="scroll full">
+      <div class="top"><b>esp-otbr-d2cafc</b><span class="mini"><span class="ico">◐</span></span></div>
+      <div class="strip" style="grid-template-columns:1fr"><div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div></div>
+      <div class="gh">Thread, router of ha-thread-bbc1</div>
+      <div class="list"><div class="li"><b>Network</b><span>ch 15</span></div><div class="li"><b>Topology</b><span>16 nodes</span></div><div class="li"><b>Routing</b><span>Delegated</span></div><div class="li"><b>Console</b><span></span></div></div>
+      <div class="gh">Zigbee</div>
+      <div class="list"><div class="li"><b>Coordinator</b><span>Off</span></div></div>
+      <div class="gh">Board</div>
+      <div class="list"><div class="li"><b>Radios</b><span>C6 Thread</span></div><div class="li"><b>Firmware</b><span style="color:var(--acc)">Update</span></div></div></div>
+    </div><p class="lbl">Home = the menu</p>
+  </div>
+  <div>
+    <div class="phone ak dark"><div class="scroll full">
+      <div class="top"><span class="ico">‹</span><b>Routing</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div style="height:10px"></div>
+      <div class="panel"><h5>Prefix delegation</h5><div class="row"><span>Client</span><span>Running</span></div><div class="row"><span>Prefix</span><span>2001:db8:c7:<br>aa10::/64</span></div><div class="row"><span>Lifetime</span><span>23 h 12 min</span></div></div>
+      <div class="panel"><h5>BGP</h5><div class="row"><span>Peer</span><span>192.168.1.1</span></div><div class="row"><span>State</span><span>Established</span></div></div>
+      <div class="panel"><h5>RIPng</h5><div class="row"><span>State</span><span>Off</span></div></div></div>
+    </div><p class="lbl">Tapped Routing (dark)</p>
+  </div>
+  <div class="pm"><h4>Page map</h4>
+    <b class="moved">Home (list, replaces Dashboard)</b>
+    <b>Thread</b><ul><li>Network</li><li>Topology</li><li>Routing</li><li class="moved">Mesh tools</li><li>Console</li></ul>
+    <b class="new">Zigbee</b><ul><li class="new">Coordinator</li></ul>
+    <b>Board</b><ul><li>Radios</li><li>Ethernet</li><li>USB/IP</li><li>Firmware</li><li>Logs</li><li>Diagnostics</li><li>Packet capture</li><li class="moved">About</li></ul>
+    <div class="tr"><div><b>+</b> Most phone-native; no menu to learn</div><div><b>+</b> Live values make the menu double as the dashboard</div><div><i>−</i> No big Dashboard page; Thread addresses, HA URL etc. move into their pages</div><div><i>−</i> Jumping between two deep pages goes via Home</div></div>
+  </div>
+</div>
+
+<!-- ---------- 4 ---------- -->
+<div class="options" style="margin-top:26px"><div class="option" data-choice="nav-4-task-tabs" onclick="toggleSelect(this)">
+  <div class="letter">4</div>
+  <div class="content"><h3>Job tabs: Overview / Mesh / Radios / Network / System</h3>
+  <p>Regrouped by what you are doing, not by which code serves it. Five tabs, none overfull (max 4 pages each). Long pages like Ethernet get a sticky "on this page" index on desktop and collapsible sections on phones.</p></div>
+</div></div>
+<div class="stage">
+  <div class="desk ak"><div class="top"><b>esp-otbr-d2cafc</b><nav><span>Overview</span><span>Mesh</span><span>Radios</span><span class="on">Network</span><span>System</span></nav><span class="ico">◐</span></div>
+    <div class="strip">
+      <div class="seg"><span class="led ok"></span><h4>Board OK</h4><p>Up 8 h 19 min</p></div>
+      <div class="seg"><span class="led ok"></span><h4>Thread router</h4><p>ha-thread-bbc1, ch 15</p></div>
+      <div class="seg"><span class="led off"></span><h4>Zigbee off</h4><p>No radio</p></div>
+    </div>
+    <div class="subtabs"><span class="on">Ethernet</span><span>Names</span><span>Time</span></div>
+    <div style="display:flex">
+      <div class="toc"><div class="on">Setup</div><div>Ethernet port</div><div>Management</div><div>Thread backbone</div><div>Thread over Ethernet</div></div>
+      <div style="flex:1;min-width:0">
+        <div class="panel"><h5>Setup <a>Change</a></h5><div class="row"><span>Mode</span><span>Split: management + Thread backbone on VLAN 49</span></div></div>
+        <div class="cols">
+          <div class="panel"><h5>Management</h5><div class="row"><span>IPv4</span><span>192.168.1.117</span></div><div class="row"><span>Gateway</span><span>192.168.1.1</span></div></div>
+          <div class="panel"><h5>Thread backbone</h5><div class="row"><span>IPv4</span><span>192.168.50.49</span></div><div class="row"><span>VLAN</span><span>49</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="phone ak"><div class="scroll">
+      <div class="top"><b>Radios</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div style="height:10px"></div>
+      <div class="chips"><span class="on">Radios</span><span>Zigbee</span><span>Capture</span><span>USB/IP</span></div>
+      <div class="panel"><h5>ESP32-C6 (built-in) <a>Change</a></h5><div class="row"><span>Runs</span><span>Thread</span></div><div class="row"><span>Firmware</span><span>2026-11-09</span></div></div>
+      <div class="panel"><h5>USB radio <a>Change</a></h5><div class="row"><span>Runs</span><span>Off</span></div><div class="row"><span>Device</span><span>None plugged in</span></div></div></div>
+      <div class="tabs" style="grid-template-columns:repeat(5,1fr)"><div>Overview</div><div>Mesh</div><div class="on">Radios</div><div>Network</div><div>System</div></div>
+    </div><p class="lbl">Radios tab</p>
+  </div>
+  <div>
+    <div class="phone ak dark"><div class="scroll">
+      <div class="top"><b>Network</b><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div>
+      <div style="height:10px"></div>
+      <div class="chips"><span class="on">Ethernet</span><span>Names</span><span>Time</span></div>
+      <div class="list"><div class="li"><b>Setup</b><span>Split, VLAN 49</span></div><div class="li"><b>Management</b><span>192.168.1.117</span></div><div class="li"><b>Thread backbone</b><span>192.168.50.49</span></div><div class="li"><b>Thread over Ethernet</b><span>On</span></div></div></div>
+      <div class="tabs" style="grid-template-columns:repeat(5,1fr)"><div>Overview</div><div>Mesh</div><div>Radios</div><div class="on">Network</div><div>System</div></div>
+    </div><p class="lbl">Long page folds into sections (dark)</p>
+  </div>
+  <div class="pm"><h4>Page map</h4>
+    <b>Overview</b>
+    <b class="moved">Mesh</b><ul><li>Thread network</li><li>Topology</li><li>Routing</li><li class="moved">Mesh tools</li></ul>
+    <b class="moved">Radios</b><ul><li>Radios</li><li class="new">Zigbee</li><li class="moved">Packet capture</li><li class="moved">USB/IP</li></ul>
+    <b class="moved">Network</b><ul><li>Ethernet</li><li class="moved">Names (mDNS, hostname; out of Ethernet)</li><li class="moved">Time (out of Ethernet)</li></ul>
+    <b class="moved">System</b><ul><li>Firmware</li><li>Logs</li><li>Diagnostics</li><li class="moved">Console</li><li class="moved">About</li></ul>
+    <div class="tr"><div><b>+</b> No section overloaded; Ethernet's 29 KB page gets split</div><div><b>+</b> Groups match the jobs in the docs</div><div><i>−</i> Biggest change: docs tour and links rewritten</div><div><i>−</i> 5 bottom tabs is the most a phone takes</div></div>
+  </div>
+</div>
+
+<p class="note" style="margin-top:24px">Works with any option: a search box (<b>/</b> or Ctrl+K) that jumps to any page or setting by name, e.g. "vlan" → Ethernet › Thread backbone.</p>
