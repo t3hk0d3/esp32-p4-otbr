@@ -282,42 +282,153 @@
     </div>
 
     <div class="fl-board">
-      <svg viewBox="0 0 460 540" role="img" aria-label="The board with its USB-C port, ESP32-P4 chip and flash, lit by the current step">
-        <path class="cable" d="M133 470 V540"></path>
-        <rect class="pcb" x="30" y="24" width="400" height="446" rx="16"></rect>
-        <line class="pins" x1="60" y1="46" x2="400" y2="46"></line>
-        <line class="pins" x1="60" y1="62" x2="400" y2="62"></line>
-        <path class="trace" data-class="traceClass" d="M120 392 V190 H140"></path>
-        <path class="trace" data-class="traceClass" d="M133 392 V230 H140"></path>
-        <path class="trace" data-class="traceClass" d="M290 150 H320"></path>
-        <rect class="chip" data-class="chipClass" x="140" y="100" width="150" height="170" rx="6"></rect>
-        <rect class="scan" data-class="scanClass" x="144" y="102" width="142" height="4"></rect>
-        <text class="ink" x="215" y="178">ESP32-P4</text>
-        <text class="rev" x="215" y="202" data-text="revLabel"></text>
-        <rect class="flash-part" data-class="flashClass" x="320" y="118" width="84" height="66" rx="4"></rect>
-        <text class="ink small" x="362" y="148">32 MB</text>
-        <text class="ink small" x="362" y="165">flash</text>
-        <g class="dim" data-class="radioGroupClass">
-          <rect class="chip" data-class="radioChipClass" x="165" y="292" width="100" height="84" rx="5"></rect>
-          <text class="ink" x="215" y="339" data-text="radioName">ESP32-C6</text>
-        </g>
-        <rect class="dark-part" x="54" y="388" width="22" height="22" rx="4"></rect>
-        <rect class="dark-part" x="54" y="428" width="22" height="22" rx="4"></rect>
-        <rect class="ring" data-class="buttonRing" x="48" y="382" width="34" height="34" rx="8"></rect>
-        <rect class="ring" data-class="buttonRing" x="48" y="422" width="34" height="34" rx="8"></rect>
-        <text class="silk" x="54" y="382">RST</text>
-        <text class="silk" x="54" y="422">BOOT</text>
-        <rect class="part" x="90" y="392" width="86" height="78" rx="4"></rect>
-        <text class="ink" x="133" y="436">USB-C</text>
-        <rect class="ring" data-class="portRing" x="84" y="386" width="98" height="90" rx="8"></rect>
-        <g class="dim">
-          <rect class="part" x="190" y="396" width="110" height="74" rx="4"></rect>
-          <text class="ink" x="245" y="438">RJ45</text>
-          <rect class="part" x="320" y="396" width="80" height="60" rx="4"></rect>
-          <text class="ink" x="360" y="431">TF</text>
-        </g>
-        <text class="lab" data-class="portLabel" x="160" y="510">Plug the cable in here</text>
-        <text class="lab" data-class="buttonLabel" x="160" y="510">Use RST and BOOT</text>
+      <svg viewBox="0 0 460 540" role="img" data-aria="outlineLabel" aria-label="The board with its USB-C port, ESP32-P4 chip, flash and radio, lit by the current step">
+        {#- One group per board (data-board lists the board ids it draws), shown by Flasher.pickOutline. Every group carries the same bindings. -#}
+        <g data-board="ESP32-P4-WIFI6-POE-ETH" style="display:none">
+          <path class="cable" d="M133 470 V540"></path>
+          <rect class="pcb" x="30" y="24" width="400" height="446" rx="16"></rect>
+          <line class="pins" x1="60" y1="46" x2="400" y2="46"></line>
+          <line class="pins" x1="60" y1="62" x2="400" y2="62"></line>
+          <path class="trace" data-class="usbTraceClass" d="M120 392 V190 H140"></path>
+          <path class="trace" data-class="usbTraceClass" d="M133 392 V230 H140"></path>
+          <path class="trace" data-class="flashTraceClass" d="M290 150 H320"></path>
+          <path class="trace" data-class="radioTraceClass" d="M290 240 H305 V334 H265"></path>
+          <rect class="chip" data-class="chipClass" x="140" y="100" width="150" height="170" rx="6"></rect>
+          <rect class="scan" data-class="scanClass" x="144" y="102" width="142" height="4"></rect>
+          <text class="ink" x="215" y="178">ESP32-P4</text>
+          <text class="rev" x="215" y="202" data-text="revLabel"></text>
+          <rect class="flash-part" data-class="flashClass" x="320" y="118" width="84" height="66" rx="4"></rect>
+          <text class="ink small" x="362" y="148" data-text="flashText"></text>
+          <text class="ink small" x="362" y="165">flash</text>
+          <g class="dim" data-class="radioGroupClass">
+            <rect class="chip" data-class="radioChipClass" x="165" y="292" width="100" height="84" rx="5"></rect>
+            <text class="ink" x="215" y="339" data-text="radioName">ESP32-C6</text>
+          </g>
+          <rect class="dark-part" x="54" y="388" width="22" height="22" rx="4"></rect>
+          <rect class="dark-part" x="54" y="428" width="22" height="22" rx="4"></rect>
+          <rect class="ring" data-class="buttonRing" x="48" y="382" width="34" height="34" rx="8"></rect>
+          <rect class="ring" data-class="buttonRing" x="48" y="422" width="34" height="34" rx="8"></rect>
+          <text class="silk" x="54" y="382">RST</text>
+          <text class="silk" x="54" y="422">BOOT</text>
+          <rect class="part" x="90" y="392" width="86" height="78" rx="4"></rect>
+          <text class="ink" x="133" y="436">USB-C</text>
+          <rect class="ring" data-class="portRing" x="84" y="386" width="98" height="90" rx="8"></rect>
+          <g class="dim">
+            <rect class="part" x="190" y="396" width="110" height="74" rx="4"></rect>
+            <text class="ink" x="245" y="438">RJ45</text>
+            <rect class="part" x="320" y="396" width="80" height="60" rx="4"></rect>
+            <text class="ink" x="360" y="431">TF</text>
+          </g>
+          <text class="lab" data-class="portLabel" x="160" y="510">Plug the cable in here</text>
+          <text class="lab" data-class="buttonLabel" x="160" y="510">Use RST and BOOT</text>
+        </g><!-- /board -->
+        <g data-board="ESP32-P4-Module-DEV-KIT" style="display:none">
+          <path class="cable" d="M75 470 V540"></path>
+          <rect class="pcb" x="20" y="70" width="420" height="400" rx="16"></rect>
+          <path class="trace" data-class="usbTraceClass" d="M68 420 V250 H150"></path>
+          <path class="trace" data-class="usbTraceClass" d="M82 420 V280 H150"></path>
+          <path class="trace" data-class="flashTraceClass" d="M150 150 H114"></path>
+          <path class="trace" data-class="radioTraceClass" d="M300 200 H315 V152 H330"></path>
+          <rect class="chip" data-class="chipClass" x="150" y="120" width="150" height="180" rx="6"></rect>
+          <rect class="scan" data-class="scanClass" x="154" y="122" width="142" height="4"></rect>
+          <text class="ink" x="225" y="202">ESP32-P4</text>
+          <text class="rev" x="225" y="226" data-text="revLabel"></text>
+          <rect class="flash-part" data-class="flashClass" x="30" y="110" width="84" height="66" rx="4"></rect>
+          <text class="ink small" x="72" y="140" data-text="flashText"></text>
+          <text class="ink small" x="72" y="157">flash</text>
+          <g class="dim" data-class="radioGroupClass">
+            <rect class="chip" data-class="radioChipClass" x="330" y="110" width="100" height="84" rx="5"></rect>
+            <text class="ink" x="380" y="157" data-text="radioName">ESP32-C6</text>
+          </g>
+          <rect class="dark-part" x="140" y="352" width="22" height="22" rx="4"></rect>
+          <rect class="dark-part" x="184" y="352" width="22" height="22" rx="4"></rect>
+          <rect class="ring" data-class="buttonRing" x="134" y="346" width="34" height="34" rx="8"></rect>
+          <rect class="ring" data-class="buttonRing" x="178" y="346" width="34" height="34" rx="8"></rect>
+          <text class="silk" x="140" y="342">RST</text>
+          <text class="silk" x="180" y="342">BOOT</text>
+          <rect class="part" x="40" y="420" width="70" height="50" rx="4"></rect>
+          <text class="ink small" x="75" y="450">USB-C</text>
+          <rect class="ring" data-class="portRing" x="34" y="414" width="82" height="62" rx="8"></rect>
+          <g class="dim">
+            <rect class="part" x="130" y="400" width="70" height="70" rx="4"></rect>
+            <text class="ink small" x="165" y="440">USB-A</text>
+            <rect class="part" x="214" y="400" width="70" height="70" rx="4"></rect>
+            <text class="ink small" x="249" y="440">USB-A</text>
+            <rect class="part" x="300" y="396" width="110" height="74" rx="4"></rect>
+            <text class="ink" x="355" y="438">RJ45</text>
+          </g>
+          <text class="lab" data-class="portLabel" x="100" y="510">Plug the cable in here (UART)</text>
+          <text class="lab" data-class="buttonLabel" x="100" y="510">Use RST and BOOT</text>
+        </g><!-- /board -->
+        <g data-board="ESP32-P4-NANO-WIFI6-DB" style="display:none">
+          <path class="cable" d="M270 470 V540"></path>
+          <rect class="pcb" x="80" y="40" width="300" height="430" rx="14"></rect>
+          <line class="pins" x1="96" y1="140" x2="96" y2="420"></line>
+          <line class="pins" x1="110" y1="140" x2="110" y2="420"></line>
+          <line class="pins" x1="350" y1="140" x2="350" y2="420"></line>
+          <line class="pins" x1="364" y1="140" x2="364" y2="420"></line>
+          <path class="trace" data-class="usbTraceClass" d="M262 410 V315"></path>
+          <path class="trace" data-class="usbTraceClass" d="M278 410 V315"></path>
+          <path class="trace" data-class="flashTraceClass" d="M180 315 V332"></path>
+          <path class="trace" data-class="radioTraceClass" d="M190 165 V122"></path>
+          <rect class="chip" data-class="chipClass" x="140" y="165" width="180" height="150" rx="6"></rect>
+          <rect class="scan" data-class="scanClass" x="144" y="167" width="172" height="4"></rect>
+          <text class="ink" x="230" y="236">ESP32-P4</text>
+          <text class="rev" x="230" y="260" data-text="revLabel"></text>
+          <rect class="flash-part" data-class="flashClass" x="138" y="332" width="84" height="56" rx="4"></rect>
+          <text class="ink small" x="180" y="356" data-text="flashText"></text>
+          <text class="ink small" x="180" y="373">flash</text>
+          <g class="dim" data-class="radioGroupClass">
+            <rect class="chip" data-class="radioChipClass" x="130" y="52" width="100" height="70" rx="5"></rect>
+            <text class="ink" x="180" y="92" data-text="radioName">ESP32-C5</text>
+          </g>
+          <g class="dim">
+            <rect class="part" x="245" y="40" width="96" height="80" rx="4"></rect>
+            <text class="ink" x="293" y="85">RJ45</text>
+          </g>
+          <rect class="dark-part" x="150" y="440" width="22" height="22" rx="4"></rect>
+          <rect class="dark-part" x="190" y="440" width="22" height="22" rx="4"></rect>
+          <rect class="ring" data-class="buttonRing" x="144" y="434" width="34" height="34" rx="8"></rect>
+          <rect class="ring" data-class="buttonRing" x="184" y="434" width="34" height="34" rx="8"></rect>
+          <text class="silk" x="148" y="430">RST</text>
+          <text class="silk" x="186" y="430">BOOT</text>
+          <rect class="part" x="232" y="410" width="76" height="60" rx="4"></rect>
+          <text class="ink small" x="270" y="444">USB-C</text>
+          <rect class="ring" data-class="portRing" x="226" y="404" width="88" height="72" rx="8"></rect>
+          <text class="lab" data-class="portLabel" x="290" y="510">Plug the cable in here</text>
+          <text class="lab" data-class="buttonLabel" x="290" y="510">Use RST and BOOT</text>
+        </g><!-- /board -->
+        {#- No layout on record for these boards yet: the generic board, with no edge connectors. -#}
+        <g data-board="any ESP32-P4-WIFI6-DEV-KIT ESP32-P4-NANO">
+          <path class="cable" d="M133 470 V540"></path>
+          <rect class="pcb generic" x="30" y="24" width="400" height="446" rx="16"></rect>
+          <path class="trace" data-class="usbTraceClass" d="M120 392 V190 H140"></path>
+          <path class="trace" data-class="usbTraceClass" d="M133 392 V230 H140"></path>
+          <path class="trace" data-class="flashTraceClass" d="M290 150 H320"></path>
+          <path class="trace" data-class="radioTraceClass" d="M290 240 H305 V334 H265"></path>
+          <rect class="chip" data-class="chipClass" x="140" y="100" width="150" height="170" rx="6"></rect>
+          <rect class="scan" data-class="scanClass" x="144" y="102" width="142" height="4"></rect>
+          <text class="ink" x="215" y="178">ESP32-P4</text>
+          <text class="rev" x="215" y="202" data-text="revLabel"></text>
+          <rect class="flash-part" data-class="flashClass" x="320" y="118" width="84" height="66" rx="4"></rect>
+          <text class="ink small" x="362" y="148" data-text="flashText"></text>
+          <text class="ink small" x="362" y="165">flash</text>
+          <g class="dim" data-class="radioGroupClass">
+            <rect class="chip" data-class="radioChipClass" x="165" y="292" width="100" height="84" rx="5"></rect>
+            <text class="ink" x="215" y="339" data-text="radioName">ESP32-C6</text>
+          </g>
+          <rect class="dark-part" x="54" y="388" width="22" height="22" rx="4"></rect>
+          <rect class="dark-part" x="54" y="428" width="22" height="22" rx="4"></rect>
+          <rect class="ring" data-class="buttonRing" x="48" y="382" width="34" height="34" rx="8"></rect>
+          <rect class="ring" data-class="buttonRing" x="48" y="422" width="34" height="34" rx="8"></rect>
+          <text class="silk" x="54" y="382">RST</text>
+          <text class="silk" x="54" y="422">BOOT</text>
+          <rect class="part" x="90" y="392" width="86" height="78" rx="4"></rect>
+          <text class="ink" x="133" y="436">USB-C</text>
+          <rect class="ring" data-class="portRing" x="84" y="386" width="98" height="90" rx="8"></rect>
+          <text class="lab" data-class="portLabel" x="160" y="510">Plug the cable in here</text>
+          <text class="lab" data-class="buttonLabel" x="160" y="510">Use RST and BOOT</text>
+        </g><!-- /board -->
       </svg>
     </div>
   </div>

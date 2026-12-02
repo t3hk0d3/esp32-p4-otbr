@@ -79,6 +79,7 @@
 
 /* the board */
 .fl .pcb { fill: #0b2c33; stroke: var(--air); stroke-width: 1.5; }
+.fl .pcb.generic { stroke-dasharray: 10 7; }
 .fl .pins { stroke: #c9a46a; stroke-width: 9; stroke-dasharray: 9 8; fill: none; }
 .fl .part { fill: #b8bfc5; stroke: #7d868d; }
 .fl .dark-part { fill: #2b3742; }
@@ -88,6 +89,7 @@
 .fl .rev { font: 600 15px var(--mono); fill: #0a5c55; text-anchor: middle; }
 .fl .chip { fill: #c9ced2; stroke: #8e979f; transition: stroke .3s, filter .3s; }
 .fl .chip.found { stroke: var(--air); stroke-width: 3; filter: drop-shadow(0 0 14px rgba(60, 199, 187, .55)); }
+.fl .chip.on { stroke: var(--wire); stroke-width: 3; filter: drop-shadow(0 0 12px rgba(217, 148, 74, .7)); animation: fl-pulse 1.5s ease-in-out infinite; }
 .fl .flash-part { fill: #c9ced2; stroke: #8e979f; transition: filter .3s; }
 .fl .flash-part.on { stroke: var(--wire); stroke-width: 2.5; filter: drop-shadow(0 0 12px rgba(217, 148, 74, .7)); }
 .fl .flash-part.good { stroke: var(--air); stroke-width: 2.5; }
@@ -109,6 +111,6 @@
 .fl .lab.on { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .fl .scan.on, .fl .trace.run, .fl .ring.on, .fl-spinner { animation: none; }
+  .fl .scan.on, .fl .trace.run, .fl .ring.on, .fl .chip.on, .fl-spinner { animation: none; }
   .fl .chip, .fl .trace { transition: none; }
 }
