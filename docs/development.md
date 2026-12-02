@@ -271,9 +271,11 @@ on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevK
     direct socket (bottom, next to the RJ45) and a cold boot with the cap off, it enumerates. USB/IP was not rerun.
   - The nano misses the first spinel reset after its port opens and answers the second: a move onto it needs a
     second PUT (a move does not retry), a bind retries on its own.
-  - The MG24 does not answer behind the board, though it does on the PC with DTR and RTS low: the radio mux asserts
-    both on every open (for ESP32 auto-reset circuits), which likely holds the MG24 in reset or its bootloader. Not
-    confirmed (USB/IP, which would let the PC drive the lines, refuses a port with a hub).
+  - The MG24 was "firmware unknown" and missed the first ASH RST through the proxy. Not DTR/RTS (it runs with both
+    asserted; DTR alone enters its Gecko bootloader v2.04.02, RTS alone holds it in reset): EmberZNet answers an ASH RST
+    only after it rebooted, 0.8-1.6 s later, past detection's 800 ms, and the 460800 ASH probe hit the rebooting chip.
+    **Fixed** (9098dd21, plan `2026-12-03-ezsp-detect-budget.md`: EZSP step 2000 ms, cap 4500 ms); on board
+    20261202T230319Z-9098dd2: detected `ezsp ash v2` at 115200, the first ASH RST through `rcp-proxy` gets RSTACK.
   - Radios already plugged into a hub when it enumerates were missed once (the passive hub after a jumper move); a
     replug of the hub found them. At boot all were found.
 - **USB/IP on the direct socket (same build, later that night): pass.** The JetFlash exported at Full-Speed, 0.96 MB/s
