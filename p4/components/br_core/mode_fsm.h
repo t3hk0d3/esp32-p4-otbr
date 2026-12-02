@@ -22,6 +22,11 @@ extern "C" {
 /** A reset the radio mux could not post (ESP_ERR_TIMEOUT, ESP_ERR_NO_MEM: its queue full) is tried once more after
  * this long before it counts as failed. */
 #define MODE_FSM_RESET_RETRY_MS 100
+// A USB radio's start (the RCP probe, then OpenThread) is tried this many times in all, this far apart, before Thread
+// stays in RADIO_FAULT (a dongle can miss the first spinel reset right after it enumerates). The built-in radio is
+// tried once.
+#define MODE_FSM_USB_START_ATTEMPTS 3
+#define MODE_FSM_START_RETRY_MS 2000
 /** The built-in channel's id (RADIO_MUX_BUILTIN_ID; mode_fsm stays free of the mux). */
 #define MODE_FSM_BUILTIN_ID RADIO_BUILTIN_ID
 /** mode_fsm_move_otbr results besides ESP_OK and ESP_ERR_INVALID_STATE (busy). */
@@ -191,6 +196,12 @@ bool mode_fsm_probe_fault_incompatible(const char *id, esp_err_t probe_err);
  * a bind, a move's start on its target) records it. Pure.
  */
 bool mode_fsm_start_failed(br_core_mode_t mode, bool ot_running);
+
+/**
+ * Whether a failed start is tried again now: on a USB channel (`is_usb`), after 1 to MODE_FSM_USB_START_ATTEMPTS - 1
+ * failed attempts (`attempts`), MODE_FSM_START_RETRY_MS or more after the last one (`since_ms`). Pure.
+ */
+bool mode_fsm_retry_due(int attempts, int64_t since_ms, bool is_usb);
 
 /**
  * Move OpenThread from channel `from` ("" for a start: no channel runs it) to `to` ("" for a stop of OpenThread on

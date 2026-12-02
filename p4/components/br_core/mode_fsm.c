@@ -284,6 +284,11 @@ bool mode_fsm_start_failed(br_core_mode_t mode, bool ot_running)
     return mode == BR_MODE_RADIO_FAULT && !ot_running;
 }
 
+bool mode_fsm_retry_due(int attempts, int64_t since_ms, bool is_usb)
+{
+    return is_usb && attempts >= 1 && attempts < MODE_FSM_USB_START_ATTEMPTS && since_ms >= MODE_FSM_START_RETRY_MS;
+}
+
 // STARTING, then OpenThread on `id`. The border router start sets BR_RUNNING (mode_fsm_set_started).
 static esp_err_t start_on(mode_fsm_t *fsm, const char *id)
 {

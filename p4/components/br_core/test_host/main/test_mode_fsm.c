@@ -1564,3 +1564,37 @@ TEST_CASE("On a reinit with OpenThread not running (RADIO_FAULT, NO_RADIO): acce
     TEST_ASSERT_EQUAL(ESP_OK, mode_fsm_on_reinit(&fsm));
     TEST_ASSERT_EQUAL(BR_MODE_STARTING, mode_fsm_get_mode(&fsm));
 }
+
+/* ---- mode_fsm_retry_due: a USB radio's start tried again after a failure ---- */
+
+TEST_CASE("On a USB channel after 1 failed attempt and 2000 ms: a retry is due", "[mode_fsm]")
+{
+    TEST_ASSERT_TRUE(mode_fsm_retry_due(1, MODE_FSM_START_RETRY_MS, true));
+}
+
+TEST_CASE("On a USB channel after 2 failed attempts and 2000 ms: a retry is due", "[mode_fsm]")
+{
+    TEST_ASSERT_TRUE(mode_fsm_retry_due(2, MODE_FSM_START_RETRY_MS + 500, true));
+}
+
+TEST_CASE("On a USB channel after 3 failed attempts: no retry (RADIO_FAULT stays)", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(3, MODE_FSM_USB_START_ATTEMPTS);
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(MODE_FSM_USB_START_ATTEMPTS, 60000, true));
+}
+
+TEST_CASE("On the built-in radio: no retry", "[mode_fsm]")
+{
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(1, 60000, false));
+}
+
+TEST_CASE("On less than 2000 ms since the last attempt: no retry yet", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(2000, MODE_FSM_START_RETRY_MS);
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(1, MODE_FSM_START_RETRY_MS - 1, true));
+}
+
+TEST_CASE("On no failed attempt: no retry", "[mode_fsm]")
+{
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(0, 60000, true));
+}

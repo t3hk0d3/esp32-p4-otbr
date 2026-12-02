@@ -353,7 +353,9 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
   the firmware does not fit.
 - `state` is `idle`, `starting`, `running`, `fault` (with `error`) or `busy` (the C6's maintenance: its boot steps,
   `error` "the radio's boot steps run", or a firmware push or ROM recovery, "a radio job holds the radio"). A failed start of
-  OpenThread shows as `fault` on its channel, with the board's fault reason. `state` and `error` are derived from the
+  OpenThread shows as `fault` on its channel, with the board's fault reason; on a USB dongle the board tries the start
+  again on its own, 3 attempts in all 2 s apart (a dongle can miss the first spinel reset right after it enumerates),
+  and a PUT of `otbr` starts the count again. `state` and `error` are derived from the
   four fields below, as before them.
 - `channel_state` is the channel's own lifecycle: `absent` (an unplugged dongle), `reinit` (maintenance runs on it;
   `channel_reason` names it: `boot steps`, `detecting firmware`, `firmware push`, `ROM recovery`), `ready`, `fault`
