@@ -207,10 +207,12 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 **USB Full-Speed PoC (Task 1, 2026-12-02)** on moddevkit-a (Module-DEV-KIT, build 20261130T003651Z-d2116a9), with a
 nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetFlash 16 GB drive (8564:1000):
 
-- **Jumper H3:** its middle pin is SEL of the FSUSB42 switch (U15; low = CH334F hub, high = direct socket J8-lower;
+- **Jumper H3:** its middle pin is SEL of the FSUSB42 switch (U15; low = CH334F hub, high = the direct socket;
   47 kΩ pull-up to VBUS). On moddevkit-a the cap on **DEVICE** selects the hub, on HOST or with no cap the direct
   socket: the silkscreen reads the other way round from the port names. A wire from the middle pin to GND also selects
-  the hub. Hub sockets: both of J2 (next to the RJ45) and J8-upper.
+  the hub. **The direct socket is the bottom one of the USB-A stack next to the RJ45**; the other three sockets are
+  hub ports (checked 2026-12-02 with a cold boot, cap off: only the device in that socket enumerated). Which schematic
+  designator (J2 or J8) is which stack was not settled; name the sockets by position.
 - **H1 pass.** At High-Speed the hub enumerates (`EXT_HUB: Transaction Translator has not been implemented yet`) and
   the nano behind it never reaches the radio mux (no `NEW_DEV`; the channel stays `not detected`). The hub itself never
   reaches the radio mux either: no `NEW_DEV` for it, so `hub` in `GET /device/usb` stays `false` with a hub attached
@@ -264,9 +266,9 @@ on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevK
     interrupt answer longer than 4 bytes from where the hub was (likely the device switched in, which kept an old
     address: VBUS stays on through the switch). Upstream code; move H3 only with the board off. The watcher's H3 checks
     could not run.
-  - **Since that crash the direct socket (J8 lower) detects nothing** (the nano and the flash drive, both speeds,
-    after full power cycles), while the hub path works. The nano works on the PC. Cause not found (the FSUSB42's
-    direct side, the socket, or the CH334F's port sharing); the direct path is unverified for USB/IP on this kit.
+  - After that crash the direct path seemed dead (the nano and the flash drive, both speeds, power cycles) while the
+    hub path worked: **a wrong socket map, not damage**. Those devices sat in a hub socket. With the drive in the real
+    direct socket (bottom, next to the RJ45) and a cold boot with the cap off, it enumerates. USB/IP was not rerun.
   - The nano misses the first spinel reset after its port opens and answers the second: a move onto it needs a
     second PUT (a move does not retry), a bind retries on its own.
   - The MG24 does not answer behind the board, though it does on the PC with DTR and RTS low: the radio mux asserts
