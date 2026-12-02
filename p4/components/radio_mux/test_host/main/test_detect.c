@@ -274,7 +274,7 @@ TEST_CASE("On no answer within the step's share of the budget: moves to ZNP SYS_
     TEST_ASSERT_EQUAL_INT64(T0 + STEP0_MS + 750, o.until);
 }
 
-TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST at 115200 for 800 ms", "[radio_mux]")
+TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST at 115200 for 2000 ms", "[radio_mux]")
 {
     const uint8_t rst[] = {0x1A, 0xC0, 0x38, 0xBC, 0x7E};
     out_t o = at_step(3);
@@ -283,10 +283,10 @@ TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST
     TEST_ASSERT_EQUAL_UINT32(115200, o.baud);
     TEST_ASSERT_EQUAL_UINT32(sizeof(rst), o.tx_n);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(rst, o.tx, sizeof(rst));
-    TEST_ASSERT_EQUAL_INT64(T0 + STEP0_MS + 1550, o.until);
+    TEST_ASSERT_EQUAL_INT64(T0 + STEP0_MS + 2750, o.until);
 }
 
-TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST at 460800 until the 3000 ms cap",
+TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST at 460800 until the 4500 ms cap",
           "[radio_mux]")
 {
     const uint8_t rst[] = {0x1A, 0xC0, 0x38, 0xBC, 0x7E};
@@ -296,7 +296,7 @@ TEST_CASE("On no answer within the step's share of the budget: moves to EZSP RST
     TEST_ASSERT_EQUAL_UINT32(460800, o.baud);
     TEST_ASSERT_EQUAL_UINT32(sizeof(rst), o.tx_n);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(rst, o.tx, sizeof(rst));
-    TEST_ASSERT_EQUAL_INT64(T0 + 3000, o.until);
+    TEST_ASSERT_EQUAL_INT64(T0 + 4500, o.until);
 }
 
 TEST_CASE("On no answer within the step's share of the budget: finishes with unknown after the last step",
@@ -598,6 +598,20 @@ TEST_CASE("On an ASH RSTACK: finishes with ezsp and its version", "[radio_mux]")
     TEST_ASSERT_EQUAL_UINT32(115200, o.rec.baud);
 }
 
+TEST_CASE("On an ASH RSTACK 1500 ms after the RST (an EmberZNet NCP rebooting): finishes with ezsp at 115200",
+          "[radio_mux]")
+{
+    uint8_t rx[16];
+    size_t n = ash_rstack(2, 0x0B, 0, rx);
+    out_t step = at_step(3);
+    const int64_t sent = step.until - RADIO_MUX_DETECT_EZSP_MS;
+    out_t o = call(sent + 1500, rx, n);
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_PROBE_DONE, o.act);
+    TEST_ASSERT_EQUAL(RADIO_MUX_FW_EZSP, o.rec.type);
+    TEST_ASSERT_EQUAL_UINT32(115200, o.rec.baud);
+}
+
 TEST_CASE("On an ASH RSTACK: one at 460800 records that baud", "[radio_mux]")
 {
     uint8_t rx[16];
@@ -660,62 +674,62 @@ TEST_CASE("On an ASH RSTACK: a bad CRC is ignored", "[radio_mux]")
     TEST_ASSERT_EQUAL_UINT32(0, o.tx_n);
 }
 
-TEST_CASE("On 3000 ms elapsed: finishes with unknown with every step silent", "[radio_mux]")
+TEST_CASE("On the cap (RADIO_MUX_DETECT_CAP_MS) elapsed: finishes with unknown with every step silent", "[radio_mux]")
 {
     out_t o = begin();
     int64_t last = T0;
 
     while (o.act == RADIO_MUX_PROBE_SEND) {
-        TEST_ASSERT_TRUE(o.until <= T0 + 3000);
+        TEST_ASSERT_TRUE(o.until <= T0 + RADIO_MUX_DETECT_CAP_MS);
         last = o.until;
         o = call(last, NULL, 0);
     }
     TEST_ASSERT_EQUAL(RADIO_MUX_FW_UNKNOWN, o.rec.type);
-    TEST_ASSERT_TRUE(last <= T0 + 3000);
+    TEST_ASSERT_TRUE(last <= T0 + RADIO_MUX_DETECT_CAP_MS);
 }
 
-TEST_CASE("On 3000 ms elapsed: finishes with unknown in the first step", "[radio_mux]")
+TEST_CASE("On the cap (RADIO_MUX_DETECT_CAP_MS) elapsed: finishes with unknown in the first step", "[radio_mux]")
 {
     out_t o;
 
     begin();
-    o = call(T0 + 3000, NULL, 0);
+    o = call(T0 + RADIO_MUX_DETECT_CAP_MS, NULL, 0);
     TEST_ASSERT_EQUAL(RADIO_MUX_PROBE_DONE, o.act);
     TEST_ASSERT_EQUAL(RADIO_MUX_FW_UNKNOWN, o.rec.type);
 }
 
-TEST_CASE("On 3000 ms elapsed: finishes with unknown in the ZNP step, even with an answer in hand", "[radio_mux]")
+TEST_CASE("On the cap (RADIO_MUX_DETECT_CAP_MS) elapsed: finishes with unknown in the ZNP step, even with an answer in hand", "[radio_mux]")
 {
     uint8_t rx[24];
     size_t n = znp_version_srsp(1, NULL, 0, rx);
     out_t o;
 
     at_step(2);
-    o = call(T0 + 3000, rx, n);
+    o = call(T0 + RADIO_MUX_DETECT_CAP_MS, rx, n);
     TEST_ASSERT_EQUAL(RADIO_MUX_PROBE_DONE, o.act);
     TEST_ASSERT_EQUAL(RADIO_MUX_FW_UNKNOWN, o.rec.type);
 }
 
-TEST_CASE("On 3000 ms elapsed: a late caller still gets unknown in the last step", "[radio_mux]")
+TEST_CASE("On the cap (RADIO_MUX_DETECT_CAP_MS) elapsed: a late caller still gets unknown in the last step", "[radio_mux]")
 {
     out_t o;
 
     at_step(4);
-    o = call(T0 + 5000, NULL, 0);
+    o = call(T0 + RADIO_MUX_DETECT_CAP_MS + 2000, NULL, 0);
     TEST_ASSERT_EQUAL(RADIO_MUX_PROBE_DONE, o.act);
     TEST_ASSERT_EQUAL(RADIO_MUX_FW_UNKNOWN, o.rec.type);
 }
 
-TEST_CASE("On 3000 ms elapsed: a late spinel answer's follow-up wait ends at the cap", "[radio_mux]")
+TEST_CASE("On the cap (RADIO_MUX_DETECT_CAP_MS) elapsed: a late spinel answer's follow-up wait ends at the cap", "[radio_mux]")
 {
     uint8_t rx[160];
     size_t n = ncp_version_answer(KOENKK, rx, sizeof(rx));
     out_t o;
 
     begin();
-    o = call(T0 + 2950, rx, n);
-    TEST_ASSERT_EQUAL_INT64(T0 + 3000, o.until);
-    o = call(T0 + 3000, NULL, 0);
+    o = call(T0 + RADIO_MUX_DETECT_CAP_MS - 50, rx, n);
+    TEST_ASSERT_EQUAL_INT64(T0 + RADIO_MUX_DETECT_CAP_MS, o.until);
+    o = call(T0 + RADIO_MUX_DETECT_CAP_MS, NULL, 0);
     TEST_ASSERT_EQUAL(RADIO_MUX_PROBE_DONE, o.act);
     TEST_ASSERT_EQUAL(RADIO_MUX_FW_SPINEL, o.rec.type);
 }

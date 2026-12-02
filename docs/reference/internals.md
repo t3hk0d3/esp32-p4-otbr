@@ -250,7 +250,7 @@ When the dongle that runs OpenThread is unplugged:
 - OpenThread is torn down after the sessions that are open finish (normally immediately; a slow HTTP client can hold it
   for up to 20 s per round, never longer than that client). The channel shows `unavailable`, the stored mode stays
   `otbr`, and the fault reason says the radio was unplugged.
-- Replug: the dongle is detected again (3 s), then OpenThread starts on it and the board returns to `BR_RUNNING` with the
+- Replug: the dongle is detected again (seconds), then OpenThread starts on it and the board returns to `BR_RUNNING` with the
   same network.
 - There is no automatic fallback to the C6; pick another channel to move Thread there.
 - Unplugging a dongle in any other mode drops its proxy peer or stops it, and nothing else changes.

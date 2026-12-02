@@ -28,7 +28,7 @@ stops Thread until you set another radio to Thread. An RCP proxy can run beside 
 - Several dongles can be plugged in, and one is open at a time: see [Several dongles](#several-dongles).
 - Tested with the ZigStar OllyZig (CH340 bridge, TI CC2652 with OpenThread RCP firmware).
 
-When you plug a dongle in, the board checks its firmware (about 3 s) and shows it in the **Firmware** column:
+When you plug a dongle in, the board checks its firmware (under a second for a Thread radio, up to about 4.5 s for one that answers nothing) and shows it in the **Firmware** column:
 
 | The dongle runs | Shown as | Modes it can run |
 | --- | --- | --- |
