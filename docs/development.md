@@ -276,8 +276,12 @@ on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevK
     confirmed (USB/IP, which would let the PC drive the lines, refuses a port with a hub).
   - Radios already plugged into a hub when it enumerates were missed once (the passive hub after a jumper move); a
     replug of the hub found them. At boot all were found.
-- Not checked here: USB/IP (no direct port), two hubs replugged after a recovery, a USB/IP reset during a watcher
-  cycle, `ziggurat` on a dongle.
+- **USB/IP on the direct socket (same build, later that night): pass.** The JetFlash exported at Full-Speed, 0.96 MB/s
+  read (16 MB twice). Ending the session powers the root port off and on (100 ms) and the drive comes back at
+  **Full-Speed** (it came back at High-Speed in the PoC): `usb_port_root_port_power` sets the bit before the power-on.
+  No watcher cycle during the session.
+- Not checked here: two hubs replugged after a recovery, a USB/IP reset during a watcher cycle, `ziggurat` on a
+  dongle, the watcher's stuck-hub cycle (needs an H3 flip, which crashes esp-usb).
 
 ### The NANO-WIFI6-DB (ESP32-C5)
 
