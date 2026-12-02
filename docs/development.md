@@ -205,10 +205,10 @@ ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action
 **USB Full-Speed PoC (Task 1, 2026-12-02)** on moddevkit-a (Module-DEV-KIT, build 20261130T003651Z-d2116a9), with a
 nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetFlash 16 GB drive (8564:1000):
 
-- **Jumper H3 does not reach the hub on this kit.** H3's middle pin is SEL of the FSUSB42 switch (U15; low = CH334F
-  hub, high = direct socket J8-lower). SEL has a 47 kΩ pull-up to VBUS, and the HOST position grounds it only through
-  R46 (0 Ω), which looks unfitted: with the cap on HOST the nano still worked on J8-lower and nothing behind the hub was
-  seen. A wire from H3's middle pin to GND selects the hub. Hub sockets: both of J2 (next to the RJ45) and J8-upper.
+- **Jumper H3:** its middle pin is SEL of the FSUSB42 switch (U15; low = CH334F hub, high = direct socket J8-lower;
+  47 kΩ pull-up to VBUS). On moddevkit-a the cap on **DEVICE** selects the hub, on HOST or with no cap the direct
+  socket: the silkscreen reads the other way round from the port names. A wire from the middle pin to GND also selects
+  the hub. Hub sockets: both of J2 (next to the RJ45) and J8-upper.
 - **H1 pass.** At High-Speed the hub enumerates (`EXT_HUB: Transaction Translator has not been implemented yet`) and
   the nano behind it never reaches the radio mux (no `NEW_DEV`; the channel stays `not detected`). The hub itself never
   reaches the radio mux either: no `NEW_DEV` for it, so `hub` in `GET /device/usb` stays `false` with a hub attached
@@ -222,10 +222,18 @@ nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetF
 - **H4 pass with one dongle** (only one on the bench): after a reboot the nano behind the hub keeps `otbr` and Thread
   comes back. Two dongles not checked.
 - **H5 fail, both halves.** Disconnecting the hub from the root port (the SEL wire pulled and put back) is never seen
-  again until a reboot; replugging the dongle behind it does not help (the same happens on the direct port: plug
-  changes while the port is idle go unseen). When a USB/IP session ends, the board powers the root port off and on and
-  the drive comes back at **High-Speed**: the recovery clears HCFG.FSLSSupp and nothing sets it again. `usb_port` must
-  set the bit again after every root port recovery.
+  again until a reboot; replugging the dongle behind it does not help. When a USB/IP session ends, the board powers
+  the root port off and on and the drive comes back at **High-Speed**: the recovery clears HCFG.FSLSSupp and nothing
+  sets it again. `usb_port` must set the bit again after every root port recovery.
+- **Hot-plug follow-up (same day):** on the direct port an unplug and replug of the nano is found at both speeds
+  (about 8 s at High-Speed, 12 s at Full-Speed), so Full-Speed mode does not break hot-plug. Flipping H3 at
+  Full-Speed swaps one Full-Speed device for another through the switch with no disconnect on the root port: the hub
+  logs `EXT_HUB: [1] Device is not working properly, wait device removal` and the port stays stuck until a reboot
+  (the H5 hub case looks the same; its log was not captured). A root port power cycle (what USB/IP does at a session
+  end, back in 0.5 s) clears it. At High-Speed the same flip was found at once.
+- **Crash:** when a dongle vanished while the radio mux reopened it after a transfer error, the board aborted in the
+  vendored CDC driver (`cdc_acm_host.c:265`, `ESP_ERROR_CHECK(cdc_acm_submit_in_polls(...))` on
+  `ESP_ERR_INVALID_STATE`).
 - **Radio replug:** after a USB radio running `otbr` is unplugged and replugged, Thread stays in `RADIO_FAULT radio
   unplugged` until the mode is applied again (`PUT /device/channels/<id> {"mode":"otbr"}`).
 

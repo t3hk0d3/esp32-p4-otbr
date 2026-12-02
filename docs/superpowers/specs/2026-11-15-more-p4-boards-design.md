@@ -197,15 +197,18 @@ with the HAL support, the setting maps to `fsls_only` instead.
   are audited for this and the other hub cases (plan Tasks 1 and 6).
 
 **PoC results (plan Task 1, 2026-12-02, details in `docs/development.md`):** Full-Speed works behind the CH334F (H2):
-a dongle behind the hub runs `otbr`. Four points contradict or extend the design above:
+a dongle behind the hub runs `otbr`. These points contradict or extend the design above:
 
-- Jumper H3 in its HOST position did not select the hub on the bench Module-DEV-KIT (R46 looks unfitted); a wire
-  from H3's middle pin to GND did. The docs and the Radios page must not promise that H3 alone selects the hub.
-- A hub never reaches the USB host's clients as `NEW_DEV`, so `hub` cannot come from `NEW_DEV`; it stays `false` today.
+- On the bench Module-DEV-KIT, H3's cap on DEVICE selects the hub and HOST (or no cap) the direct port. The docs and
+  the Radios page name the ports, not the silkscreen words.
+- A hub never reaches the USB host's clients as `NEW_DEV` (espressif/usb `usb_host.c:380` keeps it for the hub driver),
+  so `hub` cannot come from `NEW_DEV`; it stays `false` today. The hub is in `usb_host_device_addr_list_fill`'s list.
 - After a USB/IP session ends, the root port comes back at High-Speed: `usb_port` must set FSLSSupp again after every
   root port recovery, not only at install.
-- A root port disconnect without a power cycle from the firmware (the hub removed) is not recovered until a restart;
-  a USB radio replugged while it ran `otbr` leaves Thread in `RADIO_FAULT` until the mode is applied again.
+- A hub whose interrupt endpoint fails without a root port disconnect stays in `wait device removal` until a
+  restart; a root port power cycle clears it.
+- A USB radio replugged while it ran `otbr` leaves Thread in `RADIO_FAULT` until the mode is applied again.
+- The vendored CDC driver aborts when a device vanishes during an open (`cdc_acm_host.c:265`).
 
 ### 3.4 Board check on updates
 
