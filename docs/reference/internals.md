@@ -400,8 +400,18 @@ negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behin
 (espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
 translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
 speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
-power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub. HCFG.FSLSSupp may be lost after a root-port recovery (a hub replug, the end of a USB/IP
-session) until the on-board PoC settles it. ESP-IDF HAL
+power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub.
+
+The port watcher (`usb_port`, task `usb_port_watch`, its own USB host client) polls once a second. A hub never reaches
+the USB host's clients as `NEW_DEV` (espressif/usb keeps it for its hub driver), so the watcher reads the class of
+every listed device; that gives `hub` in `GET /device/usb`. It asks each hub for its status (standard `GET_STATUS`,
+500 ms): a hub that fails twice in a row is stuck, typically one whose interrupt endpoint failed without a disconnect
+on the root port (`EXT_HUB: ... wait device removal`, e.g. the DEV-KITs' H3 switch moved at Full-Speed), and only a
+root port power cycle clears it. A root port recovery soft-resets the DWC core and clears HCFG.FSLSSupp: with nothing
+listed the watcher sets the bit again; with a device listed (it may have enumerated at High-Speed) it power-cycles the
+port. A cycle logs `root port power cycle: hub <addr> stuck` or `... Full-Speed lost after a recovery`, keeps the port
+off at least 200 ms and until no device is listed, and powers it on with the bit set; at most one cycle per 10 s.
+Every power-on, USB/IP's included (`usb_port_root_port_power`), sets the bit first at Full-Speed. ESP-IDF HAL
 versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
 
 ## Self-update

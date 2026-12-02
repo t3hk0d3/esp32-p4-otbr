@@ -466,8 +466,9 @@ Full-Speed device behind a hub (no transaction translator). `GET /device/usb` an
 
 - `speed` is the stored value (the board default when none is stored), `default` the board default (`full` on the
   DEV-KITs, `high` elsewhere), `active` what the running USB host uses.
-- `hub` is `true` while a USB hub (a device whose device class is 0x09) is attached. Hubs are not radios: they are not
-  listed as channels.
+- `hub` is `true` while the USB host lists a hub (a device whose device class is 0x09), at either speed and with or
+  without devices behind it; the port watcher reads the list once a second. Hubs are not radios: they are not listed
+  as channels.
 - `PUT /device/usb {"speed": "full"|"high"}` answers `{"restart_required": true}` when the stored value differs from
   `active`: it applies after the next restart (the API does not restart the board; use `POST /device/reboot`).
   Anything else is 400 `invalid_request` and nothing is stored.

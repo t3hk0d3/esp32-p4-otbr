@@ -188,7 +188,7 @@ static void power_restore_check(void)
     // disconnect is taken for one before enumeration and the stale device is never freed. A refusal (the port is
     // still recovering) is retried on the next poll.
     if (!atomic_load(&s_dev_open) && usb_host_lib_info(&info) == ESP_OK && info.num_devices == 0 &&
-            usb_host_lib_set_root_port_power(true) == ESP_OK) {
+            usb_port_root_port_power(true) == ESP_OK) {
         s_power_off = false;
         s_power_warned = false;
         ESP_LOGI(TAG, "root port on again after %lld ms", (long long)since_ms);
@@ -209,7 +209,7 @@ static void port_power_cycle(void *ctx)
         return;
     }
     xSemaphoreTake(s_power_lock, portMAX_DELAY);
-    esp_err_t err = usb_host_lib_set_root_port_power(false);
+    esp_err_t err = usb_port_root_port_power(false); // the port watcher leaves it alone until the power-on
 
     if (err == ESP_OK) {
         s_power_off = true;
@@ -614,9 +614,6 @@ esp_err_t usbip_usb_open(usbip_dev_rec_t *rec, const uint8_t **cfg, size_t *cfg_
         usbip_usb_close();
         return err != ESP_OK ? err : ESP_FAIL;
     }
-    usb_port_hub_note(info.dev_addr, dd->bDeviceClass); // the Radios page says so when radios sit behind a hub
-    // Only a device USB/IP opens is noted (descriptors need an open handle): a hub that attaches while another device
-    // is exported goes unnoticed under USB/IP (docs/radios.md).
     err = usbip_core_dev_record((const uint8_t *)dd, (const uint8_t *)cd, cd->wTotalLength, info.dev_addr,
                                 linux_speed(info.speed), rec, why, cap);
     if (err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_ARG) {

@@ -35,25 +35,68 @@ usb_port_speed_t usb_port_speed_resolve(const char *stored, bool board_full_spee
 // the board default.
 esp_err_t usb_port_speed_from_nvs(esp_err_t err, const char *stored, bool board_full_speed, usb_port_speed_t *speed);
 
-// Which attached devices are hubs (any device whose device descriptor has bDeviceClass 0x09). PROVISIONAL: how a hub
-// shows up on the USB host is what the plan's on-board PoC settles; this and usb_port_hub_attached are the only places
-// to change. Pure: the owner notes every new device by address, and the caller passes the addresses the USB host lists.
+/* ---- The port watcher's pure part (plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md) ----
+ * A hub never reaches the USB host's clients as NEW_DEV (espressif/usb keeps it for its hub driver), but it is in the
+ * device list: the watcher reads every listed device's class once a second, asks each hub for its status, and checks
+ * the Full-Speed-only bit, which a root port recovery (a soft reset of the controller) clears.
+ */
 #define USB_PORT_HUBS_MAX 8
 #define USB_PORT_CLASS_HUB 0x09
+#define USB_PORT_WATCH_POLL_MS 1000
+#define USB_PORT_HUB_STATUS_TIMEOUT_MS 500
+#define USB_PORT_HUB_STUCK_FAILS 2              // status failures in a row of one hub before it counts as stuck
+#define USB_PORT_WATCH_CYCLE_MIN_GAP_MS 10000   // at most one watcher power cycle per 10 s
+#define USB_PORT_POWER_OFF_MIN_MS 200           // a power cycle keeps the port off at least this long
+#define USB_PORT_POWER_FREE_WAIT_MS 5000        // and until no device is listed, logged and retried after this
+
+// A listed device: its address and bDeviceClass.
+typedef struct {
+    uint8_t addr;
+    uint8_t dev_class;
+} usb_port_dev_t;
+
+// True when one of the `n` devices is a hub (bDeviceClass 0x09). `devs` may be NULL when `n` is 0.
+bool usb_port_hubs_from_list(const usb_port_dev_t *devs, size_t n);
+
+// One hub's status request this poll.
+typedef struct {
+    uint8_t addr;
+    bool ok;
+} usb_port_hub_check_t;
+
+// Each hub's status failures in a row, by address.
+typedef struct {
+    uint8_t addr[USB_PORT_HUBS_MAX];
+    uint8_t fails[USB_PORT_HUBS_MAX];
+    size_t count;
+} usb_port_hub_fails_t;
+
+// Takes this poll's `n` checks (NULL when none): a hub that answered starts again at 0, a hub not checked this poll is
+// forgotten. Returns the address of the first hub that failed USB_PORT_HUB_STUCK_FAILS times in a row, else 0. Hubs
+// beyond USB_PORT_HUBS_MAX are not tracked.
+uint8_t usb_port_hub_fails_update(usb_port_hub_fails_t *t, const usb_port_hub_check_t *checks, size_t n);
+
+typedef enum {
+    USB_PORT_WATCH_NONE,
+    USB_PORT_WATCH_SET_BIT, // set the Full-Speed-only bit, no power change
+    USB_PORT_WATCH_CYCLE,   // power the root port off and on (the bit set before the power-on)
+} usb_port_watch_act_t;
 
 typedef struct {
-    uint8_t addr[USB_PORT_HUBS_MAX]; // addresses noted as hubs, oldest first
-    size_t count;
-} usb_port_hubs_t;
+    bool speed_full;       // the active speed is full
+    bool bit_set;          // HCFG.FSLSSupp reads 1
+    bool owner_off;        // the root port is off by its owner (USB/IP's reset, or a watcher cycle not finished)
+    size_t n_devices;      // devices the USB host lists, hubs included
+    uint8_t stuck_hub;     // usb_port_hub_fails_update's answer
+    int64_t now_ms;
+    int64_t last_cycle_ms; // the last watcher cycle's start, -1 for none
+} usb_port_watch_in_t;
 
-void usb_port_hubs_init(usb_port_hubs_t *hubs);
-
-// Records a new device: class 0x09 adds `addr` (the oldest is dropped when the table is full), any other class removes
-// it (the address was reused).
-void usb_port_hubs_note(usb_port_hubs_t *hubs, uint8_t addr, uint8_t dev_class);
-
-// True when a noted hub's address is among the `n` addresses of `present`.
-bool usb_port_hubs_attached(const usb_port_hubs_t *hubs, const uint8_t *present, size_t n);
+// What the watcher does this poll. Nothing while the port is off by its owner. A stuck hub cycles (at either speed);
+// at speed full a cleared bit is set directly with no device listed, and cycles with a device listed. A cycle less
+// than USB_PORT_WATCH_CYCLE_MIN_GAP_MS after the last one waits. `why` gets "hub <addr> stuck" or "Full-Speed lost
+// after a recovery" for a cycle, "" otherwise.
+usb_port_watch_act_t usb_port_watch_decide(const usb_port_watch_in_t *in, char *why, size_t cap);
 
 #ifndef CONFIG_IDF_TARGET_LINUX
 
@@ -66,18 +109,18 @@ esp_err_t usb_port_speed_get(usb_port_speed_t *stored_or_default, usb_port_speed
 // is not a usb_port_speed_t.
 esp_err_t usb_port_speed_set(usb_port_speed_t speed);
 
-// The port's owner calls this for every device it sees attach, with its address and bDeviceClass. Any task.
-void usb_port_hub_note(uint8_t addr, uint8_t dev_class);
-
-// Whether a hub is attached now: a noted hub that the USB host still lists. False before the USB host is installed.
+// Whether a hub is listed now, at either speed (the watcher's last poll). False before the USB host is installed.
 bool usb_port_hub_attached(void);
 
-// Caveat: HCFG.FSLSSupp may be lost after a root-port recovery (hub replug, end of a USB/IP session) until the
-// on-board PoC (H5) settles it.
-//
+// The port owner's root port power (USB/IP's device reset): off marks the port off by its owner, so the watcher
+// leaves it alone; on sets the Full-Speed-only bit first when the active speed is full (a recovery while the port was
+// off cleared it), then powers the port. usb_host_lib_set_root_port_power's errors.
+esp_err_t usb_port_root_port_power(bool on);
+
 // Installs the USB host from a copy of `base` with the root port left unpowered, makes the High-Speed controller
-// Full-Speed only when the stored speed is full, then powers the root port and records the active speed. Call from
-// the task whose core should take the USB interrupt, once, in place of usb_host_install.
+// Full-Speed only when the stored speed is full, then powers the root port, records the active speed and starts the
+// port watcher (its own USB host client, on the calling task's core). Call from the task whose core should take the
+// USB interrupt, once, in place of usb_host_install.
 esp_err_t usb_port_install(const usb_host_config_t *base);
 
 #endif // CONFIG_IDF_TARGET_LINUX

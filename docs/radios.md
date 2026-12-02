@@ -97,7 +97,8 @@ the port, and a hub on it, run at 12 Mbit/s, which they can use.
   flash drive for example, is slower. Radios are not affected.
 - When a hub is attached and the port is at High-Speed, the page says that radios behind the hub need Full-Speed.
   A hub is not a radio and is not listed in the table.
-  Under USB/IP the board sees a hub only while no other device is exported, so the note can be missing there.
+- A hub that stops answering (on the DEV-KITs, moving jumper H3 while the board runs can do this) is recovered by
+  switching the USB port off and on again: every USB device restarts, and dongles come back within seconds.
 - **Hub or direct port:** on the two DEV-KITs, jumper **H3** puts the port either behind the CH334F hub (3 USB-A ports)
   or on one direct USB-A port.
 

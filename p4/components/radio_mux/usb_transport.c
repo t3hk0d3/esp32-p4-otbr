@@ -128,8 +128,6 @@ static void new_dev_cb(usb_device_handle_t dev)
         },
     };
 
-    usb_port_hub_note(info.dev_addr, dd->bDeviceClass); // the Radios page says so when radios sit behind a hub
-
     str_ascii(info.str_desc_serial_num, m.dev.serial, sizeof(m.dev.serial));
     str_ascii(info.str_desc_product, m.dev.product, sizeof(m.dev.product));
     if (!mux_post(&m)) {

@@ -169,6 +169,8 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
   stored config cannot be applied (host-tested only).
 - Several boards on one Thread network.
 - Zigbee mode: built and host-tested; its on-board tests (`p4/pytest/test_zigbee.py`) are written.
+- The USB port watcher and the CDC open fix (plan `docs/superpowers/plans/2026-12-02-usb-port-recovery.md`): host-tested
+  and built only; its Task 5 lists the on-board checks.
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
 
