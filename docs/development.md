@@ -280,7 +280,13 @@ on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevK
   read (16 MB twice). Ending the session powers the root port off and on (100 ms) and the drive comes back at
   **Full-Speed** (it came back at High-Speed in the PoC): `usb_port_root_port_power` sets the bit before the power-on.
   No watcher cycle during the session.
-- Not checked here: two hubs replugged after a recovery, a USB/IP reset during a watcher cycle, `ziggurat` on a
+- **Hub replug on the root port (PoC H5's first half): pass.** The passive hub (nano and both Sonoffs) in the direct
+  socket, unplugged and plugged back, slowly (~12 s) and quickly (under 1 s): esp-usb's recovery clears HCFG.FSLSSupp,
+  the watcher sets it again with nothing connected within a second ("Full-Speed-only bit set again"), and the hub and
+  all three dongles come back at Full-Speed; no reboot. Even the quick replug reconnected after the recovery (freeing
+  the gone devices takes ~0.9 s), so the watcher's "Full-Speed lost after a recovery" power cycle never ran on the
+  board.
+- Not checked here: the watcher's power cycles (High-Speed lock-in, stuck hub), a USB/IP reset during a watcher cycle, `ziggurat` on a
   dongle, the watcher's stuck-hub cycle (needs an H3 flip, which crashes esp-usb).
 
 ### The NANO-WIFI6-DB (ESP32-C5)
