@@ -247,6 +247,16 @@ build and slot unchanged, no reboot. The Network Diagnostic vendor name from a t
 (`ESP32-P4-Module-DEV-KIT`, model "OpenThread Border Router", software `20261202-9098dd2`). `radio-fw status`:
 `state=updater installed=20261130T003557Z-d2116a9 base=base-c697b63d jumper=0`.
 
+**POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
+`ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
+`ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev1.3`) by upload: boots, `BR_RUNNING`, leader again; `GET /device/update` names the
+target and its bundle `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`; without the jumper the C6 base stays
+(`radio-fw status`: `base=base-c697b63d jumper=0`, the v0.6.0 RCP installed and compatible). This branch's
+`c6_rcp.bin` installs through the old updater (`POST /device/radio/firmware`, 271 KB). Back to the latest release
+(v0.7.0) by self-update with `force=1`: app and radio in one reboot, leader again. Finding (cosmetic): at boot with the
+v0.6.0 C6 base, `rcp_sync` logs the C6's console lines garbled (likely a baud mismatch). Not done: the jumper variant,
+self-update to this branch (it is not a release), the USB checks on the POE-ETH's port.
+
 **USB port recovery pass (2026-12-02, moddevkit-a, test build 20261202T190146Z-89c793a; plan
 `docs/superpowers/plans/2026-12-02-usb-port-recovery.md` Task 5, with the USB checks of Task 10).** Radios: the
 nice!nano RCP, a SONOFF Dongle Plus CC2674P10 (ZNP) and a SONOFF Dongle Plus MG24 (EZSP), both CP2102N `10c4:ea60`,
