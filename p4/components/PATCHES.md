@@ -713,6 +713,18 @@ the sequence above.
    helper `firmwareUnknown`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, the conflict-code table).
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
+53. Applied (USB port recovery, Task 1, 2026-12-02). `usb_host_cdc_acm`: an open whose IN poll submit fails no
+   longer aborts. `cdc_acm_host.c`: `cdc_acm_start` returns the submit error through the new
+   `cdc_acm_start_failed` (callbacks cleared, `closing` set, the claimed interfaces released in rounds) instead of
+   `ESP_ERROR_CHECK`, for the bulk IN polls and the interrupt IN poll; patch 33's halt, flush, clear and release
+   rounds moved from `cdc_acm_host_close` into `cdc_acm_release_rounds`, which both use. The open's error path frees
+   the device only when its interfaces are released (otherwise a transfer may be in flight: the unplugged device is
+   leaked and logged, not freed). `cdc_acm_resume`'s two `ESP_ERROR_CHECK`s stay (suspend is not used). Reason: on
+   moddevkit-a (2026-12-02) a dongle that vanished while radio_mux reopened it after a transfer error aborted the
+   board (`cdc_acm_start`, `cdc_acm_submit_in_polls` -> ESP_ERR_INVALID_STATE). Host test: none (no USB host mocks,
+   see patch 30); checked in the plan's on-board pass. (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md
+   section 3.3, plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md)
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,
