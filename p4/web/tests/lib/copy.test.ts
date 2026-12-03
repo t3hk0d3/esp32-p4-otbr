@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyText } from '../../src/lib/copy';
+import { copyMessage, copyText } from '../../src/lib/copy';
 
 type ExecDoc = Document & { execCommand: (cmd: string) => boolean };
 
@@ -77,6 +77,27 @@ describe('copy', () => {
       it("returns 'failed' without execCommand at all", async () => {
         expect(await copyText('x', document, nav('none'))).toBe('failed');
         expect(leftovers()).toBe(0);
+      });
+    });
+  });
+
+  describe('copyMessage', () => {
+    describe('on a copy through the clipboard or the selection', () => {
+      it('says "Copied"', () => {
+        expect(copyMessage('clipboard')).toBe('Copied');
+        expect(copyMessage('selection')).toBe('Copied');
+      });
+    });
+
+    describe('on a failed copy', () => {
+      it('asks the person to select and copy', () => {
+        expect(copyMessage('failed')).toBe('Select and copy');
+      });
+    });
+
+    describe('on no copy yet', () => {
+      it('says nothing', () => {
+        expect(copyMessage(null)).toBe('');
       });
     });
   });

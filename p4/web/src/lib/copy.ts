@@ -36,3 +36,9 @@ export async function copyText(text: string, doc: Document, nav: Navigator): Pro
   }
   return copyBySelection(text, doc) ? 'selection' : 'failed';
 }
+
+/** What a Copy button says after a copy: the person copies by hand when no way worked. */
+export function copyMessage(result: CopyResult | null): string {
+  if (result === null) return '';
+  return result === 'failed' ? 'Select and copy' : 'Copied';
+}
