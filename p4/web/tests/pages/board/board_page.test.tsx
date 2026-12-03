@@ -168,6 +168,16 @@ describe('BoardPage', () => {
       expect(within(panel('Tasks')).getByText('3 more tasks are not listed.')).toBeTruthy();
     });
 
+    it('aligns every column header with its cells', async () => {
+      await open();
+      for (const name of ['Tasks', 'OpenThread lock']) {
+        const [head, first] = within(panel(name)).getAllByRole('row');
+        const classes = (row?: HTMLElement) => [...(row?.children ?? [])].map((c) => c.className);
+        expect(classes(first).filter(Boolean).length).toBeGreaterThan(0);
+        expect(classes(head)).toEqual(classes(first));
+      }
+    });
+
     it('shows the OpenThread lock statistics', async () => {
       await open();
       const rows = within(panel('OpenThread lock')).getAllByRole('row').slice(1);

@@ -152,10 +152,18 @@ export function BoardPage() {
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">State</th>
-                <th scope="col">Core</th>
-                <th scope="col">Priority</th>
-                <th scope="col">CPU 1 / 10 / 60 s</th>
-                <th scope="col">Stack free</th>
+                <th scope="col" class={styles.num}>
+                  Core
+                </th>
+                <th scope="col" class={styles.num}>
+                  Priority
+                </th>
+                <th scope="col" class={styles.num}>
+                  CPU 1 / 10 / 60 s
+                </th>
+                <th scope="col" class={styles.num}>
+                  Stack free
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -183,10 +191,16 @@ export function BoardPage() {
             <thead>
               <tr>
                 <th scope="col">Period</th>
-                <th scope="col">Acquisitions</th>
-                <th scope="col">Longest hold</th>
+                <th scope="col" class={styles.num}>
+                  Acquisitions
+                </th>
+                <th scope="col" class={styles.num}>
+                  Longest hold
+                </th>
                 <th scope="col">Longest holder</th>
-                <th scope="col">Longest wait</th>
+                <th scope="col" class={styles.num}>
+                  Longest wait
+                </th>
               </tr>
             </thead>
             <tbody>
