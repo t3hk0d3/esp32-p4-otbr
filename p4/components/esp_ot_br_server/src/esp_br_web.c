@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -24,6 +25,7 @@
 #include "esp_br_web_api.h"
 #include "esp_br_guard.h"
 #include "esp_br_web_base.h"
+#include "esp_br_web_route.h" /* patch 54 */
 #if CONFIG_OPENTHREAD_BR_SOFTAP_SETUP
 #include "esp_br_wifi_config.h"
 #endif
@@ -1469,6 +1471,32 @@ static esp_err_t script_js_get_handler(httpd_req_t *req, char *path)
     return ESP_OK;
 }
 
+/* Patch 34: the new UI under /ui/ (esp_br_web_route.c decides, this sends). */
+static bool web_route_file_exists(const char *file, void *ctx)
+{
+    char path[FILEPATH_MAX_SIZE];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s%s", (const char *)ctx, file);
+    return stat(path, &st) == 0;
+}
+
+static esp_err_t ui_get_handler(httpd_req_t *req)
+{
+    const char *base_path = ((http_server_data_t *)req->user_ctx)->base_path;
+    esp_br_web_route_t route;
+    esp_br_web_route(req->uri, web_route_file_exists, (void *)base_path, &route);
+    if (route.kind == ESP_BR_WEB_ROUTE_NOT_FOUND) {
+        return NOT_FOUND_handler(req);
+    }
+    char path[FILEPATH_MAX_SIZE];
+    snprintf(path, sizeof(path), "%s%s", base_path, route.file);
+    ESP_RETURN_ON_ERROR(httpd_resp_set_type(req, route.content_type), WEB_TAG, "Failed to set http respond type");
+    httpd_resp_set_hdr(req, "Cache-Control", route.cache_control);
+    ESP_RETURN_ON_ERROR(httpd_resp_send_spiffs_file(req, path), WEB_TAG, "Failed to send %s", route.file);
+    ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(req, NULL), WEB_TAG, "Failed to send http string chunk");
+    return ESP_OK;
+}
+
 /**
  * @brief Parse @param parse_url to obtain valid information for returning
  *
@@ -1533,6 +1561,11 @@ static esp_err_t default_urls_get_handler(httpd_req_t *req)
         return ESP_OK;
     }
 #endif
+
+    /* Patch 34: /ui and /ui/... belong to the new UI; everything else is routed as before. */
+    if (strcmp(req->uri, "/ui") == 0 || strncmp(req->uri, "/ui/", 4) == 0 || strncmp(req->uri, "/ui?", 4) == 0) {
+        return ui_get_handler(req);
+    }
 
     struct http_parser_url url;
     ESP_RETURN_ON_ERROR(http_parser_parse_url(req->uri, strlen(req->uri), 0, &url), WEB_TAG, "Failed to parse url");
