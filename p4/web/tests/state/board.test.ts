@@ -3,6 +3,7 @@ import {
   lastAnswerAt,
   network,
   reachable,
+  refreshNetwork,
   startBoardStore,
   status,
   update,
@@ -217,6 +218,26 @@ describe('board store', () => {
       stop = startBoardStore();
       await vi.advanceTimersByTimeAsync(0);
       expect(status.value?.thread).toEqual(thread);
+    });
+  });
+
+  describe('refreshNetwork', () => {
+    it('reads /device/network into the network signal at once', async () => {
+      routes['/device/network'] = () => json({ mode: 'single', trial: null });
+      const done = refreshNetwork();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await done).toBe(true);
+      expect(network.value).toEqual({ mode: 'single', trial: null });
+      expect(count('/device/network')).toBe(1);
+    });
+
+    it('keeps the last network and resolves false when the board does not answer', async () => {
+      network.value = { mode: 'split' };
+      routes['/device/network'] = () => json({ error: 'x' }, 500);
+      const done = refreshNetwork();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await done).toBe(false);
+      expect(network.value).toEqual({ mode: 'split' });
     });
   });
 });

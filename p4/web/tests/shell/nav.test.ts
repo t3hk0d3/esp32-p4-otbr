@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV } from '../../src/shell/nav';
+import { itemForPath, NAV } from '../../src/shell/nav';
 
 const items = NAV.flatMap((g) => g.items);
 
@@ -64,6 +64,23 @@ describe('nav', () => {
         'Packet capture',
         'About',
       ]);
+    });
+  });
+
+  describe('itemForPath', () => {
+    describe('on a route with or without its trailing slash', () => {
+      it('returns its item', () => {
+        expect(itemForPath('/ui/')?.id).toBe('overview');
+        expect(itemForPath('/ui')?.id).toBe('overview');
+        expect(itemForPath('/ui/thread/tools')?.id).toBe('mesh-tools');
+        expect(itemForPath('/ui/logs/')?.id).toBe('logs');
+      });
+    });
+    describe('on a path that is no route', () => {
+      it('returns null', () => {
+        expect(itemForPath('/ui/nope')).toBeNull();
+        expect(itemForPath('/')).toBeNull();
+      });
     });
   });
 });

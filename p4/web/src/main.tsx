@@ -3,15 +3,14 @@ import './styles/tokens.css';
 import './styles/base.css';
 import { render } from 'preact';
 import { startTheme } from './lib/theme';
+import { Shell } from './shell/shell';
+import { startBoardStore } from './state/board';
 
 /** Shared theme state; the shell passes it to <ThemeButton theme={theme} />. */
 export const theme = startTheme(window);
 
-export function Placeholder() {
-  return <h1>OTBR</h1>;
-}
-
 const root = document.getElementById('app');
 if (root) {
-  render(<Placeholder />, root);
+  startBoardStore();
+  render(<Shell theme={theme} />, root);
 }
