@@ -164,14 +164,50 @@ export interface DeviceUpdate {
   available: boolean;
 }
 
+/** Heap figures of one region, in bytes. */
+export interface HeapStats {
+  free: number;
+  min_free?: number;
+  largest_free_block?: number;
+}
+
+/** CPU share of a task or core over the last 1, 10 and 60 s, in percent. */
+export interface LoadPct {
+  '1s'?: number;
+  '10s'?: number;
+  '60s'?: number;
+}
+
+export interface DiagTask {
+  name: string;
+  state?: string;
+  /** The core it runs on, or `any` when it is not pinned. */
+  core: number | string;
+  priority?: number;
+  cpu_pct: LoadPct;
+  stack_free_min_bytes: number;
+}
+
+/** Lock statistics of OpenThread's API lock; `last_60s` is the same figures over the last minute. */
+export interface OtLockStats {
+  acquisitions: number;
+  max_hold_us: number;
+  longest_holder?: string | null;
+  max_wait_us: number;
+  last_60s?: Omit<OtLockStats, 'last_60s'>;
+}
+
+/** GET /device/diag. Firmware older than the task and lock tables sends only the first fields. */
 export interface DeviceDiag {
   uptime_s: number;
   reset_reason: string;
   chip_temperature_c: number | null;
-  /** Load per core in percent over the last 1, 10 and 60 s. */
-  cpu: { core: number; load_pct: { '1s'?: number; '10s'?: number; '60s'?: number } }[];
-  memory: { internal: unknown; psram?: unknown; [key: string]: unknown };
-  [key: string]: unknown;
+  cpu: { core: number; load_pct: LoadPct }[];
+  memory: { internal: HeapStats; psram?: HeapStats | null };
+  ot_lock?: OtLockStats;
+  tasks?: DiagTask[];
+  /** Tasks the board had no room to list. */
+  tasks_untracked?: number;
 }
 
 export interface DeviceNames {
