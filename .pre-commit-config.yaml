@@ -19,10 +19,14 @@ repos:
   - repo: local
     hooks:
       # biomejs/pre-commit runs from the repo root, where Biome rejects the nested p4/web/biome.json
-      # as a second root; so run it in p4/web, pinned to the version in p4/web/package.json.
+      # as a second root; so run the Biome from p4/web/node_modules (the lockfile's version) in p4/web.
       - id: biome-check
         name: biome check (p4/web)
         language: system
-        entry: bash -c 'cd p4/web && npx --yes @biomejs/biome@2.6.9 check .'
+        entry: >-
+          bash -c 'cd p4/web &&
+          { test -x node_modules/.bin/biome ||
+          { echo "p4/web/node_modules is missing, run make web-install" >&2; exit 1; }; } &&
+          node_modules/.bin/biome check .'
         files: ^p4/web/
         pass_filenames: false
