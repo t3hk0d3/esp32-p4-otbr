@@ -84,7 +84,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
+  // Preact runs unmount effect cleanups after paint: inside act they run now, so the Overview's poller stops
+  // before fetch is unstubbed.
+  act(() => cleanup());
   window.matchMedia = realMatchMedia;
   vi.unstubAllGlobals();
 });
@@ -170,7 +172,20 @@ describe('Shell', () => {
     it('shows no sidebar', () => {
       viewport({ phone: true });
       open('/ui/');
-      expect(screen.queryByRole('navigation')).toBeNull();
+      // The live list inside main is the page list on a phone; the sidebar would sit next to main.
+      for (const nav of screen.queryAllByRole('navigation'))
+        expect(screen.getByRole('main').contains(nav)).toBe(true);
+    });
+
+    it('renders the live list of the Overview', () => {
+      viewport({ phone: true });
+      open('/ui/');
+      const list = within(screen.getByRole('main')).getByRole('navigation', { name: 'Pages' });
+      expect(
+        within(list)
+          .getByRole('link', { name: /^Network/ })
+          .getAttribute('href'),
+      ).toBe('/ui/thread/network');
     });
   });
 

@@ -3,8 +3,8 @@ import styles from './panel.module.css';
 
 type PanelProps = {
   title: string;
-  /** A link at the right of the heading, such as "Open". */
-  action?: { href: string; label: string };
+  /** A link at the right of the heading, such as "Open"; its accessible name adds the title ("Open Board"). */
+  action?: { href: string; label: string } | null;
   children?: ComponentChildren;
 };
 
@@ -12,14 +12,14 @@ type PanelProps = {
 export function Panel({ title, action, children }: PanelProps) {
   return (
     <section class={styles.panel} aria-label={title}>
-      <h2 class={styles.title}>
-        {title}
+      <div class={styles.head}>
+        <h2 class={styles.title}>{title}</h2>
         {action && (
-          <a class={styles.action} href={action.href}>
+          <a class={styles.action} href={action.href} aria-label={`${action.label} ${title}`}>
             {action.label}
           </a>
         )}
-      </h2>
+      </div>
       {children}
     </section>
   );
