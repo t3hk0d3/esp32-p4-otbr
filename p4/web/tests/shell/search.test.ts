@@ -73,7 +73,11 @@ describe('search', () => {
             id: 'top',
             label: 'Other',
             stack: null,
-            items: [page('alpha', 'Alpha'), page('beta', 'Beta', ['tools']), page('box', 'Toolbox')],
+            items: [
+              page('alpha', 'Alpha'),
+              page('beta', 'Beta', ['tools']),
+              page('box', 'Toolbox'),
+            ],
           },
           { id: 'system', label: 'Tools', stack: null, items: [page('gamma', 'Gamma')] },
         ];
