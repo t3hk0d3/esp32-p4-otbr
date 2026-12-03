@@ -408,6 +408,27 @@ describe('overview', () => {
         expect(value(panel(data({ status: st({ thread }) }), 'thread'), 'PAN ID')).toBe('-');
       });
     });
+
+    describe('on a Thread identity without a dataset (the role read, the other fields null)', () => {
+      const thread = {
+        role: 'detached' as const,
+        network_name: null,
+        channel: null,
+        pan_id: null,
+        ext_pan_id: null,
+      };
+      it('shows "-" for the PAN ID and no null or undefined text', () => {
+        const p = panel(data({ status: st({ thread }) }), 'thread');
+        expect(value(p, 'PAN ID')).toBe('-');
+        for (const t of texts(p as PanelView)) expect(t).not.toMatch(/null|undefined/);
+      });
+      it('the Network row has no value and the group note no text', () => {
+        const d = data({ status: st({ thread }) });
+        expect(rowValue('thread-network', d)).toBeNull();
+        expect(liveGroups(d, true)[0]?.note).toBe('');
+        expect(roleLine({ ...thread, role: 'leader' })).toBe('Leader');
+      });
+    });
   });
 
   describe('rowValue', () => {

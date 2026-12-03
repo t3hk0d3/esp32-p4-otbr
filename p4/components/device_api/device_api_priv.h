@@ -199,11 +199,15 @@ typedef struct {
     device_api_trel_peer_t peer_list[DEVICE_API_TREL_PEERS_MAX];
 } device_api_trel_t;
 
-/** Thread identity of the status: JSON null unless the mode is BR_RUNNING; null fields and "partial" without the state. */
+/**
+ * Thread identity of the status: JSON null unless the mode is BR_RUNNING; null fields and "partial" without the state;
+ * null fields but the role without an active dataset (the rest would be OpenThread's defaults).
+ */
 typedef struct {
-    bool present;  /**< the mode is BR_RUNNING; false: "thread" is null */
-    bool valid;    /**< OpenThread's state was read; false: every field is null and "partial" is true */
-    int role;      /**< otDeviceRole; a value device_api_role_name does not know is written as null */
+    bool present;     /**< the mode is BR_RUNNING; false: "thread" is null */
+    bool valid;       /**< OpenThread's state was read; false: every field is null and "partial" is true */
+    bool has_dataset; /**< with valid: an active dataset is stored; false: all but role are null (no "partial") */
+    int role;         /**< otDeviceRole; a value device_api_role_name does not know is written as null */
     char network_name[17];
     uint8_t channel;
     uint16_t pan_id;

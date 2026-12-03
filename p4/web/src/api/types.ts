@@ -3,11 +3,14 @@
 
 export type ThreadRole = 'disabled' | 'detached' | 'child' | 'router' | 'leader';
 
-/** `thread` of /device/status: null fields plus `partial` when OpenThread's lock was not free in time. */
+/**
+ * `thread` of /device/status: null fields plus `partial` when OpenThread's lock was not free in time; without an active
+ * dataset, the role and null for the rest (no `partial`).
+ */
 export interface ThreadIdentity {
   role: ThreadRole | null;
   network_name: string | null;
-  /** 0 means no dataset was read; the UI treats it as unknown. */
+  /** null without a dataset; older firmware sent 0 then, and the UI treats 0 as unknown too. */
   channel: number | null;
   /** `0x` and 4 lowercase hex digits. */
   pan_id: string | null;

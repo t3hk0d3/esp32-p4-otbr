@@ -144,6 +144,35 @@ describe('status_logic', () => {
       });
     });
 
+    describe('on BR_RUNNING without a dataset (the role read, the other fields null, no partial)', () => {
+      const noDataset = (role: ThreadIdentity['role']): ThreadIdentity => ({
+        role,
+        network_name: null,
+        channel: null,
+        pan_id: null,
+        ext_pan_id: null,
+      });
+      it('detached: the not-joined warning, no null or undefined text', () => {
+        const t = seg(st({ thread: noDataset('detached') })).thread;
+        expect(pick(t)).toEqual([
+          'warn',
+          'Thread detached',
+          'This border router is not part of a Thread network yet.',
+        ]);
+      });
+      it('any role: no null, -, or undefined text', () => {
+        for (const role of ['disabled', 'detached', 'leader', null] as const) {
+          const t = seg(st({ thread: noDataset(role) })).thread;
+          expect(`${t.title} ${t.line}`).not.toMatch(NOT_SHOWN);
+        }
+        expect(pick(seg(st({ thread: noDataset('leader') })).thread)).toEqual([
+          'ok',
+          'Thread leader',
+          '',
+        ]);
+      });
+    });
+
     describe('on BR_RUNNING with thread null (status from older firmware)', () => {
       it('thread ok "Thread running", line ""', () => {
         expect(pick(seg(st({ thread: null })).thread)).toEqual(['ok', 'Thread running', '']);
@@ -678,6 +707,7 @@ describe('status_logic', () => {
         for (const thread of [
           null,
           { ...THREAD, channel: null, partial: true as const },
+          { role: 'detached' as const, network_name: null, channel: null, pan_id: null, ext_pan_id: null },
           { ...THREAD, channel: 0 },
         ]) {
           expect(
