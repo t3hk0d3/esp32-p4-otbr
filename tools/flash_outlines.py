@@ -5,7 +5,8 @@ Usage: tools/flash_outlines.py [--check]
 
 Board outlines, connectors and buttons are to scale, in mm, from Waveshare's dimension drawings
 (docs.waveshare.com/<board>, section Dimensions, read 2026-12-03); rects are (x, y, w, h) in the drawing's
-orientation, and rot=180 turns a board so its flashing USB-C port faces the cable. The P4, flash and radio blocks
+orientation, and rot=180 turns a board so its flashing USB-C port faces the cable. A key may name several boards that share one
+drawing. The P4, flash and radio blocks
 sit where the parts are but are drawn big enough for their text; where the board has them inside a module (POE-ETH,
 Module-DEV-KIT) the module is drawn around them. "any" is a board newer than the page. --check exits 1 when the page
 differs from what this writes.
@@ -119,38 +120,8 @@ BOARDS = {
         "buttons": [("BOOT", (0, 39.6, 2.4, 4.2)), ("RST", (0, 45.5, 2.4, 4.2))],
         "button_silk": "right",
     },
-    "ESP32-P4-NANO": {
-        "size": (50, 50),
-        "rot": 180,
-        "scale": 8,
-        "r": 2,
-        "holes": [(2.45, 2.45), (47.55, 2.45), (2.45, 47.55), (47.55, 47.55)],
-        "pins_v": [
-            (1.2, 4.6, 45.4),
-            (3.7, 4.6, 45.4),
-            (46.3, 4.6, 45.4),
-            (48.8, 4.6, 45.4),
-        ],
-        "dim": [
-            ("", (6.3, 0.5, 4.7, 23)),
-            ("", (13.5, 0.5, 4.9, 23)),
-            ("RJ45", (5.9, 29, 15.7, 22.3)),
-            ("USB-A", (22.4, 31, 7.8, 21)),
-        ],
-        "p4": (22.2, 13.8, 12.4, 11.2),
-        "flash": (35.8, 21.5, 8.6, 6),
-        "radio": (31.3, 33, 12.6, 16.8),
-        "routes": {
-            "usb": [[(24, 7), (24, 19.4)], [(26, 7), (26, 19.4)]],
-            "flash": [(28.4, 23.2), (40, 23.2)],
-            "radio": [(33, 19.4), (33, 41.4)],
-        },
-        "plug": (20.7, -1, 8.6, 8),
-        "plug_text": "USB-C",
-        "buttons": [("BOOT", (35.9, 0.8, 2.8, 2.6)), ("RST", (42.5, 0.8, 2.8, 2.6))],
-        "button_silk": "above",
-    },
-    "ESP32-P4-NANO-WIFI6-DB": {
+    # the NANO and the NANO-WIFI6-DB: one drawing, the radio name (C6 or C5) comes from the picked board
+    "ESP32-P4-NANO ESP32-P4-NANO-WIFI6-DB": {
         "size": (52, 50),
         "rot": 180,
         "scale": 8,

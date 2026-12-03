@@ -21,7 +21,11 @@ class TestTheBoards:
     """flash_outlines.BOARDS: every board of the registry"""
 
     def test_draws_every_registry_board_and_any(self):
-        assert set(flash_outlines.BOARDS) == set(REGISTRY["boards"]) | {"any"}
+        drawn = [board for key in flash_outlines.BOARDS for board in key.split()]
+        assert sorted(drawn) == sorted(set(REGISTRY["boards"]) | {"any"})
+
+    def test_the_nano_and_the_nano_db_share_one_drawing(self):
+        assert "ESP32-P4-NANO ESP32-P4-NANO-WIFI6-DB" in flash_outlines.BOARDS
 
 
 class TestBoardSvg:
