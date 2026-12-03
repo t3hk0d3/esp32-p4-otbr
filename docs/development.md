@@ -247,6 +247,17 @@ build and slot unchanged, no reboot. The Network Diagnostic vendor name from a t
 (`ESP32-P4-Module-DEV-KIT`, model "OpenThread Border Router", software `20261202-9098dd2`). `radio-fw status`:
 `state=updater installed=20261130T003557Z-d2116a9 base=base-c697b63d jumper=0`.
 
+**WIFI6-DEV-KIT first install (2026-12-03, devkit-a: P4 v3.x, Waveshare factory firmware, factory ESP-Hosted C6):**
+installed from the Flash page served locally (`make docs`, then `tools/flash_manifest.py` over this branch's packaged
+`full_*.zip`, release build `20261202T232653Z-89345a5`), without erase, over the factory firmware; the page's radio
+step put this branch's C6 RCP (`20261202T232002Z-873a924`) on the factory C6. After it: Ethernet up (DHCP),
+`GET /device/update` names `ESP32-P4-WIFI6-DEV-KIT` / `ESP32-P4-rev3.0` and its bundle, the C6 runs `otbr`
+(compatible), the USB port defaults to Full-Speed. A Thread network formed through the REST API on channel 26 (the
+upstream API takes camelCase `networkName` and `channel`: PascalCase keys are ignored and a random channel is picked);
+leader. The Network Diagnostic vendor name is `ESP32-P4-WIFI6-DEV-KIT`. A Module-DEV-KIT bundle (same flash size, so
+its web image fits) is refused with 409 `wrong_board`, slot and build unchanged. Not seen on the board: the factory
+ESP-Hosted state (the Flash page's radio step replaced it before the first boot of our firmware).
+
 **POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
 `ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
 `ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev1.3`) by upload: boots, `BR_RUNNING`, leader again; `GET /device/update` names the
