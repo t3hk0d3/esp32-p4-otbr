@@ -1,0 +1,354 @@
+// What the shell says about the board, Thread and Zigbee: the status strip, the group lights, the problem rows and
+// the trial banner. Texts come from the old Dashboard (status.js, zigbee.js) and device_common.js.
+
+import type { DeviceNetwork, DeviceStatus, DeviceUpdate, DeviceZigbee } from '../api/types';
+import { durationText, formatRemaining } from '../lib/format';
+import type { NavGroup } from './nav';
+
+export type Health = 'ok' | 'warn' | 'fault' | 'off' | 'unknown';
+
+export type StripSegment = {
+  id: 'board' | 'thread' | 'zigbee';
+  health: Health;
+  title: string;
+  line: string;
+  href: string;
+};
+
+export type ProblemRow = {
+  id: string;
+  health: 'warn' | 'fault';
+  title: string;
+  text: string;
+  href: string;
+  action: string;
+};
+
+export type TrialView = { active: boolean; remainingText: string; leftPct: number };
+
+/** Words for a light where only its name can carry the state (tiny lights, group lights). */
+export const HEALTH_WORD: Record<Health, string> = {
+  ok: 'OK',
+  warn: 'warning',
+  fault: 'fault',
+  off: 'off',
+  unknown: 'unknown',
+};
+
+const BOARD_HREF = '/ui/board';
+const THREAD_HREF = '/ui/thread/network';
+const ZIGBEE_HREF = '/ui/zigbee';
+const RADIOS_HREF = '/ui/radios';
+const FIRMWARE_HREF = '/ui/firmware';
+const CAPTURE_HREF = '/ui/capture';
+
+/** RADIO_FAULT reasons that concern the whole board (the firmware ones only while the C6 is Thread's radio). */
+const BOARD_FAULTS = ['storage unavailable', 'esp-hosted firmware', 'no rcp firmware'];
+/** C6 fault reasons whose text sends the reader to the Firmware page. */
+const FIRMWARE_PAGE_FAULTS = ['no rcp firmware', 'esp-hosted firmware', 'rom recovery failed'];
+const STORAGE_FAULT = 'storage unavailable';
+
+/** The old trial window, NETCFG_TRIAL_TIMEOUT_S. */
+const TRIAL_WINDOW_S = 300;
+
+type Reason = string | null | undefined;
+
+function withReason(reason: Reason): string {
+  return reason ? ` (${reason})` : '';
+}
+
+function faultText(reason: Reason): string {
+  if (reason === 'no rcp firmware')
+    return 'The radio has no firmware, so the Thread network cannot start. Install c6_rcp.bin on the Firmware page.';
+  if (reason === 'rcp incompatible')
+    return 'The radio firmware does not match this build, so the Thread network cannot start. Install the c6_rcp.bin of the same release.';
+  if (reason === 'esp-hosted firmware')
+    return 'The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install c6_installer.bin once, then c6_rcp.bin of the same release.';
+  if (reason === 'rom recovery failed')
+    return 'Rewriting the radio over the maintenance jumper failed. Reboot the board, or use Recover radio on the Firmware page.';
+  if (reason === STORAGE_FAULT)
+    return 'The settings storage did not start, so the Thread network cannot start. The rest of the board works; see Troubleshooting in the documentation.';
+  return `The radio stopped answering${withReason(reason)}. Updating or recovering the radio firmware may help.`;
+}
+
+/** A fault of a USB radio that runs Thread: nothing on the Firmware page installs into it. */
+function dongleFaultText(reason: Reason): string {
+  return `The USB radio that runs Thread did not answer as an OpenThread RCP${withReason(reason)}, so the Thread network cannot start. Check that it runs OpenThread RCP firmware, or choose another radio on the Radios page.`;
+}
+
+function isDongle(s: DeviceStatus): boolean {
+  return typeof s.otbr_channel === 'string' && !s.otbr_channel.startsWith('builtin-');
+}
+
+function isBoardFault(s: DeviceStatus): boolean {
+  if (s.mode !== 'RADIO_FAULT' || !BOARD_FAULTS.includes(s.fault_reason ?? '')) return false;
+  return s.fault_reason === STORAGE_FAULT || !isDongle(s);
+}
+
+/** The radio fault's text and link, for the Thread segment and the problem row. */
+function radioFault(s: DeviceStatus): { text: string; href: string } {
+  if (isDongle(s)) return { text: dongleFaultText(s.fault_reason), href: RADIOS_HREF };
+  return { text: faultText(s.fault_reason), href: FIRMWARE_HREF };
+}
+
+function segment(
+  id: StripSegment['id'],
+  health: Health,
+  title: string,
+  line: string,
+  href: string,
+): StripSegment {
+  return { id, health, title, line, href };
+}
+
+function boardSegment(s: DeviceStatus | null, reachable: boolean): StripSegment {
+  if (!reachable)
+    return segment('board', 'unknown', 'No answer from the board', 'Retrying', BOARD_HREF);
+  if (!s) return segment('board', 'unknown', 'Waiting for the board', '', BOARD_HREF);
+  if (isBoardFault(s))
+    return segment('board', 'fault', 'Board fault', faultText(s.fault_reason), FIRMWARE_HREF);
+  const up = typeof s.uptime_s === 'number' ? `Up ${durationText(s.uptime_s)}` : '';
+  return segment('board', 'ok', 'Board OK', up, BOARD_HREF);
+}
+
+function runningSegment(s: DeviceStatus): StripSegment {
+  const t = s.thread ?? null;
+  if (!t || t.partial) return segment('thread', 'ok', 'Thread running', '', THREAD_HREF);
+  if (t.role === 'disabled' || t.role === 'detached')
+    return segment(
+      'thread',
+      'warn',
+      `Thread ${t.role}`,
+      'This border router is not part of a Thread network yet.',
+      THREAD_HREF,
+    );
+  const parts: string[] = [];
+  if (t.network_name) parts.push(t.network_name);
+  // 0 means no dataset was read: the channel is unknown, never "channel 0".
+  if (t.channel) parts.push(`channel ${t.channel}`);
+  const title = t.role ? `Thread ${t.role}` : 'Thread running';
+  return segment('thread', 'ok', title, parts.join(', '), THREAD_HREF);
+}
+
+function snifferLine(s: DeviceStatus): string {
+  const stopped = 'The Thread network is stopped until the capture ends.';
+  const ch = s.sniffer?.channel;
+  const frames = s.sniffer?.frames;
+  if (typeof ch !== 'number' || typeof frames !== 'number') return stopped;
+  return `Channel ${ch}, ${frames} frames so far. ${stopped}`;
+}
+
+function threadSegment(s: DeviceStatus | null, reachable: boolean): StripSegment {
+  if (!reachable || !s) return segment('thread', 'unknown', 'Thread unknown', '', THREAD_HREF);
+  if (s.otbr_channel === null)
+    return segment('thread', 'off', 'Thread off', 'No radio runs Thread', RADIOS_HREF);
+  if (isBoardFault(s))
+    return segment('thread', 'fault', 'Thread cannot start', 'See the board status.', BOARD_HREF);
+  switch (s.mode) {
+    case 'BR_RUNNING':
+      return runningSegment(s);
+    case 'SNIFFER':
+      return segment('thread', 'warn', 'Packet capture running', snifferLine(s), CAPTURE_HREF);
+    case 'RADIO_FAULT': {
+      const f = radioFault(s);
+      return segment('thread', 'fault', 'Radio fault', f.text, f.href);
+    }
+    case 'NO_RADIO':
+      return segment(
+        'thread',
+        'warn',
+        'No Thread radio',
+        `No radio runs the Thread border router${withReason(s.fault_reason)}. Choose or plug in its radio on the Radios page.`,
+        RADIOS_HREF,
+      );
+    case 'STARTING':
+      return segment(
+        'thread',
+        'warn',
+        'Thread starting',
+        'The Thread stack is starting. This takes a few seconds after a boot or a radio update.',
+        THREAD_HREF,
+      );
+    default:
+      return segment(
+        'thread',
+        'unknown',
+        'Thread unknown',
+        typeof s.mode === 'string' ? s.mode : '',
+        THREAD_HREF,
+      );
+  }
+}
+
+/** The radio behind a mux channel id: "builtin-c6" is "ESP32-C6 (built-in)", "usb-..." a stick. */
+function radioName(channel: string | null | undefined): string {
+  if (channel?.startsWith('builtin-'))
+    return `ESP32-${channel.slice('builtin-'.length).toUpperCase()} (built-in)`;
+  return channel ? `USB radio ${channel}` : 'radio';
+}
+
+/** Today's Zigbee banner (zigbee.js heroFor); its info and idle tones are warnings here. */
+function zigbeeState(z: DeviceZigbee): { health: Health; title: string; line: string } {
+  const radio = radioName(z.channel);
+  switch (z.state) {
+    case 'starting':
+      return {
+        health: 'warn',
+        title: 'Coordinator starting',
+        line: `The coordinator is starting on the ${radio}.`,
+      };
+    case 'idle':
+      return {
+        health: 'warn',
+        title: 'Coordinator not running',
+        line: z.reason || 'The coordinator is not running.',
+      };
+    case 'incompatible':
+      return {
+        health: 'fault',
+        title: 'Radio not compatible',
+        line: z.reason || 'The radio firmware does not fit this build.',
+      };
+    case 'no_radio':
+      return {
+        health: 'fault',
+        title: 'No radio',
+        line: `The ${radio} is not detected. The coordinator keeps the network in memory and ZHA stays connected, but nothing is sent or received. Once the radio is back it carries on: no restart, no re-pairing.`,
+      };
+    default:
+      if (z.client)
+        return {
+          health: 'ok',
+          title: 'Coordinator running',
+          line: `${z.radio ? `Channel ${z.radio.channel} on the ` : 'Running on the '}${radio}. ZHA is connected.`,
+        };
+      return {
+        health: 'warn',
+        title: 'Waiting for Home Assistant',
+        line: `The coordinator runs on the ${radio} and keeps the network going (routing, sleepy devices), but nothing controls it until ZHA connects.`,
+      };
+  }
+}
+
+function zigbeeSegment(
+  s: DeviceStatus | null,
+  z: DeviceZigbee | null,
+  reachable: boolean,
+): StripSegment {
+  if (!reachable || !s || s.zigbee_channel === undefined)
+    return segment('zigbee', 'unknown', 'Zigbee unknown', '', ZIGBEE_HREF);
+  if (s.zigbee_channel === null)
+    return segment('zigbee', 'off', 'Zigbee off', 'No radio runs Zigbee', ZIGBEE_HREF);
+  if (!z) return segment('zigbee', 'unknown', 'Zigbee unknown', '', ZIGBEE_HREF);
+  const v = zigbeeState(z);
+  return segment('zigbee', v.health, v.title, v.line, ZIGBEE_HREF);
+}
+
+/** The three segments of the status strip (and of the phone's tiny lights). */
+export function stripSegments(
+  s: DeviceStatus | null,
+  z: DeviceZigbee | null,
+  reachable: boolean,
+): [StripSegment, StripSegment, StripSegment] {
+  return [boardSegment(s, reachable), threadSegment(s, reachable), zigbeeSegment(s, z, reachable)];
+}
+
+/** The light on a group name: the state of its stack; null for groups without one. */
+export function groupHealth(
+  group: NavGroup,
+  s: DeviceStatus | null,
+  z: DeviceZigbee | null = null,
+): Health | null {
+  if (group.stack === 'thread') return threadSegment(s, true).health;
+  if (group.stack === 'zigbee') return zigbeeSegment(s, z, true).health;
+  return null;
+}
+
+function faultRows(s: DeviceStatus): ProblemRow[] {
+  const rows: ProblemRow[] = [];
+  const storageFault = s.mode === 'RADIO_FAULT' && s.fault_reason === STORAGE_FAULT;
+  if (s.mode === 'RADIO_FAULT' && !storageFault) {
+    const toFirmware = !isDongle(s) && FIRMWARE_PAGE_FAULTS.includes(s.fault_reason ?? '');
+    rows.push({
+      id: 'radio-fault',
+      health: 'fault',
+      title: isBoardFault(s) ? 'Board fault' : 'Radio fault',
+      text: radioFault(s).text,
+      href: toFirmware ? FIRMWARE_HREF : RADIOS_HREF,
+      action: toFirmware ? 'Open firmware' : 'Open Radios',
+    });
+  }
+  if (storageFault || s.storage_ok === false) {
+    rows.push({
+      id: 'storage',
+      health: 'fault',
+      title: 'Settings storage failed',
+      text: storageFault ? faultText(STORAGE_FAULT) : 'Settings are not saved.',
+      href: FIRMWARE_HREF,
+      action: 'Open firmware',
+    });
+  }
+  return rows;
+}
+
+function sameChannelRow(s: DeviceStatus, z: DeviceZigbee | null): ProblemRow | null {
+  const t = s.thread ?? null;
+  const zc = z?.radio?.channel;
+  if (!s.zigbee_channel || !t || t.partial || !t.channel || t.channel !== zc) return null;
+  return {
+    id: 'same-channel',
+    health: 'warn',
+    title: 'Thread and Zigbee on the same channel',
+    text: `Thread and Zigbee both use channel ${t.channel}. They share the air, so each slows the other under load: move one of them to another channel.`,
+    href: ZIGBEE_HREF,
+    action: 'Open Zigbee',
+  };
+}
+
+function updateRow(u: DeviceUpdate | null): ProblemRow | null {
+  if (u?.available !== true) return null;
+  const app = u.release?.app;
+  const running = u.running?.app;
+  return {
+    id: 'update',
+    health: 'warn',
+    title: app ? `Firmware ${app} available` : 'Firmware update available',
+    text: running ? `You run ${running}` : '',
+    href: FIRMWARE_HREF,
+    action: 'Update',
+  };
+}
+
+/** Problems and offers for the top of the Overview, faults first. */
+export function problemRows(input: {
+  status: DeviceStatus | null;
+  zigbee: DeviceZigbee | null;
+  update: DeviceUpdate | null;
+}): ProblemRow[] {
+  const s = input.status;
+  const rows = s ? faultRows(s) : [];
+  const shared = s ? sameChannelRow(s, input.zigbee) : null;
+  if (shared) rows.push(shared);
+  const offer = updateRow(input.update);
+  if (offer) rows.push(offer);
+  return rows;
+}
+
+/**
+ * The trial banner. The board's `remaining_s` is the truth at `answeredAtMs`; the countdown runs from there, and a
+ * new answer re-syncs it.
+ */
+export function trialView(
+  n: DeviceNetwork | null,
+  nowMs: number,
+  answeredAtMs: number = nowMs,
+): TrialView {
+  const remaining = n?.trial?.remaining_s;
+  if (typeof remaining !== 'number') return { active: false, remainingText: '0:00', leftPct: 0 };
+  const left = Math.max(0, Math.round(remaining - (nowMs - answeredAtMs) / 1000));
+  return {
+    active: left > 0,
+    remainingText: formatRemaining(left),
+    leftPct: Math.round((Math.min(TRIAL_WINDOW_S, left) * 100) / TRIAL_WINDOW_S),
+  };
+}
