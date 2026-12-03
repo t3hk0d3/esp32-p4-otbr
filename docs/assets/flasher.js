@@ -906,6 +906,7 @@
     const boardTarget = state.board ? state.targets.find((t) => t.board === state.board) : null;
     /* the board's facts before a chip is picked too (choose by hand) */
     const facts = chosen || boardTarget;
+    const boardPicked = !!boardTarget && (stage === 'detected' || stage === 'manual');
     const radioName = facts && facts.radio_name ? facts.radio_name : 'ESP32-C6';
     const radioShort = radioName.replace(/^ESP32-/, '');
     const known = state.revision !== null && ['detected', 'downloading', 'erasing', 'writing', 'done', 'no_firmware'].includes(stage);
@@ -1027,9 +1028,10 @@
       chipClass: known || stage === 'reading' ? 'chip found' : 'chip',
       scanClass: stage === 'reading' ? 'scan on' : 'scan',
       flashClass: 'flash-part' + (busy ? ' on' : stage === 'done' || radioStage ? ' good' : ''),
-      radioGroupClass: radioStage ? 'c6' : 'dim',
+      /* a picked board lights its radio, so the C5 and C6 boards look different while choosing */
+      radioGroupClass: radioStage || boardPicked ? 'c6' : 'dim',
       radioChipClass: stage === 'radio_installing' ? 'chip on' :
-        radioBusy || stage === 'radio_done' || stage === 'radio_current' ? 'chip found' : 'chip',
+        radioBusy || boardPicked || stage === 'radio_done' || stage === 'radio_current' ? 'chip found' : 'chip',
       portRing: stage === 'idle' ? 'ring on' : 'ring',
       portLabel: stage === 'idle' ? 'lab on' : 'lab',
       buttonRing: stage === 'connect_failed' ? 'ring on' : 'ring',

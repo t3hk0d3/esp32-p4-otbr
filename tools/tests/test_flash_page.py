@@ -834,6 +834,22 @@ class TestLiveBoardOutlineSeveralBoards:
         body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
         assert run_sized(body)["view"]["outline"] == "ESP32-P4-NANO"
 
+    def test_lights_the_radio_once_a_board_is_picked(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "c6"
+        assert view["radioChipClass"] == "chip found"
+
+    def test_leaves_the_radio_dim_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "dim"
+        assert view["radioChipClass"] == "chip"
+
+    def test_lights_the_radio_of_a_board_picked_by_hand(self):
+        body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
+        view = run_sized(body)["view"]
+        assert view["radioChipClass"] == "chip found"
+
     def test_a_pick_by_hand_before_a_chip_names_the_boards_radio(self):
         body = (
             INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
