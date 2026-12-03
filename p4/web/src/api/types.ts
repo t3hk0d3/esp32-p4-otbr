@@ -64,6 +64,11 @@ export interface DeviceStatus {
   trel?: TrelStatus | null;
   /** Older firmware has no key: the store maps that to null. */
   thread: ThreadIdentity | null;
+  /**
+   * Seconds since boot. Not sent by the firmware yet (uptime is in /device/diag): the strip's board line shows
+   * "Up <duration>" once /device/status carries it.
+   */
+  uptime_s?: number;
 }
 
 export interface NetworkTrial {
