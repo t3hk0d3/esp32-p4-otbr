@@ -69,6 +69,16 @@ describe('CopyField', () => {
       await copy();
       expect(screen.getByRole('status').textContent).toBe('Copied');
     });
+
+    it('keeps keyboard focus on the Copy button', async () => {
+      clipboard('none');
+      (document as ExecDoc).execCommand = () => true;
+      render(<CopyField label="URL" value="x" />);
+      const button = screen.getByRole('button', { name: 'Copy' });
+      button.focus();
+      await copy();
+      expect(document.activeElement).toBe(button);
+    });
   });
 
   describe('on no way to copy', () => {
