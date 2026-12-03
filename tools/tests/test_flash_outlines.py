@@ -74,6 +74,31 @@ class TestBoardSvg:
         assert len(paths) == 4
         assert all('fill="none"' in p for p in paths)
 
+    @pytest.mark.parametrize("board", sorted(flash_outlines.BOARDS))
+    def test_no_button_label_touches_the_usb_c_plug(self, board):
+        svg = flash_outlines.board_svg(board, flash_outlines.BOARDS[board])
+        ring = re.search(
+            r'data-class="portRing" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"',
+            svg,
+        )
+        x, y, w, h = map(float, ring.groups())
+        labels = re.findall(
+            r'<text class="silk( mid)?" x="([\d.]+)" y="([\d.]+)"( style="text-anchor: end")?>(\w+)<',
+            svg,
+        )
+        assert sorted(label[-1] for label in labels) == ["BOOT", "RST"]
+        for mid, tx, baseline, end, text in labels:
+            width = 6.7 * len(text)  # 11px mono
+            left = float(tx) - (width / 2 if mid else width if end else 0)
+            top = float(baseline) - 8
+            clear = (
+                left + width <= x
+                or left >= x + w
+                or float(baseline) <= y
+                or top >= y + h
+            )
+            assert left >= 0 and clear, text
+
     def test_only_any_is_shown_before_the_script_runs(self):
         hidden = {
             board

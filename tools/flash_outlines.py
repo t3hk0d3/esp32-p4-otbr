@@ -50,7 +50,7 @@ BOARDS = {
         "plug": (4, 52, 16, 17.5),
         "plug_text": "USB-C",
         "buttons": [("RST", (0.6, 55.6, 2.6, 3.2)), ("BOOT", (0.6, 61.2, 2.6, 3.2))],
-        "button_silk": "right",
+        "button_silk": "left",
     },
     "ESP32-P4-Module-DEV-KIT": {
         "size": (85, 56),
@@ -330,6 +330,11 @@ def board_svg(board_id, b):
         if b["button_silk"] == "right":
             out.append(
                 f'  <text class="silk" x="{round(rr[0] + rr[2] + 9, 1)}" y="{round(rr[1] + rr[3] / 2 + 4, 1)}">{label}</text>'
+            )
+        elif b["button_silk"] == "left":
+            out.append(
+                f'  <text class="silk" x="{round(rr[0] - 12, 1)}" y="{round(rr[1] + rr[3] / 2 + 4, 1)}" '
+                f'style="text-anchor: end">{label}</text>'
             )
         else:
             c = center(rr)
