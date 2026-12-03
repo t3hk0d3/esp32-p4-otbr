@@ -80,10 +80,13 @@
 /* the board */
 .fl .pcb { fill: #0b2c33; stroke: var(--air); stroke-width: 1.5; }
 .fl .pcb.generic { stroke-dasharray: 10 7; }
+.fl .hole { fill: #07090b; stroke: #2c363d; }
+.fl .module { fill: #16323a; stroke: #5b6b73; }
 .fl .pins { stroke: #c9a46a; stroke-width: 9; stroke-dasharray: 9 8; fill: none; }
 .fl .part { fill: #b8bfc5; stroke: #7d868d; }
 .fl .dark-part { fill: #2b3742; }
 .fl .silk { font: 500 11px var(--mono); fill: #e9e4d4; }
+.fl .silk.mid { text-anchor: middle; }
 .fl .ink { font: 600 14px var(--display); fill: #17222c; text-anchor: middle; }
 .fl .ink.small { font: 500 11.5px var(--mono); }
 .fl .rev { font: 600 15px var(--mono); fill: #0a5c55; text-anchor: middle; }
@@ -96,7 +99,7 @@
 .fl .dim { opacity: .55; }
 .fl .scan { fill: var(--air); opacity: 0; }
 .fl .scan.on { opacity: .55; animation: fl-scan 1.1s ease-in-out infinite alternate; }
-@keyframes fl-scan { from { transform: translateY(0); } to { transform: translateY(162px); } }
+@keyframes fl-scan { from { transform: translateY(0); } to { transform: translateY(var(--scan, 162px)); } }
 .fl .trace { fill: none; stroke: #2a4a50; stroke-width: 3; stroke-linecap: round; transition: stroke .3s; }
 .fl .trace.live { stroke: var(--wire); }
 .fl .trace.run { stroke-dasharray: 8 9; animation: fl-run .5s linear infinite; }

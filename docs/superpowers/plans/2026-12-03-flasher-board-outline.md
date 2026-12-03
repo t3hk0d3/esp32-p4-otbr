@@ -63,6 +63,12 @@ Nothing in it depends on `state.board`, so a DEV-KIT or a NANO is shown as a POE
     - WIFI6-DEV-KIT, NANO: **layout unknown to the repo** (Waveshare's wiki refuses automated fetches; no photos on
       this machine). See the open question; until it is answered these two use the `any` outline.
 
+**Update 2026-12-03 (after review):** every board gets its own outline, to scale from Waveshare's dimension drawings
+(docs.waveshare.com, read in the browser): `tools/flash_outlines.py` writes the groups into the page
+(`make flash-outlines`, `--check` in `tools/tests/test_flash_outlines.py`). Corrections to the layout notes above:
+on both DEV-KITs the flashing port is the USB-C marked USB TO UART on the bottom edge next to the native USB-C,
+BOOT and RST are on the left edge, the USB-A ports and the RJ45 on the right edge. "any" is a plain generic board.
+
 **Tech Stack:** Jinja/HTML + inline SVG, vanilla JS (`docs/assets/flasher.js`), pytest + node page tests
 (`tools/tests/test_flash_page.py`, `tools/tests/flash_page_harness.js`), `make test-tools`.
 
