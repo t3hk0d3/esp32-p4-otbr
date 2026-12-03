@@ -7,6 +7,23 @@ import { NAV } from '../../src/shell/nav';
 import { Shell } from '../../src/shell/shell';
 import { network, reachable, status, update, zigbee } from '../../src/state/board';
 
+/** Counts Router mounts: a route change must not remount it (preact-iso keeps the old route while one loads). */
+const routerMounts = vi.hoisted(() => ({ count: 0 }));
+vi.mock('preact-iso', async (importOriginal) => {
+  const iso = await importOriginal<typeof import('preact-iso')>();
+  const { useEffect } = await import('preact/hooks');
+  const { h } = await import('preact');
+  return {
+    ...iso,
+    Router: (props: Parameters<typeof iso.Router>[0]) => {
+      useEffect(() => {
+        routerMounts.count += 1;
+      }, []);
+      return h(iso.Router, props);
+    },
+  };
+});
+
 const HEALTHY: DeviceStatus = {
   mode: 'BR_RUNNING',
   app: { version: '0.7.0', slot: 0 },
@@ -287,6 +304,39 @@ describe('Shell', () => {
       });
       expect(within(strip()).queryByText('No answer from the board')).toBeNull();
       expect(within(strip()).getByText('Board OK')).toBeTruthy();
+    });
+  });
+
+  describe('on the board not answering on a phone at /ui/', () => {
+    it('shows the offline banner with its words', () => {
+      viewport({ phone: true });
+      reachable.value = false;
+      const { container } = open('/ui/');
+      const banner = container.querySelector('[data-offline]') as HTMLElement;
+      expect(banner.textContent).toContain('No answer from the board');
+      expect(banner.getAttribute('role')).toBe('status');
+    });
+  });
+
+  describe('on a route change', () => {
+    it('keeps the Router mounted (only the page inside it changes)', () => {
+      open('/ui/board');
+      const mounted = routerMounts.count;
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Logs' }));
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'About' }));
+      expect(screen.getByRole('main').textContent).toContain('About');
+      expect(routerMounts.count).toBe(mounted);
+    });
+
+    it('keeps the Router mounted on a phone, where the page slides in', () => {
+      viewport({ phone: true });
+      const { container } = open('/ui/board');
+      const mounted = routerMounts.count;
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Overview' }));
+      expect((container.querySelector('[data-page]') as HTMLElement).className).toContain(
+        'slideIn',
+      );
+      expect(routerMounts.count).toBe(mounted);
     });
   });
 

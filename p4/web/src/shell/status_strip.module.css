@@ -18,6 +18,11 @@
   text-decoration: none;
 }
 
+/* The strip clips what overflows it: the ring goes inside the segment (focus on panel and selected is >= 3:1). */
+.segment:focus-visible {
+  outline-offset: -3px;
+}
+
 .segment:hover {
   background: var(--selected);
 }

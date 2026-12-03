@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Health, StripSegment } from '../../src/shell/status_logic';
@@ -68,6 +70,13 @@ describe('StatusStrip', () => {
     it('is a labelled region', () => {
       render(<StatusStrip segments={segments('ok', 'Board OK')} />);
       expect(screen.getByRole('region', { name: 'Status' })).toBeTruthy();
+    });
+  });
+
+  describe('on keyboard focus', () => {
+    it('draws the focus ring inside the segment, where the strip does not clip it', () => {
+      const css = readFileSync(resolve(process.cwd(), 'src/shell/status_strip.module.css'), 'utf8');
+      expect(css).toMatch(/\.segment:focus-visible\s*\{[^}]*outline-offset:\s*-\d/);
     });
   });
 });
