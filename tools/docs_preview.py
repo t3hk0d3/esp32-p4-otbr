@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Preview server for documentation screenshots: the web UI of this checkout with recorded board answers.
 
-Serves the frontend directory on localhost. Every other GET is answered from a recording
+Serves the frontend directory on localhost, and the new UI (p4/web/dist/ui, as `make web-build` leaves it, unpacked)
+under /ui/ with the board's route rules (esp_br_web_route.c). Every other GET is answered from a recording
 (tools/docs_preview/recording.json). With --record URL the GETs are first passed to that board and recorded; only GETs
 reach the board, GET /device/update is passed without `check`, and the GETs that start a capture or open a
 WebSocket are never passed, so recording changes nothing on the board. Other
@@ -13,6 +14,7 @@ existing recording the same way.
 
     python3 tools/docs_preview.py --record http://192.168.1.117   # record while clicking through the pages
     python3 tools/docs_preview.py                                  # replay: http://localhost:8766/
+    python3 tools/docs_preview.py --port 8767                      # the new UI: http://localhost:8767/ui/
 """
 
 import argparse
@@ -29,6 +31,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 FRONTEND = REPO / "p4" / "components" / "esp_ot_br_server" / "frontend"
 RECORDING = REPO / "tools" / "docs_preview" / "recording.json"
+UI_DIST = REPO / "p4" / "web" / "dist" / "ui"
 DUMMY_KEY = "00112233445566778899aabbccddeeff"
 SECRET_KEY = re.compile(r"(network_?key|pskc)", re.IGNORECASE)
 HEX = re.compile(r"^[0-9a-fA-F]{32,}$")
@@ -51,6 +54,46 @@ PING = {
         },
     },
 }
+
+
+# The board's /ui/ rules (p4/components/esp_ot_br_server/src/esp_br_web_route.c). The preview serves the unpacked Vite
+# output, so where the board also looks for <file>.gz, the preview only looks for the file.
+UI_PATH_MAX = 64  # ESP_BR_WEB_ROUTE_PATH_MAX, counting the terminating NUL
+UI_CACHE_NONE = "no-cache"
+UI_CACHE_ASSET = "public, max-age=31536000, immutable"
+UI_TYPES = {
+    ".html": "text/html",
+    ".css": "text/css",
+    ".js": "application/javascript",
+    ".woff2": "font/woff2",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".json": "application/json",
+}
+
+
+def ui_route(uri, exists):
+    """Where a GET of `uri` goes: (file such as /ui/index.html, content type, cache control), or None for a 404.
+    `exists(file)` says whether a file such as /ui/a/x.js is in the built UI."""
+    path = re.split(r"[?#]", uri, maxsplit=1)[0]
+    if len(path) >= UI_PATH_MAX:
+        return None
+    if not (path == "/ui" or path.startswith("/ui/")) or ".." in path.split("/"):
+        return None
+    index = ("/ui/index.html", "text/html", UI_CACHE_NONE)
+    if path in ("/ui", "/ui/"):
+        return index
+    is_asset = path.startswith("/ui/a/")
+    if exists(path):
+        ctype = next(
+            (t for ext, t in UI_TYPES.items() if path.endswith(ext)),
+            "application/octet-stream",
+        )
+        return path, ctype, UI_CACHE_ASSET if is_asset else UI_CACHE_NONE
+    if is_asset or "." in path.rsplit("/", 1)[1]:
+        return None
+    return index
 
 
 def scrub_tlvs(text):
@@ -140,27 +183,48 @@ def request_key(path):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, recording, board, **kwargs):
+    def __init__(self, *args, recording, board, ui_dir=UI_DIST, **kwargs):
         self.recording = recording
         self.board = board
+        self.ui_dir = Path(ui_dir)
         super().__init__(*args, directory=str(FRONTEND), **kwargs)
 
     def log_message(self, *args):
         pass
 
-    def send(self, status, content_type, body):
+    def send(self, status, content_type, body, cache="no-store"):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
+
+    def ui_file(self, path):
+        """The file of /ui/<rest> in the built UI."""
+        return self.ui_dir / path.removeprefix("/ui").lstrip("/")
+
+    def send_ui(self):
+        route = ui_route(self.path, lambda p: self.ui_file(p).is_file())
+        if route is None:
+            self.send(404, "text/plain", b"Not found")
+            return
+        file, ctype, cache = route
+        try:
+            body = self.ui_file(file).read_bytes()
+        except OSError:
+            self.send(404, "text/plain", b"Not found (run make web-build)")
+            return
+        self.send(200, ctype, body, cache)
 
     def is_static(self, path):
         return path == "/" or (FRONTEND / path.lstrip("/")).is_file()
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/ui" or path.startswith("/ui/"):
+            self.send_ui()
+            return
         if self.is_static(path):
             super().do_GET()
             return
@@ -248,8 +312,9 @@ def main():
     )
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
     print(
-        f"http://localhost:{args.port}/"
-        + (f" (recording {args.record})" if args.record else "")
+        f"http://localhost:{args.port}/ (new UI: /ui/)"
+        + (f" (recording {args.record})" if args.record else ""),
+        flush=True,
     )
     server.serve_forever()
 
