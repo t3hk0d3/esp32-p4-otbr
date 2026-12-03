@@ -109,7 +109,7 @@ see `.pre-commit-config.yaml`).
     - Nesting is `describe('<module>')` > `describe('<function>')` > `describe('<scenario>')` > one `it('<effect>')`
       per effect, mirroring the BDD skeletons of the plans.
     - End-to-end tests are `p4/web/e2e/<area>.spec.ts`.
-- **Lint and format:** Biome (`p4/web/biome.json`), run by `make lint` (pre-commit) and `make web-lint`.
+- **Lint and format:** Biome (`p4/web/biome.json`), run by `make lint` (pre-commit) and `make web-lint`; both need `make web-install` first.
 
 ## Case model (`case/`)
 
