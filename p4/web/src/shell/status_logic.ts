@@ -44,8 +44,13 @@ const CAPTURE_HREF = '/ui/capture';
 
 /** RADIO_FAULT reasons that concern the whole board (the firmware ones only while the C6 is Thread's radio). */
 const BOARD_FAULTS = ['storage unavailable', 'esp-hosted firmware', 'no rcp firmware'];
-/** C6 fault reasons whose text sends the reader to the Firmware page. */
-const FIRMWARE_PAGE_FAULTS = ['no rcp firmware', 'esp-hosted firmware', 'rom recovery failed'];
+/** C6 fault reasons whose fix is on the Firmware page (installing c6_rcp.bin, recovering the radio). */
+const FIRMWARE_PAGE_FAULTS = [
+  'no rcp firmware',
+  'esp-hosted firmware',
+  'rom recovery failed',
+  'rcp incompatible',
+];
 const STORAGE_FAULT = 'storage unavailable';
 
 /** The old trial window, NETCFG_TRIAL_TIMEOUT_S. */
@@ -216,12 +221,14 @@ function zigbeeState(z: DeviceZigbee): { health: Health; title: string; line: st
         line: `The ${radio} is not detected. The coordinator keeps the network in memory and ZHA stays connected, but nothing is sent or received. Once the radio is back it carries on: no restart, no re-pairing.`,
       };
     default:
-      if (z.client)
+      if (z.client) {
+        const ch = z.radio?.channel;
         return {
           health: 'ok',
           title: 'Coordinator running',
-          line: `${z.radio ? `Channel ${z.radio.channel} on the ` : 'Running on the '}${radio}. ZHA is connected.`,
+          line: `${typeof ch === 'number' ? `Channel ${ch} on the ` : 'Running on the '}${radio}. ZHA is connected.`,
         };
+      }
       return {
         health: 'warn',
         title: 'Waiting for Home Assistant',
@@ -332,6 +339,17 @@ export function problemRows(input: {
   const offer = updateRow(input.update);
   if (offer) rows.push(offer);
   return rows;
+}
+
+/** The offline banner: no answer, and how long ago the last one came (as today's lastSeenText). */
+export function offlineText(
+  lastAnswerAtMs: number | null,
+  nowMs: number,
+): { title: string; line: string } {
+  const title = 'No answer from the board';
+  if (lastAnswerAtMs === null) return { title, line: 'Retrying…' };
+  const ago = Math.max(0, Math.round((nowMs - lastAnswerAtMs) / 1000));
+  return { title, line: `Last answer ${ago} s ago, retrying…` };
 }
 
 /**
