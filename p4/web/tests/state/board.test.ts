@@ -4,6 +4,7 @@ import {
   network,
   reachable,
   refreshNetwork,
+  refreshStatus,
   startBoardStore,
   status,
   update,
@@ -122,38 +123,37 @@ describe('board store', () => {
   });
 
   describe('on three status polls in a row without an answer', () => {
-    it('sets reachable false and keeps the last status', async () => {
+    it('sets reachable false 15 s after the last answer (refused at once) and keeps the last status', async () => {
       stop = startBoardStore();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0); // the last answer
       routes['/device/status'] = () => {
         throw new TypeError('down');
       };
-      await vi.advanceTimersByTimeAsync(5000); // miss 1
-      await vi.advanceTimersByTimeAsync(10000); // miss 2 (backed off)
+      await vi.advanceTimersByTimeAsync(10000); // misses 1 and 2, no back-off
       expect(reachable.value).toBe(true);
-      await vi.advanceTimersByTimeAsync(20000); // miss 3
+      await vi.advanceTimersByTimeAsync(5000); // miss 3
       expect(reachable.value).toBe(false);
       expect(status.value?.mode).toBe('BR_RUNNING');
     });
   });
 
   describe('on the next answer after that', () => {
-    it('sets reachable true again', async () => {
+    it('sets reachable true again within one status period', async () => {
       stop = startBoardStore();
       await vi.advanceTimersByTimeAsync(0);
       routes['/device/status'] = () => {
         throw new TypeError('down');
       };
-      await vi.advanceTimersByTimeAsync(35000);
+      await vi.advanceTimersByTimeAsync(60000); // a minute without answers: the cadence stays 5 s
       expect(reachable.value).toBe(false);
       routes['/device/status'] = () => json(baseStatus);
-      await vi.advanceTimersByTimeAsync(30000);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(reachable.value).toBe(true);
     });
   });
 
   describe('on status polls that time out through the real timeoutMs path', () => {
-    it('sets reachable false after three misses and true again on the next answer', async () => {
+    it('sets reachable false 20 s after the last answer and true within 10 s of answers resuming', async () => {
       const stalledBody = (init: RequestInit) =>
         Promise.resolve({
           ok: true,
@@ -165,24 +165,57 @@ describe('board store', () => {
               );
             }),
         } as unknown as Response);
-      let stall = true;
+      let stall = false;
       fetchMock.mockImplementation(async (path: string, init: RequestInit) => {
         if (path === '/device/status' && stall) return stalledBody(init);
         const route = routes[path];
         return route ? route() : json({ error: 'not_found' }, 404);
       });
       stop = startBoardStore();
-      await vi.advanceTimersByTimeAsync(5000); // miss 1 (timeout)
+      await vi.advanceTimersByTimeAsync(0); // the last answer, at 0 s
+      stall = true;
+      // Polls start at 5, 10 and 15 s and each times out after 5 s: misses at 10, 15 and 20 s (each next poll is a 0 ms
+      // timeout, which the fake clock runs 1 ms later).
+      await vi.advanceTimersByTimeAsync(19000);
       expect(reachable.value).toBe(true);
-      await vi.advanceTimersByTimeAsync(5000 + 10000); // miss 2
-      expect(reachable.value).toBe(true);
-      await vi.advanceTimersByTimeAsync(5000 + 20000); // miss 3
+      await vi.advanceTimersByTimeAsync(1010);
       expect(reachable.value).toBe(false);
-      expect(status.value).toBeNull();
-      stall = false;
-      await vi.advanceTimersByTimeAsync(40000);
-      expect(reachable.value).toBe(true);
       expect(status.value?.mode).toBe('BR_RUNNING');
+      await vi.advanceTimersByTimeAsync(2000); // a poll is in flight
+      stall = false;
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(reachable.value).toBe(true);
+    });
+  });
+
+  describe('on the other pollers failing', () => {
+    it('/device/network keeps its back-off', async () => {
+      routes['/device/network'] = () => json({ error: 'x' }, 500);
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(35000); // 0 s, then 20 s (doubled), then 50 s (capped at 30 s)
+      expect(count('/device/network')).toBe(2);
+    });
+  });
+
+  describe('on refreshStatus answering while unreachable', () => {
+    it('sets reachable true and the next single miss does not flip it back', async () => {
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/status'] = () => {
+        throw new TypeError('down');
+      };
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(reachable.value).toBe(false);
+      routes['/device/status'] = () => json(baseStatus);
+      const done = refreshStatus();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await done).toBe(true);
+      expect(reachable.value).toBe(true);
+      routes['/device/status'] = () => {
+        throw new TypeError('down');
+      };
+      await vi.advanceTimersByTimeAsync(5000); // one miss
+      expect(reachable.value).toBe(true);
     });
   });
 

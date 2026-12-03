@@ -11,15 +11,29 @@ export interface Poller {
   refreshNow(): void;
 }
 
+export interface PollerOptions {
+  /**
+   * true (the default): the next run is one period after a run ends, backed off with nextDelay after failures. false:
+   * a fixed rate, whatever the answers: the next run starts one period after the previous one started, or as soon as
+   * that run ends when it took longer.
+   */
+  backoff?: boolean;
+}
+
 /**
- * Runs `task` at once and then after each run, one period later. `task` resolves true when the board answered; failures
- * back off with nextDelay (never below the period). Nothing runs while the page is hidden; becoming visible runs the task
- * at once. Only one task runs at a time.
+ * Runs `task` at once and then on its period (see PollerOptions). `task` resolves true when the board answered. Nothing
+ * runs while the page is hidden; becoming visible runs the task at once. Only one task runs at a time.
  */
-export function createPoller(task: () => Promise<boolean>, periodMs: number): Poller {
+export function createPoller(
+  task: () => Promise<boolean>,
+  periodMs: number,
+  options: PollerOptions = {},
+): Poller {
+  const backoff = options.backoff ?? true;
   let running = false;
   let inFlight = false;
   let failures = 0;
+  let startedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const clear = () => {
@@ -30,7 +44,9 @@ export function createPoller(task: () => Promise<boolean>, periodMs: number): Po
   const schedule = () => {
     clear();
     if (!running || document.hidden) return;
-    const delay = failures > 0 ? Math.max(periodMs, nextDelay(periodMs, failures)) : periodMs;
+    let delay: number;
+    if (!backoff) delay = Math.max(0, startedAt + periodMs - Date.now());
+    else delay = failures > 0 ? Math.max(periodMs, nextDelay(periodMs, failures)) : periodMs;
     timer = setTimeout(tick, delay);
   };
 
@@ -38,6 +54,7 @@ export function createPoller(task: () => Promise<boolean>, periodMs: number): Po
     clear();
     if (!running || document.hidden || inFlight) return;
     inFlight = true;
+    startedAt = Date.now();
     task()
       .then(
         (answered) => {

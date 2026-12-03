@@ -7,7 +7,11 @@ const STATUS_PERIOD_MS = 5000;
 const NETWORK_PERIOD_MS = 10000;
 const ZIGBEE_PERIOD_MS = 5000;
 const UPDATE_PERIOD_MS = 600000;
-/** Status polls in a row without an answer before the board counts as unreachable. */
+/**
+ * Status polls in a row without an answer before the board counts as unreachable. The status poller keeps its 5 s
+ * rate (no back-off), so that is 15 s after the last answer when the board refuses, 20 s when each poll times out
+ * (5 s), and an answer after that shows within one period.
+ */
 const UNREACHABLE_AFTER = 3;
 
 export const status = signal<DeviceStatus | null>(null);
@@ -16,6 +20,9 @@ export const zigbee = signal<DeviceZigbee | null>(null);
 export const update = signal<DeviceUpdate | null>(null);
 export const reachable = signal(true);
 export const lastAnswerAt = signal<number | null>(null);
+
+/** Status polls in a row without an answer; any status answer (a poll or refreshStatus) resets it. */
+let missed = 0;
 
 /** Polls a GET endpoint into a signal; resolves true when the board answered with data. */
 function fetchInto<T>(
@@ -40,13 +47,14 @@ export async function refreshStatus(): Promise<boolean> {
   if (!r.ok || r.data === null || typeof r.data !== 'object') return false;
   status.value = { ...r.data, thread: r.data.thread ?? null };
   lastAnswerAt.value = Date.now();
+  missed = 0;
   reachable.value = true;
   return true;
 }
 
 /** Starts every poller of the board store and returns the function that stops them all. */
 export function startBoardStore(): () => void {
-  let missed = 0;
+  missed = 0;
   const statusTask = async (): Promise<boolean> => {
     let answered = false;
     try {
@@ -71,7 +79,8 @@ export function startBoardStore(): () => void {
   };
 
   const pollers: Poller[] = [
-    createPoller(statusTask, STATUS_PERIOD_MS),
+    // No back-off: a board that stops answering shows as such after UNREACHABLE_AFTER periods, and recovers within one.
+    createPoller(statusTask, STATUS_PERIOD_MS, { backoff: false }),
     createPoller(refreshNetwork, NETWORK_PERIOD_MS),
     // Never `?check=true`: the board has no internet, only the cached state is read.
     createPoller(fetchInto('/device/update', update), UPDATE_PERIOD_MS),
