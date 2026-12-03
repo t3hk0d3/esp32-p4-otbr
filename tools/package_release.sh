@@ -11,7 +11,8 @@
 #                                <short>_rcp.bin; its version is the base version of the chip
 #   p4-flash.zip                 copy of the default target's full_*.zip
 #   <short>-updater-flash.zip    base images of each radio chip for the USB-UART first install (docs/first-install.md, Path 3)
-#   third-party-licenses.zip     license texts of the code linked into the images
+#   third-party-licenses.zip     license texts of the code linked into the images and of the web UI's bundled
+#                                dependencies (from p4/web/node_modules: make web-install)
 #   versions.txt, SHA256SUMS     versions.txt starts with "release: <tag>" when RELEASE_TAG is set (CI sets it on a v* tag);
 #                                it has a "<short>_rcp:" and a "<short> base:" line per radio chip
 set -euo pipefail
@@ -168,6 +169,21 @@ for pair in targets.pairs(data):
 sys.exit(1 if failed else 0)
 PY
 
+# The licence texts of the web UI's bundled runtime dependencies (NOTICE, p4/web): installed packages, each as
+# <node_modules path>:<name in third-party-licenses.zip>.
+web_licenses=(
+    preact/LICENSE:preact.txt
+    @preact/signals/LICENSE:preact-signals.txt
+    preact-iso/LICENSE:preact-iso.txt
+    @fontsource/ibm-plex-sans/LICENSE:ibm-plex-sans.txt
+)
+for entry in "${web_licenses[@]}"; do
+    if [[ ! -f "$root/p4/web/node_modules/${entry%%:*}" ]]; then
+        echo "p4/web/node_modules/${entry%%:*} is missing; run make web-install" >&2
+        exit 1
+    fi
+done
+
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -248,6 +264,9 @@ for entry in \
 done
 cp "$root/p4/components/esp_ot_br_server/LICENSE" "$licenses/esp-thread-br.txt"
 cp "$root/p4/components/zigbee/ziggurat/LICENSE.md" "$licenses/ziggurat.txt" # the submodule linked into the P4 image
+for entry in "${web_licenses[@]}"; do # bundled into the web UI image
+    cp "$root/p4/web/node_modules/${entry%%:*}" "$licenses/${entry#*:}"
+done
 for component in "$root"/p4/managed_components/*/; do
     license="$(find "$component" -maxdepth 1 \( -iname 'LICENSE*' -o -iname 'COPYING*' \) | head -n 1)"
     [[ -n "$license" ]] && cp "$license" "$licenses/$(basename "$component").txt"
