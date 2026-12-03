@@ -1,10 +1,11 @@
-import type { ComponentType } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { type ComponentType, createContext } from 'preact';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
 import type { Theme } from '../lib/theme';
 import { reachable, status, update, zigbee } from '../state/board';
 import { itemForPath, NAV } from './nav';
 import { NotFoundPage } from './not_found_page';
+import { OfflineBanner } from './offline_banner';
 import { PlaceholderPage } from './placeholder_page';
 import styles from './shell.module.css';
 import { Sidebar } from './sidebar';
@@ -39,16 +40,31 @@ function useMedia(query: string): boolean {
   return matches;
 }
 
+/** Whether the page that enters now slides in (a phone route change without reduced motion). */
+const SlideIn = createContext(false);
+
+/**
+ * Wraps a route's page in its frame. Each route gets its own frame type, so the entering page mounts fresh (and its
+ * slide runs) while the Router itself stays mounted and keeps the old route on screen while a lazy one loads.
+ */
+function framed<P extends object>(Page: ComponentType<P>, props: P): ComponentType {
+  return function PageFrame() {
+    const slide = useContext(SlideIn);
+    return (
+      <div class={slide ? `${styles.page} ${styles.slideIn}` : styles.page} data-page>
+        <Page {...props} />
+      </div>
+    );
+  };
+}
+
 const ROUTES = [
   ...NAV.flatMap((g) => g.items).map((item) => {
     const Page = PAGES[item.id];
-    return Page ? (
-      <Route key={item.id} path={item.route} component={Page} />
-    ) : (
-      <Route key={item.id} path={item.route} component={PlaceholderPage} item={item} />
-    );
+    const Frame = Page ? framed(Page, {}) : framed(PlaceholderPage, { item });
+    return <Route key={item.id} path={item.route} component={Frame} />;
   }),
-  <Route key="not-found" default component={NotFoundPage} />,
+  <Route key="not-found" default component={framed(NotFoundPage, {})} />,
 ];
 
 function Layout({ theme }: { theme: Theme }) {
@@ -72,6 +88,7 @@ function Layout({ theme }: { theme: Theme }) {
   const pageTitle = !phone || item?.id === 'overview' ? null : (item?.label ?? 'No such page');
   return (
     <div class={styles.shell}>
+      <OfflineBanner />
       <TrialBanner />
       <TopBar theme={theme} pageTitle={pageTitle} segments={segments} />
       <div class={styles.body}>
@@ -85,13 +102,9 @@ function Layout({ theme }: { theme: Theme }) {
         )}
         <main class={styles.main}>
           {!phone && <StatusStrip segments={segments} />}
-          <div
-            key={path}
-            class={slide.current ? `${styles.page} ${styles.slideIn}` : styles.page}
-            data-page
-          >
+          <SlideIn.Provider value={slide.current}>
             <Router>{ROUTES}</Router>
-          </div>
+          </SlideIn.Provider>
         </main>
       </div>
     </div>

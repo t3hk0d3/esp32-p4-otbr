@@ -9,6 +9,7 @@ import type {
 import { NAV, type NavGroup } from '../../src/shell/nav';
 import {
   groupHealth,
+  offlineText,
   problemRows,
   type StripSegment,
   stripSegments,
@@ -389,6 +390,13 @@ describe('status_logic', () => {
           'Coordinator running',
           'Running on the USB radio usb-1a86-7523. ZHA is connected.',
         ],
+        [
+          'running with a radio object but no channel',
+          { radio: {} as NonNullable<DeviceZigbee['radio']> },
+          'ok',
+          'Coordinator running',
+          'Running on the USB radio usb-1a86-7523. ZHA is connected.',
+        ],
       ];
       for (const [name, patch, health, title, line] of cases) {
         it(`${name}: ${health} "${title}"`, () => {
@@ -539,7 +547,12 @@ describe('status_logic', () => {
         expect(row?.href).toBe('/ui/radios');
       });
       it('a C6 fault whose text names the Firmware page links the Firmware page', () => {
-        for (const reason of ['no rcp firmware', 'esp-hosted firmware', 'rom recovery failed']) {
+        for (const reason of [
+          'no rcp firmware',
+          'esp-hosted firmware',
+          'rom recovery failed',
+          'rcp incompatible',
+        ]) {
           const [row] = problemRows({
             status: st({ mode: 'RADIO_FAULT', fault_reason: reason, thread: null }),
             zigbee: null,
@@ -547,6 +560,11 @@ describe('status_logic', () => {
           });
           expect([row?.href, row?.action]).toEqual(['/ui/firmware', 'Open firmware']);
         }
+      });
+      it('a C6 "rcp incompatible" row links where the strip links: the Firmware page', () => {
+        const status = st({ mode: 'RADIO_FAULT', fault_reason: 'rcp incompatible', thread: null });
+        const [row] = problemRows({ status, zigbee: null, update: null });
+        expect(row?.href).toBe(seg(status).thread.href);
       });
       it('a board-wide firmware fault is titled "Board fault"', () => {
         const [row] = problemRows({
@@ -689,6 +707,25 @@ describe('status_logic', () => {
         expect(
           problemRows({ status: {} as DeviceStatus, zigbee: {} as DeviceZigbee, update: null }),
         ).toEqual([]);
+      });
+    });
+  });
+
+  describe('offlineText', () => {
+    describe('on no answer since the page opened', () => {
+      it('says no answer and retrying', () => {
+        expect(offlineText(null, 5000)).toEqual({
+          title: 'No answer from the board',
+          line: 'Retrying…',
+        });
+      });
+    });
+    describe('on an earlier answer', () => {
+      it('names the seconds since the last answer, rounded', () => {
+        expect(offlineText(1000, 13400).line).toBe('Last answer 12 s ago, retrying…');
+      });
+      it('never goes below 0 s', () => {
+        expect(offlineText(5000, 4000).line).toBe('Last answer 0 s ago, retrying…');
       });
     });
   });
