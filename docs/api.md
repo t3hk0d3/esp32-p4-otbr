@@ -399,7 +399,7 @@ settings are stored and applied at once, also for an unplugged radio.
 | 409 `unavailable`, `incompatible`, `not_available` | the radio is not usable, its detected firmware does not fit the mode, or no consumer is registered for the mode (`ziggurat`) |
 | 409 `undetected` | `otbr` on a `standby` dongle whose firmware was never detected (`detail` "detect it first: set rcp-proxy, then otbr"): set `rcp-proxy` first, which opens the dongle and detects its firmware, then `otbr` (a probed move) |
 | 409 `mode_taken` | the mode is at its channel limit (one radio runs Thread, one runs Zigbee; both may run at once on different radios) |
-| 409 `probe_failed` | the target of a move or start did not answer as a spinel RCP, or runs `rcp-proxy` ("set it off first"); nothing changed |
+| 409 `probe_failed` | the target of a move or start did not answer as a spinel RCP; nothing changed. A target that runs `rcp-proxy` is set off first and gets `rcp-proxy` back when `otbr` is refused; a target the mux could not lease (in use, already being moved, not open) is 409 `busy` with the reason |
 | 409 `port_taken` | the channel would listen in `rcp-proxy` on the adapter and port another channel stored in `rcp-proxy` listens on (also an unplugged one); `detail` names the port and that channel; nothing changed |
 | 409 `usbip_enabled` | a mode change on a USB channel while USB/IP is on (line and proxy settings are still accepted) |
 | 409 `busy` | an update, a firmware push, a recovery or another move runs, a mode is changed during a move, or the board is stopping or starting OpenThread on its radio (after an unplug, a plug-in) |

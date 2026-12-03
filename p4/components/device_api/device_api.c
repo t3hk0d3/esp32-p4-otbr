@@ -2530,8 +2530,35 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
     if (move && !device_api_op_try_begin(DEVICE_API_OP_RADIO_MOVE)) {
         return send_error(req, 409, "busy", device_api_op_busy_detail(DEVICE_API_OP_RADIO_MOVE), false);
     }
+    // otbr on a dongle that runs rcp-proxy (how a new one is detected): rcp-proxy off first, back when otbr is refused.
+    const bool proxy_off = move && device_api_channel_proxy_off_first(set, id, otbr[0] ? otbr : NULL, s->reboot_modes,
+                                                                      c->mode);
+
+    if (proxy_off) {
+        const radio_mux_set_req_t off = {.has_mode = true, .mode = RADIO_MUX_MODE_OFF};
+        const radio_mux_verdict_t vo = radio_mux_set(id, &off, NULL, 0, reason, sizeof(reason));
+
+        if (vo != RADIO_MUX_APPLY && vo != RADIO_MUX_APPLY_SWITCH) {
+            int st;
+            const char *cd;
+
+            device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
+            device_api_channel_refusal(vo, &st, &cd);
+            return send_error(req, cd ? st : 500, cd ? cd : "failed",
+                              reason[0] ? reason : "rcp-proxy could not be set off before otbr", false);
+        }
+        reason[0] = '\0';
+    }
     const radio_mux_verdict_t v = radio_mux_set(id, set, moved_from, sizeof(moved_from), reason, sizeof(reason));
 
+    if (proxy_off && v != RADIO_MUX_MOVE) {
+        const radio_mux_set_req_t back = {.has_mode = true, .mode = RADIO_MUX_MODE_RCP_PROXY};
+        char why[RADIO_MUX_REASON_MAX];
+
+        if (radio_mux_set(id, &back, NULL, 0, why, sizeof(why)) != RADIO_MUX_APPLY) {
+            ESP_LOGW(TAG, "%s: otbr refused and rcp-proxy not put back: %s", id, why);
+        }
+    }
     if (move && v != RADIO_MUX_MOVE) {
         device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
     } else if (!move && v == RADIO_MUX_MOVE) { // the OTBR channel changed under the request: runs without the slot

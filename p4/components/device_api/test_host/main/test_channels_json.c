@@ -1415,3 +1415,41 @@ TEST_CASE("On a refused stop of a channel that no longer runs otbr, or has a rea
     device_api_channels_overlay_board(&s, &b);
     TEST_ASSERT_EQUAL_STRING("flow control not supported", s.chans[0].reason);
 }
+
+/* ---- device_api_channel_proxy_off_first: otbr on a channel that runs rcp-proxy (spec 3.11) ---- */
+
+TEST_CASE("On otbr moved to a channel that runs rcp-proxy: rcp-proxy goes off first", "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
+
+    TEST_ASSERT_TRUE(device_api_channel_proxy_off_first(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_RCP_PROXY));
+}
+
+TEST_CASE("On otbr started on a channel that runs rcp-proxy (no channel has otbr): rcp-proxy goes off first",
+          "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
+
+    TEST_ASSERT_TRUE(device_api_channel_proxy_off_first(&req, "usb-1", NULL, 0, RADIO_MUX_MODE_RCP_PROXY));
+}
+
+TEST_CASE("On otbr for a channel that is off: nothing goes off first", "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
+
+    TEST_ASSERT_FALSE(device_api_channel_proxy_off_first(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF));
+}
+
+TEST_CASE("On another mode for a channel that runs rcp-proxy: nothing goes off first", "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"off\"}");
+
+    TEST_ASSERT_FALSE(device_api_channel_proxy_off_first(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_RCP_PROXY));
+}
+
+TEST_CASE("On otbr for the channel that already runs it: nothing goes off first", "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
+
+    TEST_ASSERT_FALSE(device_api_channel_proxy_off_first(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR));
+}

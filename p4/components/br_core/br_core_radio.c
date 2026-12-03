@@ -455,6 +455,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     radio_mux_chan_t *ch = id[0] ? channel_for(id) : NULL;
     radio_mux_fw_record_t fw;
     esp_err_t ret = ESP_OK;
+    esp_err_t lease_ret = ESP_OK; // a lease the mux refused: nothing was probed
     const bool move = s_move_probe; // a move's probe refuses and changes nothing; another's failure is a fault
 
     if (s_move_probe && atomic_load(&s_move.state) == MOVE_ABANDONED) {
@@ -474,6 +475,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     }
     if (!ch) { // not the attached channel: a move's target, taken from the mux until the move ends
         ret = radio_mux_lease(id, &s_lease, err, cap);
+        lease_ret = ret;
         ch = ret == ESP_OK ? s_lease : NULL;
     }
     if (ret == ESP_OK) {
@@ -496,7 +498,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     }
     if (s_move_probe) {
         s_move_probe = false;
-        if (!move_signal(ret == ESP_OK ? ESP_OK : ESP_ERR_INVALID_RESPONSE, err) && ret == ESP_OK) {
+        if (!move_signal(mode_fsm_move_result(lease_ret, lease_ret == ESP_OK ? ret : ESP_OK), err) && ret == ESP_OK) {
             snprintf(err, cap, "the request gave up waiting for the probe");
             return ESP_ERR_TIMEOUT;
         }

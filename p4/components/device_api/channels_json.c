@@ -637,6 +637,13 @@ bool device_api_channel_is_move(const radio_mux_set_req_t *req, const char *id, 
     return (otbr_id && moves_to(req, id, otbr_id)) || start || stop;
 }
 
+bool device_api_channel_proxy_off_first(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
+                                        uint32_t reboot_modes, radio_mux_mode_t current)
+{
+    return req->has_mode && req->mode == RADIO_MUX_MODE_OTBR && current == RADIO_MUX_MODE_RCP_PROXY &&
+           device_api_channel_is_move(req, id, otbr_id, reboot_modes, current);
+}
+
 const char *device_api_channel_move_refusal(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
                                             uint32_t reboot_modes, radio_mux_mode_t current)
 {

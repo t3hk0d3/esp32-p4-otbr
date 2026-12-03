@@ -204,6 +204,14 @@ bool mode_fsm_start_failed(br_core_mode_t mode, bool ot_running);
 bool mode_fsm_retry_due(int attempts, int64_t since_ms, bool is_usb);
 
 /**
+ * What a move's request hears about its probe (the mux maps it to the PUT's code): a lease the mux refused keeps its
+ * own error (ESP_ERR_INVALID_STATE: in use, already being moved, not open; ESP_ERR_TIMEOUT: no answer), so a busy
+ * radio never reads as one that did not answer; a probe that ran and failed is ESP_ERR_INVALID_RESPONSE (409
+ * probe_failed). Pure.
+ */
+esp_err_t mode_fsm_move_result(esp_err_t lease_err, esp_err_t probe_err);
+
+/**
  * Move OpenThread from channel `from` ("" for a start: no channel runs it) to `to` ("" for a stop of OpenThread on
  * `from`, which leaves otbr): a move is a rebind (design section 4.5). In order: probe `to` (refused with
  * MODE_FSM_ERR_PROBE_FAILED, the reason in `err`, nothing changed; a stop's probe only accepts); STARTING; stop

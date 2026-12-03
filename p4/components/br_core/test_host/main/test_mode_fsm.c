@@ -1598,3 +1598,27 @@ TEST_CASE("On no failed attempt: no retry", "[mode_fsm]")
 {
     TEST_ASSERT_FALSE(mode_fsm_retry_due(0, 60000, true));
 }
+
+/* ---- mode_fsm_move_result: what a move's PUT hears about its probe ---- */
+
+TEST_CASE("On a lease refused (in use, already moving, not open): the lease's own error, not a probe failure",
+          "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, mode_fsm_move_result(ESP_ERR_INVALID_STATE, ESP_OK));
+}
+
+TEST_CASE("On the mux not answering the lease: the timeout", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, mode_fsm_move_result(ESP_ERR_TIMEOUT, ESP_OK));
+}
+
+TEST_CASE("On a probe that ran and failed: ESP_ERR_INVALID_RESPONSE whatever the probe's error", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, mode_fsm_move_result(ESP_OK, ESP_ERR_TIMEOUT));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, mode_fsm_move_result(ESP_OK, ESP_ERR_INVALID_STATE));
+}
+
+TEST_CASE("On a lease and a probe that both worked: ESP_OK", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, mode_fsm_move_result(ESP_OK, ESP_OK));
+}
