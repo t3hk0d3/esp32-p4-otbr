@@ -151,6 +151,50 @@ describe('board store', () => {
     });
   });
 
+  describe('on status polls that time out through the real timeoutMs path', () => {
+    it('sets reachable false after three misses and true again on the next answer', async () => {
+      const stalledBody = (init: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            new Promise<string>((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              );
+            }),
+        } as unknown as Response);
+      let stall = true;
+      fetchMock.mockImplementation(async (path: string, init: RequestInit) => {
+        if (path === '/device/status' && stall) return stalledBody(init);
+        const route = routes[path];
+        return route ? route() : json({ error: 'not_found' }, 404);
+      });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(5000); // miss 1 (timeout)
+      expect(reachable.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000 + 10000); // miss 2
+      expect(reachable.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000 + 20000); // miss 3
+      expect(reachable.value).toBe(false);
+      expect(status.value).toBeNull();
+      stall = false;
+      await vi.advanceTimersByTimeAsync(40000);
+      expect(reachable.value).toBe(true);
+      expect(status.value?.mode).toBe('BR_RUNNING');
+    });
+  });
+
+  describe('on a status answer that is not an object', () => {
+    it('counts as a miss', async () => {
+      routes['/device/status'] = () => new Response('', { status: 200 });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(status.value).toBeNull();
+      expect(lastAnswerAt.value).toBeNull();
+    });
+  });
+
   describe('on a status without a thread key', () => {
     it('stores thread as null', async () => {
       stop = startBoardStore();

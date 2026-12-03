@@ -36,6 +36,14 @@ describe('errors', () => {
       });
     });
 
+    describe('on an answer that could not be parsed', () => {
+      it('says so', () => {
+        expect(errorMessage(fail(200, 'bad_json', null))).toBe(
+          'The board sent an answer that could not be read.',
+        );
+      });
+    });
+
     describe('on a reply with an error code but no detail', () => {
       it('shows the code', () => {
         expect(errorMessage(fail(400, 'invalid_request', null))).toBe(
