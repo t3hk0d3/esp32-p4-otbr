@@ -74,6 +74,10 @@ export interface DeviceStatus {
   routing?: RoutingSummary | null;
   sniffer?: SnifferStats;
   fault_reason?: string | null;
+  /** The radio chip this firmware is built for, `esp32c6` or `esp32c5`; older firmware omits it (an ESP32-C6). */
+  radio_chip?: string | null;
+  /** Only with fault_reason `wrong radio chip`: the radio chip the board has. */
+  radio_wrong_chip?: string | null;
   storage_ok?: boolean;
   trel?: TrelStatus | null;
   /** Older firmware has no key: the store maps that to null. */
@@ -233,6 +237,8 @@ export interface ChannelInfo {
   label: string;
   mode: string;
   stored_mode: string;
+  /** Whether the board has the radio open; a standby dongle is plugged in but not open. Older firmware omits it. */
+  open?: boolean;
   state: string;
   error: string | null;
   channel_state: string;
