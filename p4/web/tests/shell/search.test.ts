@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV } from '../../src/shell/nav';
+import { NAV, type NavGroup, type NavItem } from '../../src/shell/nav';
 import { searchPages } from '../../src/shell/search';
 
 const all = NAV.flatMap((g) => g.items);
@@ -40,6 +40,44 @@ describe('search', () => {
         const nav = (id: string) => all.findIndex((i) => i.id === id);
         const rest = r.slice(1);
         expect(rest).toEqual([...rest].sort((a, b) => nav(a) - nav(b)));
+      });
+    });
+
+    describe('on a group name', () => {
+      it('"thread" returns the Thread group\'s pages in NAV order (Network first), then Radios (keyword)', () => {
+        expect(ids('thread')).toEqual([
+          'thread-network',
+          'topology',
+          'routing',
+          'mesh-tools',
+          'console',
+          'radios',
+        ]);
+      });
+      it('"hardware" returns Radios, Ethernet and USB/IP (and Overview, whose keyword it is), in NAV order', () => {
+        expect(ids('hardware')).toEqual(['overview', 'radios', 'ethernet', 'usbip']);
+      });
+      it('"thread network" finds Network (the group and the label)', () => {
+        expect(ids('thread network')).toEqual(['thread-network']);
+      });
+      it('ranks a group-name match after label matches, with keyword matches in NAV order', () => {
+        const page = (id: string, label: string, keywords: string[] = ['x']): NavItem => ({
+          id,
+          label,
+          route: `/ui/${id}`,
+          oldPage: null,
+          keywords,
+        });
+        const nav: NavGroup[] = [
+          {
+            id: 'top',
+            label: 'Other',
+            stack: null,
+            items: [page('alpha', 'Alpha'), page('beta', 'Beta', ['tools']), page('box', 'Toolbox')],
+          },
+          { id: 'system', label: 'Tools', stack: null, items: [page('gamma', 'Gamma')] },
+        ];
+        expect(searchPages('tool', nav).map((i) => i.id)).toEqual(['box', 'beta', 'gamma']);
       });
     });
 
