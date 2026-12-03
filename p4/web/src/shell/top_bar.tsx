@@ -1,9 +1,20 @@
+import { useEffect, useState } from 'preact/hooks';
 import type { Theme } from '../lib/theme';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';
 import { ThemeButton } from '../ui/theme_button';
+import { SearchBox } from './search_box';
 import type { StripSegment } from './status_logic';
 import styles from './top_bar.module.css';
+
+/** Whether typing here is text entry, where "/" must stay a character. */
+function isTextTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof Element)) return false;
+  return (
+    t.matches('input, textarea, select') ||
+    t.closest('[contenteditable]:not([contenteditable="false"])') !== null
+  );
+}
 
 const NAMES: Record<StripSegment['id'], string> = {
   board: 'Board',
@@ -19,6 +30,22 @@ type TopBarProps = {
 };
 
 export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
+  const [searching, setSearching] = useState(false);
+
+  // "/" opens the search outside text fields; Ctrl+K and Cmd+K open it anywhere.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const chord = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k';
+      const slash =
+        e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTextTarget(e.target);
+      if (!chord && !slash) return;
+      e.preventDefault();
+      setSearching(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <header class={styles.bar}>
       {pageTitle === null ? (
@@ -39,8 +66,18 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
         </>
       )}
       <span class={styles.tools}>
+        <button
+          type="button"
+          class={styles.search}
+          aria-label="Search pages"
+          title="Search pages (/ or Ctrl+K)"
+          onClick={() => setSearching(true)}
+        >
+          <Icon name="search" />
+        </button>
         <ThemeButton theme={theme} />
       </span>
+      <SearchBox open={searching} onClose={() => setSearching(false)} />
     </header>
   );
 }
