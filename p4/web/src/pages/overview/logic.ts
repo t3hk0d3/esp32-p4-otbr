@@ -145,7 +145,7 @@ export function snifferText(sn: SnifferStats): { state: string; detail: string }
   const drops = typeof sn.drops === 'number' ? sn.drops : 0;
   if (sn.active)
     return {
-      state: `Capturing on channel ${sn.channel}`,
+      state: typeof sn.channel === 'number' ? `Capturing on channel ${sn.channel}` : 'Capturing',
       detail: `${frames} frames, ${drops} dropped`,
     };
   if (sn.ended_by_fault)

@@ -1,13 +1,17 @@
 export type CopyResult = 'clipboard' | 'selection' | 'failed';
 
-/** execCommand('copy') on a hidden field holding `text`; the field is gone afterwards whatever happens. */
+/**
+ * execCommand('copy') on a hidden field holding `text`. The field is gone afterwards whatever happens, and keyboard
+ * focus goes back to the element that had it (the Copy button).
+ */
 function copyBySelection(text: string, doc: Document): boolean {
   if (typeof doc.execCommand !== 'function' || !doc.body) return false;
+  const previous = doc.activeElement as HTMLElement | null;
   const area = doc.createElement('textarea');
   area.className = 'visually-hidden';
   area.value = text;
   area.setAttribute('readonly', '');
-  area.setAttribute('aria-hidden', 'true');
+  area.tabIndex = -1;
   doc.body.appendChild(area);
   try {
     area.focus();
@@ -17,6 +21,7 @@ function copyBySelection(text: string, doc: Document): boolean {
     return false;
   } finally {
     area.remove();
+    if (previous && previous !== doc.body && typeof previous.focus === 'function') previous.focus();
   }
 }
 

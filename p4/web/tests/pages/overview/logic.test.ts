@@ -191,6 +191,12 @@ describe('overview', () => {
           detail: '9 frames, 1 dropped',
         });
       });
+
+      it('says "Capturing" without a channel, never "channel undefined"', () => {
+        const v = snifferText({ active: true, frames: 2, drops: 0 });
+        expect(v.state).toBe('Capturing');
+        expect(`${v.state} ${v.detail}`).not.toMatch(/undefined|NaN|null/);
+      });
     });
 
     describe('on idle after a capture', () => {
