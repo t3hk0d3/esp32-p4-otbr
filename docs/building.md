@@ -12,7 +12,8 @@
     - Docker: without the target `p4/components/zigbee/tools/build_staticlib.sh` runs cargo in the `rust:1.99-slim`
       image instead, so Docker alone is enough (the image is pulled on first use).
 - `uv` for the tools that are not installed globally (`make lint`, `make test-tools`).
-- `node` (optional): runs the device page tests in `make test-tools`.
+- `node` 22 or newer: the firmware build compiles the web UI (`p4/web`) with it, and `make test-tools` runs the device page
+  tests under it. The build stops at configuration with "Node 22 is required" when it is missing or older.
 - `clang++` (optional): runs `make test-vendored`.
 - For the on-board tests: a Python virtualenv with `p4/pytest/requirements.txt` (`uv venv .venv` and
   `uv pip install -r p4/pytest/requirements.txt`).
