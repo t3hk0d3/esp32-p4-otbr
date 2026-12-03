@@ -74,3 +74,16 @@ export const NAV: NavGroup[] = [
     ],
   },
 ];
+
+function trimmed(path: string): string {
+  return path.replace(/\/+$/, '') || '/';
+}
+
+/** The NAV item whose route is `path` (with or without a trailing slash), or null. */
+export function itemForPath(path: string): NavItem | null {
+  const p = trimmed(path);
+  for (const g of NAV) {
+    for (const i of g.items) if (trimmed(i.route) === p) return i;
+  }
+  return null;
+}

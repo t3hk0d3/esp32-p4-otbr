@@ -31,6 +31,9 @@ function fetchInto<T>(
   };
 }
 
+/** Reads /device/network now (after Keep new settings); resolves true when the board answered. */
+export const refreshNetwork: () => Promise<boolean> = fetchInto('/device/network', network);
+
 /** Starts every poller of the board store and returns the function that stops them all. */
 export function startBoardStore(): () => void {
   let missed = 0;
@@ -59,7 +62,7 @@ export function startBoardStore(): () => void {
 
   const pollers: Poller[] = [
     createPoller(statusTask, STATUS_PERIOD_MS),
-    createPoller(fetchInto('/device/network', network), NETWORK_PERIOD_MS),
+    createPoller(refreshNetwork, NETWORK_PERIOD_MS),
     // Never `?check=true`: the board has no internet, only the cached state is read.
     createPoller(fetchInto('/device/update', update), UPDATE_PERIOD_MS),
   ];

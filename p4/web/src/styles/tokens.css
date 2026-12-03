@@ -36,6 +36,11 @@
   --ok: #14733f;
   --warn: #8f5f00;
   --fault: #b3261e;
+  --warn-bg: #fbf1da;
+  --fault-bg: #fbe6e3;
+  --bar-ok: #34c47a;
+  --bar-warn: #e0a526;
+  --bar-fault: #f58277;
 }
 
 :root[data-theme="dark"] {
@@ -56,4 +61,9 @@
   --ok: #34c47a;
   --warn: #e0a526;
   --fault: #f58277;
+  --warn-bg: #3a3018;
+  --fault-bg: #3d1f1d;
+  --bar-ok: #34c47a;
+  --bar-warn: #e0a526;
+  --bar-fault: #f58277;
 }

@@ -111,6 +111,22 @@ describe('status_logic', () => {
       });
     });
 
+    describe('on any mode other than RADIO_FAULT', () => {
+      for (const mode of ['BR_RUNNING', 'STARTING', 'SNIFFER', 'NO_RADIO']) {
+        it(`board ok "Board OK" in ${mode}`, () => {
+          expect(seg(st({ mode, thread: null })).board.title).toBe('Board OK');
+        });
+      }
+    });
+
+    describe('on a status without otbr_channel (older firmware) in BR_RUNNING', () => {
+      it('Thread counts as running', () => {
+        const older = st();
+        delete older.otbr_channel;
+        expect(seg(older).thread.health).toBe('ok');
+      });
+    });
+
     describe('on BR_RUNNING with thread.partial true', () => {
       const partial: ThreadIdentity = {
         role: null,
@@ -175,6 +191,11 @@ describe('status_logic', () => {
       const fault = (reason: string | null, otbr = 'builtin-c6') =>
         seg(st({ mode: 'RADIO_FAULT', fault_reason: reason, otbr_channel: otbr, thread: null }));
 
+      for (const reason of ['rcp incompatible', 'spinel timeout', 'rom recovery failed']) {
+        it(`"${reason}" leaves the board OK (the fault is Thread's)`, () => {
+          expect(fault(reason).board.title).toBe('Board OK');
+        });
+      }
       it('a radio fault leaves the board OK and explains it on the Thread segment', () => {
         const { board, thread } = fault('spinel timeout');
         expect(pick(board)).toEqual(['ok', 'Board OK', 'Up 8 h 19 min']);

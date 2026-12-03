@@ -1,0 +1,300 @@
+import { signal } from '@preact/signals';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceStatus, DeviceUpdate } from '../../src/api/types';
+import type { Theme } from '../../src/lib/theme';
+import { NAV } from '../../src/shell/nav';
+import { Shell } from '../../src/shell/shell';
+import { network, reachable, status, update, zigbee } from '../../src/state/board';
+
+const HEALTHY: DeviceStatus = {
+  mode: 'BR_RUNNING',
+  app: { version: '0.7.0', slot: 0 },
+  zigbee_channel: null,
+  otbr_channel: 'builtin-c6',
+  fault_reason: null,
+  storage_ok: true,
+  thread: {
+    role: 'router',
+    network_name: 'ha-thread-bbc1',
+    channel: 15,
+    pan_id: '0xbbc1',
+    ext_pan_id: '5965b57e30c0def4',
+  },
+};
+
+const UPDATE = {
+  state: 'done',
+  release: { tag: 'v0.8.0', app: '0.8.0', rcp: null, url: 'x' },
+  running: { app: '0.7.0', rcp: null },
+  available: true,
+} as unknown as DeviceUpdate;
+
+function theme(): Theme {
+  return { choice: signal('system'), effective: signal('light'), cycle: () => {} };
+}
+
+const realMatchMedia = window.matchMedia;
+
+/** Stubs the viewport queries the shell asks: phone width and reduced motion. */
+function viewport({ phone = false, reduced = false } = {}) {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('max-width') ? phone : query.includes('reduce') ? reduced : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+}
+
+function open(path: string) {
+  window.history.replaceState(null, '', path);
+  return render(<Shell theme={theme()} />);
+}
+
+const sidebar = () => screen.getByRole('navigation', { name: 'Pages' });
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  status.value = HEALTHY;
+  zigbee.value = null;
+  update.value = null;
+  network.value = null;
+  reachable.value = true;
+  fetchMock = vi.fn(async () => new Response('{}'));
+  vi.stubGlobal('fetch', fetchMock);
+  viewport();
+});
+
+afterEach(() => {
+  cleanup();
+  window.matchMedia = realMatchMedia;
+  vi.unstubAllGlobals();
+});
+
+describe('Shell', () => {
+  describe('on a wide viewport (>= 1100 px)', () => {
+    it('shows the sidebar with every group and item from NAV and the status strip', () => {
+      open('/ui/');
+      const links = within(sidebar())
+        .getAllByRole('link')
+        .map((a) => [a.textContent, a.getAttribute('href')]);
+      expect(links).toEqual(NAV.flatMap((g) => g.items.map((i) => [i.label, i.route])));
+      for (const g of NAV) {
+        if (g.label)
+          expect(within(sidebar()).getByRole('heading', { name: new RegExp(`^${g.label}`) }));
+      }
+      const strip = screen.getByRole('region', { name: 'Status' });
+      expect(within(strip).getByText('Board OK')).toBeTruthy();
+      expect(within(strip).getByText('Thread router')).toBeTruthy();
+      expect(within(strip).getByText('Zigbee off')).toBeTruthy();
+    });
+
+    it('has the header, nav and main landmarks', () => {
+      open('/ui/');
+      expect(screen.getByRole('banner')).toBeTruthy();
+      expect(sidebar()).toBeTruthy();
+      expect(screen.getByRole('main')).toBeTruthy();
+    });
+
+    it('marks the current route\'s item as current (aria-current="page")', () => {
+      open('/ui/thread/routing');
+      const current = within(sidebar())
+        .getAllByRole('link')
+        .filter((a) => a.getAttribute('aria-current') === 'page');
+      expect(current.map((a) => a.textContent)).toEqual(['Routing']);
+    });
+
+    it('marks Overview as current at /ui/', () => {
+      open('/ui/');
+      expect(
+        within(sidebar()).getByRole('link', { name: 'Overview' }).getAttribute('aria-current'),
+      ).toBe('page');
+    });
+
+    it('shows a light on the thread and zigbee group names', () => {
+      const { container } = open('/ui/');
+      const light = (id: string) =>
+        container
+          .querySelector(`[data-group="${id}"] h2 [data-health]`)
+          ?.getAttribute('data-health');
+      expect(light('thread')).toBe('ok');
+      expect(light('zigbee')).toBe('off');
+      expect(light('hardware')).toBeUndefined();
+      expect(light('system')).toBeUndefined();
+    });
+
+    it('names the group state in words', () => {
+      open('/ui/');
+      expect(within(sidebar()).getByRole('heading', { name: 'Thread OK' })).toBeTruthy();
+      expect(within(sidebar()).getByRole('heading', { name: 'Zigbee off' })).toBeTruthy();
+    });
+
+    it('shows a dot on Firmware when update.available', () => {
+      update.value = UPDATE;
+      const { container } = open('/ui/');
+      const fw = within(sidebar()).getByRole('link', { name: 'Firmware (update available)' });
+      expect(fw.querySelector('[data-dot]')).not.toBeNull();
+      expect(container.querySelectorAll('[data-dot]').length).toBe(1);
+    });
+
+    it('shows no dot without an update', () => {
+      const { container } = open('/ui/');
+      expect(container.querySelector('[data-dot]')).toBeNull();
+    });
+
+    it('makes no request of its own', () => {
+      open('/ui/board');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('on a phone viewport (< 700 px) at /ui/', () => {
+    it('shows no sidebar', () => {
+      viewport({ phone: true });
+      open('/ui/');
+      expect(screen.queryByRole('navigation')).toBeNull();
+    });
+  });
+
+  describe('on a phone viewport at another route', () => {
+    it('shows a back link to /ui/ and the page title in the top bar, plus three tiny lights', () => {
+      viewport({ phone: true });
+      open('/ui/board');
+      const header = screen.getByRole('banner');
+      expect(
+        within(header).getByRole('link', { name: 'Back to Overview' }).getAttribute('href'),
+      ).toBe('/ui/');
+      expect(within(header).getByRole('heading', { level: 1, name: 'Board' })).toBeTruthy();
+      expect(
+        within(header)
+          .getAllByRole('img')
+          .map((e) => e.getAttribute('aria-label')),
+      ).toEqual(['Board: Board OK', 'Thread: Thread router', 'Zigbee: Zigbee off']);
+    });
+
+    it('shows no status strip and no sidebar', () => {
+      viewport({ phone: true });
+      open('/ui/board');
+      expect(screen.queryByRole('region', { name: 'Status' })).toBeNull();
+      expect(screen.queryByRole('navigation')).toBeNull();
+    });
+  });
+
+  describe('on a route that is in NAV but not built yet', () => {
+    it('shows the item\'s label, "This page is not rebuilt yet." and a link to its oldPage', () => {
+      open('/ui/logs');
+      const main = screen.getByRole('main');
+      expect(within(main).getByRole('heading', { name: 'Logs' })).toBeTruthy();
+      expect(within(main).getByText('This page is not rebuilt yet.')).toBeTruthy();
+      expect(
+        within(main).getByRole('link', { name: 'Open the old Logs page' }).getAttribute('href'),
+      ).toBe('/logs.html');
+    });
+
+    it('a new page without an old one only says it is not rebuilt yet', () => {
+      open('/ui/zigbee');
+      const main = screen.getByRole('main');
+      expect(within(main).getByRole('heading', { name: 'Coordinator' })).toBeTruthy();
+      expect(within(main).queryByRole('link', { name: /old/ })).toBeNull();
+    });
+  });
+
+  describe('on an unknown route under /ui/', () => {
+    it('shows "No such page" and a link to the Overview', () => {
+      open('/ui/nope');
+      const main = screen.getByRole('main');
+      expect(within(main).getByRole('heading', { name: 'No such page' })).toBeTruthy();
+      expect(
+        within(main).getByRole('link', { name: 'Go to the Overview' }).getAttribute('href'),
+      ).toBe('/ui/');
+    });
+  });
+
+  describe('on a dimmed group (stack off)', () => {
+    it('its items stay links and carry the off state', () => {
+      status.value = { ...HEALTHY, mode: 'NO_RADIO', otbr_channel: null, thread: null };
+      open('/ui/');
+      const net = within(sidebar()).getByRole('link', { name: 'Network' });
+      expect(net.getAttribute('href')).toBe('/ui/thread/network');
+      expect(net.getAttribute('data-state')).toBe('off');
+      const radios = within(sidebar()).getByRole('link', { name: 'Radios' });
+      expect(radios.getAttribute('data-state')).toBeNull();
+    });
+
+    it('says which radio to switch in one line', () => {
+      status.value = { ...HEALTHY, mode: 'NO_RADIO', otbr_channel: null, thread: null };
+      open('/ui/');
+      expect(within(sidebar()).getByText('No radio runs Thread')).toBeTruthy();
+      expect(within(sidebar()).getByText('No radio runs Zigbee')).toBeTruthy();
+    });
+  });
+
+  describe('on a route change on a phone viewport', () => {
+    it('the entering page gets the slide-in class', () => {
+      viewport({ phone: true });
+      const { container } = open('/ui/board');
+      const page = () => container.querySelector('[data-page]') as HTMLElement;
+      expect(page().className).not.toContain('slideIn');
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Overview' }));
+      expect(window.location.pathname).toBe('/ui/');
+      expect(page().className).toContain('slideIn');
+    });
+  });
+
+  describe('on a route change with prefers-reduced-motion', () => {
+    it('no slide-in class', () => {
+      viewport({ phone: true, reduced: true });
+      const { container } = open('/ui/board');
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Overview' }));
+      expect(window.location.pathname).toBe('/ui/');
+      expect((container.querySelector('[data-page]') as HTMLElement).className).not.toContain(
+        'slideIn',
+      );
+    });
+  });
+
+  describe('on a route change on a wide viewport', () => {
+    it('no slide-in class', () => {
+      const { container } = open('/ui/board');
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Logs' }));
+      expect(screen.getByRole('main').textContent).toContain('Logs');
+      expect((container.querySelector('[data-page]') as HTMLElement).className).not.toContain(
+        'slideIn',
+      );
+    });
+  });
+
+  describe('on the board not answering, then answering again', () => {
+    it('the strip turns grey with "No answer from the board" and recovers without a reload', () => {
+      const { container } = open('/ui/board');
+      const strip = () => screen.getByRole('region', { name: 'Status' });
+      act(() => {
+        reachable.value = false;
+      });
+      expect(within(strip()).getByText('No answer from the board')).toBeTruthy();
+      expect(
+        [...strip().querySelectorAll('[data-health]')].map((e) => e.getAttribute('data-health')),
+      ).toEqual(['unknown', 'unknown', 'unknown']);
+      expect(
+        container
+          .querySelector('[data-group="thread"] h2 [data-health]')
+          ?.getAttribute('data-health'),
+      ).toBe('unknown');
+      act(() => {
+        reachable.value = true;
+        status.value = { ...HEALTHY };
+      });
+      expect(within(strip()).queryByText('No answer from the board')).toBeNull();
+      expect(within(strip()).getByText('Board OK')).toBeTruthy();
+    });
+  });
+
+  describe('on a network trial', () => {
+    it('shows the trial banner above the page', () => {
+      network.value = { trial: { remaining_s: 120 } };
+      open('/ui/board');
+      expect(screen.getByRole('region', { name: 'Network settings trial' })).toBeTruthy();
+    });
+  });
+});

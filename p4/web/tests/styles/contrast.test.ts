@@ -34,7 +34,7 @@ function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-const SURFACES = ['page', 'panel', 'selected', 'accent-bg'];
+const SURFACES = ['page', 'panel', 'selected', 'accent-bg', 'warn-bg', 'fault-bg'];
 const TEXT_ON_ALL = ['ink', 'muted', 'accent'];
 const STATUS_ON = ['page', 'panel', 'selected'];
 const STATUS = ['ok', 'warn', 'fault'];
@@ -51,12 +51,17 @@ describe('tokens.css contrast', () => {
           }
         }
         for (const fg of STATUS) {
-          for (const bg of STATUS_ON) {
+          for (const bg of fg === 'ok' ? STATUS_ON : [...STATUS_ON, `${fg}-bg`]) {
             it(`${fg} on ${bg} is at least 4.5:1`, () => {
               expect(contrast(t[fg] as string, t[bg] as string)).toBeGreaterThanOrEqual(4.5);
             });
           }
         }
+      });
+      describe('primary button', () => {
+        it('panel on accent is at least 4.5:1', () => {
+          expect(contrast(t.panel as string, t.accent as string)).toBeGreaterThanOrEqual(4.5);
+        });
       });
       describe('top bar', () => {
         for (const fg of ['bar-ink', 'bar-muted']) {
@@ -69,6 +74,11 @@ describe('tokens.css contrast', () => {
         for (const bg of SURFACES) {
           it(`focus on ${bg} is at least 3:1`, () => {
             expect(contrast(t.focus as string, t[bg] as string)).toBeGreaterThanOrEqual(3);
+          });
+        }
+        for (const fg of ['bar-ok', 'bar-warn', 'bar-fault', 'bar-muted']) {
+          it(`${fg} light on bar is at least 3:1`, () => {
+            expect(contrast(t[fg] as string, t.bar as string)).toBeGreaterThanOrEqual(3);
           });
         }
         it('bar-focus on bar is at least 3:1', () => {
