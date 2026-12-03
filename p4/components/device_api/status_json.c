@@ -256,6 +256,8 @@ int device_api_status_json(char *buf, size_t cap, const device_api_status_t *s)
     }
     json_out_raw(&w, ",\"thread\":");
     thread_json(&w, &s->thread);
+    json_out_raw(&w, ",\"uptime_s\":");
+    json_out_uint(&w, s->uptime_s);
     json_out_raw(&w, "}");
     return w.overflow ? -1 : (int)w.len;
 }
