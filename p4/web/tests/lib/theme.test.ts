@@ -168,6 +168,26 @@ describe('theme', () => {
         expect(w.theme).toBe('light');
       });
     });
+    describe('on a window whose matchMedia throws or is missing', () => {
+      it('still renders, as light, and cycles', () => {
+        const w = new FakeWindow(true);
+        (w as unknown as { matchMedia: unknown }).matchMedia = () => {
+          throw new Error('no matchMedia');
+        };
+        const t = startTheme(w.asWindow());
+        expect(w.theme).toBe('light');
+        t.cycle();
+        expect(w.theme).toBe('light');
+        t.cycle();
+        expect(w.theme).toBe('dark');
+      });
+      it('copes when matchMedia is undefined', () => {
+        const w = new FakeWindow(true);
+        (w as unknown as { matchMedia: unknown }).matchMedia = undefined;
+        startTheme(w.asWindow());
+        expect(w.theme).toBe('light');
+      });
+    });
     describe('on cycle', () => {
       it('moves to the next choice, saves it and applies it', () => {
         const w = new FakeWindow(true);
@@ -204,6 +224,19 @@ describe('theme', () => {
     it('exists and is under 1 KB', () => {
       expect(code.length).toBeGreaterThan(0);
       expect(code.length).toBeLessThan(1024);
+    });
+    describe('on a missing or throwing matchMedia with system', () => {
+      it('falls back to light', () => {
+        const dataset: Record<string, string> = {};
+        const storage = { getItem: () => null };
+        const boom = () => {
+          throw new Error('no matchMedia');
+        };
+        new Function('localStorage', 'matchMedia', 'document', code)(storage, boom, {
+          documentElement: { dataset },
+        });
+        expect(dataset.theme).toBe('light');
+      });
     });
     describe('on a stored dark choice', () => {
       it('sets data-theme="dark" before the app script runs', () => {

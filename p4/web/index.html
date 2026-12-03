@@ -13,7 +13,14 @@
         } catch {
           theme = 'system';
         }
-        const dark = theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : theme === 'dark';
+        let dark = theme === 'dark';
+        if (theme === 'system') {
+          try {
+            dark = matchMedia('(prefers-color-scheme: dark)').matches;
+          } catch {
+            dark = false;
+          }
+        }
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       })();
     </script>

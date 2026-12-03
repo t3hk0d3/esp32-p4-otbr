@@ -39,6 +39,21 @@ export function effectiveTheme(c: ThemeChoice, prefersDark: boolean): EffectiveT
   return c;
 }
 
+interface DarkQuery {
+  matches: boolean;
+  addEventListener(type: 'change', fn: () => void): void;
+}
+
+const NO_QUERY: DarkQuery = { matches: false, addEventListener: () => {} };
+
+function systemQuery(win: Window): DarkQuery {
+  try {
+    return win.matchMedia(DARK_QUERY);
+  } catch {
+    return NO_QUERY;
+  }
+}
+
 function storageOf(win: Window): Storage | null {
   try {
     return win.localStorage;
@@ -49,7 +64,7 @@ function storageOf(win: Window): Storage | null {
 
 export function startTheme(win: Window): Theme {
   const storage = storageOf(win);
-  const query = win.matchMedia(DARK_QUERY);
+  const query = systemQuery(win);
   const choice = signal<ThemeChoice>(readChoice(storage));
   const effective = signal<EffectiveTheme>(effectiveTheme(choice.value, query.matches));
 
