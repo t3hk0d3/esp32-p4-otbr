@@ -1486,6 +1486,7 @@ static esp_err_t ui_get_handler(httpd_req_t *req)
     esp_br_web_route_t route;
     esp_br_web_route(req->uri, web_route_file_exists, (void *)base_path, &route);
     if (route.kind == ESP_BR_WEB_ROUTE_NOT_FOUND) {
+        httpd_resp_set_status(req, HTTPD_404); // upstream's handler alone answers 200 with a "404" body
         return NOT_FOUND_handler(req);
     }
     char path[FILEPATH_MAX_SIZE];
