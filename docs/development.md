@@ -366,6 +366,21 @@ results here, and commit them as `docs: part B on-board results`.
 
 ### Soak test
 
+**Soak run 2026-12-03 (plan Task 24), thresholds fixed before the start.** Build `20261203T012417Z-d2b85b6` (radio
+firmware of the same build) on p4-otbr-a (POE-ETH rev1.3, leader of the Home Assistant network `ha-thread-bbc1`,
+channel 15, real devices) and on moddevkit-a, devkit-a and nano-db-a (C5), which share one test network `devkit-poc`
+on channel 26 with four C6 DevKitCs running the ESP-IDF `ot_cli` FTD as test devices (two routers, two children). One
+USB dongle per test board in `rcp-proxy` (MG24 on moddevkit-a, CC2674P10 on devkit-a, nice!nano RCP on nano-db-a).
+Load: `/metrics` and `/node` every 15 s, `/device/status` and `/device/channels` every 60 s on every board; one ping
+every 10 s to each test device and to two HA devices from a LAN container (`tools/lan_ping.sh`). 24 h: the same
+bundle uploaded again on every board (the branch is no release, so no self-update) and a reboot; 48 h: a USB dongle
+unplugged and replugged on one kit. Harness: `soak.py` (kept with the data in `~/esp/soak-2026-12-03/`).
+Pass, per board over 72 h: no reboot or core dump outside the 24 h update; no radio fault left unrecovered; USB channel
+`resets` 0 and `rx_errors` + `uart_errors` at most 10 per day; ping loss at most 1 % outside the update window
+(10 min after it); `br_heap_free_bytes` at 72 h within 2 % of 24 h (no downward trend); nano-db-a's test-device ping
+loss no more than 0.5 percentage points above moddevkit-a's (one network: compared through the devices nearest each,
+by the per-device loss).
+
 Thresholds are fixed before the start; a miss is a bug to debug, not a retry. Not run yet.
 
 - **Setup:** all five boards on this build, each running a Thread network with at least one real device; Zigbee on a USB
