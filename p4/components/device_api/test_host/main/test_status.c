@@ -615,6 +615,8 @@ TEST_CASE("On the widest status (widest thread object plus the widest existing c
     s.routing_method = ROUTING_METHOD_BGP;
     s.routing_omr_mode = ROUTING_OMR_CUSTOM;
     s.otbr_channel = "usb-ffff-ffff-0123456789abcdef0123456789abcdef0";
+    s.radio_chip = "esp32c6";
+    s.radio_wrong_chip = "esp32c5";
     s.routing_announced_count = UINT8_MAX;
     s.routing_peers_established = UINT8_MAX;
     s.routing_peers_configured = UINT8_MAX;
