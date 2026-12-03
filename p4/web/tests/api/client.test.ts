@@ -67,6 +67,52 @@ describe('client', () => {
       });
     });
 
+    describe('on headers without a body before timeoutMs', () => {
+      const stalled = (status: number) =>
+        vi.fn((_url: string, init: RequestInit) =>
+          Promise.resolve({
+            ok: status < 400,
+            status,
+            text: () =>
+              new Promise<string>((_resolve, reject) => {
+                init.signal?.addEventListener('abort', () =>
+                  reject(new DOMException('aborted', 'AbortError')),
+                );
+              }),
+          } as unknown as Response),
+        );
+
+      it('returns timeout for a 2xx status', async () => {
+        vi.stubGlobal('fetch', stalled(200));
+        const pending = request('GET', '/device/status', { timeoutMs: 1000 });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await pending).toEqual({ ok: false, status: 0, error: 'timeout', detail: null });
+      });
+
+      it('returns timeout for an error status', async () => {
+        vi.stubGlobal('fetch', stalled(503));
+        const pending = request('GET', '/device/status', { timeoutMs: 1000 });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await pending).toEqual({ ok: false, status: 0, error: 'timeout', detail: null });
+      });
+    });
+
+    describe('on a 2xx answer whose body is not JSON', () => {
+      it('returns ok false with error "bad_json"', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 200 })));
+        const r = await request('GET', '/device/status');
+        expect(r).toEqual({ ok: false, status: 200, error: 'bad_json', detail: null });
+      });
+    });
+
+    describe('on a 2xx answer with no body', () => {
+      it('returns ok true with null data', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+        const r = await request('DELETE', '/device/channels/usb-1');
+        expect(r).toEqual({ ok: true, status: 204, data: null });
+      });
+    });
+
     describe('on a network failure', () => {
       it('returns ok false, status 0, error "network"', async () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
