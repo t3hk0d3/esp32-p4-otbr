@@ -139,13 +139,13 @@ esp_err_t radio_mux_tx(radio_mux_chan_t *ch, const uint8_t *data, size_t n)
     if (!atomic_load(&p->tx_ok) || !is_current(p, ch)) {
         err = ESP_ERR_INVALID_STATE;
     } else if (p->kind == RADIO_MUX_KIND_BUILTIN) {
-        err = radio_mux_tx_transport_err(c6_transport_tx(data, n)); // one SPI transaction (frames only, R23)
+        err = radio_mux_tx_transport_err(radio_transport_tx(data, n)); // one SPI transaction (frames only, R23)
     } else if (p->tx_frames) {
         const size_t len = radio_mux_hdlc_encode(data, n, p->tx_buf, p->tx_cap);
 
-        err = len ? radio_mux_tx_transport_err(usb_transport_write(p->tx_buf, len)) : ESP_ERR_INVALID_SIZE;
+        err = len ? radio_mux_tx_transport_err(usb_transport_write(p, p->tx_buf, len)) : ESP_ERR_INVALID_SIZE;
     } else {
-        err = radio_mux_tx_transport_err(usb_transport_write(data, n));
+        err = radio_mux_tx_transport_err(usb_transport_write(p, data, n));
     }
     xSemaphoreGive(p->tx_lock);
     if (err == ESP_OK) {
@@ -328,6 +328,8 @@ static void fill_info(const struct radio_mux_chan *ch, radio_mux_chan_info_t *o)
     memcpy(o->label, ch->label, sizeof(o->label));
     o->present = ch->present;
     o->supported = ch->supported;
+    o->open = ch->kind == RADIO_MUX_KIND_BUILTIN ? ch->present : ch->open_slot >= 0;
+    o->usb_owner = atomic_load(&g_mux.usb_external) ? RADIO_MUX_USB_OWNER_USBIP : RADIO_MUX_USB_OWNER_MUX;
     o->mode = ch->eff_mode;
     o->stored_mode = ch->mode;
     o->state = ch->state;

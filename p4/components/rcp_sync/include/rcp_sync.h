@@ -25,8 +25,12 @@ typedef struct {
 /** last_error of a probe that found the factory ESP-Hosted firmware on the C6. */
 #define RCP_SYNC_ESP_HOSTED_ERROR "esp-hosted firmware"
 
-/** Project name of the one-time C6 installer image (c6_installer.bin) in its app description. */
-#define RCP_SYNC_INSTALLER_PROJECT "c6_installer"
+/**
+ * Project name of the one-time installer image (<short>_installer.bin) in its app description: the radio's short name plus
+ * the role, "c6_installer" on a C6 (the name P4 firmware in the field knows) and "c5_installer" on a C5 (spec 3.7). Expands
+ * to RADIO_SHORT: a user includes radio_board.h.
+ */
+#define RCP_SYNC_INSTALLER_PROJECT RADIO_SHORT "_installer"
 
 /**
  * Probe the installed RCP firmware (spec 5.3 step 3): put the C6 into its updater, HELLO with the normal
@@ -44,6 +48,12 @@ typedef struct {
  * last_error RCP_SYNC_ESP_HOSTED_ERROR); nothing is written to the C6 then.
  */
 esp_err_t rcp_sync_probe(rcp_sync_probe_result_t *out);
+
+/**
+ * The chip the ROM loader reported at the last ROM download connection (esp-serial-flasher's target_chip_t value), -1
+ * when there was none. A chip other than the radio's own means the board's radio is another chip family.
+ */
+int rcp_sync_last_loader_target(void);
 
 /** Copy of the result of the most recent rcp_sync_probe (all zero before the first run). Safe from any task. */
 void rcp_sync_get_last_probe(rcp_sync_probe_result_t *out);
@@ -64,6 +74,12 @@ const char *rcp_sync_base_image_version(void);
 #define RCP_SYNC_ERR_RESTART 0x7a03
 
 /**
+ * rcp_sync_push_firmware result: the image header's chip id (esp_image_header_t bytes 12-13) is not the radio's
+ * (RADIO_IMAGE_CHIP_ID), an RCP image or an installer alike. Refused before BEGIN and before the ESP-Hosted OTA, not retried.
+ */
+#define RCP_SYNC_ERR_WRONG_CHIP 0x7a04
+
+/**
  * Where an RCP image comes from during a push. `read` delivers bytes sequentially: offsets ascend without
  * gaps. A NULL `reopen` marks a one-shot source (a request body). `reopen` is non-NULL only for sources that
  * can restart from offset 0 (a URL pull); it is called before every whole-transfer retry.
@@ -82,15 +98,18 @@ typedef struct {
  * the buffered frame, never re-reading the source. Only END switches the boot slot, so a failed transfer leaves
  * the previous firmware booting. Always releases the SPI bus and leaves GPIO6 high; it does not boot the RCP
  * (the caller resets the C6, rcp_sync_boot_rcp). err_detail (may be NULL) receives a short reason on failure,
- * "" on success. An image of RCP_SYNC_INSTALLER_PROJECT is refused (RCP_SYNC_ERR_IMAGE_REJECTED, no BEGIN).
+ * "" on success. An image of RCP_SYNC_INSTALLER_PROJECT is refused (RCP_SYNC_ERR_IMAGE_REJECTED, no BEGIN). An app image
+ * for another chip is refused with RCP_SYNC_ERR_WRONG_CHIP before BEGIN (err_detail "the image is for another radio chip");
+ * data that is no app image (no 0xE9 magic) is left to the radio's own check.
  *
  * First install (no jumper, the updater silent on the first attempt, the factory ESP-Hosted firmware answering): the
- * source must be c6_installer.bin of this release (project RCP_SYNC_INSTALLER_PROJECT, version equal to the embedded
- * base version), else RCP_SYNC_ERR_IMAGE_REJECTED and nothing is sent. It goes unchanged through the ESP-Hosted OTA
- * (a refusal: RCP_SYNC_ERR_HOSTED_OTA); the C6 restarts into it, it installs the base image and restarts into the
- * updater, which must answer HELLO within about 3 min (ESP_ERR_TIMEOUT otherwise). The C6 is never reset meanwhile, also
- * not after an OTA timeout (the C6 may have taken the image): the P4 waits for the updater then too.
- * ESP_OK then, with *base_only (may be NULL; false on every other outcome) true: the C6 has its updater and no RCP yet.
+ * source must be the installer of the board's radio chip from this release (<short>_installer.bin: c6_installer.bin or
+ * c5_installer.bin; project RCP_SYNC_INSTALLER_PROJECT, version equal to the embedded base version), else
+ * RCP_SYNC_ERR_IMAGE_REJECTED and nothing is sent. It goes unchanged through the ESP-Hosted OTA (a refusal:
+ * RCP_SYNC_ERR_HOSTED_OTA); the radio restarts into it, it installs the base image and restarts into the updater, which
+ * must answer HELLO within about 3 min (ESP_ERR_TIMEOUT otherwise). The radio is never reset meanwhile, also not after
+ * an OTA timeout (it may have taken the image): the P4 waits for the updater then too.
+ * ESP_OK then, with *base_only (may be NULL; false on every other outcome) true: the radio has its updater and no RCP.
  */
 esp_err_t rcp_sync_push_firmware(const rcp_fw_source_t *source, char *err_detail, size_t err_cap, bool *base_only);
 
@@ -123,7 +142,8 @@ bool rcp_sync_jumper_present(void);
 
 /**
  * ROM recovery of the C6 base image over the jumper (spec 5.10): ESP_ERR_NOT_SUPPORTED without the jumper (no pin is
- * touched then). Otherwise: target must be an ESP32-C6, the embedded bootloader and partition table are written, otadata
+ * touched then). Otherwise: the ROM loader must report the radio's chip (RADIO_LOADER_TARGET, else ESP_ERR_NOT_SUPPORTED), the
+ * embedded bootloader (at RADIO_FLASH_BOOTLOADER_OFFSET) and partition table are written, otadata
  * is erased, the embedded updater is written to `test`, each region verified (MD5) with one retry. No RCP firmware is
  * written, ota_0 and ota_1 stay as they are. The C6 is reset into its normal boot afterwards. JUMPER_BOOT is left
  * high-impedance on every path, errors included. Blocks for tens of seconds; pauses the C6 log capture meanwhile.

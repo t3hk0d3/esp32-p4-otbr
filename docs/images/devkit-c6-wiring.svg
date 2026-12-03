@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1110 640" width="1110" height="640" role="img"
+     aria-label="Maintenance jumper on the Waveshare ESP32-P4-Module-DEV-KIT and ESP32-P4-WIFI6-DEV-KIT: three wires from the 40-pin header to the C6 serial connector (C6_UART on the Module-DEV-KIT, P2 on the WIFI6-DEV-KIT, which needs a header soldered in). Header pin 12 (P4 GPIO22) to C6 IO9, pin 16 (P4 GPIO5, TX) to C6 RXD, pin 18 (P4 GPIO4, RX) to C6 TXD. No ground wire. Keep header pins 15 (GPIO6) and 32 (GPIO54) free.">
+  <!-- Generated for the documentation. Header numbering from Waveshare's ESP32-P4-WIFI6-DEV-KIT pinout (odd pins on the left). Pins 12, 16 and 18 checked on a Module-DEV-KIT 2026-11-30. Copper = P4 TX line, teal = P4 RX line, yellow = boot pin. -->
+  <style>
+    :root { --bg: #eef2f4; --box: #ffffff; --line: #c3ced6; --ink: #17222c; --quiet: #5d6b77;
+            --air: #12968f; --zig: #a8850f; --wire: #b8732e; --pcb: #0e3b43; --silk: #e9e4d4; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f1a24; --box: #16242f; --line: #2d3d4a; --ink: #e7ecef; --quiet: #91a0ab;
+              --air: #3cc7bb; --zig: #e6c84f; --wire: #d9944a; --pcb: #0b2c33; --silk: #e9e4d4; }
+    }
+    text { font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: var(--ink); }
+    .t1 { font-size: 16px; font-weight: 650; }
+    .t2 { font-size: 13px; fill: var(--quiet); }
+    .t3 { font-size: 12.5px; font-weight: 600; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+    .silk { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px; fill: var(--silk); }
+    .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
+    .box.b-wire { stroke: var(--wire); }
+    .pcb { fill: var(--pcb); stroke: var(--air); stroke-width: 1.5; }
+    .chip { fill: #c9ced2; stroke: #8e979f; stroke-width: 1; }
+    .wire { fill: none; stroke: var(--wire); stroke-linecap: round; }
+    .airs { fill: none; stroke: var(--air); stroke-linecap: round; }
+    .zigs { fill: none; stroke: var(--zig); stroke-linecap: round; }
+    .lead { fill: none; stroke: var(--quiet); stroke-width: 1; }
+    .ca { fill: var(--air); } .cz { fill: var(--zig); } .cw { fill: var(--wire); } .cq { fill: var(--quiet); }
+  </style>
+  <rect width="1110" height="640" rx="18" fill="var(--bg)"/>
+  <text class="t1" x="40" y="62">Maintenance jumper on the ESP32-P4 DEV-KITs</text>
+  <text class="t2" x="40" y="84">Module-DEV-KIT and WIFI6-DEV-KIT: the same 40-pin header. Three female–female Dupont wires; no GND wire, both ends share the board's ground.</text>
+  <rect x="428" y="150" width="38" height="400" rx="3" fill="#0a2c32" stroke="var(--line)"/>
+  <text class="t3" x="447" y="124" text-anchor="middle">40-pin header</text>
+  <text class="mono cq" x="438" y="144" text-anchor="middle" style="font-size:10px">1</text>
+  <text class="mono cq" x="456" y="144" text-anchor="middle" style="font-size:10px">2</text>
+  <text class="mono cq" x="438" y="566" text-anchor="middle" style="font-size:10px">39</text>
+  <text class="mono cq" x="456" y="566" text-anchor="middle" style="font-size:10px">40</text>
+  <rect x="433" y="155" width="10" height="10" fill="#9b7fd1"/>
+  <rect x="451" y="155" width="10" height="10" fill="#9b7fd1"/>
+  <rect x="433" y="175" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="175" width="10" height="10" fill="#9b7fd1"/>
+  <rect x="433" y="195" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="195" width="10" height="10" fill="#5b5f63"/>
+  <rect x="433" y="215" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="215" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="235" width="10" height="10" fill="#5b5f63"/>
+  <rect x="451" y="235" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="255" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="255" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="275" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="275" width="10" height="10" fill="#5b5f63"/>
+  <rect x="433" y="295" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="295" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="315" width="10" height="10" fill="#9b7fd1"/>
+  <rect x="451" y="315" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="335" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="335" width="10" height="10" fill="#5b5f63"/>
+  <rect x="433" y="355" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="355" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="375" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="375" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="395" width="10" height="10" fill="#5b5f63"/>
+  <rect x="451" y="395" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="415" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="415" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="435" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="435" width="10" height="10" fill="#5b5f63"/>
+  <rect x="433" y="455" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="455" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="475" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="475" width="10" height="10" fill="#5b5f63"/>
+  <rect x="433" y="495" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="495" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="515" width="10" height="10" fill="#c9a46a"/>
+  <rect x="451" y="515" width="10" height="10" fill="#c9a46a"/>
+  <rect x="433" y="535" width="10" height="10" fill="#5b5f63"/>
+  <rect x="451" y="535" width="10" height="10" fill="#c9a46a"/>
+  <rect x="431.5" y="153.5" width="13" height="13" fill="none" stroke="var(--silk)" stroke-width="1"/>
+  <rect class="box" x="786" y="242" width="44" height="96" rx="6"/>
+  <text class="t3" x="808" y="200" text-anchor="middle">C6 serial connector</text>
+  <text class="t2" x="808" y="218" text-anchor="middle">signals as printed beside it</text>
+  <circle cx="800" cy="260" r="4.5" fill="var(--box)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text class="mono" x="814" y="264">IO9</text>
+  <circle cx="800" cy="280" r="4.5" fill="var(--box)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text class="mono" x="814" y="284">GND</text>
+  <circle cx="800" cy="300" r="4.5" fill="var(--box)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text class="mono" x="814" y="304">RXD</text>
+  <circle cx="800" cy="320" r="4.5" fill="var(--box)" stroke="var(--ink)" stroke-width="1.5"/>
+  <text class="mono" x="814" y="324">TXD</text>
+  <path class="zigs" d="M456 260 H800" style="stroke-width:3"/>
+  <path class="wire" d="M456 300 H800" style="stroke-width:3"/>
+  <path class="airs" d="M456 320 H800" style="stroke-width:3"/>
+  <rect x="449" y="253" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--zig)" stroke-width="3"/>
+  <circle cx="456" cy="260" r="4" fill="var(--zig)" stroke="#ffffff" stroke-width="1.2"/>
+  <text class="mono" x="490" y="254"><tspan class="cz" style="font-weight:700">pin 12</tspan> P4 GPIO22 → C6 IO9</text>
+  <rect x="449" y="293" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--wire)" stroke-width="3"/>
+  <circle cx="456" cy="300" r="4" fill="var(--wire)" stroke="#ffffff" stroke-width="1.2"/>
+  <text class="mono" x="490" y="294"><tspan class="cw" style="font-weight:700">pin 16</tspan> P4 GPIO5 (TX) → C6 RXD</text>
+  <rect x="449" y="313" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--air)" stroke-width="3"/>
+  <circle cx="456" cy="320" r="4" fill="var(--air)" stroke="#ffffff" stroke-width="1.2"/>
+  <text class="mono" x="490" y="314"><tspan class="ca" style="font-weight:700">pin 18</tspan> P4 GPIO4 (RX) ← C6 TXD</text>
+  <path d="M433 295 l10 10 M443 295 l-10 10" stroke="#d64545" stroke-width="2.2"/>
+  <path class="lead" d="M429 300 H404"/>
+  <text class="mono" x="398" y="304" text-anchor="end"><tspan style="font-weight:700;fill:#d64545">pin 15</tspan> P4 GPIO6: keep free</text>
+  <path d="M451 455 l10 10 M461 455 l-10 10" stroke="#d64545" stroke-width="2.2"/>
+  <path class="lead" d="M465 460 H484"/>
+  <text class="mono" x="490" y="464"><tspan style="font-weight:700;fill:#d64545">pin 32</tspan> P4 GPIO54: keep free</text>
+  <text class="t3" x="880" y="264">Module-DEV-KIT: C6_UART</text>
+  <text class="t2" x="880" y="282">1.0 mm SH1.0 socket</text>
+  <text class="t3" x="880" y="314">WIFI6-DEV-KIT: P2</text>
+  <text class="t2" x="880" y="332">4 pads, solder a header first</text>
+  <text class="t2" x="40" y="618">Pin 1 is boxed; odd pins are the left row. Dark pins are GND, lilac pins power. Red crosses: the C6's control lines, never wire them.</text>
+</svg>

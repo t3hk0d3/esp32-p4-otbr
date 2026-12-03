@@ -24,7 +24,7 @@
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "esp_partition.h"
 #include "ota_bundle.h"
 #ifdef OTBR_TEST_BUILD
@@ -54,6 +54,8 @@
 #include "zigbee.h"
 #include "zigbee_json.h"
 #include "usbip.h"
+#include "usb_json.h"
+#include "usb_port.h"
 #include "usbip_json.h"
 #include "netnames.h"
 #include "radio_mux.h"
@@ -395,6 +397,8 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->rcp_compatible_known = bs.rcp_compatible_known;
     s->jumper_present = rs.jumper;
     s->jumper_recovery_failed = rs.rom_recovery_failed;
+    s->radio_chip = RADIO_CHIP_ID;
+    s->radio_wrong_chip = rs.wrong_chip;
     s->base_expected = base_expected;
     s->base_installed = probe.updater_reachable ? probe.updater_version : "";
     fill_eth(s, ipv4_text, sizeof(ipv4_text));
@@ -908,7 +912,7 @@ static void maybe_inject_reset(size_t offset, size_t len)
 
     if (at != 0 && offset <= at && at < offset + len) {
         s_inject_reset_at = 0;
-        ESP_LOGW(TAG, "test build: resetting the C6 at offset %u", (unsigned)offset);
+        ESP_LOGW(TAG, "test build: resetting the radio at offset %u", (unsigned)offset);
         gpio_set_level(P4_PIN_C6_RESET, 0);
         vTaskDelay(pdMS_TO_TICKS(20));
         gpio_set_level(P4_PIN_C6_RESET, 1);
@@ -979,7 +983,7 @@ static esp_err_t url_source_open(url_source_t *src)
         esp_http_client_close(src->client);
         return ESP_ERR_NOT_FOUND;
     }
-    if (length > C6_OTA_SLOT_SIZE) {
+    if (length > RADIO_OTA_SLOT_SIZE) {
         esp_http_client_close(src->client);
         return DEVICE_API_ERR_TOO_LARGE; // larger than the C6 slot: refused before anything is touched
     }
@@ -1031,7 +1035,7 @@ static device_api_error_t map_url_source_error(esp_err_t err)
 {
     if (err == DEVICE_API_ERR_TOO_LARGE) {
         return (device_api_error_t) {
-            413, "payload_too_large", "the image is larger than the C6 slot"
+            413, "payload_too_large", "the image is larger than the " RADIO_CHIP_NAME " slot"
         };
     }
     if (err == ESP_ERR_INVALID_SIZE) {
@@ -1156,10 +1160,10 @@ static esp_err_t radio_firmware_post_handler(httpd_req_t *req)
     }
     if (upload) {
         // Before the long-operation slot and before anything is torn down: the C6 slot size is the hard upper bound.
-        const int length_status = device_api_length_check(req->content_len, C6_OTA_SLOT_SIZE);
+        const int length_status = device_api_length_check(req->content_len, RADIO_OTA_SLOT_SIZE);
 
         if (length_status != 0) {
-            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the C6 slot"
+            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the " RADIO_CHIP_NAME " slot"
                                      : "the image needs a Content-Length");
         }
     }
@@ -1330,7 +1334,7 @@ static esp_err_t send_update_state(httpd_req_t *req)
     self_update_get(&snap);
     builtin_rcp_get_status(&rs);
     if (device_api_update_json(body, UPDATE_BODY_MAX, &snap, self_update_base(), esp_app_get_description()->version,
-                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID) < 0) {
+                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID, RADIO_CHIP_ID) < 0) {
         err = send_error(req, 500, "internal", "update state does not fit its buffer", false);
     } else {
         err = send_json(req, body);
@@ -1439,18 +1443,14 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "update: bundle failed: %s (%s)", esp_err_to_name(err), job->url);
-        // POST /device/update takes no arguments, so the OTA mapping's 400s do not fit: an asset URL that does not
-        // fit its buffer is our fault (500), a redirect without Location is the server's (502).
+        // POST /device/update takes no arguments: an asset URL that does not fit its buffer is our fault (500); the
+        // download's errors map as an upload's, except a redirect without Location (the server's, 502).
         if (url_failed) {
             *error = (device_api_error_t) {
                 500, "internal", NULL
             };
-        } else if (err == ESP_ERR_INVALID_ARG) {
-            *error = (device_api_error_t) {
-                502, "transfer_failed", NULL
-            };
         } else {
-            *error = device_api_map_ota_error(err);
+            *error = device_api_map_update_bundle_error(err);
         }
         snprintf(job->detail, sizeof(job->detail), "%s (%s)", error->detail ? error->detail : esp_err_to_name(err),
                  job->url);
@@ -1458,12 +1458,12 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     return err;
 }
 
-// RCP step: the release's c6_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
+// RCP step: the release's <short>_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
 // (as POST /device/radio/firmware?from_url gives it) is in *error and job->detail says why.
 static esp_err_t update_rcp(update_job_t *job, device_api_error_t *error)
 {
     url_source_t src = {0};
-    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, "c6_rcp.bin", job->url, sizeof(job->url));
+    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, device_api_radio_asset("rcp"), job->url, sizeof(job->url));
 
     if (err != ESP_OK) {
         *error = (device_api_error_t) {
@@ -1842,6 +1842,62 @@ static esp_err_t usbip_put_handler(httpd_req_t *req)
     default:
         return send_json(req, "{\"reboot\":false}");
     }
+}
+
+/* ---- /device/usb ---- */
+
+#ifndef OTBR_USB_FULL_SPEED
+#error "OTBR_USB_FULL_SPEED is a board fact from tools/target.cmake"
+#endif
+
+static esp_err_t usb_get_handler(httpd_req_t *req)
+{
+    usb_json_status_t st = {
+        .board_default = usb_port_speed_resolve(NULL, OTBR_USB_FULL_SPEED),
+        .hub = usb_port_hub_attached(),
+    };
+    char body[USB_JSON_MAX];
+    size_t len;
+
+    if (usb_port_speed_get(&st.speed, &st.active) != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the USB port speed could not be read", false);
+    }
+    if (usb_json_status(&st, body, sizeof(body), &len) != ESP_OK) {
+        return send_error(req, 500, "internal", "the status does not fit its buffer", false);
+    }
+    return send_json(req, body);
+}
+
+// {"speed": "full"|"high"} stores the setting; it applies at the next USB host start, so the answer says whether that
+// needs a restart (the page offers it; this does not restart the board).
+static esp_err_t usb_put_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, USB_JSON_PUT_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the change as a JSON body", true);
+    }
+    char *in = read_small_body(req);
+
+    if (!in) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    usb_port_speed_t active;
+    char body[USB_JSON_MAX];
+    size_t len;
+    // A failed read still leaves `active` the board default: the write is what can repair the stored value.
+    (void)usb_port_speed_get(NULL, &active);
+    esp_err_t err = usb_json_put(in, active, usb_port_speed_set, body, sizeof(body), &len);
+
+    free(in);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_error(req, 400, "invalid_request", "send exactly {\"speed\": \"full\"|\"high\"}", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the setting could not be stored; nothing changed", false);
+    }
+    return send_json(req, body);
 }
 
 /* ---- /device/names ---- */
@@ -2474,14 +2530,42 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
     if (move && !device_api_op_try_begin(DEVICE_API_OP_RADIO_MOVE)) {
         return send_error(req, 409, "busy", device_api_op_busy_detail(DEVICE_API_OP_RADIO_MOVE), false);
     }
+    // otbr on a dongle that runs rcp-proxy (how a new one is detected): rcp-proxy off first, back when otbr is refused.
+    const bool proxy_off = move && device_api_channel_proxy_off_first(set, id, otbr[0] ? otbr : NULL, s->reboot_modes,
+                                                                      c->mode);
+
+    if (proxy_off) {
+        const radio_mux_set_req_t off = {.has_mode = true, .mode = RADIO_MUX_MODE_OFF};
+        const radio_mux_verdict_t vo = radio_mux_set(id, &off, NULL, 0, reason, sizeof(reason));
+
+        if (vo != RADIO_MUX_APPLY && vo != RADIO_MUX_APPLY_SWITCH) {
+            int st;
+            const char *cd;
+
+            device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
+            device_api_channel_refusal(vo, &st, &cd);
+            return send_error(req, cd ? st : 500, cd ? cd : "failed",
+                              reason[0] ? reason : "rcp-proxy could not be set off before otbr", false);
+        }
+        reason[0] = '\0';
+    }
     const radio_mux_verdict_t v = radio_mux_set(id, set, moved_from, sizeof(moved_from), reason, sizeof(reason));
 
+    if (proxy_off && v != RADIO_MUX_MOVE) {
+        const radio_mux_set_req_t back = {.has_mode = true, .mode = RADIO_MUX_MODE_RCP_PROXY};
+        char why[RADIO_MUX_REASON_MAX];
+
+        if (radio_mux_set(id, &back, NULL, 0, why, sizeof(why)) != RADIO_MUX_APPLY) {
+            ESP_LOGW(TAG, "%s: otbr refused and rcp-proxy not put back: %s", id, why);
+        }
+    }
     if (move && v != RADIO_MUX_MOVE) {
         device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
     } else if (!move && v == RADIO_MUX_MOVE) { // the OTBR channel changed under the request: runs without the slot
         ESP_LOGW(TAG, "%s: OpenThread moves without the long-operation slot", id);
     }
-    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_MOVE;
+    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_APPLY_SWITCH ||
+                          v == RADIO_MUX_MOVE;
 
     if (accepted && set->kick) {
         rcp_proxy_kick(id); // drops the current peer; never stored
@@ -2661,6 +2745,8 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/zigbee", HTTP_GET, zigbee_get_handler},
         {"/device/usbip", HTTP_GET, usbip_get_handler},
         {"/device/usbip", HTTP_PUT, usbip_put_handler},
+        {"/device/usb", HTTP_GET, usb_get_handler},
+        {"/device/usb", HTTP_PUT, usb_put_handler},
         {"/device/names", HTTP_GET, names_get_handler},
         {"/device/names", HTTP_PUT, names_put_handler},
         {"/device/time", HTTP_GET, time_get_handler},

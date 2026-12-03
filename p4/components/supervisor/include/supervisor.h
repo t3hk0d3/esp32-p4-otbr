@@ -6,6 +6,11 @@
 // - OpenThread lock: inside a br_core session (none during a radio push, so the push's teardown is never probed), the
 //   lock must be taken within SUPERVISOR_OT_LOCK_WAIT_S; two failures in a row abort.
 // - HTTP server: a no-op is queued to the server task (httpd_queue_work); it must run within SUPERVISOR_HTTPD_STALL_S.
+// - lwIP: a no-op is queued to lwIP's thread (tcpip_try_callback, never waits); none run for SUPERVISOR_TCPIP_STALL_S
+//   aborts ("the lwIP thread is stuck").
+// A watch timer (esp_timer, every SUPERVISOR_WATCH_PERIOD_S) aborts when the supervisor task itself overran the step it
+// is in ("stuck in <step> for <s> s", supervisor_core.h): httpd_queue_work sends through lwIP and blocks when lwIP is
+// the stuck one. Nothing on an abort path logs (a stuck stdout lock would block it); the core dump holds every task.
 // The limits are far above the longest legitimate wait (an HTTP handler waits at most 30 s for OpenThread).
 
 #include "esp_err.h"

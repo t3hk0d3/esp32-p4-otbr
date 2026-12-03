@@ -97,6 +97,14 @@ bool device_api_channel_is_move(const radio_mux_set_req_t *req, const char *id, 
                                 uint32_t reboot_modes, radio_mux_mode_t current);
 
 /**
+ * Whether a start or move of Thread to `id` must first set its rcp-proxy off: the channel runs rcp-proxy (`current`),
+ * which is how a new dongle is detected (spec 3.11: rcp-proxy, then otbr), and the mux leases only a channel nothing
+ * runs on. The handler sets it off, asks for otbr, and puts rcp-proxy back when otbr is refused.
+ */
+bool device_api_channel_proxy_off_first(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
+                                        uint32_t reboot_modes, radio_mux_mode_t current);
+
+/**
  * A start, move or stop of Thread (device_api_channel_is_move) goes alone: with baud, flow_control or any rcp_proxy
  * setting (kick included) the PUT is refused, 400 bad_value with the returned detail, before anything is claimed or
  * stored (the mux refuses them with a move too: they would not be stored). The settings go in a request of their own,

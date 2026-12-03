@@ -8,4 +8,4 @@ endif()
 idf_component_register(SRC_DIRS src
                        INCLUDE_DIRS include
                        REQUIRES app_update esp_http_client esp_http_server
-                       PRIV_REQUIRES esp_partition mbedtls)
+                       PRIV_REQUIRES board_desc esp_partition mbedtls)

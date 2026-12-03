@@ -69,6 +69,16 @@ device_api_error_t device_api_map_ota_error(esp_err_t err)
             409, "busy", "the running update is not confirmed yet; retry in up to 60 s"
         };
     }
+    if (err == ESP_BR_OTA_ERR_WRONG_BOARD) {
+        return (device_api_error_t) {
+            409, "wrong_board", "the bundle is for another board"
+        };
+    }
+    if (err == ESP_BR_OTA_ERR_WEB_TOO_LARGE) {
+        return (device_api_error_t) {
+            400, "invalid_bundle", "the web image does not fit; is the bundle for another board?"
+        };
+    }
     if (err == ESP_ERR_INVALID_STATE) {
         return (device_api_error_t) {
             409, "busy", NULL
@@ -95,6 +105,16 @@ device_api_error_t device_api_map_ota_error(esp_err_t err)
     };
 }
 
+device_api_error_t device_api_map_update_bundle_error(esp_err_t err)
+{
+    if (err == ESP_ERR_INVALID_ARG) {
+        return (device_api_error_t) {
+            502, "transfer_failed", NULL
+        };
+    }
+    return device_api_map_ota_error(err);
+}
+
 device_api_error_t device_api_pcap_default_channel_error(bool ot_state_valid, bool has_dataset)
 {
     if (!ot_state_valid) {
@@ -112,8 +132,8 @@ device_api_error_t device_api_pcap_default_channel_error(bool ot_state_valid, bo
     };
 }
 
-// A maintenance of the C6 refused by its instance: rcp-proxy on the C6 has a connected peer.
-static const device_api_error_t C6_BUSY = {409, "c6_busy", "rcp-proxy on the C6 has a connected peer"};
+// A maintenance of the built-in radio refused by its instance: rcp-proxy on it has a connected peer.
+static const device_api_error_t C6_BUSY = {409, "c6_busy", "rcp-proxy on the built-in radio has a connected peer"};
 
 device_api_error_t device_api_map_push_error(esp_err_t err)
 {
@@ -143,6 +163,11 @@ device_api_error_t device_api_map_push_error(esp_err_t err)
     if (err == RCP_SYNC_ERR_IMAGE_REJECTED) {
         return (device_api_error_t) {
             400, "invalid_image", NULL
+        };
+    }
+    if (err == RCP_SYNC_ERR_WRONG_CHIP) {
+        return (device_api_error_t) {
+            400, "wrong_radio_chip", "the image is for another radio chip"
         };
     }
     if (err == RCP_SYNC_ERR_HOSTED_OTA) {
@@ -220,14 +245,14 @@ int device_api_recover_reply(esp_err_t err, const char *err_detail, int mode, bo
     json_out_t w;
 
     if (thread_on_c6 && mode == BR_MODE_BR_RUNNING) {
-        snprintf(detail, sizeof(detail), "C6 base image rewritten; the RCP firmware in its slot is running");
+        snprintf(detail, sizeof(detail), RADIO_CHIP_NAME " base image rewritten; the RCP firmware in its slot is running");
     } else if (!has_rcp) {
-        snprintf(detail, sizeof(detail), "C6 base image rewritten; no RCP firmware: upload c6_rcp.bin");
+        snprintf(detail, sizeof(detail), RADIO_CHIP_NAME " base image rewritten; no RCP firmware: upload " RADIO_SHORT "_rcp.bin");
     } else if (!thread_on_c6) { // the board mode and its fault are another channel's
-        snprintf(detail, sizeof(detail), "C6 base image rewritten; the RCP firmware in its slot is kept (OpenThread "
+        snprintf(detail, sizeof(detail), RADIO_CHIP_NAME " base image rewritten; the RCP firmware in its slot is kept (OpenThread "
                  "runs on another radio)");
     } else {
-        snprintf(detail, sizeof(detail), "C6 base image rewritten; the border router is not running (%s)",
+        snprintf(detail, sizeof(detail), RADIO_CHIP_NAME " base image rewritten; the border router is not running (%s)",
                  fault_reason && fault_reason[0] ? fault_reason : "see /device/status");
     }
     *http_status = 200;

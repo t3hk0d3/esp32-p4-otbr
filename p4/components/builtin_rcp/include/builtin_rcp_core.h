@@ -11,6 +11,15 @@
 extern "C" {
 #endif
 
+// The fault reason of a board whose built-in radio is the other chip family (the firmware was installed for the other
+// board): the status page names the chips from radio_chip and radio_wrong_chip.
+#define BUILTIN_RCP_WRONG_CHIP_REASON "wrong radio chip"
+
+// Whether the radio is another chip family than this board's: the ESP-Hosted chip id it reported or the ROM loader
+// target it answered with (-1: not seen) is the other family's (RADIO_OTHER_HOSTED_CHIP_ID, RADIO_OTHER_LOADER_TARGET).
+// Nothing seen, or any other chip, is not a wrong family.
+bool builtin_rcp_wrong_family(int hosted_chip_id, int loader_target);
+
 // Whether the C6 is usable after rcp_sync's last `probe`: not when it runs the factory ESP-Hosted firmware, when a ROM
 // recovery failed and the updater stayed silent, or when the updater answered with no RCP installed; then *kind (may
 // be NULL) is RADIO_MUX_FAULT_FIRMWARE and `reason` (may be NULL) names which. Otherwise *kind is NONE and `reason`

@@ -9,12 +9,35 @@ release's `versions.txt`.
 
 ### Added
 
+- Four more Waveshare boards: ESP32-P4-WIFI6-DEV-KIT, ESP32-P4-Module-DEV-KIT, ESP32-P4-NANO (all with an ESP32-C6)
+  and ESP32-P4-NANO-WIFI6-DB (with an ESP32-C5). Each has its own firmware per P4 chip revision
+  (`<board_id>_<chip_id>.ota`, `full_<board_id>_<chip_id>.zip`); the browser flasher picks it from the chip revision
+  and flash size and asks when several boards fit. The release gains the C5's `c5_rcp.bin`, `c5_installer.bin` and
+  `c5-updater-flash.zip`, and `versions.txt` their lines. `otbr.bundle` stays the ESP32-P4-WIFI6-POE-ETH's.
+- Bundles name their board: an update for another board is refused (409 `wrong_board`, or 400 `invalid_bundle` when its
+  web image does not fit). A bundle from before this release is accepted only on the ESP32-P4-WIFI6-POE-ETH.
+- A radio image for the other radio chip (`c6_rcp.bin` on a C5 board, or the reverse) is refused before anything is
+  erased (400 `wrong_radio_chip`); a board whose radio turns out to be the other chip says so (`radio_wrong_chip`).
+- USB port speed setting (`GET`/`PUT /device/usb`, the Radios page): Full-Speed only lets radio dongles work behind a
+  USB hub; the two DEV-KITs start at Full-Speed. A port watcher keeps Full-Speed after a reconnect and recovers a hub
+  that stops answering by switching the port off and on.
+- Several USB radios at once: one is open, the others wait in standby and take over when it is unplugged; switching
+  between them in `rcp-proxy` takes no restart. Hubs (also two levels) are supported.
 - 3D-printable case for the board (`case/`, `make case`): a one-piece base with keyholes for two wall screws and a
   honeycomb lid on snap-in corner tabs, checked against the vendor 3D model for fit and printability. See
   `docs/case.md`.
 
 ### Changed
 
+- The C6's base image (its frozen updater) changes once with this release (`base-d0c56989` → `base-c697b63d`). With the
+  maintenance jumper, the board rewrites it once at the first boot after the update; without it, the Status page shows
+  the expected base and radio firmware updates keep working. A board still on an older release refuses the new
+  `c6_installer.bin` until its own firmware is updated first.
+- A USB radio's failed start is tried again on its own (3 attempts, 2 s apart): a dongle that misses the first reset
+  after it opens no longer needs the mode set again. Firmware detection waits longer for an EZSP coordinator (an
+  EmberZNet NCP answers a reset after about a second), so a SONOFF Dongle Plus MG24 is detected as `ezsp`.
+- `otbr` on a dongle that runs `rcp-proxy` now works as documented (rcp-proxy is set off first and put back if `otbr`
+  is refused); a radio the board could not take for Thread is 409 `busy`, no longer `probe_failed`.
 - Zigbee stack (Ziggurat) updated to upstream `7dbd47e`. Router devices (bulbs, plugs) pair in about 10 s, without
   the 20 to 60 s leave-and-rejoin loop ([zigpy/ziggurat#88](https://github.com/zigpy/ziggurat/issues/88)); routing,
   broadcast and leave/rejoin fixes; quieter logs; lower heap use. Green Power devices that listen after they send now
@@ -26,6 +49,10 @@ release's `versions.txt`.
 
 ### Fixed
 
+- A USB dongle that disappears while it is being opened no longer crashes the board.
+- Factory radios with ESP-Hosted 2.x (the ESP32-C5 of the NANO-WIFI6-DB runs 2.12.9) take the installer: the board
+  now asks the radio to switch to it after sending it, as these versions require. Older ESP-Hosted firmware works as
+  before (its install takes 1.5 s longer).
 - Boards with a P4 of chip revision v3.1 and later no longer panic on the first boot after an update or a USB flash,
   and no longer risk the rare crash while running that has the same cause. Before, an update on these boards was
   rolled back by the bootloader and the board stayed on its old version. The cause is a chip flaw Espressif confirmed

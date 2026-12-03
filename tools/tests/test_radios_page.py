@@ -786,6 +786,7 @@ class TestSave:
             (409, "busy", "busy"),
             (409, "drain_timeout", "did not stop in time"),
             (409, "port_taken", "already listens on this port"),
+            (409, "undetected", "detect it first: set rcp-proxy, then otbr"),
             (404, "unknown_channel", "no longer"),
             (500, "failed", "failed"),
         ],
@@ -1695,3 +1696,547 @@ class TestUsbipOn:
         assert r[0] == evil
         assert evil in r[1]
         assert r[2] == []
+
+
+# The USB port speed card (spec 2026-11-15-more-p4-boards-design.md section 3.3): GET and PUT /device/usb.
+USB_KIT = {"speed": "full", "default": "full", "active": "full", "hub": False}
+USB_ROUTES = """(u, o) => {
+  if (u === '/device/usb' && o.method === 'PUT')
+    return t.usbPut ? t.usbPut(JSON.parse(o.body)) : {status: 200, body: {restart_required: false}};
+  if (u === '/device/usb') return t.usbGone ? {status: 404, body: {}} : {status: 200, body: t.usb};
+  if (u === '/device/reboot') return {status: 200, body: {status: 'ok'}};
+  if (u === '/device/channels') return {status: 200, body: t.snap};
+  if (u === '/device/status') return {status: 200, body: Object.assign(H.fixture(H.STATUS), t.status || {})};
+  if (u === '/device/network') return {status: 200, body: H.NETWORK};
+  return {status: 200, body: {}};
+}"""
+
+
+def usb_setup(usb=USB_KIT):
+    return (
+        page("radios", USB_ROUTES)
+        + f"t.snap = {json.dumps(SNAP)}; t.status = {json.dumps(RUNNING)}; t.usb = {json.dumps(usb)};"
+        + "t.page.init(); await t.advance(10);"
+    )
+
+
+def pressed():
+    return "['usb-high', 'usb-full'].filter((i) => t.el(i).attrs['aria-pressed'] === 'true')"
+
+
+@needs_node
+class TestUsbSpeed:
+    """RadiosLogic.usbValid, usbHubNote, usbRestartNeeded, RadiosPage USB port speed card"""
+
+    def test_a_body_with_the_four_fields_is_valid(self):
+        # On the four fields: valid; a missing field, an unknown speed or a non-boolean hub: not valid.
+        assert logic_of(
+            "[L.usbValid({speed: 'full', default: 'full', active: 'high', hub: true}),"
+            " L.usbValid({speed: 'full', default: 'full', active: 'high'}),"
+            " L.usbValid({speed: 'fast', default: 'full', active: 'high', hub: false}),"
+            " L.usbValid({speed: 'full', default: 'full', active: 'high', hub: 1}), L.usbValid({}), L.usbValid(null)]"
+        ) == [True, False, False, False, False, False]
+
+    def test_the_hub_note_shows_only_for_a_hub_on_a_high_speed_port(self):
+        # On hub true and active high: the note; hub false, or active full: none.
+        r = logic_of(
+            "['high', 'full'].flatMap((a) => [true, false].map((h) =>"
+            " L.usbHubNote({speed: 'full', default: 'full', active: a, hub: h})))"
+        )
+        assert r == [
+            "Radios behind a hub need USB port speed Full-Speed",
+            "",
+            "",
+            "",
+        ]
+
+    def test_a_restart_is_needed_while_the_stored_speed_differs_from_the_active_one(
+        self,
+    ):
+        assert logic_of(
+            "[L.usbRestartNeeded({speed: 'full', default: 'full', active: 'high', hub: false}),"
+            " L.usbRestartNeeded({speed: 'full', default: 'full', active: 'full', hub: false})]"
+        ) == [True, False]
+
+    def test_the_card_shows_the_stored_speed_and_the_cost_line(self):
+        # On a kit (stored and active full): Full-Speed pressed, the cost line names 12 Mbit/s and the board default.
+        r = scenario(
+            usb_setup()
+            + f"return [t.el('usbSection').hidden(), {pressed()}, t.el('usbCost').textContent,"
+            " t.el('usbRestart').hidden(), t.el('usbHubNote').hidden()];"
+        )
+        assert r[0] is False
+        assert r[1] == ["usb-full"]
+        assert "12 Mbit/s" in r[2] and "Board default: Full-Speed" in r[2]
+        assert r[3] is True
+        assert r[4] is True
+
+    def test_the_card_shows_a_stored_value_that_differs_from_the_active_one_with_a_restart_button(
+        self,
+    ):
+        # On stored full, active high (saved, not restarted yet): Full-Speed pressed and the restart button is there.
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + f"return [{pressed()}, t.el('usbRestart').hidden()];"
+        )
+        assert r == [["usb-full"], False]
+
+    def test_with_a_hub_and_active_high_the_card_says_radios_behind_a_hub_need_full_speed(
+        self,
+    ):
+        r = scenario(
+            usb_setup(
+                {"speed": "high", "default": "full", "active": "high", "hub": True}
+            )
+            + "return [t.el('usbHubNote').hidden(), t.el('usbHubNote').textContent];"
+        )
+        assert r == [False, "Radios behind a hub need USB port speed Full-Speed"]
+
+    def test_with_a_hub_and_active_full_the_card_has_no_hub_note(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "hub": True}) + "return t.el('usbHubNote').hidden();"
+        )
+        assert r is True
+
+    def test_a_board_without_the_endpoint_hides_the_card(self):
+        r = scenario(
+            page("radios", USB_ROUTES)
+            + f"t.snap = {json.dumps(SNAP)}; t.status = {json.dumps(RUNNING)}; t.usbGone = true;"
+            + "t.page.init(); await t.advance(10); return t.el('usbSection').hidden();"
+        )
+        assert r is True
+
+    def test_picking_a_speed_sends_it_and_offers_a_restart_when_the_board_asks_for_one(
+        self,
+    ):
+        # On a PUT answering restart_required true: the body has the speed; the restart button shows; the message says so.
+        r = scenario(
+            usb_setup({**USB_KIT, "speed": "high", "default": "high", "active": "high"})
+            + "t.usbPut = () => ({status: 200, body: {restart_required: true}});"
+            + "t.el('usb-full').click(); await t.advance(10);"
+            + "return [t.calls.filter((c) => c.method === 'PUT').map((c) => [c.url, JSON.parse(c.body)]),"
+            " t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] == [["/device/usb", {"speed": "full"}]]
+        assert r[1] is False
+        assert "restart" in r[2].lower()
+
+    def test_a_put_of_the_active_speed_answering_no_restart_offers_none(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.usbPut = () => ({status: 200, body: {restart_required: false}});"
+            + "t.usb = Object.assign({}, t.usb, {speed: 'high'});"
+            + "t.el('usb-high').click(); await t.advance(10);"
+            + "return [t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] is True
+
+    def test_a_refused_put_shows_the_reason_and_no_restart(self):
+        r = scenario(
+            usb_setup()
+            + "t.usbPut = () => ({status: 400, body: {error: 'invalid_request', message: 'send exactly speed'}});"
+            + "t.el('usb-high').click(); await t.advance(10);"
+            + "return [t.el('usbRestart').hidden(), t.el('usbMsg').textContent];"
+        )
+        assert r[0] is True
+        assert r[1]
+
+    def test_the_restart_button_asks_then_posts_reboot_and_waits_for_the_board(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.el('usbRestart').click(); await t.advance(10);"
+            + "return [t.confirms().length, t.calls.filter((c) => c.method === 'POST').map((c) => c.url),"
+            " t.el('usbMsg').textContent];"
+        )
+        assert r[0] == 1
+        assert r[1] == ["/device/reboot"]
+        assert "Restarting" in r[2]
+
+    def test_the_restart_confirm_names_the_same_outage_as_the_rest_of_the_page(self):
+        r = scenario(
+            usb_setup({**USB_KIT, "active": "high"})
+            + "t.el('usbRestart').click(); await t.advance(10); return t.confirms();"
+        )
+        assert "about 20 s" in r[0]
+        assert "minute" not in r[0]
+
+    def test_the_card_is_written_as_text(self):
+        r = scenario(usb_setup() + "return t.doc.markupWrites;")
+        assert r == []
+
+
+# Several USB radios, one open (spec 2026-11-15-more-p4-boards-design.md section 3.11): a standby dongle.
+OLLY_OPEN = {
+    **OLLY,
+    "open": True,
+    "usb_owner": "mux",
+    "channel_state": "running",
+    "channel_reason": None,
+}
+SONOFF_STANDBY = {
+    **EZSP,
+    "id": "usb-10c4-ea60-0002",
+    "label": "Sonoff standby",
+    "mode": "off",
+    "stored_mode": "otbr",
+    "state": "idle",
+    "error": None,
+    "firmware": {**OLLY["firmware"]},
+    "open": False,
+    "usb_owner": "mux",
+    "channel_state": "standby",
+    "channel_reason": "usb-10c4-ea60-abc123 is open",
+}
+SNAP_STANDBY = {
+    **SNAP_ZIG,
+    "usb_open_max": 1,
+    "channels": [C6, OLLY_OPEN, SONOFF_STANDBY],
+}
+OLLY_THREAD = {
+    **OLLY_OPEN,
+    "mode": "otbr",
+    "stored_mode": "otbr",
+    "rcp_proxy": {**OLLY["rcp_proxy"], "state": None},
+}
+SONOFF_OFF = {**SONOFF_STANDBY, "stored_mode": "off"}
+SNAP_STANDBY_TWO = {**SNAP_STANDBY, "usb_open_max": 2}
+SONOFF_ROW = 2
+
+
+def standby_pick(snap, mode):
+    return (
+        setup(snap) + open_row(SONOFF_ROW) + f"{card(mode)}.click(); await t.flush();"
+    )
+
+
+def close_note():
+    return "[t.el('closeNote').hidden(), t.el('closeNote').textContent]"
+
+
+@needs_node
+class TestStandbyRow:
+    """RadiosPage a standby row, picking a mode on a standby row, usb_open_max above 1 with a free slot"""
+
+    def test_standby_row_shows_standby_the_stored_mode_and_the_reason(self):
+        # On a standby dongle: the state says Standby, the mode cell the stored mode, the activity cell the reason.
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"const row = {rows_js()}[{SONOFF_ROW}];"
+            + "return [row.children[3].allText(), row.children[2].allText(), row.children[4].allText()];"
+        )
+        assert r[0] == "Standby"
+        assert r[1] == "Thread border router (stored)"
+        assert "usb-10c4-ea60-abc123 is open" in r[2]
+
+    def test_standby_row_is_not_greyed(self):
+        # On a standby dongle: its row does not carry "gone".
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"return {rows_js()}[{SONOFF_ROW}].classList.contains('gone');"
+        )
+        assert r is False
+
+    def test_standby_row_is_not_off_stored_or_unplugged(self):
+        # On a standby dongle: the row does not read "Unplugged" and the mode cell does not read "Off, stored".
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + f"const row = {rows_js()}[{SONOFF_ROW}]; return row.allText();"
+        )
+        assert "Unplugged" not in r
+        assert "Off, stored" not in r
+
+    def test_picking_rcp_proxy_says_saving_closes_the_open_radio(self):
+        # On rcp-proxy picked on a standby dongle: the note names the open dongle and says it goes off; no reboot.
+        r = scenario(
+            standby_pick(SNAP_STANDBY, "rcp-proxy") + f"return {close_note()};"
+        )
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboot" not in r[1]
+
+    def test_picking_otbr_says_the_board_also_reboots(self):
+        # On otbr picked on a standby dongle: the closing note and the reboot.
+        r = scenario(standby_pick(SNAP_STANDBY, "otbr") + f"return {close_note()};")
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboots" in r[1]
+
+    def test_picking_ziggurat_says_the_board_also_reboots(self):
+        # On ziggurat picked on a standby dongle: the closing note and the reboot.
+        r = scenario(standby_pick(SNAP_STANDBY, "ziggurat") + f"return {close_note()};")
+        assert r[0] is False
+        assert "Saving closes OllyZig CC2652P; it goes off." in r[1]
+        assert "reboots" in r[1]
+
+    def test_picking_off_has_no_closing_note(self):
+        # On off picked on a standby dongle: it only stores, so no note.
+        r = scenario(standby_pick(SNAP_STANDBY, "off") + f"return {close_note()};")
+        assert r[0] is True
+
+    def test_open_dongle_has_no_closing_note(self):
+        # On an open dongle's dialog: no closing note.
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True
+
+    def test_a_free_slot_has_no_closing_note(self):
+        # On usb_open_max 2 with one open: picking rcp-proxy closes nothing, so no note.
+        r = scenario(
+            standby_pick(SNAP_STANDBY_TWO, "rcp-proxy") + f"return {close_note()};"
+        )
+        assert r[0] is True
+
+    def test_picking_rcp_proxy_while_the_open_radio_runs_thread_says_thread_stops_and_the_board_reboots(
+        self,
+    ):
+        # On rcp-proxy picked on a standby dongle while the open one runs otbr: it goes off, Thread stops, a reboot.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [
+                {**C6, "mode": "off", "stored_mode": "off"},
+                OLLY_THREAD,
+                SONOFF_OFF,
+            ],
+        }
+        r = scenario(standby_pick(snap, "rcp-proxy") + f"return {close_note()};")
+        assert r[0] is False
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off and Thread stops. The board reboots."
+            in r[1]
+        )
+
+    def test_picking_rcp_proxy_while_the_open_radio_runs_zigbee_says_zigbee_stops_and_the_board_reboots(
+        self,
+    ):
+        # On rcp-proxy picked on a standby dongle while the open one runs ziggurat: it goes off, Zigbee stops, a reboot.
+        olly = {**OLLY_OPEN, "mode": "ziggurat", "stored_mode": "ziggurat"}
+        snap = {**SNAP_STANDBY, "channels": [C6, olly, SONOFF_OFF]}
+        r = scenario(standby_pick(snap, "rcp-proxy") + f"return {close_note()};")
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off and Zigbee stops. The board reboots."
+            in r[1]
+        )
+
+    def test_picking_otbr_while_the_open_radio_runs_thread_does_not_say_thread_stops(
+        self,
+    ):
+        # On otbr picked on a standby dongle while the open one runs otbr: Thread moves with the reboot.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [
+                {**C6, "mode": "off", "stored_mode": "off"},
+                OLLY_THREAD,
+                SONOFF_OFF,
+            ],
+        }
+        r = scenario(standby_pick(snap, "otbr") + f"return {close_note()};")
+        assert (
+            "Saving closes OllyZig CC2652P; it goes off. The board also reboots."
+            in r[1]
+        )
+        assert "stops" not in r[1]
+
+    def test_otbr_on_a_standby_dongle_with_unknown_firmware_is_disabled_with_how_to_detect_it(
+        self,
+    ):
+        # On a standby dongle whose firmware was never detected: the otbr card is disabled and says how to detect it.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": None}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(SONOFF_ROW)
+            + f"const c = {card('otbr')}; return [c.disabled, c.allText()];"
+        )
+        assert r[0] is True
+        assert "Detect it first: set rcp-proxy, then otbr." in r[1]
+
+    def test_otbr_on_a_standby_dongle_whose_firmware_type_is_unknown_is_disabled(self):
+        # On a standby dongle with a firmware record of type unknown: the same.
+        fw = {**OLLY["firmware"], "type": "unknown"}
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": fw}],
+        }
+        r = scenario(
+            setup(snap) + open_row(SONOFF_ROW) + f"return {card('otbr')}.disabled;"
+        )
+        assert r is True
+
+    def test_ziggurat_and_rcp_proxy_on_a_standby_dongle_with_unknown_firmware_stay_enabled(
+        self,
+    ):
+        # On a standby dongle whose firmware was never detected: ziggurat (R18) and rcp-proxy can be picked.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, OLLY_OPEN, {**SONOFF_OFF, "firmware": None}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(SONOFF_ROW)
+            + f"return [{card('ziggurat')}.disabled, {card('rcp-proxy')}.disabled];"
+        )
+        assert r == [False, False]
+
+    def test_otbr_on_an_open_dongle_with_unknown_firmware_stays_enabled(self):
+        # On the open dongle whose firmware is unknown: otbr is a move that probes it first, so it can be picked.
+        snap = {
+            **SNAP_STANDBY,
+            "channels": [C6, {**OLLY_OPEN, "firmware": None}, SONOFF_OFF],
+        }
+        r = scenario(setup(snap) + open_row(1) + f"return {card('otbr')}.disabled;")
+        assert r is False
+
+    def test_saving_a_mode_on_a_standby_dongle_sends_it(self):
+        # On otbr picked on a standby dongle whose stored mode is otbr: the PUT carries the mode.
+        r = scenario(
+            setup(SNAP_STANDBY)
+            + "const sent = []; t.put = (u, b) => { sent.push([u, b]); return {status: 200, body: {}}; };"
+            + open_row(SONOFF_ROW)
+            + f"{card('otbr')}.click(); await t.flush(); t.el('mSave').click(); await t.advance(100); return sent;"
+        )
+        assert r == [["/device/channels/usb-10c4-ea60-0002", {"mode": "otbr"}]]
+
+
+# One USB radio keeps a mode (spec 3.11, ruling R17): a mode on a USB radio stores an unplugged remembered radio that
+# holds otbr off, and the page says so.
+OLLY_IDLE = {
+    **OLLY_OPEN,
+    "mode": "off",
+    "stored_mode": "off",
+    "state": "idle",
+    "rcp_proxy": {**OLLY["rcp_proxy"]},
+}
+SLZB_THREAD = {
+    **SLZB,
+    "stored_mode": "otbr",
+    "open": False,
+    "usb_owner": "mux",
+    "channel_state": "absent",
+}
+SNAP_HOLDER = {
+    **SNAP_ZIG,
+    "usb_open_max": 1,
+    "channels": [{**C6, "mode": "off", "stored_mode": "off"}, OLLY_IDLE, SLZB_THREAD],
+}
+
+
+SLZB_ZIGBEE = {**SLZB_THREAD, "stored_mode": "ziggurat"}
+SNAP_ZIG_HOLDER = {
+    **SNAP_HOLDER,
+    "channels": [{**C6, "mode": "off", "stored_mode": "off"}, OLLY_IDLE, SLZB_ZIGBEE],
+}
+
+
+@needs_node
+class TestUnpluggedZigbeeHolder:
+    """RadiosPage a mode on a USB radio while an unplugged one holds ziggurat"""
+
+    def test_picking_rcp_proxy_says_the_unplugged_radio_stops_holding_zigbee(self):
+        # On rcp-proxy picked on the open dongle: the unplugged one that holds ziggurat is stored off, and the note says so.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is False
+        assert (
+            "SLZB-06 stops holding Zigbee: only one USB radio keeps a mode, so it is stored off."
+            in r[1]
+        )
+
+    def test_picking_ziggurat_has_no_zigbee_note(self):
+        # On ziggurat picked: Zigbee moves to this radio, so nothing stops holding it here.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('ziggurat')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding Zigbee" not in r[1]
+
+    def test_picking_otbr_says_the_unplugged_radio_stops_holding_zigbee(self):
+        # On otbr picked while another radio holds ziggurat: the otbr exemption covers Thread holders only.
+        r = scenario(
+            setup(SNAP_ZIG_HOLDER)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "SLZB-06 stops holding Zigbee" in r[1]
+
+    def test_thread_holder_note_is_unchanged(self):
+        # On a Thread holder: rcp-proxy names "stops holding Thread" and otbr names nothing.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); const a = {close_note()};"
+            + f"{card('otbr')}.click(); await t.flush(); return [a, {close_note()}];"
+        )
+        assert "SLZB-06 stops holding Thread" in r[0][1]
+        assert "stops holding" not in r[1][1]
+
+
+@needs_node
+class TestUnpluggedThreadHolder:
+    """RadiosPage a mode on a USB radio while an unplugged one holds otbr"""
+
+    def test_picking_rcp_proxy_says_the_unplugged_radio_stops_holding_thread(self):
+        # On rcp-proxy picked on the open dongle: the unplugged one that holds otbr is stored off, and the note says so.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is False
+        assert "SLZB-06 stops holding Thread" in r[1]
+
+    def test_picking_otbr_has_no_holder_note(self):
+        # On otbr picked: Thread moves to this radio, so nothing stops holding it here.
+        r = scenario(
+            setup(SNAP_HOLDER)
+            + open_row(1)
+            + f"{card('otbr')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding" not in r[1]
+
+    def test_picking_off_has_no_holder_note(self):
+        # On off picked: off changes no other radio.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [SNAP_HOLDER["channels"][0], {**OLLY_OPEN}, SLZB_THREAD],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('off')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True
+
+    def test_an_unplugged_radio_in_rcp_proxy_has_no_holder_note(self):
+        # On rcp-proxy picked while the unplugged one is stored in rcp-proxy (not otbr): no Thread note.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [SNAP_HOLDER["channels"][0], OLLY_IDLE, SLZB],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert "stops holding" not in r[1]
+
+    def test_the_built_in_radio_in_otbr_has_no_holder_note(self):
+        # On rcp-proxy picked on a dongle while the C6 holds otbr: the one-USB-mode rule never touches the C6.
+        snap = {
+            **SNAP_HOLDER,
+            "channels": [C6, OLLY_IDLE, {**SLZB, "stored_mode": "off"}],
+        }
+        r = scenario(
+            setup(snap)
+            + open_row(1)
+            + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
+        )
+        assert r[0] is True

@@ -3,7 +3,7 @@
 **A full-featured Thread border router on one PoE board, for under $30.**
 
 This firmware turns the Waveshare ESP32-P4-WIFI6-POE-ETH into an OpenThread Border Router. The ESP32-P4 runs the
-border router, the ESP32-C6 on the same board is the 802.15.4 radio, and the board sits on your network over wired
+border router, the ESP32-C6 (or ESP32-C5, on the NANO-WIFI6-DB) on the same board is the 802.15.4 radio, and the board sits on your network over wired
 Ethernet. You don't need a Raspberry Pi, USB dongles or Wi-Fi, and it can be powered over PoE.
 
 Plug a radio dongle into its USB port and the same board becomes a small radio hub: Thread on either radio, a Zigbee
@@ -11,7 +11,8 @@ coordinator for ZHA (experimental) beside it, or a radio served to another host 
 the browser. Or export the USB port itself to a PC over the network with USB/IP.
 
 Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm),
-[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF).
+[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF). Three more Waveshare boards with
+the same chips run it too, see [Supported boards](#supported-boards).
 
 [![build](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml/badge.svg)](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/t3hk0d3/esp32-p4-otbr)](https://github.com/t3hk0d3/esp32-p4-otbr/releases)
@@ -20,13 +21,27 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
 
 ![Matter and Thread devices reach the ESP32-C6 radio over 802.15.4; the ESP32-P4 border router on the same board bridges them over Ethernet and PoE to Home Assistant, Matter controllers, Wireshark and the web UI](docs/images/hero.svg)
 
+## Supported boards
+
+| Board | Flash | Built-in radio | PoE |
+| --- | --- | --- | --- |
+| Waveshare ESP32-P4-WIFI6-POE-ETH | 32 MB | ESP32-C6 | on the board |
+| Waveshare ESP32-P4-WIFI6-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-Module-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-NANO | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-NANO-WIFI6-DB | 16 MB | ESP32-C5 | add-on module |
+
+Every board has Ethernet and a USB port for radio dongles (on the DEV-KITs it can sit behind a 3-port hub). The browser flasher picks the firmware by the chip's
+revision and the flash size, and asks which board it is when several fit. The list with the details, such as the
+DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.md#supported-boards).
+
 ## Why
 
 - **Works with Home Assistant.** It speaks the Thread REST API that Home Assistant's OpenThread Border Router
   integration uses: point it at `http://<board>` and it forms or imports the network.
 - **Wired and always on.** It uses Ethernet with IPv4 and IPv6, DHCPv6 prefix delegation, NAT64 and mDNS/SRP service
   advertising. One cable carries power and data.
-- **Every radio is a channel.** The on-board C6 and a USB dongle (cp210x, CH34x or CDC-ACM bridges; checked with the
+- **Every radio is a channel.** The on-board radio (C6, or C5 on the NANO-WIFI6-DB) and a USB dongle (cp210x, CH34x or CDC-ACM bridges; checked with the
   ZigStar OllyZig) each run in a mode you pick on the Radios page: `otbr`, `ziggurat` (Zigbee), `rcp-proxy` or `off`.
   The board detects the dongle's firmware when you plug it in (OpenThread RCP, Ziggurat, Z-Stack, EZSP) within 3 s and
   refuses a mode the firmware can't run. [Radios](docs/radios.md)
@@ -47,7 +62,7 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
   firmware and the web UI together with automatic rollback, then the radio firmware if it changed, then one reboot.
   Each board takes the file built for its own chip revision. You can still upload images from the browser.
   [Updates](docs/updates.md)
-- **Radio firmware updates without a reboot.** A push to the C6 restarts whatever runs on it (Thread, Zigbee or the
+- **Radio firmware updates without a reboot.** A push to the built-in radio restarts whatever runs on it (Thread, Zigbee or the
   proxy) on the new firmware and only answers once it runs again, or says why it didn't.
 - **Routes the mesh without prefix delegation.** No DHCPv6-PD from your ISP or router? Pick your own OMR prefix (a GUA
   /64 from your space, or the self-generated ULA) and announce it to your core router over **BGP** (iBGP or eBGP, up to
@@ -61,7 +76,7 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
   DHCP lease names, `pool.ntp.org` or your own. [Networking](docs/networking.md)
 - **Sees what is on the air.** Sniffer mode streams 802.15.4 traffic as pcap straight into Wireshark, and the Thread
   Console runs OpenThread CLI commands on the board from the browser.
-- **Fixes its own radio.** With three optional jumper wires, the board repairs the C6 radio by itself and captures its
+- **Fixes its own radio.** With three optional jumper wires, the board repairs the built-in radio by itself and captures its
   console.
 - **Shows what it is doing.** The device pages and `/device/diag` report CPU load per core and task, memory, chip
   temperature and OpenThread lock timings, and `/metrics` exports them with the Thread and Zigbee figures to
@@ -107,7 +122,7 @@ down, the others keep the network reachable.
 
 ## Get started
 
-You need [the board](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm), a 2.4 GHz antenna on the C6's antenna
+You need [a supported board](#supported-boards), a 2.4 GHz antenna on the radio's antenna
 connector, a USB-C cable for the first flash, and Ethernet.
 
 1. Flash the board over USB-C from Chrome or Edge with the
@@ -116,7 +131,7 @@ connector, a USB-C cable for the first flash, and Ethernet.
 2. Open the board's web page (`http://esp-otbr-<last six hex digits of the MAC>.local/`, or its IP address) and, on
    the Firmware page, upload the radio firmware from the
    [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest): `c6_installer.bin` once on a new
-   board, then `c6_rcp.bin`.
+   board, then `c6_rcp.bin` (`c5_installer.bin` and `c5_rcp.bin` on the NANO-WIFI6-DB).
 3. Add the board to Home Assistant's OpenThread Border Router integration ([how](docs/home-assistant.md)), or form a
    network on its Network page.
 

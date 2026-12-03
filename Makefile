@@ -12,6 +12,7 @@ C6_PORT ?= /dev/ttyUSB0
 BOARD ?=
 BOARD_ID ?=
 CHIP_ID ?=
+RADIO_CHIP ?=
 DIST ?= dist
 PYTEST ?= uvx --with requests --with prometheus_client pytest
 TARGET_PYTEST ?= .venv/bin/pytest
@@ -37,23 +38,29 @@ target_bundle = $(DIST)/$(if $(filter $(call target_var,build_dir),p4/build),otb
 # Every P4 idf.py call names the target's build dir; its sdkconfig is in that build dir's cache.
 IDF_P4 = idf.py -C p4 -B $(target_build_dir)
 target_option = $(if $(BOARD_ID),--target $(BOARD_ID)/$(CHIP_ID))
+# The radio chip of the radio goals: RADIO_CHIP, else the target's (BOARD_ID, CHIP_ID; esp32c6 for the default one).
+radio_chip = $(or $(RADIO_CHIP),$(call target_var,radio_chip))
+# Shell words that set build_dir, sdkconfig, short and bootloader_offset of radio project $(1) for radio_chip; every
+# radio goal takes its paths from tools/targets.py radio-build.
+radio_build = info="$$(tools/targets.py radio-build $(1) $(radio_chip))" && eval "$$info"
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
-.PHONY: help build build-test build-release reconfigure clean flash monitor erase c6-flash-base bundle package sizes sizes-report ota radio recover \
+.PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
 	status zigbee-test-device docs docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
 	case-board case case-test
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Variables: PORT=$(PORT) C6_PORT=$(C6_PORT) BOARD=<address> BOARD_ID=<board_id> CHIP_ID=<chip_id> DIST=$(DIST) TEST=<test file> MARK=<marker>"
+	@echo "Variables: PORT=$(PORT) C6_PORT=$(C6_PORT) BOARD=<address> BOARD_ID=<board_id> CHIP_ID=<chip_id> RADIO_CHIP=<radio_chip>"
+	@echo "           DIST=$(DIST) TEST=<test file> MARK=<marker>"
 
 # --- build ---
 
-build: ## Release build of c6_updater, c6_rcp, c6_installer and p4
+build: ## Release build of radio_updater, radio_rcp, radio_installer (the target's radio chip) and p4
 	$(IDF) tools/build_all.sh $(target_option)
 
-build-release: ## Release build of the C6 projects and p4 for every firmware target, with one version stamp
+build-release: ## Release build of the radio projects for every radio chip and p4 for every firmware target, one stamp
 	$(IDF) tools/build_all.sh --all-targets
 
 build-test: ## Test build (test-only console commands, Debug/Verbose logging compiled in; never ship it)
@@ -63,8 +70,9 @@ reconfigure: ## Refresh the P4 version stamp (the -dirty flag is as of the last 
 	$(IDF) $(IDF_P4) -DOTBR_BUILD_STAMP= reconfigure
 
 clean: ## Remove all build directories and dist/
-	rm -rf c6_updater/build c6_rcp/build c6_installer/build p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
-	find . -path ./.venv -prune -o -type d -name build -path '*/test_host/build' -print0 | xargs -0 rm -rf
+	rm -rf radio_*/build radio_*/build_*
+	rm -rf p4/build p4/build_* tools/zigbee_test_device/build $(DIST) $(SIZES)
+	find . -path ./.venv -prune -o -type d -name build \( -path '*/test_host/build' -o -path '*/test_host_c5/build' \) -print0 | xargs -0 rm -rf
 
 zigbee-test-device: ## Build the rig's Zigbee test device (on/off light router for the aux C6, tools/zigbee_test_device)
 	$(IDF) idf.py -C tools/zigbee_test_device build
@@ -80,11 +88,13 @@ monitor: ## Open the P4 console (115200 baud)
 erase: ## Erase the whole P4 flash, including the Thread dataset and network config
 	$(IDF) esptool --chip esp32p4 -p $(PORT) erase-flash
 
-c6-flash-base: ## USB-UART install: erase the C6 and write its base images over a USB-UART on H7 (C6_PORT)
-	cd c6_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset erase-flash
-	cd c6_updater/build && $(IDF) esptool --chip esp32c6 -p $(C6_PORT) --before no-reset --after no-reset write-flash \
-		$$(head -n 1 flash_args) 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin \
-		$$(awk -F', *' '$$1 == "test" {print $$4}' ../../common/c6_board/partitions_c6.csv) c6_updater.bin
+radio-flash-base: ## USB-UART install: erase the radio and write its base images over a USB-UART (C6_PORT, RADIO_CHIP)
+	$(call radio_build,radio_updater) && \
+	test_offset="$$(awk -F', *' '$$1 == "test" {print $$4}' common/radio_board/partitions_radio.csv)" && \
+	cd "$$build_dir" && $(IDF) esptool --chip $(radio_chip) -p $(C6_PORT) --before no-reset --after no-reset erase-flash && \
+	esptool --chip $(radio_chip) -p $(C6_PORT) --before no-reset --after no-reset write-flash \
+		$$(head -n 1 flash_args) $$bootloader_offset bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin \
+		$$test_offset $${short}_updater.bin
 
 # --- release files and updates over the network ---
 
@@ -107,8 +117,9 @@ ota: bundle ## Update the P4 app and web UI over the network (BOARD, BOARD_ID, C
 	curl --fail-with-body --data-binary @$(target_bundle) $(board_url)/device/ota
 	@echo
 
-radio: ## Upload the C6 radio firmware c6_rcp/build/c6_rcp.bin (BOARD)
-	curl --fail-with-body --data-binary @c6_rcp/build/c6_rcp.bin $(board_url)/device/radio/firmware
+radio: ## Upload the radio firmware <short>_rcp.bin of the radio_rcp build (BOARD; RADIO_CHIP or BOARD_ID, CHIP_ID)
+	$(call radio_build,radio_rcp) && \
+	curl --fail-with-body --data-binary @"$$build_dir/$${short}_rcp.bin" $(board_url)/device/radio/firmware
 	@echo
 
 recover: ## Maintenance jumper: rewrite the C6 base image (BOARD)
@@ -129,10 +140,10 @@ docs: ## Build the documentation site into SITE (default site/); MKDOCS=<mkdocs 
 docs-serve: ## Preview the documentation site at http://127.0.0.1:8000 (the browser flasher has no firmware there)
 	$(MKDOCS) serve
 
-docs-firmware: ## Put the latest release's P4 images of every target, its C6 images and the browser flasher's index into SITE/firmware (needs gh)
+docs-firmware: ## Put the latest release's P4 images of every target, its radio images (C6 and C5) and the browser flasher's index into SITE/firmware (needs gh)
 	rm -rf $(SITE)/firmware $(SITE)/.firmware-zips
 	mkdir -p $(SITE)/firmware
-	gh release download --repo t3hk0d3/esp32-p4-otbr --pattern 'full_*.zip' --pattern p4-flash.zip --pattern c6_rcp.bin --pattern c6_installer.bin --dir $(SITE)/.firmware-zips
+	gh release download --repo t3hk0d3/esp32-p4-otbr --pattern 'full_*.zip' --pattern p4-flash.zip --pattern c6_rcp.bin --pattern c6_installer.bin --pattern c5_rcp.bin --pattern c5_installer.bin --dir $(SITE)/.firmware-zips
 	tools/flash_manifest.py $(SITE)/.firmware-zips $(SITE)/firmware "$$(gh release view --repo t3hk0d3/esp32-p4-otbr --json tagName --jq .tagName)"
 	rm -rf $(SITE)/.firmware-zips
 

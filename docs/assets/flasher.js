@@ -13,7 +13,7 @@
   const CLOSE_WAIT_MS = 2000; /* for the port to close before starting over */
   const STEP_OF = {
     loading: 0, unsupported: 0, empty: 0, unavailable: 0, idle: 0, picking: 0, connect_failed: 0, manual: 0,
-    reading: 1, no_firmware: 1, wrong_chip: 1,
+    reading: 1, no_firmware: 1, flash_unreadable: 1, wrong_chip: 1,
     detected: 2, downloading: 2, download_failed: 2, erasing: 2, writing: 2, write_failed: 2,
     done: 3,
     radio_checking: 3, radio_ready: 3, radio_no_installer: 3, radio_wrong_installer: 3, radio_fault: 3,
@@ -45,6 +45,23 @@
 
   function targetsForRevision(targets, revision) {
     return targets.filter((t) => t.min_rev <= revision && revision <= t.max_rev);
+  }
+
+  /* A target of a release before boards had flash sizes (no flash_mb) fits any flash. */
+  function targetsForFlash(targets, flashMb) {
+    return targets.filter((t) => t.flash_mb === undefined || t.flash_mb === flashMb);
+  }
+
+  /* MB of esptool-js's "16MB" / "256KB" (detectFlashSize); null when the flash ID names no size. */
+  function flashMbOf(text) {
+    const match = /^(\d+)(KB|MB)$/.exec(text || '');
+    if (!match)
+      return null;
+    return match[2] === 'MB' ? Number(match[1]) : Number(match[1]) / 1024;
+  }
+
+  function flashLabel(flashMb) {
+    return (flashMb < 1 ? flashMb * 1024 + ' KB' : flashMb + ' MB');
   }
 
   function revisionLabel(revision) {
@@ -129,8 +146,20 @@
   }
 
   /* The text the board gives when an installer is from another release (rcp_sync push_installer). */
-  function wrongInstaller(version, base) {
-    return 'wrong c6_installer.bin: ' + version + ', need ' + (base && base !== '-' ? base : 'none');
+  function wrongInstaller(file, version, base) {
+    return 'wrong ' + file + ': ' + version + ', need ' + (base && base !== '-' ? base : 'none');
+  }
+
+  function radioOf(radios, chosen) {
+    return (radios && chosen && radios[chosen.radio_chip]) || null;
+  }
+
+  function isInstaller(file) {
+    return file.endsWith('_installer.bin');
+  }
+
+  function baseName(path) {
+    return path.slice(path.lastIndexOf('/') + 1);
   }
 
   function distinct(values) {
@@ -139,9 +168,10 @@
 
   function createFlow(deps) {
     const state = {
-      stage: 'loading', targets: [], candidates: [], board: null, chip: null, erase: false, revision: null, chipName: '',
+      stage: 'loading', targets: [], candidates: [], board: null, chip: null, erase: false, revision: null, flashMb: null, chipName: '',
       log: [], percent: 0, part: '', file: '', host: '', ip: '', addressWaiting: false,
-      radio: null, /* radio.json of the release: {version, rcp: {path, version}, installer?: {path, base_version}} */
+      /* radio.json of the release: {version, radios: {<radio chip>: {rcp: {path, version}, installer?: {path, base_version}}}} */
+      radios: null,
       radioStatus: null, radioPlan: [], radioFile: '', radioPercent: 0, radioElapsed: 0, radioInstalled: '',
       radioCode: '', radioDetail: '', radioPhase: '',
     };
@@ -156,6 +186,11 @@
 
     function target() {
       return state.candidates.find((t) => t.board === state.board && t.chip === state.chip) || null;
+    }
+
+    /* The radio files of the chosen board's radio chip; null when the release has none for it. */
+    function radio() {
+      return radioOf(state.radios, target());
     }
 
     function only(values) {
@@ -269,8 +304,24 @@
         await release();
         return;
       }
-      const candidates = targetsForRevision(state.targets, revision);
-      emit({revision});
+      const byRevision = targetsForRevision(state.targets, revision);
+      emit({revision, flashMb: null});
+      let flashMb = null;
+      if (byRevision.length) {
+        try {
+          flashMb = flashMbOf(await session.loader.detectFlashSize());
+        } catch (e) {
+          console.error('flasher: reading the flash ID failed', e);
+        }
+        if (flashMb === null) {
+          offer([]);
+          emit({stage: 'flash_unreadable'});
+          await resetAndRelease();
+          return;
+        }
+        emit({flashMb});
+      }
+      const candidates = targetsForFlash(byRevision, flashMb);
       offer(candidates);
       if (candidates.length) {
         emit({stage: 'detected'});
@@ -513,13 +564,18 @@
       await findAddress(port);
       if (state.stage !== 'done')
         return; /* started over meanwhile */
-      if (state.radio)
+      if (radio())
         await checkRadio(); /* without a usable port it offers Reconnect */
       else
         await closeLink();
     }
 
     /* ---- the radio step ---- */
+
+    function radioShortName() {
+      const chosen = target();
+      return ((chosen && chosen.radio_name) || 'ESP32-C6').replace(/^ESP32-/, '');
+    }
 
     function radioLost() {
       return {lost: true};
@@ -550,7 +606,7 @@
 
     async function radioImage(role) {
       if (!images[role]) {
-        const entry = state.radio[role];
+        const entry = radio()[role];
         const name = entry.path.slice(entry.path.lastIndexOf('/') + 1);
         let data;
         try {
@@ -590,7 +646,7 @@
         const status = await radioStatus(link);
         emit({radioStatus: status});
         if (status.state === 'esp_hosted') {
-          if (!state.radio.installer) {
+          if (!radio().installer) {
             emit({stage: 'radio_no_installer'});
             return;
           }
@@ -598,12 +654,12 @@
           await radioImage('rcp');
           const desc = appDesc(installer.data);
           if (!desc || desc.version !== status.base) {
-            emit({stage: 'radio_wrong_installer', radioDetail: wrongInstaller(desc ? desc.version : '?', status.base)});
+            emit({stage: 'radio_wrong_installer', radioDetail: wrongInstaller(installer.name, desc ? desc.version : '?', status.base)});
             return;
           }
           emit({stage: 'radio_ready', radioPlan: ['installer', 'rcp']});
         } else if (status.state === 'updater') {
-          if (status.installed === state.radio.rcp.version) {
+          if (status.installed === radio().rcp.version) {
             emit({stage: 'radio_current', radioInstalled: status.installed});
             return;
           }
@@ -702,7 +758,7 @@
             const status = await radioStatus(link);
             emit({radioStatus: status});
             if (status.state !== 'updater')
-              throw radioError('install_failed', 'The C6 did not come back with the updater after the installer.');
+              throw radioError('install_failed', 'The ' + radioShortName() + ' did not come back with the updater after the installer.');
           }
           const installed = await sendImage(link, await radioImage(role));
           emit({radioInstalled: installed});
@@ -741,9 +797,9 @@
         if (heard.kind === 'error')
           throw radioError(heard.words[0] || 'push_failed', heard.words.slice(1).join(' '));
         const installed = heard.kind === 'done' ? (heard.fields.installed || '').replace(/^-$/, '') :
-          await waitForPush(link, state.radioFile === 'c6_installer.bin' ? 'installer' : 'rcp');
+          await waitForPush(link, isInstaller(state.radioFile) ? 'installer' : 'rcp');
         emit({radioInstalled: installed});
-        if (installed && installed === state.radio.rcp.version)
+        if (installed && installed === radio().rcp.version)
           emit({stage: 'radio_done'});
         else
           await checkRadio();
@@ -774,9 +830,9 @@
       }
       try {
         const response = await deps.fetch(deps.base + 'radio.json');
-        state.radio = response.ok ? await response.json() : null;
+        state.radios = response.ok ? (await response.json()).radios || null : null;
       } catch (e) {
-        state.radio = null; /* the P4 can still be installed */
+        state.radios = null; /* the P4 can still be installed */
       }
       if (!deps.md5) {
         /* the checksum library failed to load: found out here, not half way through a write */
@@ -805,7 +861,8 @@
       chooseByHand() {
         /* reached from the first screen or a failure: the port is closed in both */
         emit({stage: 'manual', revision: null});
-        offer(state.targets);
+        /* a flash size read earlier (a failed write) rules out the images made for another size */
+        offer(state.flashMb === null ? state.targets : targetsForFlash(state.targets, state.flashMb));
       },
       async restart() {
         if (search) {
@@ -816,7 +873,7 @@
         await closeLink();
         await resetAndRelease();
         images = {};
-        emit({stage: 'idle', revision: null, candidates: [], board: null, chip: null, erase: false, percent: 0, part: '', file: '', ip: '', addressWaiting: false,
+        emit({stage: 'idle', revision: null, candidates: [], board: null, chip: null, erase: false, flashMb: null, percent: 0, part: '', file: '', ip: '', addressWaiting: false,
               radioStatus: null, radioPlan: [], radioFile: '', radioPercent: 0, radioElapsed: 0, radioInstalled: '', radioCode: '', radioDetail: '', radioPhase: ''});
       },
       checkRadio,
@@ -840,9 +897,12 @@
   function view(state, chosen) {
     const stage = state.stage;
     const busy = stage === 'erasing' || stage === 'writing';
+    const radio = radioOf(state.radios, chosen);
+    const radioName = chosen && chosen.radio_name ? chosen.radio_name : 'ESP32-C6';
+    const radioShort = radioName.replace(/^ESP32-/, '');
     const known = state.revision !== null && ['detected', 'downloading', 'erasing', 'writing', 'done', 'no_firmware'].includes(stage);
     /* without radio files the install is the last step */
-    const stepIndex = stage === 'done' && !state.radio ? 4 : STEP_OF[stage];
+    const stepIndex = stage === 'done' && !radio ? 4 : STEP_OF[stage];
     const radioStage = stage.startsWith('radio_');
     const radioBusy = stage === 'radio_sending' || stage === 'radio_installing';
     const plan = state.radioPlan || [];
@@ -873,7 +933,13 @@
       chipName: state.chipName,
       log: state.log,
       showBoardChoices: boards.length > 1,
-      boardChoices: boards.map((id) => ({value: id, label: byBoard(id).board_name, checked: id === state.board})),
+      boardChoices: boards.map((id) => ({
+        value: id, label: byBoard(id).board_name + (byBoard(id).radio_name ? ', radio ' + byBoard(id).radio_name : ''),
+        radio: byBoard(id).radio_name || '', checked: id === state.board,
+      })),
+      noFlashFirmware: state.flashMb !== null && !state.candidates.length, /* some board fits the chip, none the flash */
+      noRevisionFirmware: !(state.flashMb !== null && !state.candidates.length),
+      flashLabel: state.flashMb === null ? '' : flashLabel(state.flashMb),
       chipChoices: chips.map((id) => ({value: id, label: byChip(id).chip_name + ' (' + id + ')', checked: id === state.chip})),
       erase: state.erase,
       canInstall: !!chosen && (stage === 'detected' || stage === 'manual'),
@@ -893,23 +959,26 @@
       addressWaiting: state.addressWaiting,
       canOpen: (stage === 'done' || radioStage) && !state.addressWaiting,
       /* the radio step */
-      radioAvailable: !!state.radio,
-      radioMissing: !state.radio,
-      radioRelease: state.radio ? state.radio.rcp.version : '',
-      radioPlanText: installerPlanned ? 'c6_installer.bin, then c6_rcp.bin' : 'c6_rcp.bin',
+      radioAvailable: !!radio,
+      radioMissing: !radio,
+      radioRelease: radio ? radio.rcp.version : '',
+      radioName,
+      radioShort,
+      radioPlanText: radio ? (installerPlanned ? baseName(radio.installer.path) + ', then ' : '') + baseName(radio.rcp.path) : '',
       radioWarnInstaller: installerPlanned,
       radioWarnRcp: !installerPlanned,
       radioFile: state.radioFile,
       radioPercentText: state.radioPercent + '%',
       radioSendingLabel: 'Sending ' + state.radioFile,
       radioElapsedText: state.radioElapsed + ' s',
-      radioInstalling: state.radioFile === 'c6_installer.bin' ? 'The C6 is installing the installer, then starts its updater.' :
-        'The C6 is writing the radio firmware.',
-      radioInstallingInstaller: state.radioFile === 'c6_installer.bin',
+      radioInstalling: isInstaller(state.radioFile) ? 'The ' + radioShort + ' is installing the installer, then starts its updater.' :
+        'The ' + radioShort + ' is writing the radio firmware.',
+      radioInstallingInstaller: isInstaller(state.radioFile),
       radioInstalled: state.radioInstalled || (state.radioStatus && state.radioStatus.installed !== '-' ? state.radioStatus.installed : ''),
       radioCode: state.radioCode,
       radioDetail: state.radioDetail,
-      radioInstallerFailed: state.radioCode === 'install_failed' && state.radioFile === 'c6_installer.bin',
+      radioNoAnswer: state.radioCode === 'no_answer',
+      radioInstallerFailed: state.radioCode === 'install_failed' && isInstaller(state.radioFile),
       lostWhileChecking: state.radioPhase === 'checking' || state.radioPhase === '',
       lostWhileSending: state.radioPhase === 'sending',
       lostWhileFinishing: state.radioPhase === 'finishing',
@@ -994,7 +1063,7 @@
   }
 
   const api = {
-    targetsForRevision, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
+    targetsForRevision, targetsForFlash, flashMbOf, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
     STAGES, ADDRESS_WAIT_MS, CLOSE_WAIT_MS, ACK_WAIT_MS, REPLY_WAIT_MS, STATUS_POLL_MS, BUSY_SILENCE_MS, RECONNECT_LISTEN_MS,
   };
   if (typeof module !== 'undefined' && module.exports)

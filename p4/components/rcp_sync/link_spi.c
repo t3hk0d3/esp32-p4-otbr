@@ -10,7 +10,7 @@
 #include "freertos/task.h"
 #include "board.h"
 #include "base_image.h"
-#include "c6_hosted.h"
+#include "radio_hosted.h"
 #include "jumper.h"
 #include "link.h"
 #include "rcp_sync_proto.h"
@@ -196,8 +196,8 @@ static bool link_jumper_present(void)
 
 static esp_err_t link_hosted_ota(const rcp_fw_source_t *source, char *detail, size_t cap)
 {
-    const c6_hosted_source_t src = {.total_size = source->total_size, .read = source->read, .ctx = source->ctx};
-    return c6_hosted_ota(&src, detail, cap);
+    const radio_hosted_source_t src = {.total_size = source->total_size, .read = source->read, .ctx = source->ctx};
+    return radio_hosted_ota(&src, detail, cap);
 }
 
 /* Wait until INT reads `level`. Spins briefly (reply phases are short), then yields. */
@@ -237,7 +237,7 @@ static esp_err_t link_transact(const uint8_t *req, size_t req_len, uint8_t *repl
     *reply_len = 0;
 
     // Request phase: C6 pulls INT low when its receive buffer is queued.
-    ESP_RETURN_ON_FALSE(wait_int(0, READY_TIMEOUT_MS), ESP_ERR_TIMEOUT, TAG, "C6 not ready for request");
+    ESP_RETURN_ON_FALSE(wait_int(0, READY_TIMEOUT_MS), ESP_ERR_TIMEOUT, TAG, "radio not ready for request");
     memset(s_tx, 0, BUF_LEN);
     memcpy(s_tx, req, req_len);
     ESP_RETURN_ON_ERROR(clock_bytes((req_len + 3) & ~3u), TAG, "request clock");
@@ -264,7 +264,7 @@ const rcp_sync_link_t rcp_sync_link_spi = {
     .jumper_present = link_jumper_present,
     .rom_recover = rcp_sync_rom_recover,
     .base_version = rcp_sync_base_image_version,
-    .hosted_detect = c6_hosted_detect,
+    .hosted_detect = radio_hosted_detect,
     .hosted_ota = link_hosted_ota,
     .attach_updater = link_attach_updater,
 };

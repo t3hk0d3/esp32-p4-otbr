@@ -27,26 +27,45 @@ function checkUpdateUrl(url) {
   return null;
 }
 
+/** "esp32c5" -> "c5": the short chip name in the radio file names (<short>_rcp.bin); the C6 without a chip id. */
+function radioShort(chip) {
+  var m = /^esp32(c\d+)$/.exec(String(chip || ''));
+  return m ? m[1] : 'c6';
+}
+
+/** The radio file names of a radio chip id: {rcp: "c6_rcp.bin", installer: "c6_installer.bin", chip: "ESP32-C6"}. */
+function radioFiles(chip) {
+  var short = radioShort(chip);
+  return {rcp : short + '_rcp.bin', installer : short + '_installer.bin', chip : 'ESP32-' + short.toUpperCase()};
+}
+
 /**
- * Hint for the radio card (the C6) from status.fault_reason. A fault while Thread runs on a USB radio
+ * Hint for the radio card (the built-in radio) from status.fault_reason. A fault while Thread runs on a USB radio
  * (status.otbr_channel other than the built-in one, "builtin-<chip>") is that radio's: nothing to install here, no
- * hint.
+ * hint. `chip` is status.radio_chip: it names the files of the board's radio chip.
  */
-function faultHint(reason, otbrChannel) {
+function faultHint(reason, otbrChannel, chip) {
+  var f = radioFiles(chip);
   if (!!otbrChannel && otbrChannel.indexOf('builtin-') !== 0)
     return {highlight : false, text : ''};
   if (reason === 'no rcp firmware')
-    return {highlight : true, text : 'The radio co-processor has no valid firmware. Install c6_rcp.bin below.'};
+    return {highlight : true, text : 'The radio co-processor has no valid firmware. Install ' + f.rcp + ' below.'};
   if (reason === 'esp-hosted firmware')
     return {
       highlight : true,
       text : 'The radio co-processor still runs its factory ESP-Hosted firmware. Install from GitHub above does both ' +
-             'steps; or install c6_installer.bin below first (once), then c6_rcp.bin.'
+             'steps; or install ' + f.installer + ' below first (once), then ' + f.rcp + '.'
     };
   if (reason === 'rcp incompatible')
     return {
       highlight : true,
-      text : 'The radio firmware does not match this border router build. Install the c6_rcp.bin of this release below.'
+      text : 'The radio firmware does not match this border router build. Install the ' + f.rcp + ' of this release below.'
+    };
+  if (reason === 'wrong radio chip')
+    return {
+      highlight : false,
+      text : 'This firmware is for a board with another radio chip than this board has. Install the right board\'s ' +
+             'firmware from the Flash page.'
     };
   return {highlight : false, text : ''};
 }
@@ -173,12 +192,12 @@ function factoryInstall(u, faultReason) {
 
 /** What follows the installer in the texts of a factory install. */
 function afterInstaller(u) {
-  var name = releaseName(u);
+  var name = releaseName(u), rcp = radioFiles(u.radio_chip).rcp;
   if (u.app === 'older')
-    return 'then installs ' + name + ' anyway (the bundle and c6_rcp.bin) and reboots';
+    return 'then installs ' + name + ' anyway (the bundle and ' + rcp + ') and reboots';
   if (appDiffers(u))
-    return 'then installs ' + name + ' (the bundle and c6_rcp.bin) and reboots';
-  return 'then installs c6_rcp.bin';
+    return 'then installs ' + name + ' (the bundle and ' + rcp + ') and reboots';
+  return 'then installs ' + rcp;
 }
 
 /** Description under the card's legend; `faultReason` status.fault_reason. */
@@ -187,7 +206,7 @@ function updateHint(u, faultReason) {
     return 'The board downloads the bundle and, when it differs, the radio firmware from the same release, then reboots.';
   var name = releaseName(u);
   if (factoryInstall(u, faultReason))
-    return 'The radio co-processor still runs its factory firmware. The board first downloads c6_installer.bin from ' +
+    return 'The radio co-processor still runs its factory firmware. The board first downloads ' + radioFiles(u.radio_chip).installer + ' from ' +
            name + ' and installs it through that firmware (about 5 minutes), ' + afterInstaller(u) + '.';
   if (u.app === 'older')
     return 'This board runs a build that is newer than ' + name + '. Installing goes back to the release' +
@@ -211,7 +230,7 @@ function updateQuestion(u, running, faultReason) {
   var now = running || (u.running && u.running.app) || 'an unknown version';
   if (factoryInstall(u, faultReason))
     return 'Install the radio firmware of ' + name + ' from GitHub? The radio co-processor still runs its factory ' +
-           'firmware: the board first installs c6_installer.bin through it (about 5 minutes), ' + afterInstaller(u) +
+           'firmware: the board first installs ' + radioFiles(u.radio_chip).installer + ' through it (about 5 minutes), ' + afterInstaller(u) +
            (u.app === 'older' || appDiffers(u) ? ' (it now runs ' + now + ')' : '') + '. ' + POWER_WARNING;
   var radio = 'the radio firmware is rewritten too, so the Thread network stops for about half a minute';
   var gone = 'Thread and the web UI are gone for about a minute';
@@ -225,9 +244,9 @@ function updateQuestion(u, running, faultReason) {
   return 'Install the radio firmware of ' + name + ' from GitHub? The Thread network stops for about half a minute.';
 }
 
-/** Progress line while c6_installer.bin is installed. */
+/** Progress line while the installer is installed. */
 function installerProgressText(u) {
-  return 'The device is downloading c6_installer.bin of ' + releaseName(u) + ' and installing it through the factory ' +
+  return 'The device is downloading ' + radioFiles(u.radio_chip).installer + ' of ' + releaseName(u) + ' and installing it through the factory ' +
          'firmware. This takes about 5 minutes. ' + POWER_WARNING;
 }
 
@@ -235,12 +254,12 @@ function installerProgressText(u) {
  * Red line when the installer step of a factory install failed: `r` the reply ({status, body}; null when the
  * connection was lost), `failure` its text as the page words it.
  */
-function installerFailureText(r, failure) {
-  var b = (r && r.body) || {};
+function installerFailureText(r, failure, chip) {
+  var b = (r && r.body) || {}, name = radioFiles(chip).installer;
   if (r && r.status === 502 && b.error === 'fetch_failed')
-    return 'The release has no c6_installer.bin, or it could not be downloaded: ' + failure + '. Nothing was changed.';
+    return 'The release has no ' + name + ', or it could not be downloaded: ' + failure + '. Nothing was changed.';
   if (r && r.status === 400 && b.error === 'invalid_image')
-    return 'The c6_installer.bin of the release does not fit the firmware the board runs: ' + failure +
+    return 'The ' + name + ' of the release does not fit the firmware the board runs: ' + failure +
            '. Nothing was sent to the radio co-processor.';
   if (r && r.status !== 502)
     return failure; // refused before anything was sent (busy, ...)
@@ -256,7 +275,7 @@ function installerFailureText(r, failure) {
  */
 function updateAfterWrongInstaller(u, r) {
   var b = (r && r.body) || {};
-  return !!r && r.status === 400 && b.error === 'invalid_image' && /wrong c6_installer\.bin/.test(String(b.detail)) &&
+  return !!r && r.status === 400 && b.error === 'invalid_image' && /wrong c\d+_installer\.bin/.test(String(b.detail)) &&
          (appDiffers(u) || u.app === 'older');
 }
 
@@ -293,6 +312,9 @@ function rcpFailedText(detail, appChanged) {
 /** Line before a POST /device/update reply's own text, once the installer step worked. */
 var INSTALLER_DONE_TEXT = 'c6_installer.bin installed.';
 
+/** The same for the radio chip `chip` (status.radio_chip, update.radio_chip). */
+function installerDoneText(chip) { return radioFiles(chip).installer + ' installed.'; }
+
 /** "owner/name" of a repository URL; the URL itself when it has no path. */
 function repoLabel(url) {
   var m = /^[a-z]+:\/\/[^\/]+\/(.+?)\/*$/i.exec(String(url));
@@ -323,6 +345,8 @@ return {
   installerFailureText : installerFailureText,
   updateAfterWrongInstaller : updateAfterWrongInstaller,
   INSTALLER_DONE_TEXT : INSTALLER_DONE_TEXT,
+  installerDoneText : installerDoneText,
+  radioFiles : radioFiles,
   checkFailedText : checkFailedText,
   updateReplyText : updateReplyText,
   rcpFailedText : rcpFailedText,
@@ -381,7 +405,8 @@ function render(s) {
   setText('p4-slot', 'Slot ' + s.app.slot);
   setText('rcp-version', L.rcpInstalledText(s.rcp.installed));
   setText('rcp-compat', C.compatText(s.rcp));
-  var hint = L.faultHint(s.fault_reason, s.otbr_channel);
+  var hint = L.faultHint(s.fault_reason, s.otbr_channel, s.radio_chip);
+  renderRadioNames(s.radio_chip);
   setText('radioHint', hint.text);
   show('radioHint', hint.highlight);
   $('rcpCard').style.outline = hint.highlight ? '2px solid var(--primary)' : '';
@@ -393,6 +418,16 @@ function render(s) {
   show('jumperControls', present);
   if (upd)
     renderUpdate();
+}
+
+/* The radio card's texts name the files of the board's radio chip. */
+function renderRadioNames(chip) {
+  var f = L.radioFiles(chip);
+  setText('fn-chip', f.chip);
+  setText('fn-installer', f.installer);
+  setText('fn-installer-2', f.installer);
+  setText('fn-rcp', f.rcp);
+  $('rcpUrl').placeholder = 'https://host/' + f.rcp;
 }
 
 /* After the reboot of an update: the note goes to the card that started it (update:after), else to the bundle card. */
@@ -708,7 +743,7 @@ function postUpdate(act, prefix) {
 }
 
 /*
- * A factory C6: c6_installer.bin of the release through POST /device/radio/firmware?from_url= first (the board sends
+ * A factory radio: <chip>_installer.bin of the release through POST /device/radio/firmware?from_url= first (the board sends
  * it through the factory firmware and waits for the C6 updater), then the update as usual.
  */
 function installFactory(act) {
@@ -717,15 +752,15 @@ function installFactory(act) {
   return kit.request('POST', L.radioFirmwareUrl(u.release.installer_url)).then(function(r) {
     if (r.status === 200) {
       refreshStatus();
-      return postUpdate(act, L.INSTALLER_DONE_TEXT);
+      return postUpdate(act, L.installerDoneText(u.radio_chip));
     }
     if (L.updateAfterWrongInstaller(u, r))
       return postUpdate(act, ''); // the radio step fails as before; Install again after the reboot
-    note('updMsg', L.installerFailureText(r, kit.failure(r)), true);
+    note('updMsg', L.installerFailureText(r, kit.failure(r), u.radio_chip), true);
     refreshStatus();
     return null;
   }, function(e) {
-    note('updMsg', L.installerFailureText(null, e.message), true);
+    note('updMsg', L.installerFailureText(null, e.message, u.radio_chip), true);
     return null;
   });
 }

@@ -15,7 +15,7 @@ The Dashboard names the reason (`fault_reason` in `GET /device/status`):
 | Reason | What it means | What to do |
 | --- | --- | --- |
 | **no rcp firmware** | The C6 has no radio firmware (new board, or after a repair). | Upload `c6_rcp.bin` on the Firmware page. |
-| **esp-hosted firmware** | The C6 still runs its factory firmware. | Press **Install** on the Updates from GitHub card, or upload `c6_installer.bin`, then `c6_rcp.bin`, both from the board's release ([First install](first-install.md#a-no-wires)). |
+| **esp-hosted firmware** | The radio still runs its factory firmware. | Press **Install** on the Updates from GitHub card, or upload `c6_installer.bin`, then `c6_rcp.bin`, both from the board's release ([First install](first-install.md#a-no-wires)). |
 | **rcp incompatible** | The radio firmware doesn't match the board's firmware, or the radio doesn't answer. | Upload `c6_rcp.bin` from the same release as the board's firmware. |
 | **rom recovery failed** | The C6 didn't answer and the repair over the maintenance jumper failed. | Check the jumper wires, then **Recover radio** on the Firmware page. Without a jumper: [First install](first-install.md#c-usb-uart-adapter), way C. |
 | **resetting the RCP failed** | The radio stopped answering and the board's automatic recovery failed. It tries up to three times in 10 minutes, then waits. | Check the antenna. Reboot the board, or upload `c6_rcp.bin` again. |
@@ -44,7 +44,8 @@ With a dongle running Thread, **No radio** means it is unplugged: plug it back i
 - **Home Assistant can't connect, or doesn't list the board.** See [Home Assistant](home-assistant.md#troubleshooting).
 - **The Thread pages say "radio not available"** (or Home Assistant gets 503): the radio is in fault, see above.
   **"sniffer active"**: a packet capture is running; stop it on the Packet capture page.
-- **The board rebooted by itself** and the console showed `supervisor: ... is stuck`: the board caught a hang and
+- **The board rebooted by itself** and the console showed `supervisor: ... is stuck` or `supervisor: stuck in ...`: the
+  board caught a hang and
   restarted. Please [report it](https://github.com/t3hk0d3/esp32-p4-otbr/issues), with the console log if you have it.
 - **Pings through the board are slower while the Topology page loads.** Expected: a scan asks every router and adds about
   0.1 s to the slowest replies while it runs.

@@ -48,7 +48,103 @@ function modeAvailable(mode, snapshot) {
   return mode !== 'ziggurat';
 }
 
+/*
+ * The USB port speed card (GET and PUT /device/usb: {speed, default, active, hub}). The setting applies at the next
+ * USB host start, which is a restart.
+ */
+var USB_SPEEDS = [ 'high', 'full' ];
+var USB_NAMES = {high : 'High-Speed', full : 'Full-Speed'};
+var USB_COST = 'Full-Speed runs everything on the port at 12 Mbit/s, so USB/IP of High-Speed devices such as flash ' +
+               'drives is slower. Radios are Full-Speed anyway. The change applies after a restart.';
+var USB_HUB_NOTE = 'Radios behind a hub need USB port speed Full-Speed';
+
+/* Is this a /device/usb body this page can show? */
+function usbValid(u) {
+  return !!u && USB_SPEEDS.indexOf(u.speed) >= 0 && USB_SPEEDS.indexOf(u.active) >= 0 &&
+         USB_SPEEDS.indexOf(u.default) >= 0 && typeof u.hub === 'boolean';
+}
+
+/* The warning while a hub is attached and the running USB host would drop Full-Speed devices behind it. */
+function usbHubNote(u) { return usbValid(u) && u.hub && u.active === 'high' ? USB_HUB_NOTE : ''; }
+
+/* Does the stored speed wait for a restart? */
+function usbRestartNeeded(u) { return usbValid(u) && u.speed !== u.active; }
+
+/* The line under the control: what the stored value costs, and the board's default. */
+function usbCost(u) { return USB_COST + ' Board default: ' + USB_NAMES[u.default] + '.'; }
+
 function present(ch) { return ch.mode !== 'unavailable'; }
+
+/* Is this dongle plugged in and listed but not open (another one is open)? Its mode is off; stored_mode is kept. */
+function standby(ch) { return ch.channel_state === 'standby'; }
+
+/* The mode a Save compares the pick with: a standby dongle is off, whatever is stored for it. */
+function savedMode(ch) { return standby(ch) ? ch.mode : ch.stored_mode; }
+
+/* The open USB channels of a snapshot. */
+function openChannels(snapshot) {
+  var list = snapshot && snapshot.channels ? snapshot.channels : [];
+  return list.filter(function(c) { return !!c.usb && c.open === true; });
+}
+
+/* The open dongle a save of `pick` on standby dongle `ch` closes, or null (not on standby, off, or a slot is free). */
+function closedBy(snapshot, ch, pick) {
+  if (!standby(ch) || pick === 'off')
+    return null;
+  var open = openChannels(snapshot);
+  var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
+  return open.length === 0 || open.length < max ? null : open[0];
+}
+
+/*
+ * The unplugged (or standby) USB radios holding Thread or Zigbee that a save of `pick` on USB radio `ch` stores off by
+ * the one-USB-mode rule: with `ch` counted first, other USB radios keep a stored mode while fewer than usb_open_max do
+ * (in list order); the closed dongle `closed` goes off anyway. Each entry is {radio, stops} with stops 'Thread' or
+ * 'Zigbee'. A radio holding Thread is not listed when the pick is otbr (Thread moves here), one holding Zigbee not when
+ * the pick is ziggurat. Empty when the pick is off, unchanged, or for the built-in radio.
+ */
+function holdersOff(snapshot, ch, pick, closed) {
+  if (!ch.usb || pick === 'off' || pick === savedMode(ch))
+    return [];
+  var max = snapshot && typeof snapshot.usb_open_max === 'number' ? snapshot.usb_open_max : 1;
+  var list = snapshot && snapshot.channels ? snapshot.channels : [];
+  var kept = 1, out = [];
+  list.forEach(function(c) {
+    if (!c.usb || c.id === ch.id || (closed && c.id === closed.id) || c.stored_mode === 'off')
+      return;
+    if (kept < max)
+      kept++;
+    else if (c.stored_mode === 'otbr' && pick !== 'otbr')
+      out.push({radio : c, stops : 'Thread'});
+    else if (c.stored_mode === 'ziggurat' && pick !== 'ziggurat')
+      out.push({radio : c, stops : 'Zigbee'});
+  });
+  return out;
+}
+
+/*
+ * What a save of `pick` does to the other USB radios. On a standby dongle it closes the open one (it goes off), and
+ * otbr or ziggurat also reboot the board; when the closed one runs Thread or Zigbee (and the pick does not take it
+ * over) that stops and the board reboots. A radio that holds Thread or Zigbee and is stored off by the one-USB-mode rule is
+ * named. '' when nothing else changes.
+ */
+function closingNote(snapshot, ch, pick) {
+  var parts = [];
+  var closed = closedBy(snapshot, ch, pick);
+  if (closed) {
+    var was = closed.stored_mode;
+    var stops = was === 'otbr' && pick !== 'otbr' ? 'Thread' : (was === 'ziggurat' && pick !== 'ziggurat' ? 'Zigbee' : '');
+    if (stops)
+      parts.push('Saving closes ' + closed.label + '; it goes off and ' + stops + ' stops. The board reboots.');
+    else
+      parts.push('Saving closes ' + closed.label + '; it goes off.' +
+                 (pick === 'otbr' || pick === 'ziggurat' ? ' The board also reboots.' : ''));
+  }
+  holdersOff(snapshot, ch, pick, closed).forEach(function(h) {
+    parts.push(h.radio.label + ' stops holding ' + h.stops + ': only one USB radio keeps a mode, so it is stored off.');
+  });
+  return parts.join(' ');
+}
 
 var USBIP_REASON = 'USB is exported over USB/IP';
 
@@ -110,6 +206,15 @@ function rebootNote(snapshot, ch, pick, status) {
   return 'Saving reboots the board. Thread restarts with it: its devices lose the border router for about 20 s.';
 }
 
+/* otbr on a standby dongle whose firmware was never detected: the board refuses it (409 undetected). */
+var UNDETECTED_TEXT = 'Detect it first: set rcp-proxy, then otbr.';
+
+/* Is the dongle's firmware unknown (none recorded, or a record of type unknown)? */
+function firmwareUnknown(ch) {
+  var type = ch.firmware && ch.firmware.type;
+  return !type || type === 'unknown';
+}
+
 /* Why a mode card of this channel can't be picked ('' when it can). */
 function cardWhy(mode, ch, snapshot) {
   if (external(snapshot, ch))
@@ -119,6 +224,8 @@ function cardWhy(mode, ch, snapshot) {
   if (!present(ch)) {
     return mode === ch.stored_mode ? '' : 'Plug it in to change the mode.';
   }
+  if (mode === 'otbr' && standby(ch) && firmwareUnknown(ch))
+    return UNDETECTED_TEXT;
   var m = modeOf(mode);
   var type = ch.firmware && ch.firmware.type;
   if (m.needs && type && FW_NAMES[type] && type !== m.needs)
@@ -174,6 +281,12 @@ function rowView(ch, snapshot) {
     v.modeText = modeOf(ch.stored_mode).name + ' (when USB/IP is off)';
     v.state = {text : 'USB/IP', tone : ''};
     v.activity = ch.channel_reason || USBIP_REASON;
+  } else if (standby(ch)) {
+    // Plugged in, not open: not greyed; the stored mode applies once it is opened, the reason says what is open.
+    v.icon = modeOf(ch.stored_mode).icon;
+    v.modeText = modeOf(ch.stored_mode).name + ' (stored)';
+    v.state = {text : 'Standby', tone : ''};
+    v.activity = ch.channel_reason || '';
   } else if (gone) {
     v.icon = 'i-gone';
     v.modeText = modeOf(ch.stored_mode).name + ' (when back)';
@@ -252,7 +365,7 @@ function plan(ch, snapshot, draft, status) {
   if (Object.keys(settings).length)
     requests.push(settings);
   var move = false;
-  if (plugged && draft.touched && draft.pick !== ch.stored_mode) {
+  if (plugged && draft.touched && draft.pick !== savedMode(ch)) {
     if (draft.pick === 'otbr' && ch.mode === 'rcp-proxy')
       requests.push({mode : 'off'});
     requests.push({mode : draft.pick});
@@ -271,7 +384,8 @@ var CODE_TEXT = {
   port_taken : 'Another radio\'s proxy already listens on this port.',
   unknown_channel : 'This radio is no longer known to the board.',
   in_use : 'This radio is in use. Only an unplugged radio can be forgotten.',
-  not_started : 'The radio service is not running yet. Try again in a moment.'
+  not_started : 'The radio service is not running yet. Try again in a moment.',
+  undetected : UNDETECTED_TEXT
 };
 
 /* Text for a refused PUT or DELETE (status and parsed body, null when it had none). */
@@ -323,6 +437,8 @@ return {
   modeOf : modeOf,
   modeAvailable : modeAvailable,
   present : present,
+  standby : standby,
+  closingNote : closingNote,
   external : external,
   USBIP_REASON : USBIP_REASON,
   currentMode : currentMode,
@@ -330,6 +446,13 @@ return {
   labelOf : labelOf,
   threadElsewhere : threadElsewhere,
   rebootNote : rebootNote,
+  USB_SPEEDS : USB_SPEEDS,
+  USB_NAMES : USB_NAMES,
+  USB_HUB_NOTE : USB_HUB_NOTE,
+  usbValid : usbValid,
+  usbHubNote : usbHubNote,
+  usbRestartNeeded : usbRestartNeeded,
+  usbCost : usbCost,
   cardWhy : cardWhy,
   rowView : rowView,
   subtitle : subtitle,
@@ -343,7 +466,7 @@ return {
 function RadiosPage(env) {
 var C = typeof DeviceCommon !== 'undefined' ? DeviceCommon : require('./device_common.js');
 var L = RadiosLogic;
-var kit = C.DeviceKit(env, {actionIds : [ 'mSave', 'mForget' ]});
+var kit = C.DeviceKit(env, {actionIds : [ 'mSave', 'mForget', 'usb-high', 'usb-full', 'usbRestart' ]});
 var $ = kit.$, el = kit.el, clear = kit.clear, setText = kit.setText, show = kit.show, note = kit.note;
 var doc = env.document;
 var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -355,6 +478,8 @@ var status = null;     // last GET /device/status
 var openId = null;     // the channel the dialog shows
 var draft = null;
 var moving = null;     // {from, to}: a move of Thread that was accepted and has not settled
+var usb = null;        // last valid GET /device/usb
+var usbPending = false; // a PUT /device/usb answered restart_required
 var poll = null;
 var fastTimer = null;
 
@@ -513,7 +638,7 @@ function render() {
   }
 }
 
-function refresh() {
+function refreshChannels() {
   return kit.request('GET', '/device/channels', {timeoutMs : 5000}).then(function(r) {
     if (r.status !== 200 || !r.body || !Array.isArray(r.body.channels)) {
       setText('radios-stale', 'The radio list could not be read: ' + kit.failure(r));
@@ -535,6 +660,72 @@ function refresh() {
     setText('radios-stale', e.message);
     show('radios-stale', true);
     return false;
+  });
+}
+
+/* ---- the USB port speed card ---- */
+
+function renderUsb() {
+  show('usbSection', !!usb);
+  if (!usb)
+    return;
+  L.USB_SPEEDS.forEach(function(v) { $('usb-' + v).setAttribute('aria-pressed', v === usb.speed ? 'true' : 'false'); });
+  setText('usbCost', L.usbCost(usb));
+  var hub = L.usbHubNote(usb);
+  show('usbHubNote', !!hub);
+  setText('usbHubNote', hub);
+  show('usbRestart', usbPending || L.usbRestartNeeded(usb));
+}
+
+/* A board without the endpoint (or an answer this page does not know) hides the card. */
+function refreshUsb() {
+  return kit.request('GET', '/device/usb', {timeoutMs : 5000}).then(function(r) {
+    usb = r.status === 200 && L.usbValid(r.body) ? r.body : null;
+    renderUsb();
+  }, function() {
+    usb = null;
+    renderUsb();
+  });
+}
+
+function refresh() {
+  return refreshChannels().then(function(ok) { return refreshUsb().then(function() { return ok; }); });
+}
+
+function setUsbSpeed(speed) {
+  if (!usb || kit.isBusy() || usb.speed === speed && !usbPending)
+    return Promise.resolve(null);
+  return kit.runOp(function() {
+    note('usbMsg', 'Saving...', false);
+    return kit.request('PUT', '/device/usb', {headers : {'Content-Type' : 'application/json'},
+                                              body : JSON.stringify({speed : speed}), timeoutMs : 10000})
+        .then(function(r) {
+          if (r.status !== 200 || !r.body) {
+            note('usbMsg', kit.failure(r), true);
+            return r;
+          }
+          usbPending = r.body.restart_required === true;
+          note('usbMsg', usbPending ? 'Saved ' + L.USB_NAMES[speed] + '. It applies after a restart.'
+                                    : 'Saved ' + L.USB_NAMES[speed] + '. The port already runs at this speed.',
+               false);
+          return refreshUsb().then(function() { return r; });
+        }, function(e) { note('usbMsg', e.message, true); });
+  });
+}
+
+function restartBoard() {
+  if (kit.isBusy() || !env.confirm('Restart the board now? Thread devices lose the border router for about 20 s.'))
+    return Promise.resolve(null);
+  return kit.runOp(function() {
+    return kit.request('POST', '/device/reboot').then(function(r) {
+      if (r.status !== 200) {
+        note('usbMsg', kit.failure(r), true);
+        return r;
+      }
+      note('usbMsg', 'Restarting; this page reloads when the board is back.', false);
+      kit.waitForBoard('usbMsg');
+      return {handoff : true};
+    }, function(e) { note('usbMsg', e.message, true); });
   });
 }
 
@@ -596,6 +787,9 @@ function renderDialog() {
     setText('otbrNote', reboot || moveText(ch));
   show('zigbeeNote', !!reboot && !moveHere);
   setText('zigbeeNote', moveHere ? '' : reboot);
+  var closing = L.closingNote(snap, ch, draft.pick);
+  show('closeNote', !!closing);
+  setText('closeNote', closing);
   show('panelProxy', draft.pick === 'rcp-proxy');
   setSeg('dir', [ 'listen', 'connect' ], draft.direction);
   setSeg('ad', [ 'tcp', 'udp' ], draft.adapter);
@@ -782,6 +976,8 @@ function init() {
   wireSeg('dir', 'direction', [ 'listen', 'connect' ]);
   wireSeg('ad', 'adapter', [ 'tcp', 'udp' ]);
   wireSeg('fr', 'framing', [ 'hdlc', 'raw' ]);
+  L.USB_SPEEDS.forEach(function(v) { $('usb-' + v).addEventListener('click', function() { setUsbSpeed(v); }); });
+  $('usbRestart').addEventListener('click', restartBoard);
   $('mSave').addEventListener('click', save);
   $('mForget').addEventListener('click', forget);
   $('mCancel').addEventListener('click', closeDialog);

@@ -21,9 +21,10 @@ typedef enum {
     RADIO_MUX_CS_REINIT, // maintenance runs on it: no mode may use it (with the work as its reason)
     RADIO_MUX_CS_READY,  // open and usable: a mode may be bound and run on it
     RADIO_MUX_CS_FAULT,  // unusable, with a reason and a fault kind
+    RADIO_MUX_CS_STANDBY, // a USB dongle plugged in but not open: other dongles take every open slot (spec 3.11)
 } radio_mux_chan_state_t;
 
-// "absent", "reinit", "ready", "fault"; NULL for anything else.
+// "absent", "reinit", "ready", "fault", "standby"; NULL for anything else.
 const char *radio_mux_chan_state_name(radio_mux_chan_state_t s);
 
 // What a channel fault is: firmware (what the built-in RCP's maintenance found: no RCP firmware, the factory
@@ -62,15 +63,33 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // n), and the otbr channel leaving otbr for another mode without a reboot (a stop; *move_from is target). move_from may
 // be NULL. RADIO_MUX_APPLY_REBOOT: entering or leaving a mode whose rule has reboot_on_change; for otbr onto a channel
 // leaving such a mode, *move_from is the channel that runs otbr now (turned off by the same store), or n. Every other
-// verdict sets *move_from to n.
+// verdict sets *move_from to n, but a switch's.
+//
+// A standby target (present and supported, not open, while another USB channel is open: its slot is taken, spec 3.11)
+// is a switch that closes the open USB channel it takes the slot from (the one stored off with the lowest index, else
+// the lowest open one; never the built-in channel): radio_mux_orch_modes_after stores that one off with the change.
+// Known firmware is checked as usual. Off only stores (APPLY, *move_from n). otbr on a target whose firmware is
+// unknown: REFUSE_UNDETECTED (set rcp-proxy first, which opens and detects it); unknown firmware fits every other mode
+// there (it is detected once the dongle is open). otbr while another channel than the target and the evicted one holds it:
+// APPLY_REBOOT, *move_from that holder (Thread moves with the reboot; the holder is stored off too). Any other limited
+// mode such a channel runs: REFUSE_MODE_TAKEN. otbr or ziggurat on the target, otbr or ziggurat stored on the evicted
+// channel (a switch never stops Thread or Zigbee live), or a mode entered or left (on the evicted channel) whose rule
+// has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between dongles are deferred), with *move_from
+// the evicted channel when no holder is named. Anything else (rcp-proxy): APPLY_SWITCH, *move_from the evicted
+// channel.
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from);
 
-// The stored mode of every channel after setting `target` to `want` (out[0..n)): `want` on the target, and, when
-// move_from < n (a reboot that moves Thread, from radio_mux_orch_check_bind), off on move_from; others as stored.
+// The stored mode of every channel after setting `target` to `want` (out[0..n)); every channel whose out differs from
+// its stored mode is stored in the same commit. `want` on the target; off on move_from when move_from < n (a reboot that
+// moves Thread, or a switch's channel, from radio_mux_orch_check_bind). For a USB target (not the built-in id) set to a
+// mode other than off: a standby target's evicted channel (as radio_mux_orch_check_bind picks it) is off, and the
+// one-USB-mode rule holds: with the target counted first, other USB channels (present or only remembered) keep a mode
+// other than off, in slot order, while fewer than usb_open_max do; the rest are off. Off on a target, and the built-in
+// channel, change no other channel by that rule. Others as stored.
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
-                                size_t move_from, radio_mux_mode_t *out);
+                                size_t move_from, size_t usb_open_max, radio_mux_mode_t *out);
 
 // Whether the orchestrator binds a channel's configured instance now: the channel is ready, its firmware fits the
 // instance's mode, and the instance is not bound to it yet.
@@ -80,6 +99,14 @@ bool radio_mux_orch_should_bind(radio_mux_chan_state_t cs, bool fits, bool bound
 // first of each stays and every later one becomes off (changed[i] set for it, cleared for the others). Returns how
 // many changed. Repairs a move whose two stores were cut apart (a reset between them).
 size_t radio_mux_singleton_dedupe(radio_mux_mode_t *modes, bool *changed, size_t n);
+
+// The order in which a store of several channels writes their records (order[0..n), a permutation of 0..n): ESP-IDF
+// writes each NVS record at once (nvs_commit does not make several atomic), so a reset can cut the store after any
+// record. First the channels whose new mode is a singleton (otbr, ziggurat): a cut then leaves it on two channels, which
+// the load's radio_mux_singleton_dedupe repairs, never on none; then the channels turned off; then the rest (a USB
+// channel's rcp-proxy, settings without a mode change), so a cut leaves no second USB channel in a mode. Stable within
+// each group.
+void radio_mux_store_order(const radio_mux_mode_t *modes, size_t n, size_t *order);
 
 /* ---- inputs: what the orchestrator tells an instance ---- */
 

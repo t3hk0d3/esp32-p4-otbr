@@ -21,6 +21,7 @@
 #include "usb/usb_helpers.h"
 #include "usb/usb_host.h"
 #include "usb/usb_types_ch9.h"
+#include "usb_port.h"
 #include "usbip_priv.h"
 
 static const char *TAG = "usbip";
@@ -120,7 +121,8 @@ static usbip_xfer_status_t map_status(usb_transfer_status_t st)
 // Reads the transfer and posts; the transfer is left alone afterwards (the network task may free it at once).
 static void xfer_cb(usb_transfer_t *t)
 {
-    // NO_DEVICE comes only when the root port lost its device (no hubs). esp-usb runs these callbacks before the
+    // NO_DEVICE comes when the device is gone: the root port lost it, or, behind a hub, the hub or its port did.
+    // esp-usb runs these callbacks before the
     // client's DEV_GONE message, and the engine ends the session on this completion: mark the device gone first, so
     // port_power_cycle does not power off a port that is already recovering.
     if (t->status == USB_TRANSFER_STATUS_NO_DEVICE) {
@@ -186,7 +188,7 @@ static void power_restore_check(void)
     // disconnect is taken for one before enumeration and the stale device is never freed. A refusal (the port is
     // still recovering) is retried on the next poll.
     if (!atomic_load(&s_dev_open) && usb_host_lib_info(&info) == ESP_OK && info.num_devices == 0 &&
-            usb_host_lib_set_root_port_power(true) == ESP_OK) {
+            usb_port_root_port_power(true) == ESP_OK) {
         s_power_off = false;
         s_power_warned = false;
         ESP_LOGI(TAG, "root port on again after %lld ms", (long long)since_ms);
@@ -207,7 +209,7 @@ static void port_power_cycle(void *ctx)
         return;
     }
     xSemaphoreTake(s_power_lock, portMAX_DELAY);
-    esp_err_t err = usb_host_lib_set_root_port_power(false);
+    esp_err_t err = usb_port_root_port_power(false); // the port watcher leaves it alone until the power-on
 
     if (err == ESP_OK) {
         s_power_off = true;
@@ -238,7 +240,7 @@ static void lib_task(void *arg)
     };
     uint32_t flags;
 
-    start->err = usb_host_install(&host_cfg);
+    start->err = usb_port_install(&host_cfg); // the port speed setting applies here
     const bool up = start->err == ESP_OK;
 
     xSemaphoreGive(start->done); // `start` is the caller's: not touched after this
@@ -287,7 +289,7 @@ esp_err_t usbip_usb_start(QueueHandle_t events)
     }
     xSemaphoreTake(start.done, portMAX_DELAY);
     vSemaphoreDelete(start.done);
-    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_host_install");
+    ESP_RETURN_ON_ERROR(start.err, TAG, "usb_port_install");
 
     const usb_host_client_config_t client_cfg = {
         .is_synchronous = false,

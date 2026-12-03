@@ -429,6 +429,34 @@ reason, spec reference.
    `updateAfterWrongInstaller`; `updateHint` / `updateQuestion` take the fault reason and warn about power loss;
    `faultHint` and `installQuestion` texts of the factory C6 updated. Reason: the firmware's update refuses a factory C6
    ("upload c6_installer.bin first"). Host test: `tools/tests/test_firmware_page.py` (`TestFactoryInstall`).
+44. Applied (more P4 boards, Task 4). `esp_br_http_ota`: board check on updates. `include/ota_stream.h`: new op
+   `app_check(ctx, head, len)` at the end of `ota_stream_ops_t` (NULL: no check, the stream behaves as before),
+   `OTA_STREAM_APP_HEAD_LEN` 0x158 (a plain number, equal to `board_desc.h`'s `BOARD_DESC_END`), and the head buffer
+   `app_head` / `app_head_got` in `ota_stream_t`. `src/ota_stream.c`: with `app_check`, the app state buffers the
+   app's first `OTA_STREAM_APP_HEAD_LEN` bytes, calls `app_check` once, and only then `app_begin` and writes the head
+   followed by the rest (`consume_app_head`); an app shorter than the head fails `ota_stream_finish` with
+   `ESP_ERR_INVALID_SIZE`. `include/ota_bundle.h`: `ESP_BR_OTA_ERR_WRONG_BOARD` 0x7b02 and
+   `ESP_BR_OTA_ERR_WEB_TOO_LARGE` 0x7b03. `src/esp_br_ota.c`: `app_check` calls `board_desc_check(head, len,
+   OTBR_BOARD_ID)` and turns its `ESP_ERR_INVALID_ARG` into `ESP_BR_OTA_ERR_WRONG_BOARD` (other errors pass through:
+   `ESP_ERR_INVALID_VERSION` for a head that is not an app image); `_Static_assert` that the two head lengths agree;
+   `web_begin` returns `ESP_BR_OTA_ERR_WEB_TOO_LARGE` instead of `ESP_ERR_INVALID_SIZE` for a web image larger than
+   the web slot, so `device_api` can say the bundle may be for another board. `CMakeLists.txt`: `PRIV_REQUIRES
+   board_desc` (device build only). Reason: five boards share one P4 chip, so the chip revision range no longer stops a
+   bundle for another board; both install paths (upload and the GitHub update) run through this stream, which must not
+   depend on `self_update`. The translation happens here, before `device_api`'s bundle step could map
+   `ESP_ERR_INVALID_ARG` to 502. Host test: `test_host/main/test_ota_stream.c` (app_check cases). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.4)
+45. Applied (more P4 boards, Task 6). Frontend, the Radios page: `radios.html` gets a "USB port speed" card (the
+   High-Speed / Full-Speed control, the cost in one line, the note that radios behind a hub need Full-Speed, a Restart
+   button); `static/radios.js` gets `RadiosLogic` helpers `usbValid`, `usbCost`, `usbHubNote`, `usbRestartNeeded` and
+   the page code that reads `GET /device/usb`, sends `PUT /device/usb` and restarts through `POST /device/reboot`
+   (the card stays hidden on a board without the endpoint). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 43 -> 45, for
+   the two `device_api` routes `GET`/`PUT /device/usb` (40 registrations, the catch-all, `/zigbee` and three slots of
+   headroom). Reason: the setting applies at the next USB host start; without the card a user whose radio is behind a
+   hub has no way to see or change it. Review fix: `device_common.js` `errorMessage` leads `wrong_board` and `up_to_date`
+   with their own text instead of "The device is busy"; the restart confirm says "about 20 s" like the rest of the page.
+   Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.3)
 
 ### REST guard classification (patches 2 and 9)
 
@@ -624,6 +652,80 @@ the sequence above.
    radio_mux keeps the handle of a failed close and closes it again (usb_transport.c, a few seconds of retries).
    The notification interface counts as separate only when open claimed it, i.e. with an interrupt transfer (a device
    whose notification element is EP0 has none and its interface is never claimed, so releasing it would fail forever).
+
+46. Applied (more P4 boards, Task 26, 2026-11-16). `usb_host_cdc_acm`: the VID/PID open selects a USB address.
+   `include/usb/cdc_host_types.h`: `cdc_acm_host_device_config_t` gains `dev_addr` (appended after `user_arg`, so no
+   upstream field moves; 0 is `CDC_HOST_ANY_DEV_ADDR`, so a config that does not set it, as every designated
+   initializer upstream and in `esp-serial-flasher` leaves it, still matches any address). `cdc_acm_host.c`
+   `cdc_acm_host_open_v1_dispatch` passes it on to `cdc_acm_host_open_v2` instead of `CDC_HOST_ANY_DEV_ADDR`.
+   Reason: the managed VCP drivers (`usb_host_cp210x_vcp` 2.2.0, `usb_host_ch34x_vcp` 2.2.1) open through the VID/PID
+   form and take no address, so with two identical bridges (two Sonoff 10c4:ea60 dongles behind a hub, one open and one
+   in standby) the open picked the first one enumerated; a switch to the other dongle then failed with "an identical
+   device at address N answered the open" and neither radio ran. radio_mux's `usb_transport.c` sets the slot's device
+   address in the config, so `cp210x_vcp_open` and `ch34x_vcp_open` pass it through unchanged (no change to the
+   managed components) and open the device the slot was given; its address check stays as a safety net. Host test:
+   none (no USB host mocks, see patch 30); not yet checked on the board with two identical dongles.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+47. Applied (more P4 boards, Task 27, 2026-11-16). Frontend: `radios.html` gains `#closeNote` under `#zigbeeNote`;
+   `static/radios.js` gains `RadiosLogic.standby`, `closingNote` and `savedMode`. A channel with `channel_state`
+   `standby` (a dongle plugged in while another is open) shows "Standby", its stored mode and the reason in its row and
+   is not greyed; choosing a mode on it is sent even when it equals the stored one (it is off); the dialog says
+   "Saving closes <label>; it goes off." (plus "The board also reboots." for otbr and ziggurat) while `usb_open_max`
+   has no free slot. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+48. Applied (more P4 boards, Task 18, 2026-11-16). Frontend: `static/status.js` gains the board fault reason
+   `wrong radio chip` (in `BOARD_FAULTS`, no firmware link) with `StatusLogic.wrongChipText` / `chipName`: "This
+   firmware is for a board with an ESP32-C6; this board has an ESP32-C5. Install the right board's firmware from the
+   Flash page." (chips swapped on a C5 build), from the `radio_chip` and `radio_wrong_chip` fields of `/device/status`;
+   `faultText` takes the status as a second argument. Page tests: `tools/tests/test_status_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.5)
+
+49. Applied (more P4 boards, Task 19, 2026-11-16). Frontend: the radio file names and the built-in radio's label come
+   from the board. `static/firmware.js` gains `FirmwareLogic.radioFiles(chip)` (`esp32c5` -> `c5_rcp.bin`,
+   `c5_installer.bin`, "ESP32-C5"; the C6 without a chip) and `installerDoneText`; `faultHint` takes `status.radio_chip`
+   as a third argument and answers `wrong radio chip` (no highlight, install the right board's firmware from the Flash
+   page); the Updates card texts use `radio_chip` of `/device/update`; `installerFailureText` takes the chip as a third
+   argument; a refused installer is recognised by `wrong c<N>_installer.bin`. `firmware.html` gets the ids `fn-chip`,
+   `fn-installer`, `fn-installer-2`, `fn-rcp` (set by the page) for the file names. `static/status.js` names the files in
+   the board fault texts by `radio_chip`, and `radiosView` takes the built-in row's label from `/device/channels`
+   (`index.html`: `#t-radio-c6-label`). Page tests: `tools/tests/test_status_page.py`, `test_firmware_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.8)
+
+50. Applied (more P4 boards, Task 22 review M1, 2026-11-16). Frontend: `static/status.js` `radiosView` shows the USB
+   channel that is open (`open` of `/device/channels`) in the Radios card's USB row, else the first present one as
+   before, so a standby dongle (mode off) never hides the dongle that runs Thread or Zigbee. Page test:
+   `tools/tests/test_status_page.py` (`test_usb_row_shows_the_open_dongle_before_a_standby_one`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+51. Applied (more P4 boards, Task 22 review I3, 2026-11-16). Frontend: `static/radios.js` `closingNote` says what a
+   save does to the other USB radios. A switch that closes a dongle storing otbr or ziggurat (the pick does not take it
+   over) says "it goes off and Thread stops" (or Zigbee) and "The board reboots."; a remembered USB radio holding otbr
+   that the one-USB-mode rule stores off is named ("<label> stops holding Thread"), also on an open dongle; so is one
+   holding ziggurat ("<label> stops holding Zigbee", not when ziggurat is picked). New helpers `closedBy` and
+   `holdersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, `TestUnpluggedThreadHolder`,
+   `TestUnpluggedZigbeeHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+52. Applied (more P4 boards, Task 22 review I5, 2026-11-16). Frontend: `static/radios.js` `cardWhy` disables the otbr
+   card of a standby dongle whose firmware is unknown (no record, or type `unknown`) with "Detect it first: set
+   rcp-proxy, then otbr."; `CODE_TEXT` gains `undetected` (the board's 409 for the same case) with that text. New
+   helper `firmwareUnknown`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, the conflict-code table).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+53. Applied (USB port recovery, Task 1, 2026-12-02). `usb_host_cdc_acm`: an open whose IN poll submit fails no
+   longer aborts. `cdc_acm_host.c`: `cdc_acm_start` returns the submit error through the new
+   `cdc_acm_start_failed` (callbacks cleared, `closing` set, the claimed interfaces released in rounds) instead of
+   `ESP_ERROR_CHECK`, for the bulk IN polls and the interrupt IN poll, and so does a failed claim of a separate
+   notification interface (the bulk IN polls run by then; before, it went to the error path that freed transfers in
+   flight); patch 33's halt, flush, clear and release
+   rounds moved from `cdc_acm_host_close` into `cdc_acm_release_rounds`, which both use. The open's error path frees
+   the device only when its interfaces are released (otherwise a transfer may be in flight: the unplugged device is
+   leaked and logged, not freed). `cdc_acm_resume`'s two `ESP_ERROR_CHECK`s stay (suspend is not used). Reason: on
+   moddevkit-a (2026-12-02) a dongle that vanished while radio_mux reopened it after a transfer error aborted the
+   board (`cdc_acm_start`, `cdc_acm_submit_in_polls` -> ESP_ERR_INVALID_STATE). Host test: none (no USB host mocks,
+   see patch 30); checked in the plan's on-board pass. (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md
+   section 3.3, plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md)
 
 ## Known upstream behaviour (not patches)
 

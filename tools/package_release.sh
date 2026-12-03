@@ -6,13 +6,14 @@
 #   <board_id>_<chip_id>.ota     P4 OTA bundle (web UI and P4 app) of each firmware target, POST /device/ota
 #   full_<board_id>_<chip_id>.zip full P4 USB flash of each target: images and flash_args (esptool write-flash @flash_args)
 #   otbr.bundle                  copy of the default target's .ota: released firmware downloads it by this name
-#   c6_rcp.bin                   C6 radio firmware, POST /device/radio/firmware
-#   c6_installer.bin             one-time C6 installer for a factory C6 (ESP-Hosted), POST /device/radio/firmware before
-#                                c6_rcp.bin; its version is the c6 base version
+#   <short>_rcp.bin              radio firmware of each radio chip (c6_rcp.bin, c5_rcp.bin), POST /device/radio/firmware
+#   <short>_installer.bin        one-time installer for a factory radio (ESP-Hosted), POST /device/radio/firmware before
+#                                <short>_rcp.bin; its version is the base version of the chip
 #   p4-flash.zip                 copy of the default target's full_*.zip
-#   c6-updater-flash.zip         C6 base images for the USB-UART first install (docs/first-install.md, Path 3)
+#   <short>-updater-flash.zip    base images of each radio chip for the USB-UART first install (docs/first-install.md, Path 3)
 #   third-party-licenses.zip     license texts of the code linked into the images
-#   versions.txt, SHA256SUMS     versions.txt starts with "release: <tag>" when RELEASE_TAG is set (CI sets it on a v* tag)
+#   versions.txt, SHA256SUMS     versions.txt starts with "release: <tag>" when RELEASE_TAG is set (CI sets it on a v* tag);
+#                                it has a "<short>_rcp:" and a "<short> base:" line per radio chip
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,6 +48,24 @@ PY
 )
 [[ ${#targets[@]} -gt 0 ]] || { echo "no firmware targets in the registry" >&2; exit 1; }
 
+# Every radio chip's builds, where tools/targets.py radio-build puts them: the short name, the build directory of each
+# radio project and the bootloader offset the chip's ROM expects. A targets.py error ends the script with its own message.
+radio_value() { # <project> <radio chip> <key>
+    local info
+    info="$("$root/tools/targets.py" radio-build "$1" "$2")" || return 1
+    sed -n "s/^$3=//p" <<<"$info"
+}
+mapfile -t radio_chips < <("$root/tools/targets.py" radio-chips)
+[[ ${#radio_chips[@]} -gt 0 ]] || { echo "no radio chips in the registry" >&2; exit 1; }
+declare -A radio_short rcp_build updater_build installer_build bootloader_offset
+for chip in "${radio_chips[@]}"; do
+    radio_short[$chip]="$(radio_value radio_rcp "$chip" short)"
+    rcp_build[$chip]="$(radio_value radio_rcp "$chip" build_dir)"
+    updater_build[$chip]="$(radio_value radio_updater "$chip" build_dir)"
+    installer_build[$chip]="$(radio_value radio_installer "$chip" build_dir)"
+    bootloader_offset[$chip]="$(radio_value radio_updater "$chip" bootloader_offset)"
+done
+
 project_version() { # <build dir>
     python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["project_version"])' \
         "$1/project_description.json"
@@ -54,7 +73,10 @@ project_version() { # <build dir>
 
 # All checks run before any output is written. A test build must never be released (build_all.sh records the choice as
 # the OTBR_TEST_BUILD cache entry).
-build_dirs=("c6_rcp/build" "c6_updater/build" "c6_installer/build")
+build_dirs=()
+for chip in "${radio_chips[@]}"; do
+    build_dirs+=("${rcp_build[$chip]}" "${updater_build[$chip]}" "${installer_build[$chip]}")
+done
 for entry in "${targets[@]}"; do
     IFS=$'\t' read -r pair build_dir _ <<<"$entry"
     if [[ ! -f "$root/$build_dir/project_description.json" ]]; then
@@ -90,6 +112,62 @@ for entry in "${targets[@]}"; do
     fi
 done
 
+# Each radio file is for its chip: an app image (0xE9) whose header chip id (offset 12) is the chip's RADIO_IMAGE_CHIP_ID,
+# each installer embeds its own chip's updater, and each target's p4.bin embeds the updater of its board's radio chip
+# (a wrong one would have an installer or the ROM recovery write another chip's updater onto the radio).
+python3 -I - "$root" <<'PY' || exit 1
+import struct
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "tools"))
+import targets
+
+data = targets.load()
+failed = False
+
+
+def fail(text):
+    global failed
+    print(f"{text}; rebuild with make build-release", file=sys.stderr)
+    failed = True
+
+
+def image(project, chip, role):
+    info = targets.radio_build(data, project, chip)
+    path = root / info["build_dir"] / f"{info['short']}_{role}.bin"
+    if not path.is_file():
+        fail(f"{path.relative_to(root)} is missing")
+        return path.name, b"", int(info["image_chip_id"], 16)
+    return path.name, path.read_bytes(), int(info["image_chip_id"], 16)
+
+
+updaters = {}
+for chip in targets.radio_chips(data):
+    for role in ("rcp", "installer", "updater"):
+        name, body, want = image(f"radio_{role}", chip, role)
+        if not body:
+            continue  # missing: said above
+        if len(body) < 14 or body[0] != 0xE9:
+            fail(f"{name} ({chip}) is no app image")
+        elif struct.unpack_from("<H", body, 12)[0] != want:
+            have = struct.unpack_from("<H", body, 12)[0]
+            fail(f"{name} has image chip id 0x{have:04X}, {chip} is 0x{want:04X}")
+    updaters[chip] = image("radio_updater", chip, "updater")[1]
+    name, body, _ = image("radio_installer", chip, "installer")
+    if body and updaters[chip] and updaters[chip] not in body:
+        fail(f"{name} does not embed the {chip} updater")
+for pair in targets.pairs(data):
+    info = targets.resolve(data, *pair.split("/"))
+    app = root / info["build_dir"] / "p4.bin"
+    if not app.is_file():
+        fail(f"{pair}: {app.relative_to(root)} is missing")
+    elif updaters[info["radio_chip"]] and updaters[info["radio_chip"]] not in app.read_bytes():
+        fail(f"{pair}: p4.bin does not embed the {info['radio_chip']} updater of its board's radio")
+sys.exit(1 if failed else 0)
+PY
+
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -111,22 +189,23 @@ flash_zip() { # <build dir> <zip name>
     (cd "$dir" && zip -q -r "$tmp/$zip_name.zip" .)
 }
 
-# The C6 base images for the USB-UART install, laid out as the P4's ROM recovery writes them: the updater goes into the
-# test partition. (The flash_args of the c6_updater build would put it into ota_0, the first RCP slot.)
-c6_base_zip() {
-    local dir="$tmp/c6-updater-flash" build="$root/c6_updater/build" test_offset
-    test_offset="$(awk -F', *' '$1 == "test" {print $4}' "$root/common/c6_board/partitions_c6.csv")"
-    [[ -n "$test_offset" ]] || { echo "no test partition in partitions_c6.csv" >&2; exit 1; }
+# A radio chip's base images for the USB-UART install, laid out as the P4's ROM recovery writes them: the updater goes
+# into the test partition. (The flash_args of the updater build would put it into ota_0, the first RCP slot.)
+radio_base_zip() { # <radio chip>
+    local chip="$1" short="${radio_short[$1]}" test_offset
+    local dir="$tmp/$short-updater-flash" build="$root/${updater_build[$1]}"
+    test_offset="$(awk -F', *' '$1 == "test" {print $4}' "$root/common/radio_board/partitions_radio.csv")"
+    [[ -n "$test_offset" ]] || { echo "no test partition in partitions_radio.csv" >&2; exit 1; }
     mkdir -p "$dir"
-    cp "$build/bootloader/bootloader.bin" "$build/partition_table/partition-table.bin" "$build/c6_updater.bin" \
+    cp "$build/bootloader/bootloader.bin" "$build/partition_table/partition-table.bin" "$build/${short}_updater.bin" \
         "$root/LICENSE" "$root/NOTICE" "$dir/"
     {
         head -n 1 "$build/flash_args"
-        echo "0x0 bootloader.bin"
+        echo "${bootloader_offset[$chip]} bootloader.bin"
         echo "0x8000 partition-table.bin"
-        echo "$test_offset c6_updater.bin"
+        echo "$test_offset ${short}_updater.bin"
     } >"$dir/flash_args"
-    (cd "$dir" && zip -q -r "$tmp/c6-updater-flash.zip" .)
+    (cd "$dir" && zip -q -r "$tmp/$short-updater-flash.zip" .)
 }
 
 # Each target's bundle goes into $tmp with its zip and moves into $out with them; otbr.bundle and p4-flash.zip are
@@ -145,8 +224,14 @@ for entry in "${targets[@]}"; do
     fi
 done
 [[ -f "$tmp/otbr.bundle" ]] || { echo "the registry's default target is not a listed target" >&2; exit 1; }
-cp "$root/c6_rcp/build/c6_rcp.bin" "$root/c6_installer/build/c6_installer.bin" "$out/"
-c6_base_zip
+radio_files=() # the radio files of every chip, in registry order (the C6 first)
+radio_zips=()
+for chip in "${radio_chips[@]}"; do
+    short="${radio_short[$chip]}"
+    radio_base_zip "$chip"
+    radio_files+=("${short}_rcp.bin" "${short}_installer.bin")
+    radio_zips+=("$short-updater-flash.zip")
+done
 
 licenses="$tmp/third-party-licenses"
 mkdir -p "$licenses"
@@ -168,17 +253,29 @@ for component in "$root"/p4/managed_components/*/; do
     [[ -n "$license" ]] && cp "$license" "$licenses/$(basename "$component").txt"
 done
 (cd "$licenses" && zip -q -r "$tmp/third-party-licenses.zip" .)
-for file in "${files[@]}"; do mv -f "$tmp/$file" "$out/"; done
-mv -f "$tmp/otbr.bundle" "$tmp/p4-flash.zip" "$tmp/c6-updater-flash.zip" "$tmp/third-party-licenses.zip" "$out/"
-
 {
     [[ -z "$release_tag" ]] || echo "release:     $release_tag"
     echo "p4 app:      $p4_version"
-    echo "c6_rcp:      $(project_version "$root/c6_rcp/build")"
-    echo "c6 base:     $(project_version "$root/c6_updater/build")"
+    # one pair of lines per radio chip, the C6's first; a board reads the lines of its own radio (the file stays under
+    # SELF_UPDATE_VERSIONS_MAX, 1024 bytes)
+    for chip in "${radio_chips[@]}"; do
+        short="${radio_short[$chip]}"
+        printf '%-13s%s\n' "${short}_rcp:" "$(project_version "$root/${rcp_build[$chip]}")"
+        printf '%-13s%s\n' "$short base:" "$(project_version "$root/${updater_build[$chip]}")"
+    done
     echo "ESP-IDF:     $(cd "$IDF_PATH" && git describe --tags --always 2>/dev/null || echo unknown)"
-} >"$out/versions.txt"
+} >"$tmp/versions.txt"
+if [[ "$(wc -c <"$tmp/versions.txt")" -gt 1024 ]]; then
+    echo "versions.txt is over 1024 bytes (SELF_UPDATE_VERSIONS_MAX): a board would refuse it" >&2
+    exit 1
+fi
+for file in "${files[@]}"; do mv -f "$tmp/$file" "$out/"; done
+for chip in "${radio_chips[@]}"; do
+    short="${radio_short[$chip]}"
+    cp "$root/${rcp_build[$chip]}/${short}_rcp.bin" "$root/${installer_build[$chip]}/${short}_installer.bin" "$out/"
+done
+mv -f "$tmp/otbr.bundle" "$tmp/p4-flash.zip" "${radio_zips[@]/#/$tmp/}" "$tmp/third-party-licenses.zip" "$tmp/versions.txt" "$out/"
 
-(cd "$out" && sha256sum "${files[@]}" otbr.bundle c6_rcp.bin c6_installer.bin p4-flash.zip c6-updater-flash.zip \
+(cd "$out" && sha256sum "${files[@]}" otbr.bundle "${radio_files[@]}" p4-flash.zip "${radio_zips[@]}" \
     third-party-licenses.zip versions.txt >SHA256SUMS)
 cat "$out/versions.txt"

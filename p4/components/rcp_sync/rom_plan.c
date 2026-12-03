@@ -1,14 +1,24 @@
 #include "rom_plan.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 
-#include "c6_board.h"
+#include "esp_log.h"
+#include "radio_board.h"
+
+static const char *TAG = "rcp_sync";
 
 #define FLASH_SECTOR 0x1000u
 
-// Room each blob has: up to the next thing in the C6 layout (partitions_c6.csv).
-#define BOOTLOADER_ROOM (C6_FLASH_PTABLE_OFFSET - C6_FLASH_BOOTLOADER_OFFSET)
-#define PTABLE_ROOM     (C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET)
+/* Chip names by esp-serial-flasher's target_chip_t value (esp_loader.h; rom_flash.c checks the two radio chips' values). */
+static const char *const LOADER_TARGET_NAMES[] = {
+    "ESP8266", "ESP32", "ESP32-S2", "ESP32-C3", "ESP32-S3", "ESP32-C2", "ESP32-C5", "ESP32-H2", "ESP32-C6", "ESP32-P4",
+};
+#define LOADER_TARGET_COUNT (sizeof(LOADER_TARGET_NAMES) / sizeof(LOADER_TARGET_NAMES[0]))
+
+// Room each blob has: up to the next thing in the radio layout (partitions_radio.csv).
+#define BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
+#define PTABLE_ROOM     (RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET)
 
 static bool fits(size_t len, size_t room)
 {
@@ -25,23 +35,53 @@ esp_err_t rom_plan_build_base(rom_plan_t *plan, const uint8_t *bootloader, size_
     if (!bootloader || !ptable || !updater) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!fits(bootloader_len, BOOTLOADER_ROOM) || !fits(ptable_len, PTABLE_ROOM) || !fits(updater_len, C6_FLASH_TEST_SIZE)) {
+    if (!fits(bootloader_len, BOOTLOADER_ROOM) || !fits(ptable_len, PTABLE_ROOM) || !fits(updater_len, RADIO_FLASH_TEST_SIZE)) {
         return ESP_ERR_INVALID_SIZE;
     }
     plan->regions[0] = (rom_region_t) {
-        "bootloader", ROM_REGION_WRITE, C6_FLASH_BOOTLOADER_OFFSET, (uint32_t)bootloader_len, bootloader
+        "bootloader", ROM_REGION_WRITE, RADIO_FLASH_BOOTLOADER_OFFSET, (uint32_t)bootloader_len, bootloader
     };
     plan->regions[1] = (rom_region_t) {
-        "partition table", ROM_REGION_WRITE, C6_FLASH_PTABLE_OFFSET, (uint32_t)ptable_len, ptable
+        "partition table", ROM_REGION_WRITE, RADIO_FLASH_PTABLE_OFFSET, (uint32_t)ptable_len, ptable
     };
     plan->regions[2] = (rom_region_t) {
-        "otadata", ROM_REGION_ERASE, C6_FLASH_OTADATA_OFFSET, C6_FLASH_OTADATA_SIZE, NULL
+        "otadata", ROM_REGION_ERASE, RADIO_FLASH_OTADATA_OFFSET, RADIO_FLASH_OTADATA_SIZE, NULL
     };
     plan->regions[3] = (rom_region_t) {
-        "updater", ROM_REGION_WRITE, C6_FLASH_TEST_OFFSET, (uint32_t)updater_len, updater
+        "updater", ROM_REGION_WRITE, RADIO_FLASH_TEST_OFFSET, (uint32_t)updater_len, updater
     };
     plan->count = 4;
     return ESP_OK;
+}
+
+/* The chip's name, or its number in `buf` for one the table does not know. */
+static const char *target_name(int target, char buf[16])
+{
+    if (target >= 0 && (size_t)target < LOADER_TARGET_COUNT) {
+        return LOADER_TARGET_NAMES[target];
+    }
+    snprintf(buf, 16, "unknown (%d)", target);
+    return buf;
+}
+
+static int s_last_target = -1;
+
+int rcp_sync_last_loader_target(void)
+{
+    return s_last_target;
+}
+
+esp_err_t rcp_sync_rom_target_check(int found, int expected)
+{
+    s_last_target = found;
+    if (found == expected) {
+        return ESP_OK;
+    }
+    char found_buf[16], expected_buf[16];
+
+    ESP_LOGE(TAG, "the ROM loader found an %s, this firmware is for a board whose radio is an %s", target_name(found, found_buf),
+             target_name(expected, expected_buf));
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t rom_plan_build_erase(rom_plan_t *plan, const char *name, uint32_t offset, uint32_t size)

@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1110 500" width="1110" height="500" role="img"
+     aria-label="Maintenance jumper on the Waveshare ESP32-P4-NANO-WIFI6-DB, top view, USB-C up: three Dupont wires from header P1 (P4 side) to header P2 (C5 side). P1-11 (P4 GPIO5, TX) to P2-20 (C5 RX), P1-12 (P4 GPIO4, RX) to P2-22 (C5 TX), P1-16 (P4 GPIO22) to P2-24 (C5 boot pin IO28). No ground wire. Leave P2-12 and P2-13 free.">
+  <!-- Generated for the documentation. Pin map from Waveshare's ESP32-P4-NANO-WIFI6-DB pinout. Copper = P4 TX line, teal = P4 RX line, yellow = boot pin. Checked on a board 2026-11-30. -->
+  <style>
+    :root { --bg: #eef2f4; --box: #ffffff; --line: #c3ced6; --ink: #17222c; --quiet: #5d6b77;
+            --air: #12968f; --zig: #a8850f; --wire: #b8732e; --pcb: #0e3b43; --silk: #e9e4d4; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f1a24; --box: #16242f; --line: #2d3d4a; --ink: #e7ecef; --quiet: #91a0ab;
+              --air: #3cc7bb; --zig: #e6c84f; --wire: #d9944a; --pcb: #0b2c33; --silk: #e9e4d4; }
+    }
+    text { font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; fill: var(--ink); }
+    .t1 { font-size: 16px; font-weight: 650; }
+    .t2 { font-size: 13px; fill: var(--quiet); }
+    .t3 { font-size: 12.5px; font-weight: 600; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+    .silk { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px; fill: var(--silk); }
+    .box { fill: var(--box); stroke: var(--line); stroke-width: 1.5; }
+    .box.b-wire { stroke: var(--wire); }
+    .pcb { fill: var(--pcb); stroke: var(--air); stroke-width: 1.5; }
+    .chip { fill: #c9ced2; stroke: #8e979f; stroke-width: 1; }
+    .wire { fill: none; stroke: var(--wire); stroke-linecap: round; }
+    .airs { fill: none; stroke: var(--air); stroke-linecap: round; }
+    .zigs { fill: none; stroke: var(--zig); stroke-linecap: round; }
+    .lead { fill: none; stroke: var(--quiet); stroke-width: 1; }
+    .ca { fill: var(--air); } .cz { fill: var(--zig); } .cw { fill: var(--wire); } .cq { fill: var(--quiet); }
+  </style>
+  <rect width="1110" height="500" rx="18" fill="var(--bg)"/>
+  <g>
+    <text class="t1" x="40" y="62">Maintenance jumper on the ESP32-P4-NANO-WIFI6-DB</text>
+    <text class="t2" x="40" y="84">Three female–female Dupont wires, both ends on this board. Leave P2-12 and P2-13 free: they carry P4 GPIO 6 and 54.</text>
+    <rect class="pcb" x="420" y="112" width="260" height="320" rx="14"/>
+    <rect x="500" y="98" width="40" height="22" rx="7" fill="#c9ced2" stroke="#8e979f"/>
+    <text class="silk" x="520" y="138" text-anchor="middle">USB-C</text>
+    <rect x="556" y="102" width="24" height="12" rx="2" fill="#c9ced2"/><text class="silk" x="568" y="134" text-anchor="middle">BOOT</text>
+    <rect x="592" y="102" width="24" height="12" rx="2" fill="#c9ced2"/><text class="silk" x="604" y="146" text-anchor="middle">RESET</text>
+    <rect class="chip" x="486" y="380" width="80" height="44" rx="3"/>
+    <text class="t3" x="526" y="407" text-anchor="middle" style="fill:#17222c">RJ45</text>
+    <rect class="chip" x="584" y="384" width="54" height="44" rx="3"/>
+    <text class="mono" x="611" y="404" text-anchor="middle" style="fill:#17222c">C5</text>
+    <text class="mono" x="611" y="418" text-anchor="middle" style="fill:#17222c">module</text>
+    <rect x="428" y="140" width="38" height="260" rx="3" fill="#0a2c32" stroke="var(--silk)" stroke-opacity="0.35"/>
+    <text class="silk" x="447.0" y="134" text-anchor="middle" style="font-weight:700">P1</text>
+    <text class="silk" x="438" y="122" text-anchor="middle" style="font-size:9px">1</text>
+    <text class="silk" x="456" y="122" text-anchor="middle" style="font-size:9px">2</text>
+    <text class="silk" x="438" y="414" text-anchor="middle" style="font-size:9px">25</text>
+    <text class="silk" x="456" y="414" text-anchor="middle" style="font-size:9px">26</text>
+    <rect x="634" y="140" width="38" height="260" rx="3" fill="#0a2c32" stroke="var(--silk)" stroke-opacity="0.35"/>
+    <text class="silk" x="653.0" y="134" text-anchor="middle" style="font-weight:700">P2</text>
+    <text class="silk" x="644" y="122" text-anchor="middle" style="font-size:9px">1</text>
+    <text class="silk" x="662" y="122" text-anchor="middle" style="font-size:9px">2</text>
+    <text class="silk" x="644" y="414" text-anchor="middle" style="font-size:9px">25</text>
+    <text class="silk" x="662" y="414" text-anchor="middle" style="font-size:9px">26</text>
+    <path class="wire" d="M438 250 V240 H600 V330 H662" style="stroke-width:3;stroke-linejoin:round"/>
+    <path class="airs" d="M456 250 V260 H560 V350 H662" style="stroke-width:3;stroke-linejoin:round"/>
+    <path class="zigs" d="M456 290 H520 V370 H662" style="stroke-width:3;stroke-linejoin:round"/>
+    <rect x="433" y="145" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="145" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="165" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="165" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="185" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="185" width="10" height="10" fill="#5b5f63"/>
+    <rect x="433" y="205" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="205" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="225" width="10" height="10" fill="#5b5f63"/>
+    <rect x="451" y="225" width="10" height="10" fill="#c9a46a"/>
+    <rect x="431" y="243" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--wire)" stroke-width="3"/>
+    <rect x="449" y="243" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--air)" stroke-width="3"/>
+    <rect x="433" y="265" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="265" width="10" height="10" fill="#5b5f63"/>
+    <rect x="433" y="285" width="10" height="10" fill="#c9a46a"/>
+    <rect x="449" y="283" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--zig)" stroke-width="3"/>
+    <rect x="433" y="305" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="305" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="325" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="325" width="10" height="10" fill="#5b5f63"/>
+    <rect x="433" y="345" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="345" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="365" width="10" height="10" fill="#c9a46a"/>
+    <rect x="451" y="365" width="10" height="10" fill="#c9a46a"/>
+    <rect x="433" y="385" width="10" height="10" fill="#5b5f63"/>
+    <rect x="451" y="385" width="10" height="10" fill="#c9a46a"/>
+    <rect x="431.5" y="143.5" width="13" height="13" fill="none" stroke="var(--silk)" stroke-width="1"/>
+    <rect x="639" y="145" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="145" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="165" width="10" height="10" fill="#5b5f63"/>
+    <rect x="657" y="165" width="10" height="10" fill="#5b5f63"/>
+    <rect x="639" y="185" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="185" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="205" width="10" height="10" fill="#5b5f63"/>
+    <rect x="657" y="205" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="225" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="225" width="10" height="10" fill="#5b5f63"/>
+    <rect x="639" y="245" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="245" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="265" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="265" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="285" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="285" width="10" height="10" fill="#c9a46a"/>
+    <rect x="639" y="305" width="10" height="10" fill="#c9a46a"/>
+    <rect x="657" y="305" width="10" height="10" fill="#5b5f63"/>
+    <rect x="639" y="325" width="10" height="10" fill="#c9a46a"/>
+    <rect x="655" y="323" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--wire)" stroke-width="3"/>
+    <rect x="639" y="345" width="10" height="10" fill="#c9a46a"/>
+    <rect x="655" y="343" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--air)" stroke-width="3"/>
+    <rect x="639" y="365" width="10" height="10" fill="#c9a46a"/>
+    <rect x="655" y="363" width="14" height="14" rx="2" fill="#e8c26a" stroke="var(--zig)" stroke-width="3"/>
+    <rect x="639" y="385" width="10" height="10" fill="#5b5f63"/>
+    <rect x="657" y="385" width="10" height="10" fill="#5b5f63"/>
+    <rect x="637.5" y="143.5" width="13" height="13" fill="none" stroke="var(--silk)" stroke-width="1"/>
+    <circle cx="438" cy="250" r="4" fill="var(--wire)" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="456" cy="250" r="4" fill="var(--air)" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="456" cy="290" r="4" fill="var(--zig)" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="662" cy="330" r="4" fill="var(--wire)" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="662" cy="350" r="4" fill="var(--air)" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="662" cy="370" r="4" fill="var(--zig)" stroke="#ffffff" stroke-width="1.2"/>
+    <path class="lead" d="M428 250 H404"/>
+    <text class="mono" x="398" y="246" text-anchor="end"><tspan class="cw" style="font-weight:700">P1-11</tspan> P4 GPIO5 (TX)</text>
+    <text class="mono" x="398" y="264" text-anchor="end"><tspan class="ca" style="font-weight:700">P1-12</tspan> P4 GPIO4 (RX)</text>
+    <path class="lead" d="M428 290 H404"/>
+    <text class="mono" x="398" y="294" text-anchor="end"><tspan class="cz" style="font-weight:700">P1-16</tspan> P4 GPIO22</text>
+    <text class="mono" x="692" y="334"><tspan class="cw" style="font-weight:700">P2-20</tspan> C5 RX ← P1-11</text>
+    <text class="mono" x="692" y="354"><tspan class="ca" style="font-weight:700">P2-22</tspan> C5 TX → P1-12</text>
+    <text class="mono" x="692" y="374"><tspan class="cz" style="font-weight:700">P2-24</tspan> C5 BOOT (IO28) ← P1-16</text>
+    <text class="t2" x="692" y="394">No GND wire: both ends share the board's ground.</text>
+  </g>
+  <text class="t2" x="40" y="478">Top view, USB-C up. Pin 1 of each header is boxed; odd pins are the left row. Dark pins are GND.</text>
+</svg>

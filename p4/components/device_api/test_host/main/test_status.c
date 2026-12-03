@@ -431,3 +431,28 @@ TEST_CASE("On no channel running ziggurat: zigbee_channel is null", "[device_api
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"zigbee_channel\":null"));
 }
+
+TEST_CASE("On a wrong radio chip found: radio_chip names this build's chip and radio_wrong_chip the one found", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.radio_chip = "esp32c6";
+    s.radio_wrong_chip = "esp32c5";
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"radio_chip\":\"esp32c6\""));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"radio_wrong_chip\":\"esp32c5\""));
+}
+
+TEST_CASE("On no wrong radio chip: radio_chip is written and radio_wrong_chip is absent", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.radio_chip = "esp32c6";
+    s.radio_wrong_chip = "";
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"radio_chip\":\"esp32c6\""));
+    TEST_ASSERT_NULL(strstr(body, "radio_wrong_chip"));
+    s.radio_wrong_chip = NULL;
+    render(&s);
+    TEST_ASSERT_NULL(strstr(body, "radio_wrong_chip"));
+}

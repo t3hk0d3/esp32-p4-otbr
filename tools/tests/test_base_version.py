@@ -23,21 +23,25 @@ VERSION = re.compile(r"BASE=(\S+)")
 
 INPUTS = {
     "IDF_VERSION": "v6.1\n",
-    "c6_updater/main/updater_main.c": "int main_a;\n",
-    "c6_updater/main/updater_core.c": "int core_a;\n",
-    "c6_updater/sdkconfig.defaults": "CONFIG_A=y\n",
-    "c6_updater/CMakeLists.txt": "project(x)\n",
+    "radio_updater/main/updater_main.c": "int main_a;\n",
+    "radio_updater/main/updater_core.c": "int core_a;\n",
+    "radio_updater/sdkconfig.defaults": "CONFIG_A=y\n",
+    "radio_updater/sdkconfig.defaults.esp32c5": "CONFIG_C5=y\n",
+    "radio_updater/CMakeLists.txt": "project(x)\n",
     "common/rcp_sync_proto/rcp_sync_proto.c": "int proto_a;\n",
     "common/rcp_sync_proto/include/rcp_sync_proto.h": "int proto_h;\n",
-    "common/c6_board/c6_board.h": "int board_a;\n",
-    "common/c6_board/partitions_c6.csv": "nvs,data,nvs,0x9000,0x6000\n",
+    "common/radio_board/radio_board.h": "int board_a;\n",
+    "common/radio_board/partitions_radio.csv": "nvs,data,nvs,0x9000,0x6000\n",
+    "common/radio_board/CMakeLists.txt": "idf_component_register()\n",
+    "common/radio_board/radio_esp32c6.h": "int c6_facts;\n",
+    "common/radio_board/radio_esp32c5.h": "int c5_facts;\n",
 }
 UNRELATED = {
     "p4/main/app_main.c": "int p4;\n",
     "README.md": "readme\n",
     "common/rcp_sync_proto/test_host/main/test_proto.c": "int host_test;\n",
     "common/rcp_sync_proto/test_host/build/junk.o": "obj\n",
-    "c6_updater/build/c6_updater.bin": "bin\n",
+    "radio_updater/build/c6_updater.bin": "bin\n",
 }
 
 
@@ -79,9 +83,9 @@ def repo(tmp_path):
     return repo
 
 
-def configure(repo):
+def configure(repo, radio_chip="esp32c6"):
     shutil.rmtree(repo / "build", ignore_errors=True)
-    out = run(["cmake", "-S", ".", "-B", "build"], repo)
+    out = run(["cmake", "-S", ".", "-B", "build", f"-DIDF_TARGET={radio_chip}"], repo)
     return VERSION.search(out).group(1)
 
 
@@ -107,7 +111,7 @@ def test_later_build_time_keeps_the_version(repo):
 def test_touching_an_input_without_changing_it_keeps_the_version(repo):
     first = configure(repo)
     time.sleep(1.1)
-    (repo / "c6_updater/main/updater_core.c").touch()
+    (repo / "radio_updater/main/updater_core.c").touch()
     assert configure(repo) == first
 
 
@@ -121,20 +125,22 @@ def test_changes_below_test_host_and_build_directories_keep_the_version(repo):
     first = configure(repo)
     write(repo, "common/rcp_sync_proto/test_host/main/test_proto.c", "int other;\n")
     write(repo, "common/rcp_sync_proto/test_host/build/junk.o", "other\n")
-    write(repo, "c6_updater/build/c6_updater.bin", "other\n")
+    write(repo, "radio_updater/build/c6_updater.bin", "other\n")
     assert configure(repo) == first
 
 
 @pytest.mark.parametrize(
     "name",
     [
-        "c6_updater/main/updater_main.c",
+        "radio_updater/main/updater_main.c",
         "common/rcp_sync_proto/rcp_sync_proto.c",
         "common/rcp_sync_proto/include/rcp_sync_proto.h",
-        "common/c6_board/c6_board.h",
-        "common/c6_board/partitions_c6.csv",
-        "c6_updater/sdkconfig.defaults",
-        "c6_updater/CMakeLists.txt",
+        "common/radio_board/radio_board.h",
+        "common/radio_board/partitions_radio.csv",
+        "common/radio_board/CMakeLists.txt",
+        "common/radio_board/radio_esp32c6.h",
+        "radio_updater/sdkconfig.defaults",
+        "radio_updater/CMakeLists.txt",
         "IDF_VERSION",
     ],
 )
@@ -146,7 +152,7 @@ def test_changing_an_input_changes_the_version(repo, name):
 
 def test_adding_a_source_file_to_an_input_directory_changes_the_version(repo):
     first = configure(repo)
-    write(repo, "c6_updater/main/extra.c", "int extra;\n")
+    write(repo, "radio_updater/main/extra.c", "int extra;\n")
     assert configure(repo) != first
 
 
@@ -160,9 +166,9 @@ def test_moving_the_checkout_keeps_the_version(repo, tmp_path):
 @pytest.mark.parametrize(
     "name",
     [
-        "c6_updater/main/.updater_main.c.swp",
-        "c6_updater/main/updater_main.c~",
-        "common/c6_board/.DS_Store",
+        "radio_updater/main/.updater_main.c.swp",
+        "radio_updater/main/updater_main.c~",
+        "common/radio_board/.DS_Store",
         "common/rcp_sync_proto/#rcp_sync_proto.c#",
     ],
 )
@@ -170,3 +176,75 @@ def test_editor_and_os_junk_files_keep_the_version(repo, name):
     first = configure(repo)
     write(repo, name, "junk\n")
     assert configure(repo) == first
+
+
+def test_a_different_radio_chip_gives_a_different_version(repo):
+    assert configure(repo, "esp32c5") != configure(repo, "esp32c6")
+
+
+def test_a_radio_chip_without_its_own_defaults_file_still_differs(repo):
+    (repo / "radio_updater/sdkconfig.defaults.esp32c5").unlink()
+    assert configure(repo, "esp32c5") != configure(repo, "esp32c6")
+
+
+@pytest.mark.parametrize("radio_chip", ["esp32c6", "esp32c5"])
+def test_the_same_sources_and_radio_chip_give_the_same_version_on_every_run(
+    repo, radio_chip
+):
+    first = configure(repo, radio_chip)
+    time.sleep(1.1)
+    assert configure(repo, radio_chip) == first
+
+
+def test_changing_the_chips_own_defaults_changes_its_version(repo):
+    first = configure(repo, "esp32c5")
+    write(repo, "radio_updater/sdkconfig.defaults.esp32c5", "CONFIG_C5_OTHER=y\n")
+    assert configure(repo, "esp32c5") != first
+
+
+def test_changing_another_chips_defaults_keeps_the_version(repo):
+    first = configure(repo, "esp32c6")
+    write(repo, "radio_updater/sdkconfig.defaults.esp32c5", "CONFIG_C5_OTHER=y\n")
+    assert configure(repo, "esp32c6") == first
+
+
+@pytest.mark.parametrize(
+    ("radio_chip", "other"), [("esp32c6", "esp32c5"), ("esp32c5", "esp32c6")]
+)
+def test_changing_another_chips_facts_header_keeps_the_version(
+    repo, radio_chip, other
+):
+    first = configure(repo, radio_chip)
+    write(repo, f"common/radio_board/radio_{other}.h", "int other_changed;\n")
+    assert configure(repo, radio_chip) == first
+
+
+@pytest.mark.parametrize("radio_chip", ["esp32c6", "esp32c5"])
+def test_changing_the_chips_own_facts_header_changes_its_version(repo, radio_chip):
+    first = configure(repo, radio_chip)
+    write(repo, f"common/radio_board/radio_{radio_chip}.h", "int own_changed;\n")
+    assert configure(repo, radio_chip) != first
+
+
+def test_adding_a_shared_file_to_the_radio_board_changes_the_version(repo):
+    first = configure(repo)
+    write(repo, "common/radio_board/radio_shared.h", "int shared;\n")
+    assert configure(repo) != first
+
+
+def test_adding_a_facts_header_of_a_new_chip_keeps_the_version(repo):
+    first = configure(repo)
+    write(repo, "common/radio_board/radio_esp32h2.h", "int h2_facts;\n")
+    assert configure(repo) == first
+
+
+def test_without_a_radio_chip_the_configure_fails(repo):
+    result = subprocess.run(
+        ["cmake", "-S", ".", "-B", "build"],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "IDF_TARGET" in result.stderr

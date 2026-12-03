@@ -1,7 +1,7 @@
 """device_api: /device/* endpoints (spec 5.7; BDD: Task 15). Hardware-gated: written with Task 15 as the contract,
 deferred to V2 (never run in Task 15).
 
-Firmware tests post `c6_rcp/build/c6_rcp.bin` (or $OTBR_RCP_IMAGE). The mid-transfer C6 reset uses the test-build console
+Firmware tests post `radio_rcp/build/c6_rcp.bin` (or $OTBR_RCP_IMAGE). The mid-transfer C6 reset uses the test-build console
 command `c6_inject_reset_at <offset>`. OTA tests reuse the bundle server of test_ota.py.
 """
 

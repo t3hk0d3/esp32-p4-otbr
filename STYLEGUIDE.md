@@ -18,7 +18,8 @@ see `.pre-commit-config.yaml`).
 - `snake_case` everywhere.
 - Public symbols are prefixed with their component name: `br_core_`, `rcp_sync_`, `sniffer_`,
   `device_api_`, `self_update_`, `diag_`, `netcfg_`, `netnames_`, `metrics_`, `rcp_sync_proto_`, `radio_mux_`, `rcp_proxy_`,
-  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`; `c6_hosted` uses `c6_hosted_`.
+  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`, `usb_port_`;
+  `radio_hosted` uses `radio_hosted_`.
 - One `static const char *TAG` per file, named after the component.
 
 ## Errors
@@ -40,6 +41,9 @@ see `.pre-commit-config.yaml`).
 
 - Host tests live in `<component>/test_host/`, use Unity on the ESP-IDF `linux` target, and are
   named `TEST_CASE("<scenario>: <effect>", "[<component>]")`.
+- A host test project defines the radio chip it is built for (`OTBR_RADIO_CHIP_ESP32C6=1` in its top-level
+  `CMakeLists.txt`). Code whose behaviour depends on the chip also has `<component>/test_host_c5/`, a project whose
+  `main` lists the `test_host/main` sources by path and defines `OTBR_RADIO_CHIP_ESP32C5=1`; `make test-host` runs both.
 - Target tests live in `p4/pytest/test_<feature>.py` and use `pytest-embedded`.
 - Test seams (ops structs) are allowed only where a host test needs them.
 
@@ -53,7 +57,7 @@ see `.pre-commit-config.yaml`).
   every build, or is the `OTBR_BUILD_STAMP` passed to CMake when set (so that all targets of a release share one); the
   git HEAD files are configure dependencies, so a new commit reconfigures by itself. `-dirty` is as of
   the last configure (`make reconfigure` refreshes it).
-- `c6_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
+- `radio_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
   (`base-<8 hex>`, a hash of the sources that define the base image), so it does not change with the build time or git.
 - **Firmware targets:** a target is a `board_id` and a `chip_id` (ids never contain `_`), listed in
   `p4/targets/targets.json` with the chip's revision range (ESP-IDF numbers: major * 100 + minor). `tools/targets.py`
@@ -66,6 +70,13 @@ see `.pre-commit-config.yaml`).
   pass the ids as `-DOTBR_BOARD_ID` and `-DOTBR_CHIP_ID`; `tools/target.cmake` makes them C string macros of the same
   names and fails the configure step without them. `make build-release` builds every target with one
   `OTBR_BUILD_STAMP` (see `tools/version.cmake`).
+- **Radio builds:** the radio projects (`radio_updater`, `radio_rcp`, `radio_installer`) name no target in their
+  `sdkconfig.defaults`; what differs per radio chip goes into `sdkconfig.defaults.<radio_chip>`, which ESP-IDF adds by
+  itself. Every build of a radio project passes `-DIDF_TARGET=<radio_chip>` and the build dir and sdkconfig from
+  `tools/targets.py radio-build <project> <radio_chip>` (`esp32c6`: `<project>/build`, `<project>/sdkconfig`; any other
+  chip: `<project>/build_<radio_chip>`, `<project>/sdkconfig_<radio_chip>`); without it ESP-IDF builds for the esp32.
+  Each radio chip of a listed target (`tools/targets.py radio-chips`) is built once. The app name is the chip's short
+  name plus the role (`c6_rcp`, `c5_updater`), from `tools/radio_chip.cmake`.
 - `tools/test_build.cmake` turns the CMake variable `OTBR_TEST_BUILD` into the C macro
   `OTBR_TEST_BUILD=1` for all components. `tools/build_all.sh` passes `-DOTBR_TEST_BUILD=0|1` on
   every run, so the cached value never sticks. Test-only code is guarded by `#ifdef OTBR_TEST_BUILD`.

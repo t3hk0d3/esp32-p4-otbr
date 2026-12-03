@@ -27,7 +27,7 @@
 #include "br_core.h"
 #include "builtin_rcp.h"
 #include "device_api.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "self_update.h"
 #include "driver/gpio.h"
 #include "ot_console.h"
@@ -409,14 +409,14 @@ static int cmd_c6_erase(int argc, char **argv)
         uint32_t offset;
         uint32_t size;
     } regions[] = {
-        {"bootloader", C6_FLASH_BOOTLOADER_OFFSET, C6_FLASH_PTABLE_OFFSET - C6_FLASH_BOOTLOADER_OFFSET},
-        {"ptable", C6_FLASH_PTABLE_OFFSET, C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET},
-        {"otadata", C6_FLASH_OTADATA_OFFSET, C6_FLASH_OTADATA_SIZE},
-        {"test", C6_FLASH_TEST_OFFSET, C6_FLASH_TEST_SIZE},
+        {"bootloader", RADIO_FLASH_BOOTLOADER_OFFSET, RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET},
+        {"ptable", RADIO_FLASH_PTABLE_OFFSET, RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET},
+        {"otadata", RADIO_FLASH_OTADATA_OFFSET, RADIO_FLASH_OTADATA_SIZE},
+        {"test", RADIO_FLASH_TEST_OFFSET, RADIO_FLASH_TEST_SIZE},
         // First sector of an RCP slot (the image magic): that slot no longer boots. A whole slot is too much for the
         // ROM loader's erase and verify (ESP_FAIL).
-        {"ota0", C6_FLASH_OTA0_OFFSET, 0x1000},
-        {"ota1", C6_FLASH_OTA0_OFFSET + C6_OTA_SLOT_SIZE, 0x1000},
+        {"ota0", RADIO_FLASH_OTA0_OFFSET, 0x1000},
+        {"ota1", RADIO_FLASH_OTA0_OFFSET + RADIO_OTA_SLOT_SIZE, 0x1000},
     };
     for (size_t i = 0; argc == 2 && i < sizeof(regions) / sizeof(regions[0]); i++) {
         if (strcmp(argv[1], regions[i].name) != 0) {

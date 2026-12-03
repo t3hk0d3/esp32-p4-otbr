@@ -1,12 +1,22 @@
 #include "update_json.h"
 
+#include <string.h>
+#include "radio_board.h"
 #include "self_update_priv.h"
 
 #define PAGE_URL_MAX 192
 #define ASSET_URL_MAX 256
 
-/** The release file a factory C6 needs before c6_rcp.bin (the page installs it through POST /device/radio/firmware). */
-#define INSTALLER_FILE "c6_installer.bin"
+const char *device_api_radio_asset(const char *role)
+{
+    if (role && strcmp(role, "rcp") == 0) {
+        return RADIO_SHORT "_rcp.bin";
+    }
+    if (role && strcmp(role, "installer") == 0) {
+        return RADIO_SHORT "_installer.bin";
+    }
+    return NULL;
+}
 
 device_api_error_t device_api_update_decide(self_update_cmp_t cmp, bool rcp_differs, bool has_rcp, bool force,
                                             bool *install_app, bool *install_rcp)
@@ -55,7 +65,7 @@ static const char *or_null(const char *text)
 
 int device_api_update_json(char *buf, size_t cap, const self_update_snapshot_t *snap, const char *base,
                            const char *running_app, bool rcp_known, const char *rcp_installed,
-                           const char *board_id, const char *chip_id)
+                           const char *board_id, const char *chip_id, const char *radio_chip)
 {
     const self_update_release_t *rel = &snap->release;
     const char *running_rcp = rcp_known ? or_null(rcp_installed) : NULL;
@@ -67,7 +77,7 @@ int device_api_update_json(char *buf, size_t cap, const self_update_snapshot_t *
     json_out_t w;
 
     if (snap->has_release && (self_update_release_page_url(base, rel->tag, page_url, sizeof(page_url)) != ESP_OK ||
-                              self_update_asset_url(base, rel->tag, INSTALLER_FILE, installer_url,
+                              self_update_asset_url(base, rel->tag, device_api_radio_asset("installer"), installer_url,
                                                     sizeof(installer_url)) != ESP_OK)) {
         return -1;
     }
@@ -107,6 +117,8 @@ int device_api_update_json(char *buf, size_t cap, const self_update_snapshot_t *
     json_out_str(&w, board_id);
     json_out_raw(&w, ",\"chip_id\":");
     json_out_str(&w, chip_id);
+    json_out_raw(&w, ",\"radio_chip\":");
+    json_out_str(&w, radio_chip);
     json_out_raw(&w, ",\"bundle\":");
     json_out_str(&w, bundle);
     json_out_raw(&w, ",\"running\":{\"app\":");

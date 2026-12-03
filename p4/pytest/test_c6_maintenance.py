@@ -4,7 +4,7 @@ What the move out of br_core changed on the board: the push answers once the mod
 does not), a push after an abandoned OpenThread start answers restart_failed without a reboot, a channel that faulted
 before its first bind shows Thread's state, and Thread starts after a push asked right after the boot steps.
 
-The push tests need a good RCP image (env OTBR_RCP_IMAGE, e.g. c6_rcp/build/c6_rcp.bin) and skip without it; each push
+The push tests need a good RCP image (env OTBR_RCP_IMAGE, e.g. radio_rcp/build/c6_rcp.bin) and skip without it; each push
 is a C6 flash write.
 """
 

@@ -3,6 +3,7 @@
 #include "unity_test_runner.h"
 #include "device_api_priv.h"
 #include "rcp_sync.h"
+#include "radio_board.h"
 #include "br_core_mode.h"
 #include "ota_bundle.h"
 
@@ -80,6 +81,50 @@ TEST_CASE("On an OTA with an invalid bundle: 400 invalid_bundle", "[device_api]"
     }
 }
 
+TEST_CASE("On an OTA of a bundle for another board: 409 wrong_board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(409, device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_board", device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).code);
+    TEST_ASSERT_EQUAL_STRING("the bundle is for another board", device_api_map_ota_error(ESP_BR_OTA_ERR_WRONG_BOARD).detail);
+}
+
+TEST_CASE("On an app image the app check refuses as invalid or short: 400 invalid_bundle", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_ERR_INVALID_VERSION).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_ERR_INVALID_VERSION).code);
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_ERR_INVALID_SIZE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_ERR_INVALID_SIZE).code);
+}
+
+TEST_CASE("On a web image that does not fit the web slot: 400 invalid_bundle, the detail asks whether the bundle is for another board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).code);
+    TEST_ASSERT_EQUAL_STRING("the web image does not fit; is the bundle for another board?",
+                             device_api_map_ota_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step for another board: 409 wrong_board", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(409, device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_board", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).code);
+    TEST_ASSERT_EQUAL_STRING("the bundle is for another board", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WRONG_BOARD).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step with a web image too large: 400 invalid_bundle with the web detail", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(400, device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).http_status);
+    TEST_ASSERT_EQUAL_STRING("invalid_bundle", device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).code);
+    TEST_ASSERT_EQUAL_STRING("the web image does not fit; is the bundle for another board?",
+                             device_api_map_update_bundle_error(ESP_BR_OTA_ERR_WEB_TOO_LARGE).detail);
+}
+
+TEST_CASE("On the GitHub update's bundle step with ESP_ERR_INVALID_ARG (a redirect without Location): 502 transfer_failed", "[device_api]")
+{
+    TEST_ASSERT_EQUAL(502, device_api_map_update_bundle_error(ESP_ERR_INVALID_ARG).http_status);
+    TEST_ASSERT_EQUAL_STRING("transfer_failed", device_api_map_update_bundle_error(ESP_ERR_INVALID_ARG).code);
+}
+
 TEST_CASE("On an OTA that failed in transfer or memory: 502 transfer_failed and 500 no_memory", "[device_api]")
 {
     TEST_ASSERT_EQUAL(502, device_api_map_ota_error(ESP_FAIL).http_status);
@@ -106,6 +151,15 @@ TEST_CASE("On a push whose image the C6 rejected at END: 400 invalid_image", "[d
 
     TEST_ASSERT_EQUAL(400, e.http_status);
     TEST_ASSERT_EQUAL_STRING("invalid_image", e.code);
+}
+
+TEST_CASE("On a push with an image for another radio chip: 400 wrong_radio_chip", "[device_api]")
+{
+    device_api_error_t e = device_api_map_push_error(RCP_SYNC_ERR_WRONG_CHIP);
+
+    TEST_ASSERT_EQUAL(400, e.http_status);
+    TEST_ASSERT_EQUAL_STRING("wrong_radio_chip", e.code);
+    TEST_ASSERT_EQUAL_STRING("the image is for another radio chip", e.detail);
 }
 
 TEST_CASE("On a recovery with Thread on the C6 still STARTING: the reply waits for Thread's own state",
@@ -329,7 +383,7 @@ TEST_CASE("On a recovery that worked without RCP firmware while Thread runs on a
     int status = 0;
 
     device_api_recover_reply(ESP_OK, "", BR_MODE_BR_RUNNING, false, "", true, "", buf, sizeof(buf), &status);
-    TEST_ASSERT_NOT_NULL(strstr(buf, "upload c6_rcp.bin"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "upload " RADIO_SHORT "_rcp.bin"));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"rcp\":\"no rcp firmware\""));
 }
 
@@ -355,7 +409,7 @@ TEST_CASE("On a recovery that worked without RCP firmware: detail tells to uploa
     int status = 0;
 
     device_api_recover_reply(ESP_OK, "", BR_MODE_RADIO_FAULT, true, "no rcp firmware", true, "", buf, sizeof(buf), &status);
-    TEST_ASSERT_NOT_NULL(strstr(buf, "upload c6_rcp.bin"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "upload " RADIO_SHORT "_rcp.bin"));
 }
 
 TEST_CASE("On a capture without channel and an unreadable OpenThread state: 503 busy (retry)", "[device_api]")

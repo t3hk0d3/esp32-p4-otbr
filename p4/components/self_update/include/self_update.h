@@ -17,7 +17,7 @@ extern "C" {
 #define SELF_UPDATE_VERSIONS_MAX 1024
 #define SELF_UPDATE_FETCH_TIMEOUT_MS 15000
 
-/** What versions.txt of a release says. An empty string means the line was absent. */
+/** What versions.txt of a release says. An empty string means the line was absent; `rcp` is the line of this board's radio chip. */
 typedef struct {
     char tag[33];
     char app[32];

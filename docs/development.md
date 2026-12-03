@@ -8,16 +8,16 @@ no-wires first install through ESP-Hosted).
 ## Repository layout
 
 - `p4/`: the ESP32-P4 firmware (components `br_core`, `device_api`, `netcfg`, `netnames` (mDNS and DHCP names),
-  `sniffer`, `diag`, `metrics`, `rcp_sync`, `c6_hosted` (just enough of the ESP-Hosted protocol to send
-  `c6_installer.bin` to a factory C6), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
-- `c6_updater/`: the small, frozen C6 program that receives the RCP firmware from the P4 and writes it to flash.
-- `c6_installer/`: the one-time C6 app sent through ESP-Hosted on a factory C6; it writes the `c6_updater` bootloader,
-  partition table and updater, then restarts into the updater (`c6_installer.bin`).
-- `c6_rcp/`: the C6 radio firmware (`c6_rcp.bin`), an OpenThread RCP with SPI spinel.
-- `common/`: code shared by the projects (`c6_board` pins and C6 flash layout, `rcp_sync_proto`, `board_cores`).
+  `sniffer`, `diag`, `metrics`, `rcp_sync`, `radio_hosted` (just enough of the ESP-Hosted protocol to send
+  `c6_installer.bin` or `c5_installer.bin` to a factory radio), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
+- `radio_updater/`: the small, frozen radio program (one build per radio chip, C6 and C5) that receives the RCP firmware from the P4 and writes it to flash.
+- `radio_installer/`: the one-time app sent through ESP-Hosted on a factory radio; it writes the updater's bootloader,
+  partition table and updater, then restarts into the updater (`c6_installer.bin`, `c5_installer.bin`).
+- `radio_rcp/`: the radio firmware (`c6_rcp.bin`, `c5_rcp.bin`), an OpenThread RCP with SPI spinel.
+- `common/`: code shared by the projects (`radio_board` per-chip radio facts and the radio flash layout, `rcp_sync_proto`, `board_cores`).
 - `tools/`: the scripts behind the Makefile (`build_all.sh`, `run_host_tests.sh`, `run_vendored_rest_tests.sh`,
   `package_release.sh`, `make_bundle.py`), `version.cmake`, `base_version.cmake`, `test_build.cmake`,
-  `c6_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
+  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
 - `tools/zigbee_test_device/`: the rig's Zigbee test device, an on/off light router for the aux C6 devkit
   (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`).
 - `case/`: the parametric 3D-printable case (`p4_case/` package, `tests/`, throwaway `sketches/`); see
@@ -169,8 +169,260 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
   stored config cannot be applied (host-tested only).
 - Several boards on one Thread network.
 - Zigbee mode: built and host-tested; its on-board tests (`p4/pytest/test_zigbee.py`) are written.
+- The USB port watcher and the CDC open fix (plan `docs/superpowers/plans/2026-12-02-usb-port-recovery.md`): host-tested
+  and built only; its Task 5 lists the on-board checks.
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
+
+### The DEV-KITs and the NANO
+
+Built, host-tested and page-tested only; nothing below has been run on a board. To check on both kits, the NANO and the
+ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action). Record results here when done.
+
+- First install from the Flash page on each kit and the NANO, without erase, over the Waveshare factory firmware (v3
+  chip and, where a board has one, a v1.3 chip); then a second board with erase. The page asks which board when
+  several fit, and names the radio of each.
+- Ethernet comes up; form a Thread network; Home Assistant sees it; the Thread network diagnostics vendor name is the
+  board id.
+- C6: the factory ESP-Hosted firmware is detected; the installer, then the RCP; `radio-fw status`.
+- Kits at the default Full-Speed: a dongle behind the hub and on the direct port (jumper H3), in `otbr`, `ziggurat` and
+  `rcp-proxy`; two dongles behind the hub keep their channels across a reboot; USB/IP of a flash drive (note the
+  rate). Set `high` and restart: the dongle behind the hub is missing and the Radios page says why.
+- Several USB radios: two dongles behind a kit's hub give one open and one standby. Switching to the standby one with
+  `rcp-proxy` takes no reboot; with `otbr` the board reboots and the first dongle is stored `off`. Unplugging the open
+  one opens the standby one. A hub plugged in while a dongle is listed drops nothing. Two identical dongles (two
+  `10c4:ea60` CP210x) switch both ways and each opens, detects its firmware and attaches (PATCHES.md patch 46).
+- After unplugging and replugging the hub, and after a USB/IP session ends, the port is still at Full-Speed (the root
+  port recovery resets the DWC core and may clear the bit).
+- NANO: a dongle on its port in each mode; USB/IP.
+- Self-update from GitHub to the board's own bundle. Uploading a POE-ETH bundle is refused with 409 `wrong_board`, or
+  400 `invalid_bundle` (the "another board" detail) when its web image is too large; the running slot is unchanged.
+- Maintenance jumper on the WIFI6-DEV-KIT (solder a header into P2; 40-pin pins 12, 16, 18 from Waveshare's pinout,
+  checked on the Module-DEV-KIT only; keep pins 15 and 32 free) and on the NANO (three wires: P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot, the radio log. The NANO without
+  wires shows the recovery card's "fit the jumper" text. Confirm the wiring above works on the NANO.
+- POE-ETH regression: self-update and an upload still work; a dongle on the root port and behind a High-Speed hub
+  (dropped, explained) and, after setting `full`, behind it (works); USB/IP at both speeds.
+- Chip revision of each DEV-KIT against its board revision (Rev1.1 v1.3, Rev1.2 v3.1); the bench kits read v3.2.
+
+**USB Full-Speed PoC (Task 1, 2026-12-02)** on moddevkit-a (Module-DEV-KIT, build 20261130T003651Z-d2116a9), with a
+nice!nano nRF52840 running an OpenThread RCP over USB CDC (1915:cafe) and a JetFlash 16 GB drive (8564:1000):
+
+- **Jumper H3:** its middle pin is SEL of the FSUSB42 switch (U15; low = CH334F hub, high = the direct socket;
+  47 kΩ pull-up to VBUS). On moddevkit-a the cap on **DEVICE** selects the hub, on HOST or with no cap the direct
+  socket: the silkscreen reads the other way round from the port names. A wire from the middle pin to GND also selects
+  the hub. **The direct socket is the bottom one of the USB-A stack next to the RJ45**; the other three sockets are
+  hub ports (checked 2026-12-02 with a cold boot, cap off: only the device in that socket enumerated). Which schematic
+  designator (J2 or J8) is which stack was not settled; name the sockets by position.
+- **H1 pass.** At High-Speed the hub enumerates (`EXT_HUB: Transaction Translator has not been implemented yet`) and
+  the nano behind it never reaches the radio mux (no `NEW_DEV`; the channel stays `not detected`). The hub itself never
+  reaches the radio mux either: no `NEW_DEV` for it, so `hub` in `GET /device/usb` stays `false` with a hub attached
+  (Task 6's detection does not work as built).
+- **H2 pass.** At Full-Speed the nano behind the hub opens (address 2, the hub is 1) and `otbr` runs on it: leader of
+  the test network on channel 26, frames both ways, no errors. Twice the first spinel exchange after a plug or a boot
+  got no answer (`probe_failed`; once `RADIO_FAULT waiting for ...`); a retry or a replug worked. Once, a nano plugged
+  in at boot was not seen until replugged; the next reboot found it.
+- **H3 pass.** On the direct port the nano is probed and answers at Full-Speed. USB/IP of the drive works at Full-Speed:
+  0.97 MB/s read (16 MB with `dd iflag=direct`, twice), against 4.0 MB/s at High-Speed (2026-11-10).
+- **H4 pass with one dongle** (only one on the bench): after a reboot the nano behind the hub keeps `otbr` and Thread
+  comes back. Two dongles not checked.
+- **H5 fail, both halves.** Disconnecting the hub from the root port (the SEL wire pulled and put back) is never seen
+  again until a reboot; replugging the dongle behind it does not help. When a USB/IP session ends, the board powers
+  the root port off and on and the drive comes back at **High-Speed**: the recovery clears HCFG.FSLSSupp and nothing
+  sets it again. `usb_port` must set the bit again after every root port recovery.
+- **Hot-plug follow-up (same day):** on the direct port an unplug and replug of the nano is found at both speeds
+  (about 8 s at High-Speed, 12 s at Full-Speed), so Full-Speed mode does not break hot-plug. Flipping H3 at
+  Full-Speed swaps one Full-Speed device for another through the switch with no disconnect on the root port: the hub
+  logs `EXT_HUB: [1] Device is not working properly, wait device removal` and the port stays stuck until a reboot
+  (the H5 hub case looks the same; its log was not captured). A root port power cycle (what USB/IP does at a session
+  end, back in 0.5 s) clears it. At High-Speed the same flip was found at once.
+- **Crash:** when a dongle vanished while the radio mux reopened it after a transfer error, the board aborted in the
+  vendored CDC driver (`cdc_acm_host.c:265`, `ESP_ERROR_CHECK(cdc_acm_submit_in_polls(...))` on
+  `ESP_ERR_INVALID_STATE`).
+- **Radio replug:** after a USB radio running `otbr` is unplugged and replugged, Thread stays in `RADIO_FAULT radio
+  unplugged` until the mode is applied again (`PUT /device/channels/<id> {"mode":"otbr"}`).
+
+**Part A checks on moddevkit-a (2026-12-03, test build 20261202T230319Z-9098dd2):** a POE-ETH bundle uploaded to the
+kit is refused with 400 `invalid_bundle` ("the web image does not fit; is the bundle for another board?"), the running
+build and slot unchanged, no reboot. The Network Diagnostic vendor name from a topology scan is the board id
+(`ESP32-P4-Module-DEV-KIT`, model "OpenThread Border Router", software `20261202-9098dd2`). `radio-fw status`:
+`state=updater installed=20261130T003557Z-d2116a9 base=base-c697b63d jumper=0`.
+
+**WIFI6-DEV-KIT first install (2026-12-03, devkit-a: P4 v3.x, Waveshare factory firmware, factory ESP-Hosted C6):**
+installed from the Flash page served locally (`make docs`, then `tools/flash_manifest.py` over this branch's packaged
+`full_*.zip`, release build `20261202T232653Z-89345a5`), without erase, over the factory firmware; the page's radio
+step put this branch's C6 RCP (`20261202T232002Z-873a924`) on the factory C6. After it: Ethernet up (DHCP),
+`GET /device/update` names `ESP32-P4-WIFI6-DEV-KIT` / `ESP32-P4-rev3.0` and its bundle, the C6 runs `otbr`
+(compatible), the USB port defaults to Full-Speed. A Thread network formed through the REST API on channel 26 (the
+upstream API takes camelCase `networkName` and `channel`: PascalCase keys are ignored and a random channel is picked);
+leader. The Network Diagnostic vendor name is `ESP32-P4-WIFI6-DEV-KIT`. A Module-DEV-KIT bundle (same flash size, so
+its web image fits) is refused with 409 `wrong_board`, slot and build unchanged. Not seen on the board: the factory
+ESP-Hosted state (the Flash page's radio step replaced it before the first boot of our firmware).
+
+**WIFI6-DEV-KIT with USB radios (2026-12-03, devkit-a, its H3 on the direct port):** the passive hub with the nano and
+both Sonoffs in the direct socket: all enumerate at Full-Speed, the CC2674P10 opens (firmware `znp` named), the others
+`standby`. `otbr` on the never-detected standby nano is refused with 409 `undetected` ("detect it first: set rcp-proxy,
+then otbr"); `rcp-proxy` on it takes the slot and detects spinel `d1f8c0a`; `otbr` while `rcp-proxy` runs is refused
+("rcp-proxy runs on it: set it off first", code `probe_failed`, which does not fit the text). **Then the board hung once:**
+off the network, console silent (no prompt echo), no core dump; an EN reset recovered it. Not reproduced in two replays
+(the refused `otbr` alone, and off → `rcp-proxy` → 8 s → `otbr` with the nano already holding the slot); in the hung run
+the nano had just taken the slot from the CC2674P10. devkit-a and nano-db-a then "hung" again on their own. **Most
+likely not a firmware hang:** the browser Flash page held or reopened those boards' serial ports at the time (user,
+2026-12-03), and its DTR/RTS sequence can restart the P4 into ROM download mode, which looks exactly like this (no
+network, silent console, no core dump, an EN reset recovers it). Not proven (no console capture of the moment). It did
+show that the supervisor would not have caught a real lwIP hang (its HTTP probe blocks with lwIP): fixed in 37a9c472.
+
+**POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
+`ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
+`ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev1.3`) by upload: boots, `BR_RUNNING`, leader again; `GET /device/update` names the
+target and its bundle `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`; the v0.6.0 RCP stays installed and compatible
+(`radio-fw status`: `jumper=0`; its `base=base-c697b63d` is the base this build expects, not the C6's: the C6's own
+base was not read). This branch's `c6_rcp.bin` installs (`POST /device/radio/firmware`, 271 KB); through which updater
+is not known. **So the old-base paths (expected-base mismatch without the jumper, the RCP through an old updater) were
+not checked** (final review C, 2026-12-03; the user ruled the POE-ETH upgrade variants out of the pass). Back to the latest release
+(v0.7.0) by self-update with `force=1`: app and radio in one reboot, leader again. Finding (cosmetic): at boot with the
+v0.6.0 C6 base, `rcp_sync` logs the C6's console lines garbled (likely a baud mismatch). Not done: the jumper variant,
+self-update to this branch (it is not a release), the USB checks on the POE-ETH's port.
+
+**USB port recovery pass (2026-12-02, moddevkit-a, test build 20261202T190146Z-89c793a; plan
+`docs/superpowers/plans/2026-12-02-usb-port-recovery.md` Task 5, with the USB checks of Task 10).** Radios: the
+nice!nano RCP, a SONOFF Dongle Plus CC2674P10 (ZNP) and a SONOFF Dongle Plus MG24 (EZSP), both CP2102N `10c4:ea60`,
+on a bus-powered passive hub in a CH334F port (two hub levels), plus two C6 DevKitCs (CH343) in the other ports.
+
+- **Passes:**
+  - The port watcher: 0.1 % CPU, 2.5 KB of its 3.5 KB stack left at worst, no cycle on a healthy port; it probes the
+    direct device and both hubs every second without side effects (no `EXT_HUB` errors).
+  - Two hub levels at Full-Speed: every radio enumerates at boot; one is open, the others `standby`
+    (`usb_open_max` 1). Unplugging the open one opens a standby one. The two identical CP210x bridges are listed apart
+    by serial, and switching `rcp-proxy` from one to the other takes no reboot and opens the right one (patch 46).
+  - `rcp-proxy` over TCP on the CC2674P10 at 115200: a ZNP `SYS_VERSION` from the PC came back byte for byte as on
+    the PC (Z-Stack 2.7.1, 20250321); the board's detection names the firmware ("znp Z-Stack 3.0.x 2.7.1").
+  - Thread on the nano behind both hubs (leader, channel 26). `otbr` on a standby dongle reboots the board and stores
+    the open one `off` (spec 3.11). After a replug of the nano Thread comes back on its own: attempt 1 gets no answer,
+    attempt 2 starts it (the start retry, Task 3).
+  - High-Speed with the hubs: every dongle behind them is dropped (`EXT_HUB: Transaction Translator has not been
+    implemented yet`), `GET /device/usb` gives `hub: true`, `active: high` (the Radios page's note).
+  - A device vanishing during an open is handled (`open failed: ESP_ERR_INVALID_STATE`, no abort; patch 53).
+- **Fails and findings:**
+  - **Moving H3 while the board runs crashes it at Full-Speed**, before the watcher can act: esp-usb's
+    `device_status_change_handle` asserts (`ext_hub.c:368`, `length <= EXT_HUB_MAX_STATUS_BYTES_SIZE`) on an
+    interrupt answer longer than 4 bytes from where the hub was (likely the device switched in, which kept an old
+    address: VBUS stays on through the switch). Upstream code; move H3 only with the board off. The watcher's H3 checks
+    could not run.
+  - After that crash the direct path seemed dead (the nano and the flash drive, both speeds, power cycles) while the
+    hub path worked: **a wrong socket map, not damage**. Those devices sat in a hub socket. With the drive in the real
+    direct socket (bottom, next to the RJ45) and a cold boot with the cap off, it enumerates. USB/IP was not rerun.
+  - The nano misses the first spinel reset after its port opens and answers the second: a move onto it needs a
+    second PUT (a move does not retry), a bind retries on its own.
+  - The MG24 was "firmware unknown" and missed the first ASH RST through the proxy. Not DTR/RTS (it runs with both
+    asserted; DTR alone enters its Gecko bootloader v2.04.02, RTS alone holds it in reset): EmberZNet answers an ASH RST
+    only after it rebooted, 0.8-1.6 s later, past detection's 800 ms, and the 460800 ASH probe hit the rebooting chip.
+    **Fixed** (9098dd21, plan `2026-12-03-ezsp-detect-budget.md`: EZSP step 2000 ms, cap 4500 ms); on board
+    20261202T230319Z-9098dd2: detected `ezsp ash v2` at 115200, the first ASH RST through `rcp-proxy` gets RSTACK.
+  - Radios already plugged into a hub when it enumerates were missed once (the passive hub after a jumper move); a
+    replug of the hub found them. At boot all were found.
+- **USB/IP on the direct socket (same build, later that night): pass.** The JetFlash exported at Full-Speed, 0.96 MB/s
+  read (16 MB twice). Ending the session powers the root port off and on (100 ms) and the drive comes back at
+  **Full-Speed** (it came back at High-Speed in the PoC): `usb_port_root_port_power` sets the bit before the power-on.
+  No watcher cycle during the session.
+- **Hub replug on the root port (PoC H5's first half): pass.** The passive hub (nano and both Sonoffs) in the direct
+  socket, unplugged and plugged back, slowly (~12 s) and quickly (under 1 s): esp-usb's recovery clears HCFG.FSLSSupp,
+  the watcher sets it again with nothing connected within a second ("Full-Speed-only bit set again"), and the hub and
+  all three dongles come back at Full-Speed; no reboot. Even the quick replug reconnected after the recovery (freeing
+  the gone devices takes ~0.9 s), so the watcher's "Full-Speed lost after a recovery" power cycle never ran on the
+  board.
+- Not checked here: the watcher's power cycles (High-Speed lock-in, stuck hub), a USB/IP reset during a watcher cycle, `ziggurat` on a
+  dongle, the watcher's stuck-hub cycle (needs an H3 flip, which crashes esp-usb).
+
+### The NANO-WIFI6-DB (ESP32-C5)
+
+**PoC results (Task 11, 2026-11-30):** H0 to H4 pass on nano-db-a (details in the spec's section 6). H2, the first
+install through ESP-Hosted, needed two fixes (`OTAActivate` after `OTAEnd`; the C5 installer's partition table at
+0xC000); with them a factory C5 takes `c5_installer.bin` from the device page in 43 s, then `c5_rcp.bin`, and forms
+Thread. A factory C6 on ESP-Hosted-MCU 0.0.6 (moddevkit-a) takes `c6_installer.bin` the same way: it does not answer
+`OTAActivate` and switches on `OTAEnd` itself. The factory C5 runs
+ESP-Hosted-MCU 2.12.9 with its partition table at 0xC000 and slots 0x20000 / 0x200000, 0x1E0000; its bootloader at
+0x2000 is 0x5D90 bytes. The ROM recovery over the jumper takes 26 s. A full backup of the factory C5 is in
+`~/esp/phase0/backup/nano-db-a-c5-factory-20261130.bin`.
+
+Built, host-tested and page-tested only otherwise; nothing below has been run on a board, and no result is recorded yet. To check
+on the NANO-WIFI6-DB, the POE-ETH and a C6 kit (lease each board, read `app.version` before every action). Record
+results here, and commit them as `docs: part B on-board results`.
+
+- First install from the Flash page without erase over the factory firmware: the radio step loads the C5 files; the
+  Updates card hands the factory C5 over to `c5_installer.bin`, then `c5_rcp.bin` installs.
+- Ethernet, a Thread network on `builtin-c5`, Home Assistant, a Thread device joins. Zigbee on the C5 with a dongle
+  beside it in `otbr`, `rcp-proxy` and USB/IP.
+- Uploading `c6_rcp.bin` answers 400 `wrong_radio_chip`.
+- Maintenance jumper (three wires P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot (bootloader at
+  0x2000, 115200 baud, about a minute) and the radio log.
+- Self-update to its own bundle; a kit's bundle is refused with `wrong_board` (or the "another board" web detail).
+- Wrong pick: flash a NANO image on the NANO-DB from the Flash page. The radio step and the Status page give the "other
+  radio chip" advice; reflash the right image. **Known limit to confirm:** with the wrong chip's firmware, a C5 that runs
+  no ESP-Hosted and no jumper fitted shows only "updater not responding".
+- Field upgrade on a POE-ETH: install the latest release from before this branch, then update to this build, once with
+  the jumper (the C6 base is rewritten once at boot, then stable across a reboot) and once without (the Status page
+  shows the expected base; `c6_rcp.bin` of this build installs through the old updater).
+- A C6 kit on the same build: `builtin-c6`, ROM recovery, the factory handover as before.
+
+### Soak test
+
+**Soak run 2026-12-03 (plan Task 24), thresholds fixed before the start.** Build `20261203T012417Z-d2b85b6` (radio
+firmware of the same build) on p4-otbr-a (POE-ETH rev1.3, leader of the Home Assistant network `ha-thread-bbc1`,
+channel 15, real devices) and on moddevkit-a, devkit-a and nano-db-a (C5), which share one test network `devkit-poc`
+on channel 26 with four C6 DevKitCs running the ESP-IDF `ot_cli` FTD as test devices (two routers, two children). One
+USB dongle per test board in `rcp-proxy` (MG24 on moddevkit-a, CC2674P10 on devkit-a, nice!nano RCP on nano-db-a).
+Load: `/metrics` and `/node` every 15 s, `/device/status` and `/device/channels` every 60 s on every board; one ping
+every 10 s to each test device and to two HA devices from a LAN container (`tools/lan_ping.sh`). 24 h: the same
+bundle uploaded again on every board (the branch is no release, so no self-update) and a reboot; 48 h: a USB dongle
+unplugged and replugged on one kit. Harness: `soak.py` (kept with the data in `~/esp/soak-2026-12-03/`).
+Pass, per board over 72 h: no reboot or core dump outside the 24 h update; no radio fault left unrecovered; USB channel
+`resets` 0 and `rx_errors` + `uart_errors` at most 10 per day; ping loss at most 1 % outside the update window
+(10 min after it); `br_heap_free_bytes` at 72 h within 2 % of 24 h (no downward trend); nano-db-a's test-device ping
+loss no more than 0.5 percentage points above moddevkit-a's (one network: compared through the devices nearest each,
+by the per-device loss).
+
+Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
+
+**Result (2026-12-03): cut short at 19.3 h by decision, then failure checks; not a pass of the 72 h criteria.**
+
+- **Stability:** no reboot, core dump or radio fault on any board for 18 h before the checks; one failed scrape per
+  board at most (all during the checks). Internal heap flat (first hour vs last hour within 1.5 %, PSRAM unchanged);
+  partition changes stayed at their start values.
+- **Ping loss, test network:** 0.13-0.22 % per C6 from the start to 09:00. At about 09:04 the favored OMR prefix moved
+  from devkit-a's to moddevkit-a's (no reboot; why it moved is not known: moddevkit-a's prefix sorts lower and should
+  have won from the start), and the harness pinged stale addresses until it was restarted with the new ones (the
+  56 % "loss" in the raw data before 17:00 is that). After the fix 1.4-1.7 % per C6.
+- **Missed thresholds, from 14:00:** both DEV-KITs' built-in C6 channels counted `rx_errors` (devkit-a 232, moddevkit-a
+  459 in 6 h; limit 10 a day), and all three test border routers counted MAC tx `abort` errors; every one of these was 0
+  for the 11 h before. In the same hours the Home Assistant devices on p4-otbr-a (another channel) went from 0.02-0.67 %
+  to 3.6-10.4 % ping loss. All boards changed together with no known change on the bench, so a change in the
+  2.4 GHz environment is the first suspect; not debugged.
+- **Failure checks:**
+  - Same-bundle OTA and reboot of every board in turn: each took 42-46 s to upload and install, and the board was back
+    in its Thread role 2-9 s after it booted, with its USB radio back in `rcp-proxy`. devkit-a (the leader) took
+    the leader role back on the same partition. While moddevkit-a or nano-db-a was down, the C6s lost about 20 s of
+    pings from the LAN (the host kept the dead border router as next hop); each HA device lost one ping while p4-otbr-a
+    rebooted.
+  - A C6 router stopped for 60 s: a router again 2 s after its Thread start, pings back within 8 s, no loss on the other
+    devices.
+  - devkit-a's Ethernet unplugged: unreachable from the LAN for one sample, stayed leader, no reboot; C6 pings
+    unaffected.
+  - nano-db-a's power cut: reset reason `power-on`, router again about 15 s after boot, C5 and USB radio back.
+  - A SONOFF MG24 unplugged and replugged on moddevkit-a: absent, then `ezsp` in `rcp-proxy` again without a reboot.
+
+- **Setup:** all five boards on this build, each running a Thread network with at least one real device; Zigbee on a USB
+  radio where a board has one. Thread key rotation time 1 hour on every network. The NANO-DB and the C6 baseline board
+  (a kit) run on different Thread channels, never 11, 15 or 25. Load: the REST poller and a `/metrics` scrape every
+  15 s on every board.
+- **Run:** 72 hours; at 24 h one self-update and reboot on every board; at 48 h a hot-plug of the hub dongle on one
+  kit. The NANO-DB and the baseline kit continue to 7 days.
+- **Record per board:** RCP resets, spinel errors, SPI transport retries and CRC errors, radio channel faults, Thread
+  partition changes, ping loss to a Thread device (one ping every 10 s), heap and PSRAM free over time (slope from hourly
+  samples), radio temperature, reboots and core dumps.
+- **Pass:** no reboot or core dump outside the planned one; no unrecovered radio fault; RCP resets 0; spinel errors at
+  most 10 per day; ping loss at most 1 % outside the update window; free heap at 72 h within 2 % of 24 h with no
+  downward trend; the NANO-DB within these limits and its ping loss no more than 0.5 percentage points above the
+  baseline kit.
 
 ### Radio firmware from the browser flasher
 
@@ -368,13 +620,13 @@ git push origin v0.2.0
 | --- | --- |
 | `<board_id>_<chip_id>.ota` | P4 app and web UI of a firmware target, for an OTA update |
 | `otbr.bundle` | copy of the default target's `.ota`; released firmware downloads it by this name |
-| `c6_rcp.bin` | C6 radio firmware from the same build |
+| `c6_rcp.bin`, `c5_rcp.bin` | radio firmware of each radio chip from the same build (the C6's name never changed) |
 | `full_<board_id>_<chip_id>.zip` | full P4 flash of a firmware target over USB: `esptool --chip esp32p4 write-flash @flash_args` in the unpacked directory |
 | `p4-flash.zip` | copy of the default target's `full_*.zip` |
-| `c6_installer.bin` | one-time C6 installer for the no-wires first install on a factory C6 (ESP-Hosted) |
-| `c6-updater-flash.zip` | C6 base images for the USB-UART first install |
+| `c6_installer.bin`, `c5_installer.bin` | one-time installer for the no-wires first install on a factory radio (ESP-Hosted) |
+| `c6-updater-flash.zip`, `c5-updater-flash.zip` | base images of each radio chip for the USB-UART first install (the C5's with its bootloader at 0x2000) |
 | `third-party-licenses.zip` | license texts of the code linked into the images |
-| `versions.txt`, `SHA256SUMS` | build versions and checksums |
+| `versions.txt`, `SHA256SUMS` | build versions and checksums; `versions.txt` has a `<short>_rcp:` and a `<short> base:` line per radio chip, the C6's first, within 1024 bytes |
 
 The firmware versions stay `<build timestamp>-<git hash>`; the tag only names the release.
 
@@ -402,8 +654,9 @@ after every successful `v*` build. Before publishing, `make docs-firmware` unpac
 latest release into `site/firmware/<board_id>/<chip_id>/`, each with a `manifest.json` of parts and offsets from its
 own `flash_args`, and lists what it published with the revision ranges in `site/firmware/targets.json`
 (`tools/flash_manifest.py`). A release from before targets has only `p4-flash.zip`, published as the default target.
-The release's `c6_rcp.bin` and `c6_installer.bin` go to `site/firmware/c6/`, with their versions (from their app
-descriptions) in `site/firmware/radio.json`; the flasher sends them through the `radio-fw` console command
+The release's `c6_rcp.bin` and `c6_installer.bin` go to `site/firmware/c6/`, the C5's `c5_rcp.bin` and
+`c5_installer.bin` to `site/firmware/c5/`, with their versions (from their app descriptions) in
+`site/firmware/radio.json` (a `radios` object keyed by radio chip); the flasher sends them through the `radio-fw` console command
 ([Radio firmware over the console](reference/radio-console.md)).
 [Flash in the browser](flash.md) (`docs/overrides/flash.html`, `docs/assets/flasher.js`, on
 [esptool-js](https://github.com/espressif/esptool-js)) reads that index, matches the chip revision against it and

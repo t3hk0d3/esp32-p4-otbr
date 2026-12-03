@@ -3,8 +3,9 @@
 The board runs two pieces of firmware, both updated over the network on **Device > Firmware**:
 
 - **Border Router**: the P4's firmware and the web UI, one file per board and chip ([firmware target](glossary.md)), named
-  `<board_id>_<chip_id>.ota`. An update reboots the board.
-- **Radio Co-Processor**: the C6's radio firmware, `c6_rcp.bin`. An update restarts the radio, not the board.
+  `<board_id>_<chip_id>.ota`; the [supported boards](first-install.md#supported-boards) each have their own. An update reboots the board.
+- **Radio Co-Processor**: the built-in radio's firmware, `c6_rcp.bin` on a board with an ESP32-C6 and `c5_rcp.bin` on the
+  ESP32-P4-NANO-WIFI6-DB (ESP32-C5): see [Which radio file](#which-radio-file). An update restarts the radio, not the board.
 
 Keep both from the same release.
 
@@ -27,10 +28,10 @@ it differs, and reboots once. It takes a minute or two.
   firmware, without a reboot.
 - A board that runs a newer development build is offered **Install the latest release anyway** to go back to the
   release.
-- On a C6 that still runs its factory firmware (radio fault **esp-hosted firmware**), the page first installs the
-  release's `c6_installer.bin` through that firmware, then goes on as above. This takes about 5 minutes more. Don't
-  power off the board meanwhile: a power cut while the installer writes leaves a C6 that only the
-  [maintenance jumper or a USB-UART adapter](first-install.md#2-put-the-radio-firmware-on-the-c6) can repair. If the
+- On a radio that still runs its factory firmware (radio fault **esp-hosted firmware**), the page first installs the
+  release's `c6_installer.bin` (`c5_installer.bin` on the NANO-WIFI6-DB) through that firmware, then goes on as above. This takes about 5 minutes more. Don't
+  power off the board meanwhile: a power cut while the installer writes leaves a radio that only the
+  [maintenance jumper or a USB-UART adapter](first-install.md#2-put-the-radio-firmware-on-the-radio-chip) can repair. If the
   board firmware is updated in the same go and the installer does not fit the running firmware, the board firmware is
   installed alone: press **Install** again after the reboot.
 
@@ -41,7 +42,9 @@ API: `GET /device/update` shows the check, `POST /device/update` installs ([HTTP
 On the **Border Router** card, choose the file the card names from a release (or give its download address) and press
 **Install and reboot**. It is `<board_id>_<chip_id>.ota`, for example `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`. A
 board on older firmware has no such name on its card and takes `otbr.bundle`. A file for another chip is refused with
-`invalid_bundle` and the running firmware stays. The board writes the new firmware next to the running one and reboots into it about a second
+`invalid_bundle` and the running firmware stays. A file for another board is refused with `wrong_board` before the
+new firmware is written (a release from before this check is taken only by the ESP32-P4-WIFI6-POE-ETH); one whose web
+image is too large for this board fails earlier with `invalid_bundle`. The board writes the new firmware next to the running one and reboots into it about a second
 after the reply.
 
 The new firmware is kept once it has run for 60 s with its web server up. If it crashes or restarts before that,
@@ -60,15 +63,17 @@ power-cycle the board, which then starts the previous one.
 
 ## Radio firmware
 
-On the **Radio Co-Processor** card, choose `c6_rcp.bin` (or give its download address) and press **Install radio
-firmware**.
+On the **Radio Co-Processor** card, choose `c6_rcp.bin` (`c5_rcp.bin` on the NANO-WIFI6-DB; or give its download address)
+and press **Install radio firmware**.
 
-- Whatever runs on the C6 stops for a few seconds and starts again on the new firmware: Thread, Zigbee or the
+- Whatever runs on the built-in radio stops for a few seconds and starts again on the new firmware: Thread, Zigbee or the
   [RCP proxy](radios.md#rcp-proxy). The Thread network keeps running on other border routers meanwhile; devices whose
   parent is this board lose it for that time. The stored network stays.
 - A failed upload (cable pulled, power cut) leaves the old firmware in place; upload again.
 - The page answers once the radio runs again, or says why it didn't.
-- It is refused during a packet capture, while Thread starts, and while a proxy client is connected to the C6.
+- It is refused during a packet capture, while Thread starts, and while a proxy client is connected to the built-in radio.
+- The file must be for the board's radio chip. The other chip's file is refused with `wrong_radio_chip` before the radio
+  erases anything, and the card says so.
 
 ??? note "From the command line"
     ```
@@ -79,10 +84,24 @@ firmware**.
     From a checkout: `make radio BOARD=<board>`. Download addresses follow redirects, so a GitHub release asset URL
     works as it is.
 
+## Which radio file
+
+A release carries the radio files of both radio chips. Take the pair that matches the built-in radio of your board; the
+browser flasher and **Install** on the Updates from GitHub card do it by themselves.
+
+| Board's radio | Radio firmware | One-time installer (factory firmware) | USB-UART base images |
+| --- | --- | --- | --- |
+| ESP32-C6 (POE-ETH, both DEV-KITs, NANO) | `c6_rcp.bin` | `c6_installer.bin` | `c6-updater-flash.zip` |
+| ESP32-C5 (NANO-WIFI6-DB) | `c5_rcp.bin` | `c5_installer.bin` | `c5-updater-flash.zip` |
+
+The release's `versions.txt` lists the radio firmware version and the base image version of each chip. A board reads the
+lines of its own radio; a release that has no lines for it (a release from before the C5) shows no radio version.
+`GET /device/update` names the board's radio in `radio_chip`, and `GET /device/status` too.
+
 ## Which versions fit together
 
 The radio firmware must match the board firmware's OpenThread version. If it doesn't, the Dashboard shows the radio fault
-**rcp incompatible**: install `c6_rcp.bin` from the same release as the board firmware. The installed versions are on the
+**rcp incompatible**: install `c6_rcp.bin` (`c5_rcp.bin`) from the same release as the board firmware. The installed versions are on the
 Firmware page and in `GET /device/status` (`make status BOARD=<board>` from a checkout).
 
 ## Trust

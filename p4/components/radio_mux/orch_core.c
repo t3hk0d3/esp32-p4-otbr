@@ -8,6 +8,7 @@ static const char *const chan_state_names[] = {
     [RADIO_MUX_CS_REINIT] = "reinit",
     [RADIO_MUX_CS_READY] = "ready",
     [RADIO_MUX_CS_FAULT] = "fault",
+    [RADIO_MUX_CS_STANDBY] = "standby",
 };
 
 static const char *const work_reasons[] = {
@@ -20,7 +21,7 @@ static const char *const work_reasons[] = {
 
 const char *radio_mux_chan_state_name(radio_mux_chan_state_t s)
 {
-    return (s >= RADIO_MUX_CS_ABSENT && s <= RADIO_MUX_CS_FAULT) ? chan_state_names[s] : NULL;
+    return (s >= RADIO_MUX_CS_ABSENT && s <= RADIO_MUX_CS_STANDBY) ? chan_state_names[s] : NULL;
 }
 
 const char *radio_mux_work_reason(radio_mux_work_t w)
@@ -32,10 +33,10 @@ const char *radio_mux_busy_reason(radio_mux_work_t w)
 {
     switch (w) {
     case RADIO_MUX_WORK_BOOT_STEPS:
-        return "the C6's boot steps run";
+        return "the radio's boot steps run";
     case RADIO_MUX_WORK_PUSH:
     case RADIO_MUX_WORK_ROM_RECOVERY:
-        return "a C6 job holds the radio";
+        return "a radio job holds the radio";
     default:
         return "";
     }
@@ -54,6 +55,69 @@ static bool mode_used_by_other(const radio_mux_chan_view_t *chans, size_t n, siz
         }
     }
     return *count > 0;
+}
+
+// The open USB channel a standby target takes the slot from: the open one stored off with the lowest index, else the
+// lowest open one; never the built-in channel. n when no USB channel is open (the target is not in standby).
+static size_t standby_evict(const radio_mux_chan_view_t *chans, size_t n, size_t target)
+{
+    size_t pick = n;
+
+    for (size_t i = 0; i < n; i++) {
+        if (i == target || !chans[i].open || radio_mux_is_builtin_id(chans[i].id)) {
+            continue;
+        }
+        if (pick == n || (chans[i].mode == RADIO_MUX_MODE_OFF && chans[pick].mode != RADIO_MUX_MODE_OFF)) {
+            pick = i;
+        }
+    }
+    return pick;
+}
+
+static bool reboots(const radio_mux_rule_t *rule)
+{
+    return rule != NULL && rule->reboot_on_change;
+}
+
+// A mode on a standby channel (spec 3.11): a switch that closes chans[evict] (stored off with the change).
+static radio_mux_verdict_t check_standby(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans, size_t n,
+                                         size_t target, radio_mux_mode_t want, size_t evict, size_t *move_from)
+{
+    const radio_mux_rule_t *rule = radio_mux_rule_of(rules, want);
+    size_t count = 0, holder = n;
+
+    if (chans[target].fw != RADIO_MUX_FW_UNKNOWN && !radio_mux_fits(rules, want, chans[target].fw)) {
+        return RADIO_MUX_REFUSE_INCOMPATIBLE;
+    }
+    if (want == RADIO_MUX_MODE_OFF) {
+        return RADIO_MUX_APPLY; // stored only: nothing opens
+    }
+    // otbr moves Thread with a reboot, with no probe: onto a radio that is not known to be an OpenThread RCP, never.
+    if (want == RADIO_MUX_MODE_OTBR && chans[target].fw == RADIO_MUX_FW_UNKNOWN) {
+        return RADIO_MUX_REFUSE_UNDETECTED;
+    }
+    if (rule != NULL && rule->limit > 0) {
+        for (size_t i = 0; i < n; i++) {
+            if (i != target && i != evict && chans[i].mode == want) {
+                holder = count++ == 0 ? i : holder;
+            }
+        }
+        // otbr moves with the reboot: its holder is stored off with the evicted channel (radio_mux_orch_modes_after).
+        if (count >= rule->limit && want != RADIO_MUX_MODE_OTBR) {
+            return RADIO_MUX_REFUSE_MODE_TAKEN;
+        }
+    }
+    if (move_from != NULL) {
+        *move_from = holder < n ? holder : evict;
+    }
+    // Thread or Zigbee entering the target or leaving the evicted channel: never torn down or started live by a switch.
+    const radio_mux_mode_t closing = chans[evict].mode;
+
+    if (want == RADIO_MUX_MODE_OTBR || want == RADIO_MUX_MODE_ZIGGURAT || closing == RADIO_MUX_MODE_OTBR ||
+            closing == RADIO_MUX_MODE_ZIGGURAT || reboots(rule) || reboots(radio_mux_rule_of(rules, closing))) {
+        return RADIO_MUX_APPLY_REBOOT;
+    }
+    return RADIO_MUX_APPLY_SWITCH;
 }
 
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
@@ -78,6 +142,13 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
 
     if (want != RADIO_MUX_MODE_OFF && want != RADIO_MUX_MODE_RCP_PROXY && rule == NULL) {
         return RADIO_MUX_REFUSE_NOT_AVAILABLE;
+    }
+    if (!chans[target].open) {
+        const size_t evict = standby_evict(chans, n, target);
+
+        if (evict < n) {
+            return check_standby(rules, chans, n, target, want, evict, move_from);
+        }
     }
     if (!radio_mux_fits(rules, want, chans[target].fw)) {
         return RADIO_MUX_REFUSE_INCOMPATIBLE;
@@ -125,17 +196,37 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
 }
 
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
-                                size_t move_from, radio_mux_mode_t *out)
+                                size_t move_from, size_t usb_open_max, radio_mux_mode_t *out)
 {
     for (size_t i = 0; i < n; i++) {
         out[i] = chans[i].mode;
     }
+    if (target >= n) {
+        return;
+    }
     if (move_from < n && move_from != target) {
         out[move_from] = RADIO_MUX_MODE_OFF;
     }
-    if (target < n) {
-        out[target] = want;
+    if (want != RADIO_MUX_MODE_OFF && !radio_mux_is_builtin_id(chans[target].id)) {
+        const size_t evict = chans[target].present && chans[target].supported && !chans[target].open ?
+                             standby_evict(chans, n, target) : n;
+        size_t kept = 1; // the target
+
+        if (evict < n) {
+            out[evict] = RADIO_MUX_MODE_OFF; // a switch: the channel whose slot the target takes
+        }
+        for (size_t i = 0; i < n; i++) { // the one-USB-mode rule: lower slots keep theirs while room is left
+            if (i == target || radio_mux_is_builtin_id(chans[i].id) || out[i] == RADIO_MUX_MODE_OFF) {
+                continue;
+            }
+            if (kept < usb_open_max) {
+                kept++;
+            } else {
+                out[i] = RADIO_MUX_MODE_OFF;
+            }
+        }
     }
+    out[target] = want;
 }
 
 bool radio_mux_orch_should_bind(radio_mux_chan_state_t cs, bool fits, bool bound)
@@ -183,6 +274,22 @@ size_t radio_mux_singleton_dedupe(radio_mux_mode_t *modes, bool *changed, size_t
         *seen = true;
     }
     return count;
+}
+
+void radio_mux_store_order(const radio_mux_mode_t *modes, size_t n, size_t *order)
+{
+    size_t k = 0;
+
+    for (int group = 0; group < 3; group++) { // 0: a singleton, 1: off, 2: the rest
+        for (size_t i = 0; i < n; i++) {
+            const bool singleton = modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT;
+            const int g = singleton ? 0 : modes[i] == RADIO_MUX_MODE_OFF ? 1 : 2;
+
+            if (g == group) {
+                order[k++] = i;
+            }
+        }
+    }
 }
 
 const char *radio_mux_orch_lost_state(radio_mux_mode_t mode, radio_mux_fault_kind_t kind)

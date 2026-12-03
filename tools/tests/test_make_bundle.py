@@ -9,6 +9,28 @@ import pytest
 
 TOOL = Path(__file__).resolve().parent.parent / "make_bundle.py"
 HEADER = struct.Struct("<IHHI32s")
+BOARD_DESC = struct.Struct("<IHH32s16s")  # board_desc.h, at 0x120 of the app image
+
+
+def app_image(descriptor=None):
+    """An app image head (0xE9, padding up to 0x120) with an optional board descriptor, then more bytes."""
+    head = b"\xe9" + bytes(0x11F)
+    if descriptor is not None:
+        head += descriptor
+    return head + bytes(range(256)) * 2
+
+
+def write_bundle(make_bundle, tmp_path, app):
+    web = tmp_path / "web_0.bin"
+    web.write_bytes(b"web image" + b"\xff" * 16)
+    app_path = tmp_path / "p4.bin"
+    app_path.write_bytes(app)
+    out = tmp_path / "otbr.bundle"
+    assert (
+        make_bundle.main(["--web", str(web), "--app", str(app_path), "--out", str(out)])
+        == 0
+    )
+    return out
 
 
 @pytest.fixture(scope="module")
@@ -81,3 +103,26 @@ class TestMakeBundle:
             )
             == 1
         )
+
+
+class TestInspectBoardDescriptor:
+    """make_bundle.py --inspect: the board descriptor of the app image"""
+
+    def test_inspect_prints_board_id_and_radio_chip(
+        self, make_bundle, tmp_path, capsys
+    ):
+        desc = BOARD_DESC.pack(0x4442544F, 1, 0, b"ESP32-P4-NANO-WIFI6-DB", b"esp32c5")
+        out = write_bundle(make_bundle, tmp_path, app_image(desc))
+        assert make_bundle.main(["--inspect", str(out)]) == 0
+        text = capsys.readouterr().out
+        assert "board_id: ESP32-P4-NANO-WIFI6-DB\n" in text
+        assert "radio_chip: esp32c5\n" in text
+
+    def test_inspect_of_a_pre_descriptor_bundle_prints_unknown(
+        self, make_bundle, tmp_path, capsys
+    ):
+        out = write_bundle(make_bundle, tmp_path, app_image())
+        assert make_bundle.main(["--inspect", str(out)]) == 0
+        text = capsys.readouterr().out
+        assert "board_id: unknown\n" in text
+        assert "radio_chip: unknown\n" in text

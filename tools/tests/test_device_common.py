@@ -6,7 +6,7 @@ import re
 import pytest
 from device_js import KIT_HTML, REPO, kit, logic, needs_node, scenario
 
-C6_BOARD = REPO / "common" / "c6_board" / "c6_board.h"
+C6_BOARD = REPO / "common" / "radio_board" / "radio_board.h"
 PARTITIONS = REPO / "p4" / "partitions.csv"
 
 
@@ -40,6 +40,19 @@ class TestCommonLogic:
         msg = common(f"L.errorMessage({status}, {{error: 'x', detail: 'd'}})")
         assert word in msg.lower()
         assert "d" in msg
+
+    @pytest.mark.parametrize(
+        ("code", "lead"),
+        [("wrong_board", "wrong board"), ("up_to_date", "already up to date")],
+    )
+    def test_error_message_leads_a_409_that_is_not_busy_with_its_own_text(
+        self, code, lead
+    ):
+        # On a 409 wrong_board or up_to_date: its own lead, never "busy", then the detail.
+        msg = common(f"L.errorMessage(409, {{error: '{code}', detail: 'the why'}})")
+        assert msg.lower().startswith(lead)
+        assert "busy" not in msg.lower()
+        assert msg.endswith("the why")
 
     @pytest.mark.parametrize(
         ("status", "chip"),
@@ -222,10 +235,10 @@ class TestLimits:
     """Client-side size limits against the device's own"""
 
     def test_firmware_limit_equals_the_c6_slot_size(self):
-        # On C6_OTA_SLOT_SIZE in c6_board.h: same number as RCP_MAX_BYTES.
+        # On RADIO_OTA_SLOT_SIZE in radio_board.h: same number as RCP_MAX_BYTES.
         slot = int(
             re.search(
-                r"define C6_OTA_SLOT_SIZE\s+(0x[0-9a-fA-F]+)", C6_BOARD.read_text()
+                r"define RADIO_OTA_SLOT_SIZE\s+(0x[0-9a-fA-F]+)", C6_BOARD.read_text()
             ).group(1),
             16,
         )

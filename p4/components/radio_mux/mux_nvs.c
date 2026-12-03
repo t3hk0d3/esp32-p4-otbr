@@ -35,7 +35,7 @@ typedef struct {
 // A change of the layout above (or of a type in it) is a new blob version: the old blobs would be read wrongly.
 _Static_assert(sizeof(chan_blob_t) == 336, "chan_blob_t changed: bump BLOB_VERSION (and read the old one) first");
 
-#define C6_LABEL "ESP32-C6 (built-in)" // without a built-in RCP described (radio_mux_set_builtin)
+#define C6_LABEL RADIO_LABEL // without a built-in RCP described (radio_mux_set_builtin)
 
 // The built-in channel's label: its descriptor's.
 static const char *builtin_label(void)
@@ -129,22 +129,40 @@ static esp_err_t set_chan(nvs_handle_t nvs, struct radio_mux_chan *ch, bool *ind
     return err;
 }
 
-// Owner. Writes the blobs of a and b (b may be NULL or a), and the index when one of them is new to NVS, in one NVS
-// handle with one commit. A failure leaves the remembered flags as they were.
-esp_err_t mux_store_chans(struct radio_mux_chan *a, struct radio_mux_chan *b)
+// Owner. Writes the blobs of chs[0..n) (NULL entries and repeats skipped), and the index when one of them is new to
+// NVS, in one NVS handle with one commit. Not atomic: ESP-IDF writes each record at once (nvs_commit does not group
+// them), so a reset can stop the store after any record. Each record is written whole, and they go in the order of
+// radio_mux_store_order (a singleton first, then the channels turned off, then the rest) so that a cut leaves the safer
+// state; the index goes last (a cut before it leaves a new channel's blob unlisted: not remembered). A failure leaves
+// the remembered flags as they were.
+esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n)
 {
     nvs_handle_t nvs;
-    const bool a_known = a->remembered, b_known = b ? b->remembered : true;
+    bool known[RADIO_MUX_CHANNELS_MAX];
+    radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
+    size_t order[RADIO_MUX_CHANNELS_MAX];
     bool index = false;
+    esp_err_t err = ESP_OK;
 
-    if (b == a) {
-        b = NULL;
+    if (n == 0 || n > RADIO_MUX_CHANNELS_MAX || chs[0] == NULL) {
+        return ESP_ERR_INVALID_ARG;
     }
     ESP_RETURN_ON_ERROR(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs), TAG, "nvs_open");
-    esp_err_t err = set_chan(nvs, a, &index);
+    for (size_t i = 0; i < n; i++) {
+        known[i] = chs[i] ? chs[i]->remembered : true;
+        modes[i] = chs[i] ? chs[i]->mode : RADIO_MUX_MODE_OFF;
+    }
+    radio_mux_store_order(modes, n, order);
+    for (size_t k = 0; k < n && err == ESP_OK; k++) {
+        struct radio_mux_chan *ch = chs[order[k]];
+        bool repeat = ch == NULL;
 
-    if (err == ESP_OK && b) {
-        err = set_chan(nvs, b, &index);
+        for (size_t j = 0; j < k && !repeat; j++) {
+            repeat = chs[order[j]] == ch;
+        }
+        if (!repeat) {
+            err = set_chan(nvs, ch, &index);
+        }
     }
     if (err == ESP_OK && index) {
         err = store_index(nvs);
@@ -152,19 +170,20 @@ esp_err_t mux_store_chans(struct radio_mux_chan *a, struct radio_mux_chan *b)
     err = err == ESP_OK ? nvs_commit(nvs) : err;
     nvs_close(nvs);
     if (err != ESP_OK) {
-        a->remembered = a_known;
-        if (b) {
-            b->remembered = b_known;
+        for (size_t i = 0; i < n; i++) {
+            if (chs[i]) {
+                chs[i]->remembered = known[i];
+            }
         }
     }
-    ESP_RETURN_ON_ERROR(err, TAG, "storing %s%s%s", a->id, b ? " and " : "", b ? b->id : "");
+    ESP_RETURN_ON_ERROR(err, TAG, "storing %s and %u more", chs[0]->id, (unsigned)(n - 1));
     return ESP_OK;
 }
 
 // Owner. Writes the channel's blob, and the index when the channel is new to NVS.
 esp_err_t mux_store_chan(struct radio_mux_chan *ch)
 {
-    return mux_store_chans(ch, NULL);
+    return mux_store_chan_list(&ch, 1);
 }
 
 // Owner. Erases the channel's blob and drops it from the index.
@@ -200,7 +219,8 @@ void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind
     ch->used = true;
     snprintf(ch->id, sizeof(ch->id), "%s", id);
     ch->kind = kind;
-    ch->port = kind == RADIO_MUX_KIND_BUILTIN ? &g_mux.c6 : &g_mux.usb;
+    ch->port = kind == RADIO_MUX_KIND_BUILTIN ? &g_mux.c6 : &g_mux.usb[0];
+    ch->open_slot = -1;
     ch->mode = kind == RADIO_MUX_KIND_BUILTIN ? RADIO_MUX_MODE_OTBR : RADIO_MUX_MODE_OFF;
     radio_mux_proxy_defaults(&ch->proxy);
     ch->eff_mode = RADIO_MUX_MODE_UNAVAILABLE;
@@ -214,24 +234,35 @@ void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind
 }
 
 // At load: a singleton (otbr, ziggurat) stored on more than one channel (a move's stores cut apart) keeps the first in
-// slot order (the C6 is slot 0); the others are stored off.
+// slot order (the C6 is slot 0); the others are stored off. Then at most RADIO_MUX_USB_OPEN_MAX USB channels keep a
+// mode other than off (older builds stored one per dongle): the most recently seen, or without a usable last_seen the
+// one holding otbr, then ziggurat, then the lowest slot (radio_mux_usb_stored_limit); the others are stored off.
 static void dedupe_singletons(void)
 {
     radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
-    bool changed[RADIO_MUX_CHANNELS_MAX];
+    bool changed[RADIO_MUX_CHANNELS_MAX], over[RADIO_MUX_CHANNELS_MAX], usb[RADIO_MUX_CHANNELS_MAX];
+    int64_t seen[RADIO_MUX_CHANNELS_MAX];
 
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
         modes[i] = g_mux.chans[i].used ? g_mux.chans[i].mode : RADIO_MUX_MODE_OFF;
+        usb[i] = g_mux.chans[i].used && g_mux.chans[i].kind == RADIO_MUX_KIND_USB;
+        seen[i] = g_mux.chans[i].used ? g_mux.chans[i].last_seen : 0;
     }
-    if (radio_mux_singleton_dedupe(modes, changed, RADIO_MUX_CHANNELS_MAX) == 0) {
+    const size_t dupes = radio_mux_singleton_dedupe(modes, changed, RADIO_MUX_CHANNELS_MAX);
+    const size_t over_n = radio_mux_usb_stored_limit(modes, usb, seen, over, RADIO_MUX_CHANNELS_MAX,
+                                                     RADIO_MUX_USB_OPEN_MAX);
+
+    if (over_n + dupes == 0) {
         return;
     }
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
         struct radio_mux_chan *ch = &g_mux.chans[i];
 
-        if (changed[i]) {
+        if (changed[i] || over[i]) {
             ch->mode = RADIO_MUX_MODE_OFF;
-            ESP_LOGW(TAG, "%s: stored in a mode another channel has (an interrupted move): stored off", ch->id);
+            ESP_LOGW(TAG, "%s: %s: stored off", ch->id,
+                     changed[i] ? "stored in a mode another channel has (an interrupted move)" :
+                     "another USB radio keeps its mode (one open at a time)");
             if (mux_store_chan(ch) != ESP_OK) {
                 ESP_LOGW(TAG, "%s: storing off failed: off until the next boot's repair", ch->id);
             }
@@ -291,13 +322,15 @@ void mux_load_chans(void)
 
 // Any task, before or after the start: reads the stored blobs itself (the loaded records are not there before the start).
 // The modes are deduplicated as at load: the C6 (slot 0, otbr when nothing is stored) and then the USB channels in index
-// order; a USB channel whose singleton mode another channel has before it is stored off at load, so it does not count.
+// order; a USB channel whose singleton mode another channel has before it, or that the one-USB-mode rule turns off
+// (radio_mux_usb_stored_limit, with each blob's last_seen), is stored off at load, so it does not count.
 bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
 {
     char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
     char usb_ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
     radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
-    bool changed[RADIO_MUX_CHANNELS_MAX];
+    bool changed[RADIO_MUX_CHANNELS_MAX], usb[RADIO_MUX_CHANNELS_MAX];
+    int64_t seen[RADIO_MUX_CHANNELS_MAX] = {0};
     size_t len = sizeof(ids), n = 1; // modes[0] is the C6
     nvs_handle_t nvs;
 
@@ -330,13 +363,18 @@ bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
             modes[0] = valid ? m : RADIO_MUX_MODE_OTBR;
         } else if (n < RADIO_MUX_CHANNELS_MAX) {
             memcpy(usb_ids[n], ids[i], RADIO_MUX_ID_MAX); // terminated above
+            seen[n] = b.last_seen;
             modes[n++] = valid ? m : RADIO_MUX_MODE_OFF;
         }
     }
     nvs_close(nvs);
     radio_mux_singleton_dedupe(modes, changed, n);
+    for (size_t i = 0; i < n; i++) {
+        usb[i] = i > 0;
+    }
+    radio_mux_usb_stored_limit(modes, usb, seen, changed, n, RADIO_MUX_USB_OPEN_MAX); // as at load: off when changed
     for (size_t i = 1; i < n; i++) {
-        if (!changed[i] && (modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT)) {
+        if (modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT) {
             if (id && cap > 0) {
                 snprintf(id, cap, "%s", usb_ids[i]);
             }

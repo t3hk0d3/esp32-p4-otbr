@@ -10,16 +10,16 @@ below, any of them can answer 500 `internal` or `no_memory`.
 
 | Method and path | Purpose | Notable errors |
 | --- | --- | --- |
-| `GET /device/status` | mode, app version and slot, `zigbee_channel` (id of the channel in Zigbee mode, `null` when none), `rcp`, `jumper`, `eth` addresses, `pd`, `routing`, `sniffer` stats, `fault_reason`, `storage_ok`, `trel` (`enabled`, `active`, `peers` (this Thread network), `peers_other` (other networks), `tx_packets`, `tx_failures`, `rx_packets`, `peer_list`: at most 8, this network's first, each `ext_address`, `ext_pan_id`, `same_network`, `preference` (`{"ieee802154": 0..255\|null, "trel": 0..255\|null}`, OpenThread's per-radio preference; `null` when the peer is not a Thread neighbour), `address`; `trel` is `null` in a build without TREL; `active`, both counts and the counters `null` when OpenThread's state could not be read) | |
+| `GET /device/status` | mode, app version and slot, `zigbee_channel` (id of the channel in Zigbee mode, `null` when none), `rcp`, `jumper`, `eth` addresses, `pd`, `routing`, `sniffer` stats, `fault_reason`, `storage_ok`, `radio_chip` (this firmware's radio chip, `esp32c6` or `esp32c5`), `radio_wrong_chip` (only present when the board's built-in radio turned out to be the other chip family, ESP-Hosted or the ROM loader named it: its chip id, e.g. `esp32c5` on a build for an ESP32-C6 board; `fault_reason` is then `wrong radio chip`, and the status page says to install the right board's firmware from the Flash page), `trel` (`enabled`, `active`, `peers` (this Thread network), `peers_other` (other networks), `tx_packets`, `tx_failures`, `rx_packets`, `peer_list`: at most 8, this network's first, each `ext_address`, `ext_pan_id`, `same_network`, `preference` (`{"ieee802154": 0..255\|null, "trel": 0..255\|null}`, OpenThread's per-radio preference; `null` when the peer is not a Thread neighbour), `address`; `trel` is `null` in a build without TREL; `active`, both counts and the counters `null` when OpenThread's state could not be read) | |
 | `GET /device/sniffer.pcap?channel=&duration=` | stream a pcap capture | 400 `invalid_channel`, `invalid_duration`, `no_channel`; 409 `busy` (not `BR_RUNNING`); 503 `busy` (no channel given and OpenThread's state could not be read within 100 ms: retry); 500 `sniffer_failed` |
 | `DELETE /device/sniffer` | stop the running capture | 404 `not_found` |
-| `GET /device/update[?check=true\|false]` | the cached state of the update check against the latest GitHub release; never waits for the network. `check=true` starts a check on a worker (the reply shows `state: "checking"`; a running check is joined) and the caller polls the plain `GET`. Fields: `state` (`never`, `checking`, `done`, `failed`), `checked_age_s` (seconds since the last finished check, `null` before the first), `error` (detail of the last failed check, else `null`), `release` (`null` until a check succeeded, then kept: `{"tag": <string>\|null, "app", "rcp": <string>\|null, "url": <release page>}`; `tag` and `rcp` are `null` when `versions.txt` has no such line; `installer_url` is the release's `c6_installer.bin`, which the Firmware page installs through `POST /device/radio/firmware?from_url=` before `POST /device/update` while `fault_reason` is `esp-hosted firmware`), `repo_url`, `board_id` and `chip_id` (the firmware target of this build, e.g. `ESP32-P4-WIFI6-POE-ETH` and `ESP32-P4-rev3.0`), `bundle` (the release file the board downloads, `<board_id>_<chip_id>.ota`), `running` (`{"app", "rcp"}`; `rcp` `null` when unknown), `app` (`newer`, `same`, `older`, `unknown`; `null` without a release), `rcp_differs`, `available` (`app` is `newer` or `unknown`, or `rcp_differs`). See [Updates](updates.md) | 400 `invalid_request` (`check` is not `true` or `false`); 409 `busy` (`check=true` while OTA, a radio push or ROM recovery runs) |
-| `POST /device/update[?force=1\|0]` | check again (the cached result is not used), then install the latest release: the bundle, then the radio firmware when it differs, then one reboot. The body is empty and the request is held until the install ends. 200 `{"status":"ok","app":"installed"\|"unchanged","rcp":"installed"\|"unchanged"\|"failed","detail":...,"rebooting":bool}`; `rcp` `failed` means the new app is committed and the board reboots, and the next update pushes only the radio firmware. `force=1` installs although nothing is newer | 400 `invalid_request` (a body, or `force` not `0` or `1`), `invalid_bundle`; 409 `up_to_date` (nothing to install, no `force`), `busy` (another long operation or a check runs; the radio firmware is to be installed and the board is sniffing or starting); 502 `check_failed` (`versions.txt` could not be fetched or read; nothing changed), `transfer_failed` (bundle download, also when the release has no file for this target; the detail names the URL; nothing changed), radio-only update: the errors of `POST /device/radio/firmware?from_url=` |
-| `POST /device/ota` | upload an `otbr.bundle`, then reboot | 400 `length_required`, `invalid_bundle`; 413 `payload_too_large`; 409 `busy` |
-| `POST /device/ota/url` | body `{"url": "http(s)://..."}`, same via download (https is checked against the built-in certificate bundle; only 301, 302 and 307 redirects are followed) | 400 `invalid_request`, `invalid_bundle`; 409 `busy`; 502 `transfer_failed` |
-| `POST /device/radio/firmware[?from_url=]` | (`from_url` is an `http://` or `https://` address; redirects are followed) push `c6_rcp.bin` to the C6, then wait (up to 180 s) until the mode on the C6 runs again (Thread, Zigbee or the RCP proxy); on a factory C6 (`fault_reason` `esp-hosted firmware`) only a `c6_installer.bin` with this firmware's C6 base version, sent through ESP-Hosted, then `{"installed":null}` and `no rcp firmware` | 400 `length_required`, `invalid_image` (also `c6_installer.bin` to our updater, anything else to ESP-Hosted, an installer with another base version), `image_too_large`; 413 `payload_too_large`; 409 `busy` (sniffing, starting, OpenThread being moved, update running); 502 `fetch_failed`, `push_failed`, `install_failed` (ESP-Hosted transfer of `c6_installer.bin`), `restart_failed` (the image is installed, but the mode on the C6 did not start on it, whatever the mode; the detail names it and why: "the image is installed, but OpenThread did not start on it: <reason>", or "...: still starting after 180 s") |
-| `POST /device/radio/recover` | maintenance jumper: rewrite the C6 base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the C6 has no RCP firmware afterwards); 412 `no_jumper`; 409 `busy`; 502 `recovery_failed` (only when the recovery itself failed) |
-| `GET /device/radio/log` | jumper: the newest 16 KB of the C6 console (`text/plain`) | 412 `no_jumper` |
+| `GET /device/update[?check=true\|false]` | the cached state of the update check against the latest GitHub release; never waits for the network. `check=true` starts a check on a worker (the reply shows `state: "checking"`; a running check is joined) and the caller polls the plain `GET`. Fields: `state` (`never`, `checking`, `done`, `failed`), `checked_age_s` (seconds since the last finished check, `null` before the first), `error` (detail of the last failed check, else `null`), `release` (`null` until a check succeeded, then kept: `{"tag": <string>\|null, "app", "rcp": <string>\|null, "url": <release page>}`; `tag` and `rcp` are `null` when `versions.txt` has no such line; `installer_url` is the release's installer for the board's radio (`c6_installer.bin` on an ESP32-C6 board, `c5_installer.bin` on an ESP32-C5 one), which the Firmware page installs through `POST /device/radio/firmware?from_url=` before `POST /device/update` while `fault_reason` is `esp-hosted firmware`), `repo_url`, `board_id` and `chip_id` (the firmware target of this build, e.g. `ESP32-P4-WIFI6-POE-ETH` and `ESP32-P4-rev3.0`), `radio_chip` (the board's radio chip, `esp32c6` or `esp32c5`; its short name `c6` or `c5` gives the radio file names `<short>_rcp.bin` and `<short>_installer.bin`, and the `<short>_rcp` line of the release's `versions.txt` is the one `release.rcp` and `rcp_differs` read: a release without that line, e.g. an older one on an ESP32-C5 board, gives `rcp` `null` and `rcp_differs` `false`), `bundle` (the release file the board downloads, `<board_id>_<chip_id>.ota`), `running` (`{"app", "rcp"}`; `rcp` `null` when unknown), `app` (`newer`, `same`, `older`, `unknown`; `null` without a release), `rcp_differs`, `available` (`app` is `newer` or `unknown`, or `rcp_differs`). See [Updates](updates.md) | 400 `invalid_request` (`check` is not `true` or `false`); 409 `busy` (`check=true` while OTA, a radio push or ROM recovery runs) |
+| `POST /device/update[?force=1\|0]` | check again (the cached result is not used), then install the latest release: the bundle, then the radio firmware when it differs, then one reboot. The body is empty and the request is held until the install ends. 200 `{"status":"ok","app":"installed"\|"unchanged","rcp":"installed"\|"unchanged"\|"failed","detail":...,"rebooting":bool}`; `rcp` `failed` means the new app is committed and the board reboots, and the next update pushes only the radio firmware. `force=1` installs although nothing is newer | 400 `invalid_request` (a body, or `force` not `0` or `1`), `invalid_bundle`; 409 `wrong_board` (the release's bundle is for another board), `up_to_date` (nothing to install, no `force`), `busy` (another long operation or a check runs; the radio firmware is to be installed and the board is sniffing or starting); 502 `check_failed` (`versions.txt` could not be fetched or read; nothing changed), `transfer_failed` (bundle download, also when the release has no file for this target; the detail names the URL; nothing changed), radio-only update: the errors of `POST /device/radio/firmware?from_url=` |
+| `POST /device/ota` | upload an `otbr.bundle`, then reboot | 400 `length_required`, `invalid_bundle` (detail `the web image does not fit; is the bundle for another board?` when the web image is larger than this board's web slot); 413 `payload_too_large`; 409 `busy`, `wrong_board` (detail `the bundle is for another board`: the app image's board descriptor names another board, or it has none and this is not the ESP32-P4-WIFI6-POE-ETH; nothing is committed, see [Updates](updates.md)) |
+| `POST /device/ota/url` | body `{"url": "http(s)://..."}`, same via download (https is checked against the built-in certificate bundle; only 301, 302 and 307 redirects are followed) | 400 `invalid_request`, `invalid_bundle`; 409 `busy`, `wrong_board`; 502 `transfer_failed` |
+| `POST /device/radio/firmware[?from_url=]` | (`from_url` is an `http://` or `https://` address; redirects are followed) push the radio firmware (`c6_rcp.bin` on a board with an ESP32-C6, `c5_rcp.bin` on one with an ESP32-C5) to the built-in radio, then wait (up to 180 s) until the mode on it runs again (Thread, Zigbee or the RCP proxy); on a factory radio (`fault_reason` `esp-hosted firmware`) only the installer (`c6_installer.bin` or `c5_installer.bin`) with this firmware's base version for the radio chip, sent through ESP-Hosted, then `{"installed":null}` and `no rcp firmware` | 400 `length_required`, `invalid_image` (also the installer to our updater, anything else to ESP-Hosted, an installer with another base version), `image_too_large`, `wrong_radio_chip` (the image is for another radio chip: its header names the C5 on a C6 board or the reverse, an RCP image or an installer; refused before the radio erases anything); 413 `payload_too_large`; 409 `busy` (sniffing, starting, OpenThread being moved, update running), `c6_busy` (`rcp-proxy` on the built-in radio has a connected peer; the code keeps this name on a board with an ESP32-C5); 502 `fetch_failed`, `push_failed`, `install_failed` (ESP-Hosted transfer of the installer), `restart_failed` (the image is installed, but the mode on the built-in radio did not start on it, whatever the mode; the detail names it and why: "the image is installed, but OpenThread did not start on it: <reason>", or "...: still starting after 180 s") |
+| `POST /device/radio/recover` | maintenance jumper: rewrite the built-in radio's base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the radio has no RCP firmware afterwards); 412 `no_jumper`; 409 `busy`, `c6_busy`; 502 `recovery_failed` (only when the recovery itself failed) |
+| `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` |
 | `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
 | `GET /device/network` | active config (with `trel`), pending trial with remaining time, interface state | |
 | `PUT /device/network` | store a trial network config and reboot into it; a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, `trel` when not a boolean), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
@@ -41,13 +41,15 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `PUT /device/logging` | any subset of `channels.<name>.level`, `channels.syslog.target` and `components`; applied at once and stored; `components` replaces the override set (`"*"` sets the default); a level above `max_level`, or `"*"` above `debug`, is refused; unknown keys are ignored, so a client may PUT back what GET gave it; replies like GET | 400 `invalid_request` (`detail` names the field, e.g. `channels.syslog.target`, `components.<tag>`; a tag listed twice is refused), `length_required`; 413 `payload_too_large` (over 4096 bytes); 500 `storage_failed` (the levels are in force but were not stored), `no_memory`; 503 `not_started` |
 | `GET /device/logging/ws` | WebSocket: the live log, see [Live log](#live-log) | 400 `invalid_request` (`level` in the URL is not a level or is above `max_level`), 403 on an interface that does not serve the device API, 503 `too_many_viewers` (two viewers are open) |
 | `GET /device/channels` | every radio channel and the modes the board offers, see [Radio channels](#radio-channels) | |
-| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `mode_taken`, `probe_failed`, `port_taken`, `busy`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
+| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `undetected`, `mode_taken`, `probe_failed`, `port_taken`, `busy`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
 | `DELETE /device/channels/{id}` | forget an unplugged radio and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6 or a plugged-in radio); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
+| `GET /device/usb` | the USB port speed, see [USB port speed](#usb-port-speed) | 500 `storage_failed` |
+| `PUT /device/usb` | `{"speed": "full"\|"high"}`: stores the speed (it applies at the next USB host start, a restart) and answers `{"restart_required": bool}` | 400 `invalid_request`, `length_required`; 413 `payload_too_large` (over 64 bytes); 500 `storage_failed` |
 | `GET /device/zigbee` | Zigbee mode status, see [Zigbee coordinator](#zigbee-coordinator-experimental) | 409 `not_zigbee` (no channel runs `ziggurat`) |
 | `POST /device/reboot` | reboot | 409 `busy` while an update or push runs (other reboots, such as the network trial revert, `net reset` and `DELETE /node`, wait until it ends) |
 | `GET /metrics` | device health and Thread figures in the Prometheus text format, see [metrics](metrics.md) | 500 `no_memory` |
 
-`/device/status` modes: `STARTING`, `BR_RUNNING`, `SNIFFER`, `RADIO_FAULT`, `NO_RADIO` (no present radio channel is in `otbr`: Thread is switched off on purpose or its dongle is unplugged; the Thread REST API and the console WebSocket answer 503 `no radio in OTBR mode`). `otbr_channel` is the id of the channel stored in mode `otbr` (present or not), or `null` when none is: it is not proof that Thread runs there, which only `mode` `BR_RUNNING` or `SNIFFER` says (in `NO_RADIO` it names the unplugged dongle, in `RADIO_FAULT` the faulted radio). The Dashboard and the Radios page show "Thread runs on" only then, otherwise a warning with the state. `POST /device/radio/firmware` and `POST /device/radio/recover` also answer 409 `c6_busy` while `rcp-proxy` on the C6 has a peer.
+`/device/status` modes: `STARTING`, `BR_RUNNING`, `SNIFFER`, `RADIO_FAULT`, `NO_RADIO` (no present radio channel is in `otbr`: Thread is switched off on purpose or its dongle is unplugged; the Thread REST API and the console WebSocket answer 503 `no radio in OTBR mode`). `otbr_channel` is the id of the channel stored in mode `otbr` (present or not), or `null` when none is: it is not proof that Thread runs there, which only `mode` `BR_RUNNING` or `SNIFFER` says (in `NO_RADIO` it names the unplugged dongle, in `RADIO_FAULT` the faulted radio). The Dashboard and the Radios page show "Thread runs on" only then, otherwise a warning with the state. `POST /device/radio/firmware` and `POST /device/radio/recover` also answer 409 `c6_busy` while `rcp-proxy` on the built-in radio has a peer (the code keeps its name on every board).
 
 ### Service records in the topology scan
 
@@ -296,12 +298,12 @@ websocat 'ws://<board>/device/logging/ws?level=debug'
 
 ### Radio channels
 
-Every radio is a channel: the ESP32-C6 (built-in) (`builtin-c6`, kind `builtin`; its id was `c6` before, which is no
-longer accepted) and a USB dongle (`usb-<vid>-<pid>`, plus `-<serial>` when the device
+Every radio is a channel: the built-in radio, the ESP32-C6 (`builtin-c6`) or on a board with an ESP32-C5 the ESP32-C5
+(`builtin-c5`, label "ESP32-C5 (built-in)"), kind `builtin` (its id was `c6` before, which is no longer accepted; the NVS key and the error code `c6_busy` keep the `c6` name on every board) and a USB dongle (`usb-<vid>-<pid>`, plus `-<serial>` when the device
 reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /device/channels` answers
 
 ```
-{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false,
+{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 1,
  "channels": [
   {"id": "builtin-c6", "kind": "builtin", "label": "ESP32-C6 (built-in)", "mode": "otbr", "stored_mode": "otbr",
    "state": "running", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
@@ -311,7 +313,8 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "firmware": {"type": "spinel", "version": "1.4.0", "chip": "esp32c6", "baud": null, "source": "passive", "at": 1762430000},
    "counters": {"frames_in": 10, "frames_out": 9, "bytes_in": 1000, "bytes_out": 900, "drops": 1, "resets": 2, "rx_errors": 3,
                "uart_errors": 0},
-   "channel_state": "ready", "channel_reason": null, "mode_state": "running", "mode_reason": null},
+   "channel_state": "ready", "channel_reason": null, "mode_state": "running", "mode_reason": null, "open": true,
+   "usb_owner": null},
   {"id": "usb-10c4-ea60-abc123", "kind": "usb", "label": "Sonoff Zigbee 3.0 USB Dongle Plus", "mode": "rcp-proxy",
    "stored_mode": "rcp-proxy", "state": "running", "error": null, "line": {"baud": 115200, "flow_control": true},
    "usb": {"vid": "10c4", "pid": "ea60", "serial": "abc123", "driver": "cp210x"},
@@ -321,7 +324,8 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "firmware": {"type": "znp", "version": "20240710", "chip": null, "baud": 115200, "source": "probe", "at": null},
    "counters": {"frames_in": 0, "frames_out": 0, "bytes_in": 0, "bytes_out": 0, "drops": 0, "resets": 0, "rx_errors": 0,
                "uart_errors": 0},
-   "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null}
+   "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null, "open": true,
+   "usb_owner": "mux"}
  ],
  "modes": [
   {"mode": "otbr", "channel": "builtin-c6", "state": "running", "reason": null, "reboot_on_change": false},
@@ -332,18 +336,32 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
 
 - `usbip` is `true` while the [USB/IP server](usbip.md) is on: the USB channels are then `unavailable` with
   `channel_reason` "USB is exported over USB/IP".
+- `usb_open_max` is how many USB dongles the board keeps open at once (1). Every supported dongle that is plugged in is
+  listed; the others are in `standby`. Which one is open: a dongle stored in a mode other than `off` first, else the
+  one already open, else the lowest in the list; unplugging the open one opens a standby one. At most one USB channel
+  is stored in a mode other than `off`: setting a mode on one stores the others `off` in the same commit, also an
+  unplugged one that holds `otbr` (the Radios page names it). Old stored data with several USB channels in a mode keeps
+  the one seen most recently (`last_seen`); without a usable clock, the one in `otbr`, then `ziggurat`, then the
+  lowest.
+- `open` says whether the channel's device is open (the built-in radio: while it answers). `usb_owner` is who owns a
+  USB channel's device: `mux`, or `usbip` on every USB channel while the [USB/IP server](usbip.md) holds the USB port
+  (`null` on the built-in radio).
 - `available_modes` are the modes the build offers (those with a registered instance: `off`, `otbr`, `rcp-proxy` and
   `ziggurat`).
 - `mode` is what the channel does now: `unavailable` (reported only: not detected, unplugged, no driver), `off`,
   `otbr`, `ziggurat` or `rcp-proxy`. `stored_mode` is the mode it returns to, also while unavailable or when
   the firmware does not fit.
 - `state` is `idle`, `starting`, `running`, `fault` (with `error`) or `busy` (the C6's maintenance: its boot steps,
-  `error` "the C6's boot steps run", or a firmware push or ROM recovery, "a C6 job holds the radio"). A failed start of
-  OpenThread shows as `fault` on its channel, with the board's fault reason. `state` and `error` are derived from the
+  `error` "the radio's boot steps run", or a firmware push or ROM recovery, "a radio job holds the radio"). A failed start of
+  OpenThread shows as `fault` on its channel, with the board's fault reason; on a USB dongle the board tries the start
+  again on its own, 3 attempts in all 2 s apart (a dongle can miss the first spinel reset right after it enumerates),
+  and a PUT of `otbr` starts the count again. `state` and `error` are derived from the
   four fields below, as before them.
 - `channel_state` is the channel's own lifecycle: `absent` (an unplugged dongle), `reinit` (maintenance runs on it;
-  `channel_reason` names it: `boot steps`, `detecting firmware`, `firmware push`, `ROM recovery`), `ready`, or `fault`
-  (`channel_reason` says why). `mode_state` and `mode_reason` are the state of the mode bound to the channel in that
+  `channel_reason` names it: `boot steps`, `detecting firmware`, `firmware push`, `ROM recovery`), `ready`, `fault`
+  (`channel_reason` says why), or `standby`: a supported dongle that is plugged in but not open, because other dongles
+  take every open slot (`channel_reason` "`<open id>` is open"); it shows `mode` `off`, `state` `idle` and its
+  `stored_mode`. `mode_state` and `mode_reason` are the state of the mode bound to the channel in that
   mode's own words (Thread: `no_radio`, `starting`, `running`, `sniffer`, `releasing`, `fault`; Zigbee: `idle`,
   `starting`, `running`, `no_radio`, `incompatible`; the proxy: `off`, `listening`, `connecting`, `backoff`,
   `connected`, `no_radio`), `null` for a channel in `off` or before its mode reported one. At the end of a maintenance
@@ -374,13 +392,14 @@ settings are stored and applied at once, also for an unplugged radio.
 
 | Reply | Meaning |
 | --- | --- |
-| 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
+| 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. A mode on a `standby` dongle switches to it: the open dongle is closed and stored `off` in the same commit; `rcp-proxy` switches at once, `otbr` and `ziggurat` answer `"reboot": true` (the board reboots into the switch), `off` only stores. A switch that closes a dongle stored in `otbr` or `ziggurat` also answers `"reboot": true`, also for `rcp-proxy`: Thread or Zigbee is never stopped live. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
 | 202 `{"moving": true, "moved_from": "<id>"}` | `otbr` on a channel while another has it: Thread moves after the target passed a probe; the target shows `starting` until it settles. The stored modes change once OpenThread stopped on the old radio, before it starts on the target; a start that fails leaves Thread on the target in `fault` (`RADIO_FAULT`, no rollback), and an abandoned start is `RADIO_FAULT` "an earlier OpenThread start was abandoned: reboot" without a reboot ([Radios](reference/internals.md#moving-thread)). The same for a start (`otbr` while no channel has it; `moved_from` null) and a stop (another mode on the channel that has `otbr`; `moved_from` is that channel: its sessions drain, OpenThread stops, then the new mode is stored) |
 | 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored) |
 | 404 `unknown_channel` | no such id |
 | 409 `unavailable`, `incompatible`, `not_available` | the radio is not usable, its detected firmware does not fit the mode, or no consumer is registered for the mode (`ziggurat`) |
+| 409 `undetected` | `otbr` on a `standby` dongle whose firmware was never detected (`detail` "detect it first: set rcp-proxy, then otbr"): set `rcp-proxy` first, which opens the dongle and detects its firmware, then `otbr` (a probed move) |
 | 409 `mode_taken` | the mode is at its channel limit (one radio runs Thread, one runs Zigbee; both may run at once on different radios) |
-| 409 `probe_failed` | the target of a move or start did not answer as a spinel RCP, or runs `rcp-proxy` ("set it off first"); nothing changed |
+| 409 `probe_failed` | the target of a move or start did not answer as a spinel RCP; nothing changed. A target that runs `rcp-proxy` is set off first and gets `rcp-proxy` back when `otbr` is refused; a target the mux could not lease (in use, already being moved, not open) is 409 `busy` with the reason |
 | 409 `port_taken` | the channel would listen in `rcp-proxy` on the adapter and port another channel stored in `rcp-proxy` listens on (also an unplugged one); `detail` names the port and that channel; nothing changed |
 | 409 `usbip_enabled` | a mode change on a USB channel while USB/IP is on (line and proxy settings are still accepted) |
 | 409 `busy` | an update, a firmware push, a recovery or another move runs, a mode is changed during a move, or the board is stopping or starting OpenThread on its radio (after an unplug, a plug-in) |
@@ -436,6 +455,25 @@ when the value is the stored one already. `PUT /device/usbip {"kick": true}` dro
 | 409 `usb_channel_in_use` | switching on while a USB channel's stored mode is `otbr` or `ziggurat`; `detail` is "`<id>` runs `<mode>`: move it or switch it off first" |
 | 409 `busy` | "an update or firmware push is running or waits for its reboot" |
 | 500 `storage_failed` | the setting could not be written to flash; nothing changed |
+
+### USB port speed
+
+With `full` the P4's USB controller never negotiates High-Speed, so a hub (the CH334F on the DEV-KITs' hub jumper
+setting) runs at Full-Speed and the Full-Speed radio dongles behind it work; at `high` the USB host drops every
+Full-Speed device behind a hub (no transaction translator). `GET /device/usb` answers:
+
+```
+{"speed": "full", "default": "full", "active": "high", "hub": true}
+```
+
+- `speed` is the stored value (the board default when none is stored), `default` the board default (`full` on the
+  DEV-KITs, `high` elsewhere), `active` what the running USB host uses.
+- `hub` is `true` while the USB host lists a hub (a device whose device class is 0x09), at either speed and with or
+  without devices behind it; the port watcher reads the list once a second. Hubs are not radios: they are not listed
+  as channels.
+- `PUT /device/usb {"speed": "full"|"high"}` answers `{"restart_required": true}` when the stored value differs from
+  `active`: it applies after the next restart (the API does not restart the board; use `POST /device/reboot`).
+  Anything else is 400 `invalid_request` and nothing is stored.
 
 ### Zigbee coordinator (experimental)
 

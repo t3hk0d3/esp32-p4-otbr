@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "link.h"
+#include "radio_board.h"
 #include "rcp_sync_proto.h"
 #include "recovery_policy.h"
 
@@ -24,7 +25,7 @@ static const char *TAG = "rcp_sync";
 #define ERR_PAYLOAD_LEN     6
 /* After the ESP-Hosted OTA: HELLOs until the updater answers. Each silent HELLO costs EXCHANGE_TRIES link timeouts
  * (about 3 s on the device), so this is about 3 min: OTA restart (5 s), relocation, the installer's quiet period (30 s,
- * c6_installer), the install and the updater's boot. The C6 is never reset meanwhile. */
+ * the installer), the install and the updater's boot. The C6 is never reset meanwhile. */
 #define WAIT_UPDATER_HELLOS 60
 
 /* esp_app_desc_t inside an app image: after esp_image_header_t (24 bytes) and the first segment header (8 bytes). */
@@ -34,6 +35,8 @@ static const char *TAG = "rcp_sync";
 #define APP_DESC_PROJECT    48 /* char project_name[32] */
 #define APP_DESC_FIELD_LEN  32
 #define IMAGE_MAGIC         0xE9
+#define IMAGE_CHIP_ID       12 /* esp_image_header_t.chip_id, u16 little-endian */
+#define WRONG_CHIP_DETAIL   "the image is for another radio chip"
 #define IMAGE_HEAD_LEN      (APP_DESC_OFFSET + APP_DESC_PROJECT + APP_DESC_FIELD_LEN)
 
 typedef struct {
@@ -147,6 +150,22 @@ static bool image_desc(const uint8_t *img, size_t len, char project[APP_DESC_FIE
     return true;
 }
 
+/* An app image whose header names another chip than the radio's. Data that is no app image is left to the radio. */
+static bool is_other_chip(const uint8_t *img, size_t len)
+{
+    if (len < IMAGE_CHIP_ID + 2 || img[0] != IMAGE_MAGIC) {
+        return false;
+    }
+    const uint16_t chip = (uint16_t)(img[IMAGE_CHIP_ID] | (img[IMAGE_CHIP_ID + 1] << 8));
+
+    if (chip == RADIO_IMAGE_CHIP_ID) {
+        return false;
+    }
+    ESP_LOGE(TAG, "the image is for chip id 0x%04x, the radio is an " RADIO_CHIP_NAME " (0x%04x)", chip,
+             (unsigned)RADIO_IMAGE_CHIP_ID);
+    return true;
+}
+
 static bool is_installer(const uint8_t *img, size_t len)
 {
     char project[APP_DESC_FIELD_LEN + 1], version[APP_DESC_FIELD_LEN + 1];
@@ -168,15 +187,21 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
     uint8_t size_payload[4];
 
     *end = ATTEMPT_RETRY;
-    // The first chunk is read before BEGIN: an installer image is refused before the C6 erases anything.
+    // The first chunk is read before BEGIN: an image for another chip or an installer is refused before the radio erases
+    // anything.
     const size_t first = size < CHUNK_MAX ? size : CHUNK_MAX;
     esp_err_t err = source->read(source->ctx, 0, chunk + DATA_OFFSET_LEN, first);
     if (err != ESP_OK) {
         set_text(detail, cap, "reading the firmware source failed");
         return err;
     }
+    if (is_other_chip(chunk + DATA_OFFSET_LEN, first)) {
+        set_text(detail, cap, WRONG_CHIP_DETAIL);
+        *end = ATTEMPT_FINAL;
+        return RCP_SYNC_ERR_WRONG_CHIP;
+    }
     if (is_installer(chunk + DATA_OFFSET_LEN, first)) {
-        set_text(detail, cap, "c6_installer.bin is for a factory C6; upload c6_rcp.bin");
+        set_text(detail, cap, RADIO_SHORT "_installer.bin is for the factory firmware; upload " RADIO_SHORT "_rcp.bin");
         *end = ATTEMPT_FINAL;
         return RCP_SYNC_ERR_IMAGE_REJECTED;
     }
@@ -185,7 +210,7 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
     ESP_LOGI(TAG, "BEGIN %u bytes", (unsigned)size);
     err = exchange(ctx, RCP_SYNC_MSG_BEGIN, size_payload, sizeof(size_payload), BEGIN_TIMEOUT_MS, &reply);
     if (err != ESP_OK) {
-        set_text(detail, cap, "C6 refused or did not answer BEGIN");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " refused or did not answer BEGIN");
         return err;
     }
 
@@ -203,17 +228,17 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
         err = exchange(ctx, RCP_SYNC_MSG_DATA, chunk, (uint16_t)(DATA_OFFSET_LEN + n), DATA_TIMEOUT_MS, &reply);
         if (err == ESP_FAIL && offset == 0 && ctx->err_code == RCP_SYNC_ERR_FLASH) {
             // esp_ota_write on the C6 validates the image header with the first chunk: a refusal there is a bad image.
-            set_text(detail, cap, "the C6 rejected the image header (a flash write error on the first chunk is reported the same way)");
+            set_text(detail, cap, "the " RADIO_CHIP_NAME " rejected the image header (a flash write error on the first chunk is reported the same way)");
             *end = ATTEMPT_FINAL;
             return RCP_SYNC_ERR_IMAGE_REJECTED;
         }
         if (err != ESP_OK) {
-            set_text(detail, cap, "transfer to the C6 failed");
+            set_text(detail, cap, "transfer to the " RADIO_CHIP_NAME " failed");
             return err;
         }
         uint32_t next = reply.len == 4 ? get_u32(reply.payload) : 0;
         if (next != offset + n) {
-            set_text(detail, cap, "C6 acknowledged an unexpected offset");
+            set_text(detail, cap, "the " RADIO_CHIP_NAME " acknowledged an unexpected offset");
             return ESP_ERR_INVALID_RESPONSE;
         }
         offset = next;
@@ -221,11 +246,11 @@ static esp_err_t transfer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_
 
     err = exchange(ctx, RCP_SYNC_MSG_END, NULL, 0, END_TIMEOUT_MS, &reply);
     if (err == ESP_FAIL && ctx->err_code == RCP_SYNC_ERR_VERIFY) {
-        set_text(detail, cap, "the C6 rejected the image (verification failed)");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " rejected the image (verification failed)");
         *end = ATTEMPT_FINAL; // the same bytes would fail again
         return RCP_SYNC_ERR_IMAGE_REJECTED;
     } else if (err != ESP_OK) {
-        set_text(detail, cap, "C6 did not confirm END");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " did not confirm END");
     }
     return err;
 }
@@ -304,7 +329,7 @@ static esp_err_t wait_updater(sync_ctx_t *ctx)
     return err == ESP_OK ? ESP_ERR_TIMEOUT : err;
 }
 
-/* First install: c6_installer.bin of this release through the ESP-Hosted OTA, then wait for the updater. */
+/* First install: the installer (<short>_installer.bin) of this release through the ESP-Hosted OTA, then wait for the updater. */
 static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, uint8_t *head, char *detail, size_t cap,
                                 bool *base_only)
 {
@@ -318,19 +343,23 @@ static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, 
         set_text(detail, cap, "reading the firmware source failed");
         return err;
     }
+    if (is_other_chip(head, head_len)) {
+        set_text(detail, cap, WRONG_CHIP_DETAIL);
+        return RCP_SYNC_ERR_WRONG_CHIP;
+    }
     if (!image_desc(head, head_len, project, version) || strcmp(project, RCP_SYNC_INSTALLER_PROJECT) != 0) {
-        set_text(detail, cap, "C6 runs factory ESP-Hosted: upload c6_installer.bin first");
+        set_text(detail, cap, RADIO_CHIP_NAME " runs factory ESP-Hosted: upload " RADIO_SHORT "_installer.bin first");
         return RCP_SYNC_ERR_IMAGE_REJECTED;
     }
     const char *base = link->base_version ? link->base_version() : NULL;
     if (!base || strcmp(version, base) != 0) {
-        snprintf(text, sizeof(text), "wrong c6_installer.bin: %s, need %s", version,
+        snprintf(text, sizeof(text), "wrong " RADIO_SHORT "_installer.bin: %s, need %s", version,
                  base ? base : "none");
         set_text(detail, cap, text);
         return RCP_SYNC_ERR_IMAGE_REJECTED;
     }
 
-    ESP_LOGW(TAG, "sending c6_installer %s through the ESP-Hosted OTA", version);
+    ESP_LOGW(TAG, "sending " RCP_SYNC_INSTALLER_PROJECT " %s through the ESP-Hosted OTA", version);
     const replay_t replay = {.source = source, .head = head, .head_len = head_len};
     const rcp_fw_source_t through = {.total_size = source->total_size, .read = replay_read, .ctx = (void *) &replay};
     err = link->hosted_ota(&through, detail, cap);
@@ -341,7 +370,7 @@ static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, 
     }
     if (err == ESP_ERR_TIMEOUT) {
         // An unanswered OTAEnd may still have switched the C6 to the installer: wait as after a success, never reset.
-        ESP_LOGW(TAG, "ESP-Hosted OTA timed out (%s); waiting for the updater in case the C6 took the image", detail);
+        ESP_LOGW(TAG, "ESP-Hosted OTA timed out (%s); waiting for the updater in case the " RADIO_CHIP_NAME " took the image", detail);
     }
     const esp_err_t ota_err = err;
     err = wait_updater(ctx);
@@ -349,7 +378,7 @@ static esp_err_t push_installer(sync_ctx_t *ctx, const rcp_fw_source_t *source, 
         if (ota_err != ESP_OK) {
             return RCP_SYNC_ERR_HOSTED_OTA; // detail names the OTA step that timed out
         }
-        set_text(detail, cap, "the C6 did not come back after the installer");
+        set_text(detail, cap, "the " RADIO_CHIP_NAME " did not come back after the installer");
         return err;
     }
     set_text(detail, cap, "");
@@ -389,7 +418,7 @@ esp_err_t rcp_sync_probe_with(const rcp_sync_link_t *link, rcp_sync_probe_result
     };
     if (link->rom_recover && rcp_sync_recovery_wanted(&input)) {
         s_auto_recovery_done = true;
-        ESP_LOGW(TAG, "ROM recovery of the C6 base image (%s)",
+        ESP_LOGW(TAG, "ROM recovery of the " RADIO_CHIP_NAME " base image (%s)",
                  out->updater_reachable ? "updater version differs from the embedded one" : "updater not responding");
         link->release();
         const esp_err_t err = link->rom_recover();
@@ -474,9 +503,9 @@ esp_err_t rcp_sync_push_firmware_with(const rcp_sync_link_t *link, const rcp_fw_
             continue;
         }
         if (source->total_size == 0 || source->total_size > h.slot_size) {
-            ESP_LOGE(TAG, "image size %u does not fit the C6 slot (%u)", (unsigned)source->total_size,
+            ESP_LOGE(TAG, "image size %u does not fit the " RADIO_CHIP_NAME " slot (%u)", (unsigned)source->total_size,
                      (unsigned)h.slot_size);
-            set_text(err_detail, err_cap, "image size is 0 or exceeds the C6 slot");
+            set_text(err_detail, err_cap, "image size is 0 or exceeds the " RADIO_CHIP_NAME " slot");
             result = ESP_ERR_INVALID_SIZE;
             break;
         }

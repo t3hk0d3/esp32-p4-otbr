@@ -58,6 +58,20 @@
         <p class="form-hint mt-8">Unplugged radios stay listed with their settings and get them back when plugged in again.
             Every plugged-in stick is checked first (about 3 s); a mode its firmware can't run stays off.</p>
     </section>
+
+    <section class="card hidden" id="usbSection">
+        <div class="rd-label">USB port speed</div>
+        <div class="field-row">
+            <div class="seg" role="group" aria-label="USB port speed">
+                <button type="button" id="usb-high" aria-pressed="false">High-Speed</button>
+                <button type="button" id="usb-full" aria-pressed="false">Full-Speed</button>
+            </div>
+            <button class="btn btn-primary hidden" id="usbRestart" type="button">Restart now</button>
+        </div>
+        <p class="form-hint" id="usbCost"></p>
+        <div class="rd-note rd-warn hidden" id="usbHubNote"></div>
+        <div class="form-hint" id="usbMsg" role="status" aria-live="polite"></div>
+    </section>
 </div>
 <div class="footer">Free software under the GNU AGPL v3 or later. <a href="https://github.com/t3hk0d3/esp32-p4-otbr">Source code</a></div>
 
@@ -85,6 +99,7 @@
             <div class="rd-note rd-warn" id="otbrNote"></div>
         </div>
         <div class="rd-note rd-warn hidden" id="zigbeeNote"></div>
+        <div class="rd-note rd-warn hidden" id="closeNote"></div>
 
         <div class="rd-panel hidden" id="panelProxy">
             <div class="rd-label">RCP proxy</div>

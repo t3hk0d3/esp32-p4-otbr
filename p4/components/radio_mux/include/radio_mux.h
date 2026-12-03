@@ -29,6 +29,9 @@ extern "C" {
 // is open at a time. When an 8th USB channel appears, the unplugged one in mode off seen longest ago is forgotten (one
 // stored in another mode never is, and a device with no driver never makes room); with none, the new one is not listed.
 #define RADIO_MUX_CHANNELS_MAX 8
+// USB devices the mux keeps open at once (its open slots, spec 3.11): every supported dongle that is plugged in is
+// listed, the others in standby. Raising it needs more eventfds (RADIO_MUX_EVENTFD_COUNT) and a frame pool per slot.
+#define RADIO_MUX_USB_OPEN_MAX 1
 // Eventfds the mux creates: one per channel it can have open at once (c6, one USB). app_main adds them to the eventfd
 // VFS registration.
 #define RADIO_MUX_EVENTFD_COUNT 2
@@ -42,7 +45,7 @@ extern "C" {
 #define RADIO_MUX_PEER_MAX 64
 // The rcp-proxy's last open or connect failure, as text (rcp_proxy fills it, device_api renders it).
 #define RADIO_MUX_PROXY_ERROR_MAX 48
-// RADIO_MUX_BUILTIN_ID ("builtin-c6", radio_mux_core.h): the id of the built-in RCP's channel, kind
+// RADIO_MUX_BUILTIN_ID ("builtin-c6" or "builtin-c5", radio_mux_core.h): the id of the built-in RCP's channel, kind
 // RADIO_MUX_KIND_BUILTIN; USB channels are "usb-<vid>-<pid>[-serial]".
 
 /* ---- events ---- */
@@ -220,12 +223,23 @@ typedef struct {
     int64_t at;                    // seconds since the epoch; 0 when the board clock was not set
 } radio_mux_firmware_t;
 
+// Who owns a USB channel's device (spec 3.11): the mux, or USB/IP (today it takes the whole USB host at boot, so every
+// USB channel then shows it). Meaningless on the built-in channel.
+typedef enum {
+    RADIO_MUX_USB_OWNER_MUX,
+    RADIO_MUX_USB_OWNER_USBIP,
+} radio_mux_usb_owner_t;
+
 typedef struct {
     char id[RADIO_MUX_ID_MAX];
     radio_mux_kind_t kind;
     char label[RADIO_MUX_LABEL_MAX]; // USB product string, or a name made from the bridge
     bool present;                    // attached (USB) or answering (C6)
     bool supported;                  // a driver exists (USB) / the transport exists (C6)
+    // Its device is open in one of the mux's slots (the built-in channel: while present). A present, supported USB
+    // channel that is not open is in standby (chan_state STANDBY).
+    bool open;
+    radio_mux_usb_owner_t usb_owner; // USB channels only
     radio_mux_mode_t mode;           // the API's mode: UNAVAILABLE when not present or not supported
     radio_mux_mode_t stored_mode;
     radio_mux_state_t state;
@@ -378,7 +392,8 @@ esp_err_t radio_mux_lease(const char *id, radio_mux_chan_t **out, char *err, siz
 // as long as it takes to post (and to allocate its record); the answer is waited for up to 5 s (later: logged).
 void radio_mux_lease_end(radio_mux_chan_t *ch, const char *fault);
 // The commit of a move, once OpenThread stopped on `from` and before it starts on the leased channel `to`: stores `to`
-// in otbr and `from` (may be NULL or "", e.g. forgotten) in off, in one NVS commit, then unbinds Thread from `from`
+// in otbr and `from` (may be NULL or "", e.g. forgotten) in off, `to` first (one store, not atomic: a reset between
+// them leaves otbr on both, and the load keeps the first), then unbinds Thread from `from`
 // (GONE) and turns the lease into Thread's binding on `to` (BIND with the lease's handle; no GONE, no reopen, frames
 // keep flowing).
 // ESP_ERR_INVALID_STATE when `to` is not leased (unplugged meanwhile), the NVS error (nothing stored), ESP_ERR_TIMEOUT

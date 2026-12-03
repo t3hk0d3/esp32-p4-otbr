@@ -33,6 +33,11 @@
     flash image (`full_....zip`) per target, and a board updates from the file of its own target. Older releases have
     only `otbr.bundle` and `p4-flash.zip`, for chips below v3. See [Updates](updates.md).
 
+**Full-Speed, High-Speed**
+:   The two USB speeds the P4's port can run at: High-Speed (480 Mbit/s) and Full-Speed (12 Mbit/s). Radio dongles are
+    Full-Speed devices, and a High-Speed hub drops them, so the DEV-KITs, whose port can sit behind a hub, start with
+    the port set to Full-Speed only. See [USB port speed](radios.md#usb-port-speed).
+
 **Leader**
 :   The one router in a Thread network that keeps the network's shared data. Any router can take the role.
 

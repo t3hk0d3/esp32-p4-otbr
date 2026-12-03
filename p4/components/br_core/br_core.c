@@ -234,7 +234,7 @@ static esp_err_t reset_rcp(void)
     }
 #ifdef OTBR_TEST_BUILD
     if (strcmp(radio_mux_chan_id(ch), RADIO_MUX_BUILTIN_ID) == 0 && builtin_rcp_test_c6_hold()) {
-        ESP_LOGW(TAG, "test build: holding the C6 in reset");
+        ESP_LOGW(TAG, "test build: holding the radio in reset");
         gpio_set_level(P4_PIN_C6_RESET, 0);
         return ESP_OK;
     }

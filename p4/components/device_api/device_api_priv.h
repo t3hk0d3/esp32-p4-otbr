@@ -48,6 +48,12 @@ const char *device_api_status_line(int http_status);
 device_api_error_t device_api_map_ota_error(esp_err_t err);
 
 /**
+ * Error of the GitHub update's bundle step (esp_br_http_ota): as device_api_map_ota_error, except ESP_ERR_INVALID_ARG
+ * (a redirect without Location: the server's fault, as POST /device/update takes no arguments) is 502 transfer_failed.
+ */
+device_api_error_t device_api_map_update_bundle_error(esp_err_t err);
+
+/**
  * GET /device/sniffer.pcap without a channel: the capture uses the channel of the active dataset. http_status 0 = go on;
  * 503 "busy" when the OpenThread state could not be read (retry; the dataset is unknown, not absent); 400 "no_channel"
  * when it was read and there is no dataset.
@@ -196,6 +202,8 @@ typedef struct {
     bool rcp_compatible;
     bool rcp_compatible_known;  /**< false: OpenThread never ran on the C6 this boot, rcp.compatible is null */
     bool jumper_present;
+    const char *radio_chip;     /**< RADIO_CHIP_ID of this build ("esp32c6"/"esp32c5") */
+    const char *radio_wrong_chip; /**< the chip found when the radio is another family; NULL or "" = none (field absent) */
     bool jumper_recovery_failed; /**< a ROM recovery failed and none worked since */
     const char *base_expected;
     const char *base_installed;

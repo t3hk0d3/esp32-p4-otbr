@@ -63,11 +63,14 @@ var STATUS_TEXT = {
   503 : 'Not available now'
 };
 
+/* Errors whose 409 is not "busy": their own lead. */
+var CODE_TEXT = {wrong_board : 'Wrong board', up_to_date : 'Already up to date'};
+
 /** Human-readable text for an error reply: status explanation plus the detail of {"error","detail"}. */
 function errorMessage(status, body) {
   var detail = body && typeof body.detail === 'string' ? body.detail : '';
   var code = body && typeof body.error === 'string' ? body.error : '';
-  var lead = STATUS_TEXT[status] || ('Request failed (HTTP ' + status + ')');
+  var lead = CODE_TEXT[code] || STATUS_TEXT[status] || ('Request failed (HTTP ' + status + ')');
   var rest = detail || code;
   return rest ? lead + ': ' + rest : lead;
 }
@@ -100,7 +103,7 @@ function durationText(seconds) {
 
 /*
  * Upload limits, the same as the device enforces (413 otherwise): an RCP image must fit the C6 OTA slot
- * (C6_OTA_SLOT_SIZE, common/c6_board/c6_board.h); a bundle is the 44-byte header plus at most the web partition (2 MB)
+ * (RADIO_OTA_SLOT_SIZE, common/radio_board/radio_board.h); a bundle is the 44-byte header plus at most the web partition (2 MB)
  * plus the app partition (8 MB), partitions.csv. tools/tests/test_firmware_page.py compares these with the sources.
  */
 var RCP_MAX_BYTES = 0x180000;
