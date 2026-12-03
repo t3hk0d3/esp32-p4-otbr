@@ -68,14 +68,14 @@ test.describe('rescue', () => {
     });
   });
 
-  // The plan says "for 20 s"; the store counts the board unreachable after three missed status polls, which with the
-  // poller's back-off (5 s, then 10 s, then 20 s) is about 35 s without an answer.
+  // The store counts the board unreachable after three missed status polls at its fixed 5 s rate: 15 s after the last
+  // answer when the board refuses (as here), 20 s when each poll times out. Answers resuming show within one period.
   test.describe('On /device/status not answering (three polls), then answering', () => {
-    test('the strip shows "No answer from the board", then recovers without a reload', async ({
+    test('the strip shows "No answer from the board" within 20 s, then recovers within 10 s without a reload', async ({
       page,
     }) => {
       // Playwright's fake clock drives the app's timers, so the missed polls and the recovery take seconds, not a
-      // minute; each poll of the expectation moves the page's clock on.
+      // minute; each poll of the expectation moves the page's clock on by one second.
       await page.clock.install();
       let answering = true;
       await page.route(
@@ -94,27 +94,38 @@ test.describe('rescue', () => {
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 
       answering = false;
+      let firstBanner = '';
       await expect
         .poll(
           async () => {
-            await page.clock.runFor(5000);
-            return strip.getByText('No answer from the board').isVisible();
+            await page.clock.runFor(1000);
+            if (!(await strip.getByText('No answer from the board').isVisible())) return false;
+            // A frame on, so the banner's effect has read the clock (it is paused between steps).
+            await page.clock.runFor(20);
+            firstBanner = (await banner.textContent()) ?? '';
+            return true;
           },
           { timeout: 30000 },
         )
         .toBe(true);
-      await expect(banner.getByText('No answer from the board')).toBeVisible();
+      // The banner counts from the last answer the store had.
+      const ago = Number(/Last answer (\d+) s ago/.exec(firstBanner)?.[1]);
+      expect(ago).toBeGreaterThan(0);
+      expect(ago).toBeLessThanOrEqual(20);
 
       answering = true;
+      let seconds = 0;
       await expect
         .poll(
           async () => {
-            await page.clock.runFor(5000);
+            await page.clock.runFor(1000);
+            seconds += 1;
             return strip.getByText('Board OK').isVisible();
           },
           { timeout: 30000 },
         )
         .toBe(true);
+      expect(seconds).toBeLessThanOrEqual(10);
       await expect(banner).toHaveText('');
       expect(loads).toBe(1);
     });

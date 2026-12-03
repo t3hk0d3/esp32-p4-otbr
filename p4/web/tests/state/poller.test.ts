@@ -68,6 +68,40 @@ describe('poller', () => {
       });
     });
 
+    describe('on failures with backoff off', () => {
+      it('keeps the period', async () => {
+        const task = vi.fn().mockResolvedValue(false);
+        const p = createPoller(task, 1000, { backoff: false });
+        p.start();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(task).toHaveBeenCalledTimes(4);
+        p.stop();
+      });
+    });
+
+    describe('on a task slower than the period with backoff off', () => {
+      it('starts the next one a period after the previous start, or at once when that has passed', async () => {
+        const slow = (ms: number) => () =>
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms));
+        const task = vi.fn(slow(300));
+        const p = createPoller(task, 1000, { backoff: false });
+        p.start();
+        await vi.advanceTimersByTimeAsync(999);
+        expect(task).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1); // 1 s after the first start, not 1 s after its end
+        expect(task).toHaveBeenCalledTimes(2);
+        task.mockImplementation(slow(1500));
+        await vi.advanceTimersByTimeAsync(1000); // the third starts at 2 s and runs until 3.5 s
+        expect(task).toHaveBeenCalledTimes(3);
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(task).toHaveBeenCalledTimes(3);
+        // Its period has passed: the fourth starts as it ends (a 0 ms timeout, which the fake clock runs 1 ms later).
+        await vi.advanceTimersByTimeAsync(10);
+        expect(task).toHaveBeenCalledTimes(4);
+        p.stop();
+      });
+    });
+
     describe('on the page becoming hidden', () => {
       it('runs no task until it is visible again', async () => {
         const task = vi.fn().mockResolvedValue(true);
