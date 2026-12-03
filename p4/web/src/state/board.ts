@@ -25,8 +25,9 @@ function fetchInto<T>(
 ): () => Promise<boolean> {
   return async () => {
     const r = await request<T>('GET', path);
-    if (r.ok) target.value = onData ? onData(r.data) : r.data;
-    return r.ok;
+    const answered = r.ok && r.data !== null && typeof r.data === 'object';
+    if (r.ok && answered) target.value = onData ? onData(r.data) : r.data;
+    return answered;
   };
 }
 
@@ -34,18 +35,26 @@ function fetchInto<T>(
 export function startBoardStore(): () => void {
   let missed = 0;
   const statusTask = async (): Promise<boolean> => {
-    const r = await request<DeviceStatus>('GET', '/device/status');
-    if (r.ok) {
+    let answered = false;
+    try {
+      const r = await request<DeviceStatus>('GET', '/device/status');
+      if (r.ok && r.data !== null && typeof r.data === 'object') {
+        // Older firmware sends no thread key.
+        status.value = { ...r.data, thread: r.data.thread ?? null };
+        lastAnswerAt.value = Date.now();
+        answered = true;
+      }
+    } catch {
+      // counted as a miss below
+    }
+    if (answered) {
       missed = 0;
-      // Older firmware sends no thread key.
-      status.value = { ...r.data, thread: r.data.thread ?? null };
       reachable.value = true;
-      lastAnswerAt.value = Date.now();
     } else {
       missed += 1;
       if (missed >= UNREACHABLE_AFTER) reachable.value = false;
     }
-    return r.ok;
+    return answered;
   };
 
   const pollers: Poller[] = [

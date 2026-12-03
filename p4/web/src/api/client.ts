@@ -14,11 +14,16 @@ function asText(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-async function readJson(response: Response): Promise<unknown> {
+/** The body as JSON; `empty` for no body at all, `bad` for text that does not parse. A stalled body rejects on abort. */
+async function readBody(
+  response: Response,
+): Promise<{ kind: 'json'; value: unknown } | { kind: 'empty' | 'bad' }> {
+  const text = await response.text();
+  if (text === '') return { kind: 'empty' };
   try {
-    return await response.json();
+    return { kind: 'json', value: JSON.parse(text) };
   } catch {
-    return null;
+    return { kind: 'bad' };
   }
 }
 
@@ -46,10 +51,15 @@ export async function request<T>(
   }
   try {
     const response = await fetch(path, init);
-    const body = await readJson(response);
-    if (response.ok) return { ok: true, status: response.status, data: body as T };
+    const body = await readBody(response);
+    if (response.ok) {
+      if (body.kind === 'json') return { ok: true, status: response.status, data: body.value as T };
+      if (body.kind === 'empty') return { ok: true, status: response.status, data: null as T };
+      return { ok: false, status: response.status, error: 'bad_json', detail: null };
+    }
+    const value = body.kind === 'json' ? body.value : null;
     const obj =
-      body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+      value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
     const error = asText(obj?.error);
     return {
       ok: false,
