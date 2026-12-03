@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { errorMessage } from '../../src/lib/errors';
+
+const fail = (status: number, error: string, detail: string | null) => ({
+  ok: false as const,
+  status,
+  error,
+  detail,
+});
+
+describe('errors', () => {
+  describe('errorMessage', () => {
+    describe('on a JSON error body', () => {
+      it('shows the detail text', () => {
+        expect(errorMessage(fail(400, 'invalid_bundle', 'bad sha'))).toContain('bad sha');
+      });
+    });
+
+    describe.each([
+      [409, 'busy', 'The device is busy: d'],
+      [412, 'jumper', 'Not possible without the maintenance jumper: d'],
+      [413, 'large', 'Too large: d'],
+      [502, 'transfer', 'Transfer failed: d'],
+      [503, 'available', 'Not available now: d'],
+    ])('on status %i', (status, word, text) => {
+      it('explains the status beside the detail', () => {
+        const msg = errorMessage(fail(status, 'x', 'd'));
+        expect(msg.toLowerCase()).toContain(word);
+        expect(msg).toBe(text);
+      });
+    });
+
+    describe('on a reply without a JSON body', () => {
+      it('still names the HTTP status', () => {
+        expect(errorMessage(fail(500, 'http_500', null))).toContain('500');
+      });
+    });
+
+    describe('on a reply with an error code but no detail', () => {
+      it('shows the code', () => {
+        expect(errorMessage(fail(400, 'invalid_request', null))).toBe(
+          'Request failed (HTTP 400): invalid_request',
+        );
+      });
+    });
+  });
+});
