@@ -79,8 +79,8 @@ export interface DeviceStatus {
   /** Older firmware has no key: the store maps that to null. */
   thread: ThreadIdentity | null;
   /**
-   * Seconds since boot. Not sent by the firmware yet (uptime is in /device/diag): the strip's board line shows
-   * "Up <duration>" once /device/status carries it.
+   * Seconds since boot, in every mode; older firmware omits it (its uptime is only in /device/diag), and the strip's
+   * board line then shows no "Up <duration>".
    */
   uptime_s?: number;
 }
