@@ -1,0 +1,38 @@
+export type CopyResult = 'clipboard' | 'selection' | 'failed';
+
+/** execCommand('copy') on a hidden field holding `text`; the field is gone afterwards whatever happens. */
+function copyBySelection(text: string, doc: Document): boolean {
+  if (typeof doc.execCommand !== 'function' || !doc.body) return false;
+  const area = doc.createElement('textarea');
+  area.className = 'visually-hidden';
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.setAttribute('aria-hidden', 'true');
+  doc.body.appendChild(area);
+  try {
+    area.focus();
+    area.select();
+    return doc.execCommand('copy') === true;
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+}
+
+/**
+ * Puts `text` on the clipboard. The Clipboard API needs a secure context and the board serves plain http, so a refused
+ * or missing clipboard falls back to execCommand('copy') on a selected hidden field. Never throws.
+ */
+export async function copyText(text: string, doc: Document, nav: Navigator): Promise<CopyResult> {
+  const clip = nav.clipboard;
+  if (clip && typeof clip.writeText === 'function') {
+    try {
+      await clip.writeText(text);
+      return 'clipboard';
+    } catch {
+      // falls back to the selection
+    }
+  }
+  return copyBySelection(text, doc) ? 'selection' : 'failed';
+}

@@ -48,6 +48,16 @@ export interface RoutingSummary {
   peers_configured: number | null;
 }
 
+/** `sniffer` of /device/status: the running capture, or the last one since boot. */
+export interface SnifferStats {
+  active?: boolean;
+  ended_by_fault?: boolean;
+  channel?: number;
+  frames?: number;
+  drops?: number;
+  [key: string]: unknown;
+}
+
 export interface DeviceStatus {
   mode: string;
   app: { version: string; slot: string | number };
@@ -55,10 +65,11 @@ export interface DeviceStatus {
   otbr_channel?: string | null;
   rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
   jumper?: boolean;
-  eth?: { ipv4?: unknown; ipv6?: unknown; [key: string]: unknown };
-  pd?: unknown;
+  eth?: { ipv4?: string | null; ipv6?: string[]; [key: string]: unknown };
+  /** Prefix delegation; with any routing method but `pd` its `state` is `disabled`. */
+  pd?: { state: string | null; prefix: string | null } | null;
   routing?: RoutingSummary | null;
-  sniffer?: { channel?: number; frames?: number; [key: string]: unknown };
+  sniffer?: SnifferStats;
   fault_reason?: string | null;
   storage_ok?: boolean;
   trel?: TrelStatus | null;
@@ -76,11 +87,34 @@ export interface NetworkTrial {
   [key: string]: unknown;
 }
 
+/** One live interface of /device/network: `eth` in single mode, `mgmt` and `thread_bb` in split mode. */
+export interface NetworkInterface {
+  name: string;
+  vlan: number;
+  link?: boolean;
+  ipv4?: string | null;
+  ipv6?: string[];
+  [key: string]: unknown;
+}
+
+/** The stored configuration of one interface (`single`, `mgmt`, `thread_bb`). */
+export interface InterfaceConfig {
+  vlan?: number;
+  ipv4?: { dhcp?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
 export interface DeviceNetwork {
   mode?: string;
-  active?: unknown;
+  active?: {
+    mode?: string;
+    single?: InterfaceConfig;
+    mgmt?: InterfaceConfig;
+    thread_bb?: InterfaceConfig;
+    [key: string]: unknown;
+  } | null;
   trial?: NetworkTrial | null;
-  interfaces?: unknown;
+  interfaces?: NetworkInterface[];
   fallback?: unknown;
   error?: string | null;
   vlan_rx_dropped?: number;
@@ -134,7 +168,8 @@ export interface DeviceDiag {
   uptime_s: number;
   reset_reason: string;
   chip_temperature_c: number | null;
-  cpu: unknown[];
+  /** Load per core in percent over the last 1, 10 and 60 s. */
+  cpu: { core: number; load_pct: { '1s'?: number; '10s'?: number; '60s'?: number } }[];
   memory: { internal: unknown; psram?: unknown; [key: string]: unknown };
   [key: string]: unknown;
 }
@@ -181,8 +216,26 @@ export interface DeviceChannels {
   }[];
 }
 
+/** A router of a topology scan result; `children` are its child table entries. */
+export interface TopologyRouter {
+  router_id: number;
+  children?: unknown[];
+  [key: string]: unknown;
+}
+
+export interface TopologyResult {
+  routers: TopologyRouter[];
+  network?: Record<string, unknown> | null;
+  partial?: boolean;
+  [key: string]: unknown;
+}
+
+/** GET /device/topology: the scan state and the last result (no mesh traffic); `result` absent before a scan. */
 export interface DeviceTopology {
+  /** `idle`, `scanning`, `done` or `failed`. */
   state?: string;
+  age_s?: number;
+  result?: TopologyResult | null;
   [key: string]: unknown;
 }
 

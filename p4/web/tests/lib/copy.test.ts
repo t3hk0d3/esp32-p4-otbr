@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { copyText } from '../../src/lib/copy';
+
+type ExecDoc = Document & { execCommand: (cmd: string) => boolean };
+
+/** A navigator with or without a clipboard whose writeText resolves or rejects. */
+function nav(clipboard: 'ok' | 'fails' | 'none'): Navigator & { written: string[] } {
+  const written: string[] = [];
+  if (clipboard === 'none') return { written } as unknown as Navigator & { written: string[] };
+  const writeText = vi.fn(async (text: string) => {
+    if (clipboard === 'fails') throw new Error('not allowed');
+    written.push(text);
+  });
+  return { clipboard: { writeText }, written } as unknown as Navigator & { written: string[] };
+}
+
+/** Stubs document.execCommand; records what was selected when 'copy' ran. */
+function execCommand(result: boolean | 'throws') {
+  const seen: { cmd: string; selected: string | null }[] = [];
+  const doc = document as ExecDoc;
+  doc.execCommand = (cmd: string) => {
+    const field = document.activeElement as HTMLTextAreaElement | null;
+    seen.push({ cmd, selected: field?.value ?? null });
+    if (result === 'throws') throw new Error('not supported');
+    return result;
+  };
+  return seen;
+}
+
+const leftovers = () => document.body.querySelectorAll('textarea').length;
+
+afterEach(() => {
+  delete (document as Partial<ExecDoc>).execCommand;
+  document.body.innerHTML = '';
+});
+
+describe('copy', () => {
+  describe('copyText', () => {
+    describe('on navigator.clipboard available', () => {
+      it("writes through it and returns 'clipboard'", async () => {
+        const n = nav('ok');
+        const seen = execCommand(true);
+        expect(await copyText('ws://board.lan/zigbee', document, n)).toBe('clipboard');
+        expect(n.written).toEqual(['ws://board.lan/zigbee']);
+        expect(seen).toEqual([]);
+      });
+    });
+
+    describe("on no clipboard (plain http) and execCommand('copy') succeeding", () => {
+      it("copies via a selected hidden field and returns 'selection'", async () => {
+        const seen = execCommand(true);
+        expect(await copyText('http://192.168.1.117', document, nav('none'))).toBe('selection');
+        expect(seen).toEqual([{ cmd: 'copy', selected: 'http://192.168.1.117' }]);
+        expect(leftovers()).toBe(0);
+      });
+
+      it('falls back to the selection when the clipboard refuses', async () => {
+        const seen = execCommand(true);
+        expect(await copyText('x', document, nav('fails'))).toBe('selection');
+        expect(seen.map((s) => s.cmd)).toEqual(['copy']);
+      });
+    });
+
+    describe('on both failing', () => {
+      it("returns 'failed' and leaves no hidden field behind", async () => {
+        execCommand(false);
+        expect(await copyText('x', document, nav('fails'))).toBe('failed');
+        expect(leftovers()).toBe(0);
+      });
+
+      it("returns 'failed' when execCommand throws, and leaves no hidden field behind", async () => {
+        execCommand('throws');
+        expect(await copyText('x', document, nav('none'))).toBe('failed');
+        expect(leftovers()).toBe(0);
+      });
+
+      it("returns 'failed' without execCommand at all", async () => {
+        expect(await copyText('x', document, nav('none'))).toBe('failed');
+        expect(leftovers()).toBe(0);
+      });
+    });
+  });
+});
