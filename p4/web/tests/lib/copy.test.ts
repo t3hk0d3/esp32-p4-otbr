@@ -54,6 +54,25 @@ describe('copy', () => {
         expect(leftovers()).toBe(0);
       });
 
+      it('gives keyboard focus back to the element that had it', async () => {
+        execCommand(true);
+        const button = document.createElement('button');
+        document.body.appendChild(button);
+        button.focus();
+        await copyText('x', document, nav('none'));
+        expect(document.activeElement).toBe(button);
+      });
+
+      it('never hides the focused field from assistive technology (no aria-hidden)', async () => {
+        const hidden: (string | null)[] = [];
+        (document as ExecDoc).execCommand = () => {
+          hidden.push((document.activeElement as HTMLElement).getAttribute('aria-hidden'));
+          return true;
+        };
+        await copyText('x', document, nav('none'));
+        expect(hidden).toEqual([null]);
+      });
+
       it('falls back to the selection when the clipboard refuses', async () => {
         const seen = execCommand(true);
         expect(await copyText('x', document, nav('fails'))).toBe('selection');
@@ -72,6 +91,15 @@ describe('copy', () => {
         execCommand('throws');
         expect(await copyText('x', document, nav('none'))).toBe('failed');
         expect(leftovers()).toBe(0);
+      });
+
+      it('gives keyboard focus back after a failed copy too', async () => {
+        execCommand('throws');
+        const button = document.createElement('button');
+        document.body.appendChild(button);
+        button.focus();
+        await copyText('x', document, nav('none'));
+        expect(document.activeElement).toBe(button);
       });
 
       it("returns 'failed' without execCommand at all", async () => {
