@@ -77,8 +77,11 @@ refused there (tokens are for machines). Routes the table does not name: the leg
 
 ### Credentials
 
-- **Admin password:** set when turning auth on; at least 8 characters. Stored as a salted PBKDF2-HMAC-SHA256 hash
-  (mbedTLS) in NVS namespace `auth`.
+- **Admin password:** set when turning auth on; 8–64 characters. Only a hash is stored, in NVS namespace `auth`, as
+  one blob: format version, PBKDF2-HMAC-SHA256 (mbedTLS) iteration count, a 16-byte random salt per password, and the
+  32-byte derived key. The iteration count is stored so a later build can raise it. The plain password is never
+  stored, logged, returned by the API or kept in RAM after the check. Changing the password writes a new salt and hash;
+  `auth reset` erases the blob.
 - **Tokens:** up to 8, each with an id, a name (1–32 chars), a scope, a creation time and a last-used time (RAM only,
   not written on every use). The secret is 32 random bytes (`esp_fill_random`), shown once as `otbr_<base64url>`;
   only its SHA-256 is stored. Tokens can be created and deleted while auth is off, so HA can be paired first and auth
