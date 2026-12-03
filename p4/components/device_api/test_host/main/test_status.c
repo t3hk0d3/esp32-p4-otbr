@@ -456,3 +456,177 @@ TEST_CASE("On no wrong radio chip: radio_chip is written and radio_wrong_chip is
     render(&s);
     TEST_ASSERT_NULL(strstr(body, "radio_wrong_chip"));
 }
+
+/* ---- thread ---- */
+
+static device_api_thread_status_t thread_sample(void)
+{
+    device_api_thread_status_t t = {
+        .present = true,
+        .valid = true,
+        .role = 3,
+        .network_name = "ha-thread-bbc1",
+        .channel = 15,
+        .pan_id = 0xbbc1,
+        .ext_pan_id = {0x59, 0x65, 0xb5, 0x7e, 0x30, 0xc0, 0xde, 0xf4},
+    };
+    return t;
+}
+
+TEST_CASE("On a mode other than BR_RUNNING: thread is null", "[device_api]")
+{
+    for (int m = 0; m < 5; m++) {
+        if (m == BR_MODE_BR_RUNNING) {
+            continue;
+        }
+        device_api_status_t s = sample();
+        s.mode = m;
+        s.thread = thread_sample();
+        s.thread.present = false; /* the handler sets present from the mode */
+        render(&s);
+        TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":null"));
+    }
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read: thread has the five fields", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":\"router\",\"network_name\":\"ha-thread-bbc1\",\"channel\":15,"
+                                      "\"pan_id\":\"0xbbc1\",\"ext_pan_id\":\"5965b57e30c0def4\"}"));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read: pan_id keeps 4 lowercase hex digits", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.pan_id = 0x00ab;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"pan_id\":\"0x00ab\""));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read: ext_pan_id has 16 lowercase hex digits", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    memcpy(s.thread.ext_pan_id, (uint8_t[]){0x00, 0x0a, 0xff, 0x01, 0xab, 0xcd, 0x00, 0x10}, 8);
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"ext_pan_id\":\"000aff01abcd0010\""));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read: no partial key", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    render(&s);
+    TEST_ASSERT_NULL(strstr(body, "partial"));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's lock not free in time: the five fields are null", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.valid = false;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":null,\"network_name\":null,\"channel\":null,"
+                                      "\"pan_id\":null,\"ext_pan_id\":null,"));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's lock not free in time: partial is true", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.valid = false;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"ext_pan_id\":null,\"partial\":true}"));
+}
+
+TEST_CASE("On a network name with a quote, a backslash or a control byte: it is escaped", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    strcpy(s.thread.network_name, "a\"b\\c\x01");
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"network_name\":\"a\\\"b\\\\c\\u0001\""));
+}
+
+TEST_CASE("On a network name of 16 bytes: all 16 bytes are written", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    strcpy(s.thread.network_name, "0123456789abcdef");
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"network_name\":\"0123456789abcdef\""));
+}
+
+TEST_CASE("On the widest status (widest thread object plus the widest existing case): the body fits STATUS_BODY_MAX", "[device_api]")
+{
+    device_api_status_t s = sample();
+    char full[STATUS_BODY_MAX];
+
+    for (size_t i = 0; i < DEVICE_API_MAX_IPV6; i++) {
+        strcpy(s.ipv6[i], "2001:db8:1234:5678:9abc:def0:1234:5678");
+    }
+    s.ipv6_count = DEVICE_API_MAX_IPV6;
+    s.routing_started = true;
+    s.routing_method = ROUTING_METHOD_BGP;
+    s.routing_omr_mode = ROUTING_OMR_CUSTOM;
+    s.otbr_channel = "usb-ffff-ffff-0123456789abcdef0123456789abcdef0";
+    s.routing_announced_count = UINT8_MAX;
+    s.routing_peers_established = UINT8_MAX;
+    s.routing_peers_configured = UINT8_MAX;
+    s.trel = (device_api_trel_t) {
+        .built = true, .enabled = true, .state_valid = true, .active = true, .peers = UINT16_MAX,
+        .peers_other = UINT16_MAX, .peer_count = 8,
+        .tx_packets = UINT64_MAX, .tx_failures = UINT64_MAX, .rx_packets = UINT64_MAX,
+    };
+    for (size_t i = 0; i < DEVICE_API_TREL_PEERS_MAX; i++) {
+        s.trel.peer_list[i] = (device_api_trel_peer_t) {
+            .same_network = false, .neighbor = true, .pref_154 = 255, .pref_trel = 255,
+        };
+        strcpy(s.trel.peer_list[i].ext_address, "1a2b3c4d5e6f7081");
+        strcpy(s.trel.peer_list[i].ext_pan_id, "5965b57e30c0def4");
+        strcpy(s.trel.peer_list[i].address, "[2001:db8:1234:5678:9abc:def0:1234:5678]:12390");
+    }
+    s.thread = thread_sample();
+    s.thread.role = 4;
+    strcpy(s.thread.network_name, "\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01"); /* each byte escapes to 6 */
+    s.thread.channel = 26;
+    s.thread.pan_id = 0xffff;
+    memset(s.thread.ext_pan_id, 0xff, 8);
+    TEST_ASSERT_GREATER_THAN(0, device_api_status_json(full, sizeof(full), &s));
+}
+
+TEST_CASE("On disabled, detached, child, router, leader: the role name", "[device_api]")
+{
+    const char *names[] = {"disabled", "detached", "child", "router", "leader"};
+
+    for (int r = 0; r < 5; r++) {
+        TEST_ASSERT_EQUAL_STRING(names[r], device_api_role_name(r));
+    }
+}
+
+TEST_CASE("On a role value outside the five: the role name is NULL", "[device_api]")
+{
+    TEST_ASSERT_NULL(device_api_role_name(-1));
+    TEST_ASSERT_NULL(device_api_role_name(5));
+}
+
+TEST_CASE("On an unknown role: role is null in the body", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.role = 9;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":null,\"network_name\":\"ha-thread-bbc1\""));
+}
