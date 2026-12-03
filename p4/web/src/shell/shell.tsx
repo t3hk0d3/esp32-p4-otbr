@@ -3,6 +3,7 @@ import { useContext, useRef } from 'preact/hooks';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
 import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
+import { BoardPage } from '../pages/board/board_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { reachable, status, update, zigbee } from '../state/board';
 import { itemForPath, NAV } from './nav';
@@ -17,7 +18,10 @@ import { TopBar } from './top_bar';
 import { TrialBanner } from './trial_banner';
 
 /** The pages that are built, by NAV item id; every other NAV route shows its placeholder. */
-const PAGES: Partial<Record<string, ComponentType>> = { overview: OverviewPage };
+const PAGES: Partial<Record<string, ComponentType>> = {
+  overview: OverviewPage,
+  board: BoardPage,
+};
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */
 const SlideIn = createContext(false);

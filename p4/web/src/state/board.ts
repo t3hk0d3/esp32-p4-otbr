@@ -34,6 +34,16 @@ function fetchInto<T>(
 /** Reads /device/network now (after Keep new settings); resolves true when the board answered. */
 export const refreshNetwork: () => Promise<boolean> = fetchInto('/device/network', network);
 
+/** Reads /device/status now (after a reboot); resolves true when the board answered. */
+export async function refreshStatus(): Promise<boolean> {
+  const r = await request<DeviceStatus>('GET', '/device/status');
+  if (!r.ok || r.data === null || typeof r.data !== 'object') return false;
+  status.value = { ...r.data, thread: r.data.thread ?? null };
+  lastAnswerAt.value = Date.now();
+  reachable.value = true;
+  return true;
+}
+
 /** Starts every poller of the board store and returns the function that stops them all. */
 export function startBoardStore(): () => void {
   let missed = 0;

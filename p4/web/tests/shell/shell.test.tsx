@@ -163,7 +163,7 @@ describe('Shell', () => {
     });
 
     it('makes no request of its own', () => {
-      open('/ui/board');
+      open('/ui/radios');
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
