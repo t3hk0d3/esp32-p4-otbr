@@ -903,7 +903,10 @@
     const stage = state.stage;
     const busy = stage === 'erasing' || stage === 'writing';
     const radio = radioOf(state.radios, chosen);
-    const radioName = chosen && chosen.radio_name ? chosen.radio_name : 'ESP32-C6';
+    const boardTarget = state.board ? state.targets.find((t) => t.board === state.board) : null;
+    /* the board's facts before a chip is picked too (choose by hand) */
+    const facts = chosen || boardTarget;
+    const radioName = facts && facts.radio_name ? facts.radio_name : 'ESP32-C6';
     const radioShort = radioName.replace(/^ESP32-/, '');
     const known = state.revision !== null && ['detected', 'downloading', 'erasing', 'writing', 'done', 'no_firmware'].includes(stage);
     /* without radio files the install is the last step */
@@ -954,7 +957,6 @@
         radioTrace = 'trace bad';
       }
     }
-    const boardTarget = state.board ? state.targets.find((t) => t.board === state.board) : null;
 
     return {
       stage,
@@ -1018,7 +1020,7 @@
       outline: state.board || '',
       outlineLabel: (boardTarget ? 'The ' + boardTarget.board_name : 'The board') +
         ' with its USB-C port, ESP32-P4 chip, flash and radio, lit by the current step',
-      flashText: chosen && chosen.flash_mb ? flashLabel(chosen.flash_mb) : state.flashMb !== null ? flashLabel(state.flashMb) : '',
+      flashText: facts && facts.flash_mb ? flashLabel(facts.flash_mb) : state.flashMb !== null ? flashLabel(state.flashMb) : '',
       usbTraceClass: usbTrace,
       flashTraceClass: flashTrace,
       radioTraceClass: radioTrace,
