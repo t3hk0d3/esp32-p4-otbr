@@ -85,8 +85,9 @@ on phones (User), built on current UI practice (User).
 
 ## Non-goals
 
-- No change to the device API or the Thread REST API beyond one additive change: the `thread` object in
-  `GET /device/status` (see "Thread identity in /device/status"). Every page otherwise uses the endpoints that exist
+- No change to the device API or the Thread REST API beyond two additive changes: the `thread` object in
+  `GET /device/status` (see "Thread identity in /device/status") and `uptime_s` there too, so the status strip and
+  Overview show uptime without polling `/device/diag` (User, approved 2026-12-03 after Plan 1). Every page otherwise uses the endpoints that exist
   today (`docs/api.md`). The only other server changes are the ones in "Server changes".
 - The UI never contacts the internet on its own: no update check unless the Firmware page is open (User).
 - No login, no users (User-approved playback).
