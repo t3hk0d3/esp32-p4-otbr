@@ -735,6 +735,10 @@ void br_core_get_status(br_core_status_t *out)
     if (otDatasetGetActive(instance, &dataset) == OT_ERROR_NONE && dataset.mComponents.mIsChannelPresent) {
         out->channel = (uint8_t)dataset.mChannel;
     }
+    out->role = (int)otThreadGetDeviceRole(instance);
+    strlcpy(out->network_name, otThreadGetNetworkName(instance), sizeof(out->network_name));
+    out->pan_id = otLinkGetPanId(instance);
+    memcpy(out->ext_pan_id, otThreadGetExtendedPanId(instance)->m8, sizeof(out->ext_pan_id));
     if (border_router && out->mode == BR_MODE_BR_RUNNING) {
         otBorderRoutingPrefixTableEntry entry;
         out->pd_state = (int)otBorderRoutingDhcp6PdGetState(instance);
