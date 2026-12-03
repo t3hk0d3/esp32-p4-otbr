@@ -44,13 +44,6 @@ const CAPTURE_HREF = '/ui/capture';
 
 /** RADIO_FAULT reasons that concern the whole board (the firmware ones only while the C6 is Thread's radio). */
 const BOARD_FAULTS = ['storage unavailable', 'esp-hosted firmware', 'no rcp firmware'];
-/** C6 fault reasons whose fix is on the Firmware page (installing c6_rcp.bin, recovering the radio). */
-const FIRMWARE_PAGE_FAULTS = [
-  'no rcp firmware',
-  'esp-hosted firmware',
-  'rom recovery failed',
-  'rcp incompatible',
-];
 const STORAGE_FAULT = 'storage unavailable';
 
 /** The old trial window, NETCFG_TRIAL_TIMEOUT_S. */
@@ -275,14 +268,15 @@ function faultRows(s: DeviceStatus): ProblemRow[] {
   const rows: ProblemRow[] = [];
   const storageFault = s.mode === 'RADIO_FAULT' && s.fault_reason === STORAGE_FAULT;
   if (s.mode === 'RADIO_FAULT' && !storageFault) {
-    const toFirmware = !isDongle(s) && FIRMWARE_PAGE_FAULTS.includes(s.fault_reason ?? '');
+    // Where the strip links for the same text: the Firmware page for every C6 fault, Radios for a USB radio's.
+    const f = radioFault(s);
     rows.push({
       id: 'radio-fault',
       health: 'fault',
       title: isBoardFault(s) ? 'Board fault' : 'Radio fault',
-      text: radioFault(s).text,
-      href: toFirmware ? FIRMWARE_HREF : RADIOS_HREF,
-      action: toFirmware ? 'Open firmware' : 'Open Radios',
+      text: f.text,
+      href: f.href,
+      action: f.href === FIRMWARE_HREF ? 'Open firmware' : 'Open Radios',
     });
   }
   if (storageFault || s.storage_ok === false) {
@@ -312,14 +306,23 @@ function sameChannelRow(s: DeviceStatus, z: DeviceZigbee | null): ProblemRow | n
   };
 }
 
+/** What the update offers, by the board's reason: a newer build, a release beside a development build, or the radio. */
+function updateTitle(u: DeviceUpdate): string {
+  const name = u.release?.tag || u.release?.app;
+  if (u.app === 'newer') return name ? `Firmware ${name} available` : 'Firmware update available';
+  // A development build: the release is not known to be newer (old firmware.js chip: "<tag> available").
+  if (u.app === 'unknown') return name ? `Release ${name} available` : 'Release available';
+  if (u.rcp_differs) return 'Radio firmware differs';
+  return 'Firmware update available';
+}
+
 function updateRow(u: DeviceUpdate | null): ProblemRow | null {
   if (u?.available !== true) return null;
-  const app = u.release?.app;
   const running = u.running?.app;
   return {
     id: 'update',
     health: 'warn',
-    title: app ? `Firmware ${app} available` : 'Firmware update available',
+    title: updateTitle(u),
     text: running ? `You run ${running}` : '',
     href: FIRMWARE_HREF,
     action: 'Update',
