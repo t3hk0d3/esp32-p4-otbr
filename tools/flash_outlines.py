@@ -38,6 +38,14 @@ BOARDS = {
         "p4": (15.9, 9.3, 15.1, 11),
         "flash": (17, 21.6, 13, 6.8),
         "radio": (18.4, 30.6, 12.6, 12.4),
+        "routes": {
+            "usb": [
+                [(12.4, 52), (12.4, 13.5), (23.5, 13.5)],
+                [(13.6, 52), (13.6, 16.5), (23.5, 16.5)],
+            ],
+            "flash": [(23.5, 14.8), (23.5, 25)],
+            "radio": [(28, 14.8), (32.9, 14.8), (32.9, 36.8), (24.7, 36.8)],
+        },
         "plug": (4, 52, 16, 17.5),
         "plug_text": "USB-C",
         "buttons": [("RST", (0.6, 55.6, 2.6, 3.2)), ("BOOT", (0.6, 61.2, 2.6, 3.2))],
@@ -59,10 +67,18 @@ BOARDS = {
             ("USB", (23.2, 51.5, 8.4, 6)),
         ],
         "module": (15, 10.8, 26.6, 27.2),
-        "p4": (16.2, 12, 24.2, 13.8),
+        "p4": (16.2, 12, 24.2, 12.2),
         "flash": (16.2, 27, 11.4, 9.8),
         "radio": (28.4, 27, 12, 9.8),
         "radio_small": True,
+        "routes": {
+            "usb": [
+                [(9.8, 51.5), (9.8, 17), (28.3, 17)],
+                [(11.8, 51.5), (11.8, 20), (28.3, 20)],
+            ],
+            "flash": [(21.9, 18.9), (21.9, 31.9)],
+            "radio": [(34.4, 18.9), (34.4, 31.9)],
+        },
         "plug": (6.6, 51.5, 8.4, 6),
         "plug_text": "UART",
         "plug_small": True,
@@ -86,9 +102,17 @@ BOARDS = {
             ("USB", (22.5, 50.5, 7.8, 7.5)),
         ],
         "p4": (27.6, 13, 16.4, 13.6),
-        "flash": (14.6, 24, 10.6, 7.4),
-        "radio": (12.4, 11.8, 14.2, 8.6),
+        "flash": (12.2, 24, 10.6, 7.4),
+        "radio": (9.8, 11.8, 14.2, 8.6),
         "radio_small": True,
+        "routes": {
+            "usb": [
+                [(10, 50.5), (10, 34), (32, 34), (32, 19.8)],
+                [(12, 50.5), (12, 36), (35, 36), (35, 19.8)],
+            ],
+            "flash": [(30, 25.3), (17.5, 25.3)],
+            "radio": [(30, 16), (16.9, 16)],
+        },
         "plug": (6.7, 50.5, 9.1, 7.5),
         "plug_text": "UART",
         "plug_small": True,
@@ -115,8 +139,12 @@ BOARDS = {
         ],
         "p4": (22.2, 13.8, 12.4, 11.2),
         "flash": (35.8, 21.5, 8.6, 6),
-        "radio_route": "hv",
         "radio": (31.3, 33, 12.6, 16.8),
+        "routes": {
+            "usb": [[(24, 7), (24, 19.4)], [(26, 7), (26, 19.4)]],
+            "flash": [(28.4, 23.2), (40, 23.2)],
+            "radio": [(33, 19.4), (33, 41.4)],
+        },
         "plug": (20.7, -1, 8.6, 8),
         "plug_text": "USB-C",
         "buttons": [("BOOT", (35.9, 0.8, 2.8, 2.6)), ("RST", (42.5, 0.8, 2.8, 2.6))],
@@ -142,8 +170,12 @@ BOARDS = {
         ],
         "p4": (24.6, 13.8, 12.2, 11.2),
         "flash": (37.8, 21.5, 8.6, 6),
-        "radio_route": "hv",
         "radio": (31.4, 34, 15.2, 15.6),
+        "routes": {
+            "usb": [[(26, 7.5), (26, 19.4)], [(28, 7.5), (28, 19.4)]],
+            "flash": [(30.7, 23.2), (42, 23.2)],
+            "radio": [(34.5, 19.4), (34.5, 41.8)],
+        },
         "plug": (21.5, -0.5, 9.5, 8),
         "plug_text": "USB-C",
         "buttons": [("BOOT", (37.2, 0.8, 2.8, 2.6)), ("RST", (44, 0.8, 2.8, 2.6))],
@@ -160,13 +192,40 @@ BOARDS = {
         "dim": [],
         "p4": (14, 8, 22, 18),
         "flash": (39, 9, 12, 8.5),
-        "radio": (17, 30, 15, 11),
+        "radio": (22, 30, 15, 11),
+        "routes": {
+            "usb": [[(17, 47), (17, 17)], [(19, 47), (19, 17)]],
+            "flash": [(30, 13), (45, 13)],
+            "radio": [(29.5, 17), (29.5, 35.5)],
+        },
         "plug": (14, 47, 12, 9),
         "plug_text": "USB-C",
         "buttons": [("RST", (4, 44, 3, 3)), ("BOOT", (4, 50, 3, 3))],
         "button_silk": "above",
     },
 }
+
+
+def inside(point, rect) -> bool:
+    x, y = point
+    rx, ry, rw, rh = rect
+    return rx < x < rx + rw and ry < y < ry + rh
+
+
+def clip(points, rect):
+    """An axis-aligned polyline that starts inside `rect`, cut to start where it leaves the rect's edge."""
+    points = list(points)
+    while len(points) > 1 and inside(points[1], rect):
+        points.pop(0)
+    if len(points) < 2 or not inside(points[0], rect):
+        return points
+    (x0, y0), (x1, y1) = points[0], points[1]
+    rx, ry, rw, rh = rect
+    if x0 == x1:
+        points[0] = (x0, ry if y1 < y0 else round(ry + rh, 1))
+    else:
+        points[0] = (rx if x1 < x0 else round(rx + rw, 1), y0)
+    return points
 
 
 def board_svg(board_id, b):
@@ -198,6 +257,13 @@ def board_svg(board_id, b):
     def center(r):
         x, y, w, h = r
         return (round(x + w / 2, 1), round(y + h / 2, 1))
+
+    def trace(binding, route, source, target):
+        points = clip(clip([pt(x, y) for x, y in route], source)[::-1], target)[::-1]
+        d = "M" + " L".join(f"{x} {y}" for x, y in points)
+        return (
+            f'  <path class="trace" fill="none" data-class="{binding}" d="{d}"></path>'
+        )
 
     out = []
     style = "" if board_id == "any" else ' style="display:none"'
@@ -247,25 +313,14 @@ def board_svg(board_id, b):
         out.append("  </g>")
     p4, flash, radio = box(b["p4"]), box(b["flash"]), box(b["radio"])
     c4, cf, cr = center(p4), center(flash), center(radio)
-    # traces under the parts: plug -> P4 (two lines), P4 -> flash, P4 -> radio
-    for dx in (-6, 6):
-        out.append(
-            f'  <path class="trace" data-class="usbTraceClass" d="M{round(pc[0] + dx, 1)} {plug[1]} '
-            f'V{round(c4[1] + dx, 1)} H{c4[0]}"></path>'
-        )
-    out.append(
-        f'  <path class="trace" data-class="flashTraceClass" d="M{c4[0]} {c4[1]} H{cf[0]} V{cf[1]}"></path>'
-    )
-    if b.get("radio_route") == "hv":
-        rx = round(radio[0] + radio[2] * 0.75, 1)  # clear of the flash beside the P4
-        radio_d = f"M{c4[0]} {c4[1]} H{rx} V{cr[1]}"
-    else:
-        radio_d = f"M{c4[0]} {c4[1]} V{cr[1]} H{cr[0]}"
-    out.append(
-        f'  <path class="trace" data-class="radioTraceClass" d="{radio_d}"></path>'
-    )
+    # the module (POE-ETH, Module-DEV-KIT) is background: under the traces
     if "module" in b:
         out.append("  " + rect("module", box(b["module"]), rx=3))
+    # traces under the parts, clipped at the edges of the parts they join
+    for route in b["routes"]["usb"]:
+        out.append(trace("usbTraceClass", route, plug, p4))
+    out.append(trace("flashTraceClass", b["routes"]["flash"], p4, flash))
+    out.append(trace("radioTraceClass", b["routes"]["radio"], p4, radio))
     out.append("  " + rect("chip", p4, 'data-class="chipClass" ', rx=6))
     out.append(
         f'  <rect class="scan" data-class="scanClass" x="{p4[0] + 4}" y="{p4[1] + 2}" width="{p4[2] - 8}" '

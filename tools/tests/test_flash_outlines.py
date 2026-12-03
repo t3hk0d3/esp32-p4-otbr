@@ -10,6 +10,8 @@ import pytest
 
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
+import itertools
+
 import flash_outlines
 
 REGISTRY = json.loads((TOOLS.parent / "p4" / "targets" / "targets.json").read_text())
@@ -36,6 +38,37 @@ class TestBoardSvg:
     def test_runs_the_cable_from_the_usb_c_port_down(self, board):
         svg = flash_outlines.board_svg(board, flash_outlines.BOARDS[board])
         assert re.search(r'<path class="cable" d="M[\d.]+ [\d.]+ V540">', svg)
+
+    @pytest.mark.parametrize("board", sorted(flash_outlines.BOARDS))
+    def test_no_trace_runs_through_a_part(self, board):
+        svg = flash_outlines.board_svg(board, flash_outlines.BOARDS[board])
+        parts = [
+            tuple(float(v) for v in m.groups())
+            for m in re.finditer(
+                r'<rect class="(?:part|chip|flash-part|dark-part)"[^>]*?x="([\d.]+)" y="([\d.]+)" '
+                r'width="([\d.]+)" height="([\d.]+)"',
+                svg,
+            )
+        ]
+        for d in re.findall(r'<path class="trace"[^>]*d="([^"]+)"', svg):
+            points = [tuple(map(float, p.split())) for p in d[1:].split(" L")]
+            for (x0, y0), (x1, y1) in itertools.pairwise(points):
+                for x, y, w, h in parts:
+                    # strictly inside: a trace may end on a part's edge
+                    hits = (
+                        min(x0, x1) < x + w - 1
+                        and max(x0, x1) > x + 1
+                        and min(y0, y1) < y + h - 1
+                        and max(y0, y1) > y + 1
+                    )
+                    assert not hits, (d, (x, y, w, h))
+
+    @pytest.mark.parametrize("board", sorted(flash_outlines.BOARDS))
+    def test_traces_are_never_filled(self, board):
+        svg = flash_outlines.board_svg(board, flash_outlines.BOARDS[board])
+        paths = re.findall(r'<path class="trace"[^>]*>', svg)
+        assert len(paths) == 4
+        assert all('fill="none"' in p for p in paths)
 
     def test_only_any_is_shown_before_the_script_runs(self):
         hidden = {
