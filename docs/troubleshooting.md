@@ -44,7 +44,8 @@ With a dongle running Thread, **No radio** means it is unplugged: plug it back i
 - **Home Assistant can't connect, or doesn't list the board.** See [Home Assistant](home-assistant.md#troubleshooting).
 - **The Thread pages say "radio not available"** (or Home Assistant gets 503): the radio is in fault, see above.
   **"sniffer active"**: a packet capture is running; stop it on the Packet capture page.
-- **The board rebooted by itself** and the console showed `supervisor: ... is stuck`: the board caught a hang and
+- **The board rebooted by itself** and the console showed `supervisor: ... is stuck` or `supervisor: stuck in ...`: the
+  board caught a hang and
   restarted. Please [report it](https://github.com/t3hk0d3/esp32-p4-otbr/issues), with the console log if you have it.
 - **Pings through the board are slower while the Topology page loads.** Expected: a scan asks every router and adds about
   0.1 s to the slowest replies while it runs.

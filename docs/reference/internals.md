@@ -458,9 +458,12 @@ versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopg
   dongle). It moves in 1 °C steps on a given board even though it is shown with one decimal.
 - Tasks are pinned: core 0 for the network path (lwIP, Ethernet, OpenThread, mDNS), core 1 for management (HTTP,
   workers, `rcp_sync`, console).
-- A supervisor reboots the board when the OpenThread lock is not free for 2 minutes or the HTTP server task does not
-  answer for 2 minutes (console: `supervisor: the OpenThread lock is stuck` or `... the HTTP server task is stuck`). The
-  core dump is kept in the `coredump` partition.
+- A supervisor reboots the board when the OpenThread lock is not free for 2 minutes, the HTTP server task does not
+  answer for 2 minutes, or lwIP's thread runs no queued callback for 60 s (console: `supervisor: the OpenThread lock is
+  stuck`, `... the HTTP server task is stuck`, `... the lwIP thread is stuck`). A timer (`esp_timer`, every 5 s) also
+  aborts when the supervisor task itself hangs inside a probe (`supervisor: stuck in <step> for <s> s`; the HTTP probe
+  sends through lwIP, so a stuck lwIP blocks it): before it, a stuck lwIP hung the board silently. Nothing logs on the
+  abort path, in case stdout is the stuck lock. The core dump (every task's stack) is kept in the `coredump` partition.
 
 ## Logging
 
