@@ -258,6 +258,16 @@ leader. The Network Diagnostic vendor name is `ESP32-P4-WIFI6-DEV-KIT`. A Module
 its web image fits) is refused with 409 `wrong_board`, slot and build unchanged. Not seen on the board: the factory
 ESP-Hosted state (the Flash page's radio step replaced it before the first boot of our firmware).
 
+**WIFI6-DEV-KIT with USB radios (2026-12-03, devkit-a, its H3 on the direct port):** the passive hub with the nano and
+both Sonoffs in the direct socket: all enumerate at Full-Speed, the CC2674P10 opens (firmware `znp` named), the others
+`standby`. `otbr` on the never-detected standby nano is refused with 409 `undetected` ("detect it first: set rcp-proxy,
+then otbr"); `rcp-proxy` on it takes the slot and detects spinel `d1f8c0a`; `otbr` while `rcp-proxy` runs is refused
+("rcp-proxy runs on it: set it off first", code `probe_failed`, which does not fit the text). **Then the board hung once:**
+off the network, console silent (no prompt echo), no core dump; an EN reset recovered it. Not reproduced in two replays
+(the refused `otbr` alone, and off → `rcp-proxy` → 8 s → `otbr` with the nano already holding the slot); in the hung run
+the nano had just taken the slot from the CC2674P10. Open: find the hang (a debug build with the task watchdog's
+backtrace would show where).
+
 **POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
 `ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
 `ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev1.3`) by upload: boots, `BR_RUNNING`, leader again; `GET /device/update` names the
