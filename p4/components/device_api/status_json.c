@@ -67,6 +67,11 @@ static void thread_json(json_out_t *w, const device_api_thread_status_t *t)
     }
     json_out_raw(w, "{\"role\":");
     json_out_str(w, device_api_role_name(t->role));
+    if (!t->has_dataset) {
+        // Without a dataset OpenThread answers its defaults (name "OpenThread", PAN ID 0xffff): none of them is real.
+        json_out_raw(w, ",\"network_name\":null,\"channel\":null,\"pan_id\":null,\"ext_pan_id\":null}");
+        return;
+    }
     json_out_raw(w, ",\"network_name\":");
     json_out_str(w, t->network_name);
     json_out_raw(w, ",\"channel\":");
