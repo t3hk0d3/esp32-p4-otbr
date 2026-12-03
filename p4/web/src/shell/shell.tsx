@@ -1,7 +1,9 @@
 import { type ComponentType, createContext } from 'preact';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useRef } from 'preact/hooks';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
+import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
+import { OverviewPage } from '../pages/overview/overview_page';
 import { reachable, status, update, zigbee } from '../state/board';
 import { itemForPath, NAV } from './nav';
 import { NotFoundPage } from './not_found_page';
@@ -15,30 +17,7 @@ import { TopBar } from './top_bar';
 import { TrialBanner } from './trial_banner';
 
 /** The pages that are built, by NAV item id; every other NAV route shows its placeholder. */
-const PAGES: Partial<Record<string, ComponentType>> = {};
-
-/** Phone below 700 px (the tablet and wide layouts switch in CSS at 700 and 1100 px). */
-const PHONE_QUERY = '(max-width: 699.98px)';
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-/** Whether a media query matches, following its changes; false where matchMedia is missing or throws. */
-function useMedia(query: string): boolean {
-  const [list] = useState(() => {
-    try {
-      return typeof window.matchMedia === 'function' ? window.matchMedia(query) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [matches, setMatches] = useState(() => list?.matches ?? false);
-  useEffect(() => {
-    if (!list) return;
-    const onChange = () => setMatches(list.matches);
-    list.addEventListener('change', onChange);
-    return () => list.removeEventListener('change', onChange);
-  }, [list]);
-  return matches;
-}
+const PAGES: Partial<Record<string, ComponentType>> = { overview: OverviewPage };
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */
 const SlideIn = createContext(false);
