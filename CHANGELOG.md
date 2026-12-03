@@ -38,11 +38,14 @@ release's `versions.txt`.
   EmberZNet NCP answers a reset after about a second), so a SONOFF Dongle Plus MG24 is detected as `ezsp`.
 - `otbr` on a dongle that runs `rcp-proxy` now works as documented (rcp-proxy is set off first and put back if `otbr`
   is refused); a radio the board could not take for Thread is 409 `busy`, no longer `probe_failed`.
-- Zigbee stack (Ziggurat) updated to upstream `6c35405`. Router devices (bulbs, plugs) pair in about 10 s, without
+- Zigbee stack (Ziggurat) updated to upstream `7dbd47e`. Router devices (bulbs, plugs) pair in about 10 s, without
   the 20 to 60 s leave-and-rejoin loop ([zigpy/ziggurat#88](https://github.com/zigpy/ziggurat/issues/88)); routing,
   broadcast and leave/rejoin fixes; quieter logs; lower heap use. Green Power devices that listen after they send now
   get their answers at the time they expect (not yet tried with a Green Power device). The stack's firmware version
-  now carries its git revision.
+  now carries its git revision. Since `6c35405`: fewer route-request storms, better link quality estimates and link
+  status timing, more reliable key exchange and rejoins (children authenticated on their first secured frame, the
+  pending link key re-sent on a repeated request, a stale leave dropped on rejoin), and a crash fixed when a retry
+  tunable is 255.
 
 ### Fixed
 
