@@ -614,6 +614,7 @@ TEST_CASE("On the widest status (widest thread object plus the widest existing c
     s.thread.channel = 26;
     s.thread.pan_id = 0xffff;
     memset(s.thread.ext_pan_id, 0xff, 8);
+    s.uptime_s = UINT32_MAX;
     TEST_ASSERT_GREATER_THAN(0, device_api_status_json(full, sizeof(full), &s));
 }
 
@@ -640,4 +641,35 @@ TEST_CASE("On an unknown role: role is null in the body", "[device_api]")
     s.thread.role = 9;
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":null,\"network_name\":\"ha-thread-bbc1\""));
+}
+
+/* ---- uptime_s ---- */
+
+TEST_CASE("On any mode: uptime_s is written as an unsigned integer", "[device_api]")
+{
+    for (int m = 0; m < 5; m++) {
+        device_api_status_t s = sample();
+        s.mode = m;
+        s.uptime_s = 3661;
+        render(&s);
+        TEST_ASSERT_NOT_NULL(strstr(body, ",\"uptime_s\":3661}"));
+    }
+}
+
+TEST_CASE("On uptime_s 0: uptime_s is 0", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.uptime_s = 0;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, ",\"uptime_s\":0}"));
+}
+
+TEST_CASE("On the largest uptime_s: all digits are written", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.uptime_s = UINT32_MAX;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, ",\"uptime_s\":4294967295}"));
 }

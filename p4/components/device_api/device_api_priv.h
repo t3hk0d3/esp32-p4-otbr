@@ -248,6 +248,7 @@ typedef struct {
     uint8_t routing_peers_configured;  /**< written only with ROUTING_METHOD_BGP (null otherwise) */
     device_api_trel_t trel;
     device_api_thread_status_t thread;
+    uint32_t uptime_s;          /**< seconds since boot */
     const char *otbr_channel;   /**< id of the channel stored in mode otbr; NULL or "" = none (JSON null) */
     const char *zigbee_channel; /**< id of the channel in mode ziggurat; NULL or "" = none (JSON null) */
 } device_api_status_t;

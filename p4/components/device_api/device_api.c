@@ -427,6 +427,7 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->thread.channel = bs.channel;
     s->thread.pan_id = bs.pan_id;
     memcpy(s->thread.ext_pan_id, bs.ext_pan_id, sizeof(s->thread.ext_pan_id));
+    s->uptime_s = (uint32_t)(esp_timer_get_time() / 1000000); // as /device/diag
 
     esp_err_t err;
 
