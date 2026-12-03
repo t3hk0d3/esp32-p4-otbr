@@ -97,10 +97,12 @@ the port, and a hub on it, run at 12 Mbit/s, which they can use.
   flash drive for example, is slower. Radios are not affected.
 - When a hub is attached and the port is at High-Speed, the page says that radios behind the hub need Full-Speed.
   A hub is not a radio and is not listed in the table.
-- A hub that stops answering (on the DEV-KITs, moving jumper H3 while the board runs can do this) is recovered by
-  switching the USB port off and on again: every USB device restarts, and dongles come back within seconds.
+- A hub that stops answering is recovered by switching the USB port off and on again: every USB device restarts, and
+  dongles come back within seconds.
 - **Hub or direct port:** on the two DEV-KITs, jumper **H3** puts the port either behind the CH334F hub (3 USB-A ports)
-  or on one direct USB-A port.
+  or on one direct USB-A port: the **bottom socket of the stack next to the Ethernet jack**. On the boards checked, the
+  cap on **DEVICE** selects the hub, and the cap on HOST (or no cap) the direct socket. **Move H3 only with the board
+  off**: moved while it runs, the board can crash and restart (a limit of the USB host stack).
 
 ??? note "From the command line"
     ```

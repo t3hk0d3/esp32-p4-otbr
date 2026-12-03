@@ -287,9 +287,12 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
   `sdkconfig.defaults.<target>`), the radio partition table and the IDF version), so an ordinary P4 update does not
   touch the radio. **A base version is per radio chip**: the C6 and the C5 each have their own, since the C5's
   `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
-  changed once on the branch that added the C5 (the rename to `radio_` and the new constants changed the hash): a board
-  with the jumper rewrote its C6 base at the next boot, a board without it shows "expected ..." on the Status page while
-  RCP installs keep working through its frozen updater. Only a P4 release whose base image really changed
+  changes once with the release that adds the C5 (`base-d0c56989` up to v0.7.0, `base-c697b63d` after: the rename to
+  `radio_` and the new constants changed the hash). By design a board with the jumper rewrites its C6 base once at the
+  next boot, and a board without it shows "expected ..." on the Status page while RCP installs keep going through its
+  frozen updater; an older P4 firmware refuses the new `c6_installer.bin` (another base version) until the board
+  firmware is updated first ([Updates](../updates.md)). Neither old-base path was checked on a board. Only a P4 release
+  whose base image really changed
   runs the automatic ROM recovery once at boot.
 - The recovery erases the C6's `otadata`; the updater then follows the C6 bootloader, which boots the first valid slot
   (`ota_0`, then `ota_1`), so a radio firmware installed by a push into `ota_1` survives. If `rcp.installed` is empty

@@ -28,7 +28,8 @@ ESP32-P4-WIFI6-POE-ETH has PoE built in; the others take power over USB-C, or ov
   `c6_` ones (below). It is wired for chip revision v3.x only, so it has one firmware target,
   `ESP32-P4-rev3.0`. Pick it in the flasher only when this name is on your PCB: a C6 firmware on it, or the other way
   round, leaves a radio that never answers, and the board then says so (see [If something goes wrong](#if-something-goes-wrong)).
-- On the two DEV-KITs, jumper **H3** puts the USB port either behind the 3-port hub or on one direct USB-A port.
+- On the two DEV-KITs, jumper **H3** puts the USB port either behind the 3-port hub or on one direct USB-A port (the
+  bottom socket next to the Ethernet jack; the cap on DEVICE selects the hub). Move it only with the board off.
   Radio dongles behind the hub need the [USB port speed](radios.md#usb-port-speed) set to [Full-Speed](glossary.md), which is the
   default on these boards.
 - The photo and the pad names below are of the ESP32-P4-WIFI6-POE-ETH. For the other boards see

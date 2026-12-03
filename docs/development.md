@@ -271,9 +271,11 @@ backtrace would show where).
 **POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
 `ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
 `ESP32-P4-WIFI6-POE-ETH/ESP32-P4-rev1.3`) by upload: boots, `BR_RUNNING`, leader again; `GET /device/update` names the
-target and its bundle `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`; without the jumper the C6 base stays
-(`radio-fw status`: `base=base-c697b63d jumper=0`, the v0.6.0 RCP installed and compatible). This branch's
-`c6_rcp.bin` installs through the old updater (`POST /device/radio/firmware`, 271 KB). Back to the latest release
+target and its bundle `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3.ota`; the v0.6.0 RCP stays installed and compatible
+(`radio-fw status`: `jumper=0`; its `base=base-c697b63d` is the base this build expects, not the C6's: the C6's own
+base was not read). This branch's `c6_rcp.bin` installs (`POST /device/radio/firmware`, 271 KB); through which updater
+is not known. **So the old-base paths (expected-base mismatch without the jumper, the RCP through an old updater) were
+not checked** (final review C, 2026-12-03; the user ruled the POE-ETH upgrade variants out of the pass). Back to the latest release
 (v0.7.0) by self-update with `force=1`: app and radio in one reboot, leader again. Finding (cosmetic): at boot with the
 v0.6.0 C6 base, `rcp_sync` logs the C6's console lines garbled (likely a baud mismatch). Not done: the jumper variant,
 self-update to this branch (it is not a release), the USB checks on the POE-ETH's port.
