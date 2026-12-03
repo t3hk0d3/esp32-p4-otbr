@@ -381,7 +381,34 @@ Pass, per board over 72 h: no reboot or core dump outside the 24 h update; no ra
 loss no more than 0.5 percentage points above moddevkit-a's (one network: compared through the devices nearest each,
 by the per-device loss).
 
-Thresholds are fixed before the start; a miss is a bug to debug, not a retry. Not run yet.
+Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
+
+**Result (2026-12-03): cut short at 19.3 h by decision, then failure checks; not a pass of the 72 h criteria.**
+
+- **Stability:** no reboot, core dump or radio fault on any board for 18 h before the checks; one failed scrape per
+  board at most (all during the checks). Internal heap flat (first hour vs last hour within 1.5 %, PSRAM unchanged);
+  partition changes stayed at their start values.
+- **Ping loss, test network:** 0.13-0.22 % per C6 from the start to 09:00. At about 09:04 the favored OMR prefix moved
+  from devkit-a's to moddevkit-a's (no reboot; why it moved is not known: moddevkit-a's prefix sorts lower and should
+  have won from the start), and the harness pinged stale addresses until it was restarted with the new ones (the
+  56 % "loss" in the raw data before 17:00 is that). After the fix 1.4-1.7 % per C6.
+- **Missed thresholds, from 14:00:** both DEV-KITs' built-in C6 channels counted `rx_errors` (devkit-a 232, moddevkit-a
+  459 in 6 h; limit 10 a day), and all three test border routers counted MAC tx `abort` errors; every one of these was 0
+  for the 11 h before. In the same hours the Home Assistant devices on p4-otbr-a (another channel) went from 0.02-0.67 %
+  to 3.6-10.4 % ping loss. All boards changed together with no known change on the bench, so a change in the
+  2.4 GHz environment is the first suspect; not debugged.
+- **Failure checks:**
+  - Same-bundle OTA and reboot of every board in turn: each took 42-46 s to upload and install, and the board was back
+    in its Thread role 2-9 s after it booted, with its USB radio back in `rcp-proxy`. devkit-a (the leader) took
+    the leader role back on the same partition. While moddevkit-a or nano-db-a was down, the C6s lost about 20 s of
+    pings from the LAN (the host kept the dead border router as next hop); each HA device lost one ping while p4-otbr-a
+    rebooted.
+  - A C6 router stopped for 60 s: a router again 2 s after its Thread start, pings back within 8 s, no loss on the other
+    devices.
+  - devkit-a's Ethernet unplugged: unreachable from the LAN for one sample, stayed leader, no reboot; C6 pings
+    unaffected.
+  - nano-db-a's power cut: reset reason `power-on`, router again about 15 s after boot, C5 and USB radio back.
+  - A SONOFF MG24 unplugged and replugged on moddevkit-a: absent, then `ezsp` in `rcp-proxy` again without a reboot.
 
 - **Setup:** all five boards on this build, each running a Thread network with at least one real device; Zigbee on a USB
   radio where a board has one. Thread key rotation time 1 hour on every network. The NANO-DB and the C6 baseline board
