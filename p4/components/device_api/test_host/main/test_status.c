@@ -464,6 +464,7 @@ static device_api_thread_status_t thread_sample(void)
     device_api_thread_status_t t = {
         .present = true,
         .valid = true,
+        .has_dataset = true,
         .role = 3,
         .network_name = "ha-thread-bbc1",
         .channel = 15,
@@ -546,6 +547,28 @@ TEST_CASE("On BR_RUNNING with OpenThread's lock not free in time: partial is tru
     s.thread.valid = false;
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"ext_pan_id\":null,\"partial\":true}"));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read but no dataset: role, and the other four fields null", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.role = 1; /* detached */
+    s.thread.has_dataset = false;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":\"detached\",\"network_name\":null,\"channel\":null,"
+                                      "\"pan_id\":null,\"ext_pan_id\":null}"));
+}
+
+TEST_CASE("On BR_RUNNING with OpenThread's state read but no dataset: no partial key", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.thread = thread_sample();
+    s.thread.has_dataset = false;
+    render(&s);
+    TEST_ASSERT_NULL(strstr(body, "partial"));
 }
 
 TEST_CASE("On a network name with a quote, a backslash or a control byte: it is escaped", "[device_api]")

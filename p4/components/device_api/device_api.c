@@ -418,6 +418,7 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->zigbee_channel = zigbee_channel();
     s->thread.present = bs.mode == BR_MODE_BR_RUNNING;
     s->thread.valid = bs.ot_state_valid;
+    s->thread.has_dataset = bs.has_dataset;
     s->thread.role = bs.role;
     strlcpy(s->thread.network_name, bs.network_name, sizeof(s->thread.network_name));
     s->thread.channel = bs.channel;
