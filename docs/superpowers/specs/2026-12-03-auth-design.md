@@ -113,8 +113,9 @@ refused there (tokens are for machines). Routes the table does not name: the leg
 - `/device/*`, `/auth/*`, `/metrics`: 401 `{"error":"unauthorized"}`; 403 `{"error":"forbidden","detail":"scope
   <have> cannot <what>"}` for a valid credential with the wrong scope.
 - `/node/*`, `/api/*`: 401 / 403 with the same JSON body (the HA client only looks at the status).
-- Pages (GUI service, `GET` with `Accept: text/html`): 302 to `/login?next=<path>`. Other static files: 401.
-- Public with auth on: `/login` and its assets, `GET /auth/state`, `POST /auth/login`.
+- Pages (`/` and `*.html`): 302 to `/login.html?next=<path>`.
+- Public with auth on: `/login.html`, `/static/*` (the open-source frontend code, nothing secret), `/favicon.ico`,
+  `GET /auth/state`, `POST /auth/login`, `POST /auth/logout`, `OPTIONS`.
 
 ### Revoking open connections
 
@@ -180,7 +181,8 @@ The Dashboard's Zigbee **Connect Home Assistant** card gets the same button: a `
 
 - New component `auth` (prefix `auth_`): credential store (NVS), sessions, brute-force table, and one gate function
   called with the request and the `netcfg` service (plus the route's scope for `device_api` routes). Host-tested.
-- `device_api`: route table gains a scope column; `gated_handler` and the WebSocket handshakes call the gate after the
+- `auth`: one URI classifier decides the scope every route needs (no scope columns in route tables).
+- `device_api`: `gated_handler` and the WebSocket handshakes call the gate after the
   interface check; new `/device/auth*` routes.
 - `esp_br_web.c` (vendored, new patch): `NETCFG_GATE` also calls the gate; registers `/auth/*` and `/login`.
 - `zigbee/ws.c`: the gate with `zigbee`.
