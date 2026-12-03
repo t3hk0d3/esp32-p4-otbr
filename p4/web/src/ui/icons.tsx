@@ -19,6 +19,7 @@ const PATHS = {
   capture: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v3M12 18v3M3 12h3M18 12h3',
   about: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v6M12 7.5v.5',
   back: 'M15 5l-7 7l7 7',
+  search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4 4',
 } as const;
 
 export type IconName = keyof typeof PATHS;
