@@ -764,7 +764,13 @@ describe('status_logic', () => {
         for (const thread of [
           null,
           { ...THREAD, channel: null, partial: true as const },
-          { role: 'detached' as const, network_name: null, channel: null, pan_id: null, ext_pan_id: null },
+          {
+            role: 'detached' as const,
+            network_name: null,
+            channel: null,
+            pan_id: null,
+            ext_pan_id: null,
+          },
           { ...THREAD, channel: 0 },
         ]) {
           expect(
