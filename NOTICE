@@ -41,6 +41,10 @@ p4/components/zigbee/ziggurat
     Built from source as a static library (tools/build_staticlib.sh) and linked into the P4 image; unmodified, apart from
     a copy of the radium 0.7 dependency that the build patches for riscv32imafc.
 
+p4/web (web UI sources and build dependencies)
+    Runtime dependencies bundled into the web UI: Preact, @preact/signals and preact-iso (MIT), and the IBM Plex Sans
+    fonts from @fontsource/ibm-plex-sans (SIL Open Font License 1.1). Their licence texts ship in each package.
+
 radio_rcp/main/esp_ot_rcp.c, radio_rcp/main/esp_ot_config.h and other files marked CC0-1.0 or Unlicense
     Derived from ESP-IDF examples, released into the public domain by Espressif Systems.
 
