@@ -4,6 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OTBR</title>
+    <script id="theme-init">
+      (() => {
+        let theme = 'system';
+        try {
+          const stored = localStorage.getItem('otbr.theme');
+          if (stored === 'light' || stored === 'dark') theme = stored;
+        } catch {
+          theme = 'system';
+        }
+        const dark = theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : theme === 'dark';
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
+    <style>
+      html { background: #e6eaed; }
+      html[data-theme="dark"] { background: #131b22; }
+    </style>
   </head>
   <body>
     <div id="app"></div>
