@@ -72,6 +72,27 @@ jobs:
           . "$IDF_EXPORT" >/dev/null && python3 -m pip install -q pytest requests prometheus_client # into the IDF Python environment
           make test-tools PYTEST="python3 -m pytest"
 
+  # The new web UI (p4/web): lint, unit tests, build, size budget, then the end-to-end tests in Chromium against the
+  # docs preview's recording (tools/docs_preview.py).
+  web:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5 # the preview server of the end-to-end tests
+        with:
+          python-version: "3.x"
+      - name: Lint, unit tests, build and size budget
+        run: make web-install web-lint web-test web-build web-size
+      - name: Install Chromium for Playwright
+        run: npx --prefix p4/web playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: make web-e2e
+
   build:
     needs: changes
     if: needs.changes.outputs.firmware == 'true'
