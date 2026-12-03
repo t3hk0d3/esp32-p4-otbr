@@ -544,7 +544,7 @@ describe('status_logic', () => {
     });
 
     describe('on a radio fault', () => {
-      it("a fault row with today's fault text, linking to the radios page", () => {
+      it("a fault row with today's fault text, linking where the strip links: the Firmware page", () => {
         const rows = problemRows({
           status: st({ mode: 'RADIO_FAULT', fault_reason: 'spinel timeout', thread: null }),
           zigbee: null,
@@ -556,10 +556,27 @@ describe('status_logic', () => {
             health: 'fault',
             title: 'Radio fault',
             text: 'The radio stopped answering (spinel timeout). Updating or recovering the radio firmware may help.',
-            href: '/ui/radios',
-            action: 'Open Radios',
+            href: '/ui/firmware',
+            action: 'Open firmware',
           },
         ]);
+      });
+      it('a C6 fault row links where the strip segment with the same text links, for every reason', () => {
+        for (const reason of [
+          'spinel timeout',
+          'rcp timeout',
+          null,
+          'no rcp firmware',
+          'esp-hosted firmware',
+          'rom recovery failed',
+          'rcp incompatible',
+        ]) {
+          const status = st({ mode: 'RADIO_FAULT', fault_reason: reason, thread: null });
+          const [row] = problemRows({ status, zigbee: null, update: null });
+          const strip = stripSegments(status, null, true).find((x) => x.line === row?.text);
+          expect(strip?.href).toBe('/ui/firmware');
+          expect([row?.href, row?.action]).toEqual([strip?.href, 'Open firmware']);
+        }
       });
       it('a dongle fault row carries the dongle text', () => {
         const [row] = problemRows({
@@ -641,17 +658,57 @@ describe('status_logic', () => {
     });
 
     describe('on update.available true', () => {
-      it('a warn row "Firmware <release.app> available", action "Update", href /ui/firmware', () => {
+      it('app newer: a warn row "Firmware <release.tag> available", action "Update", href /ui/firmware', () => {
         expect(problemRows({ status: st(), zigbee: null, update: upd() })).toEqual([
           {
             id: 'update',
             health: 'warn',
-            title: 'Firmware 0.8.0 available',
+            title: 'Firmware v0.8.0 available',
             text: 'You run 0.7.0',
             href: '/ui/firmware',
             action: 'Update',
           },
         ]);
+      });
+      it('app newer without a tag: names release.app', () => {
+        const release = { ...(upd().release as NonNullable<DeviceUpdate['release']>), tag: null };
+        const [row] = problemRows({ status: null, zigbee: null, update: upd({ release }) });
+        expect(row?.title).toBe('Firmware 0.8.0 available');
+      });
+      it('app unknown (a development build): "Release <release.tag> available", not a newer firmware', () => {
+        const [row] = problemRows({
+          status: null,
+          zigbee: null,
+          update: upd({ app: 'unknown', running: { app: '0.7.0-12-gabcdef', rcp: null } }),
+        });
+        expect([row?.title, row?.text, row?.href, row?.action]).toEqual([
+          'Release v0.8.0 available',
+          'You run 0.7.0-12-gabcdef',
+          '/ui/firmware',
+          'Update',
+        ]);
+      });
+      it('only rcp_differs (app same or older): "Radio firmware differs"', () => {
+        for (const app of ['same', 'older'] as const) {
+          const [row] = problemRows({
+            status: null,
+            zigbee: null,
+            update: upd({ app, rcp_differs: true }),
+          });
+          expect([row?.title, row?.text, row?.action]).toEqual([
+            'Radio firmware differs',
+            'You run 0.7.0',
+            'Update',
+          ]);
+        }
+      });
+      it('app newer and rcp_differs: names the firmware', () => {
+        const [row] = problemRows({
+          status: null,
+          zigbee: null,
+          update: upd({ rcp_differs: true }),
+        });
+        expect(row?.title).toBe('Firmware v0.8.0 available');
       });
       it('without a release or running version: no null text', () => {
         const [row] = problemRows({
