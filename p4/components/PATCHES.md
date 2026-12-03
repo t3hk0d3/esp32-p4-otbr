@@ -735,7 +735,7 @@ the sequence above.
    `exists` callback (asked for the file and for `file.gz`, as `tools/pack_web.py` stores gzipped files): `/ui/a/...`
    assets get `public, max-age=31536000, immutable`, everything else under `/ui` gets `no-cache`; an unknown path
    without an extension in its last segment is an app route and gets `/ui/index.html`; a `..` segment, a path outside
-   `/ui` or one longer than `ESP_BR_WEB_ROUTE_PATH_MAX` (64) is NOT_FOUND. The handler sets the content type and cache
+   `/ui` or one longer than `ESP_BR_WEB_ROUTE_PATH_MAX` (64) is NOT_FOUND (status 404). The handler sets the content type and cache
    header from the result and sends the file with `httpd_resp_send_spiffs_file` (which already prefers `.gz`).
    `CMakeLists.txt`: the linux (host test) branch also compiles `src/esp_br_web_route.c`. Spec:
    `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes". Host test:
