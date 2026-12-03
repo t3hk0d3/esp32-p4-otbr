@@ -57,7 +57,7 @@ function channel(id: string, kind: 'builtin' | 'usb', mode: string) {
   return {
     id,
     kind,
-    label: id,
+    label: id === 'builtin-c6' ? 'ESP32-C6 (built-in)' : id,
     mode,
     stored_mode: mode,
     state: 'running',

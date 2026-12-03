@@ -122,19 +122,26 @@ export function haView(d: OverviewData): HaView {
   };
 }
 
-/** The two radio slots from /device/channels (null: not read): the C6 and the first present USB radio. */
+/** The built-in radio's name before /device/channels gives its label. */
+const BUILTIN_LABEL = 'ESP32-C6 (built-in)';
+
+/**
+ * The two radio slots from /device/channels (null: not read): the built-in radio by its label, and the open USB radio,
+ * else the first present one (a standby dongle must not hide the one that runs).
+ */
 export function radiosView(channels: DeviceChannels | null): [RadioRow, RadioRow] {
   const list = Array.isArray(channels?.channels) ? channels.channels : null;
   const word = (mode: string) => MODE_WORDS[mode] ?? String(mode);
   if (!list)
     return [
-      { slot: 'ESP32-C6 (built-in)', mode: DASH },
+      { slot: BUILTIN_LABEL, mode: DASH },
       { slot: 'USB radio', mode: DASH },
     ];
-  const c6 = list.find((c) => c.kind === 'builtin');
-  const usb = list.find((c) => c.kind === 'usb' && c.mode !== 'unavailable');
+  const builtin = list.find((c) => c.kind === 'builtin');
+  const present = list.filter((c) => c.kind === 'usb' && c.mode !== 'unavailable');
+  const usb = present.find((c) => c.open === true) ?? present[0];
   return [
-    { slot: 'ESP32-C6 (built-in)', mode: c6 ? word(c6.mode) : DASH },
+    { slot: builtin?.label || BUILTIN_LABEL, mode: builtin ? word(builtin.mode) : DASH },
     { slot: 'USB radio', mode: usb ? word(usb.mode) : 'Not connected' },
   ];
 }
@@ -310,9 +317,9 @@ function routingValue(d: OverviewData): string | null {
 
 function radiosValue(channels: DeviceChannels | null): string | null {
   if (!Array.isArray(channels?.channels)) return null;
-  const [c6, usb] = radiosView(channels);
+  const [builtin, usb] = radiosView(channels);
   const usbWord = NAMES.has(usb.mode) ? usb.mode : usb.mode.toLowerCase();
-  return `${c6.mode}, USB ${usbWord}`;
+  return `${builtin.mode}, USB ${usbWord}`;
 }
 
 function zigbeeValue(d: OverviewData): string | null {

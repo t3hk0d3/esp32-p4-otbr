@@ -173,6 +173,26 @@ describe('overview', () => {
       });
     });
 
+    describe('on an ESP32-C5 board', () => {
+      it('names the built-in radio by its channel label', () => {
+        const c = channels('otbr');
+        c.channels = c.channels.map((x) => ({
+          ...x,
+          id: 'builtin-c5',
+          label: 'ESP32-C5 (built-in)',
+        }));
+        expect(radiosView(c)[0]).toEqual({ slot: 'ESP32-C5 (built-in)', mode: 'Thread' });
+      });
+    });
+
+    describe('on a standby dongle listed before the open one', () => {
+      it('shows the open one', () => {
+        const c = channels('off', ['usb-a', 'off'], ['usb-b', 'otbr']);
+        c.channels = c.channels.map((x) => ({ ...x, open: x.id === 'usb-b' }));
+        expect(radiosView(c)[1]?.mode).toBe('Thread');
+      });
+    });
+
     describe('on channels not read', () => {
       it('gives both rows as "-"', () => {
         expect(radiosView(null)).toEqual([

@@ -284,6 +284,53 @@ describe('status_logic', () => {
           expect(thread.href).toBe('/ui/board');
         });
       }
+      it('on an ESP32-C5 board the texts name the C5 radio files', () => {
+        const line = (reason: string) =>
+          seg(
+            st({
+              mode: 'RADIO_FAULT',
+              fault_reason: reason,
+              otbr_channel: 'builtin-c5',
+              radio_chip: 'esp32c5',
+              thread: null,
+            }),
+          );
+        expect(line('no rcp firmware').board.line).toBe(
+          'The radio has no firmware, so the Thread network cannot start. Install c5_rcp.bin on the Firmware page.',
+        );
+        expect(line('rcp incompatible').thread.line).toContain('Install the c5_rcp.bin');
+        expect(line('esp-hosted firmware').board.line).toContain(
+          'install c5_installer.bin once, then c5_rcp.bin',
+        );
+      });
+      it('"wrong radio chip" is a board fault that names both chips and links no firmware', () => {
+        const status = st({
+          mode: 'RADIO_FAULT',
+          fault_reason: 'wrong radio chip',
+          otbr_channel: 'builtin-c6',
+          radio_chip: 'esp32c6',
+          radio_wrong_chip: 'esp32c5',
+          thread: null,
+        });
+        const text =
+          "This firmware is for a board with an ESP32-C6; this board has an ESP32-C5. Install the right board's firmware from the Flash page.";
+        const { board, thread } = seg(status);
+        expect(pick(board)).toEqual(['fault', 'Board fault', text]);
+        expect(board.href).toBe('/ui/board');
+        expect(thread.title).toBe('Thread cannot start');
+        const [row] = problemRows({ status, zigbee: null, update: null });
+        expect([row?.title, row?.text, row?.href, row?.action]).toEqual([
+          'Board fault',
+          text,
+          '/ui/board',
+          'Open Board',
+        ]);
+      });
+      it('"wrong radio chip" without the chip names still explains', () => {
+        expect(fault('wrong radio chip').board.line).toBe(
+          "This firmware is for a board with another radio chip than this board has. Install the right board's firmware from the Flash page.",
+        );
+      });
       it('"no rcp firmware" on a dongle is Thread\'s fault, the board stays OK', () => {
         const { board, thread } = fault('no rcp firmware', 'usb-10c4-ea60-1');
         expect(board.title).toBe('Board OK');

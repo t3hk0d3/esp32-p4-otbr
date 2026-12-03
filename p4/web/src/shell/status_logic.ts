@@ -42,9 +42,10 @@ const RADIOS_HREF = '/ui/radios';
 const FIRMWARE_HREF = '/ui/firmware';
 const CAPTURE_HREF = '/ui/capture';
 
-/** RADIO_FAULT reasons that concern the whole board (the firmware ones only while the C6 is Thread's radio). */
-const BOARD_FAULTS = ['storage unavailable', 'esp-hosted firmware', 'no rcp firmware'];
 const STORAGE_FAULT = 'storage unavailable';
+const WRONG_CHIP_FAULT = 'wrong radio chip';
+/** RADIO_FAULT reasons that concern the whole board (but for storage, only while the built-in radio is Thread's). */
+const BOARD_FAULTS = [STORAGE_FAULT, 'esp-hosted firmware', 'no rcp firmware', WRONG_CHIP_FAULT];
 
 /** The old trial window, NETCFG_TRIAL_TIMEOUT_S. */
 const TRIAL_WINDOW_S = 300;
@@ -55,13 +56,34 @@ function withReason(reason: Reason): string {
   return reason ? ` (${reason})` : '';
 }
 
-function faultText(reason: Reason): string {
+/** "esp32c6" is "ESP32-C6": a radio chip id as the board's silkscreen names it. */
+function chipName(id: string): string {
+  return id.replace(/^esp32(\w+)$/, (_, v: string) => `ESP32-${v.toUpperCase()}`);
+}
+
+/** The radio file names of a radio chip ("esp32c5": c5_rcp.bin, c5_installer.bin); the C6's without one. */
+function radioFiles(chip: string | null | undefined): { rcp: string; installer: string } {
+  const short = /^esp32(c\d+)$/.exec(chip ?? '')?.[1] ?? 'c6';
+  return { rcp: `${short}_rcp.bin`, installer: `${short}_installer.bin` };
+}
+
+function wrongChipText(s: DeviceStatus): string {
+  const advice = "Install the right board's firmware from the Flash page.";
+  if (!s.radio_chip || !s.radio_wrong_chip)
+    return `This firmware is for a board with another radio chip than this board has. ${advice}`;
+  return `This firmware is for a board with an ${chipName(s.radio_chip)}; this board has an ${chipName(s.radio_wrong_chip)}. ${advice}`;
+}
+
+function faultText(s: DeviceStatus): string {
+  const reason = s.fault_reason;
+  const files = radioFiles(s.radio_chip);
+  if (reason === WRONG_CHIP_FAULT) return wrongChipText(s);
   if (reason === 'no rcp firmware')
-    return 'The radio has no firmware, so the Thread network cannot start. Install c6_rcp.bin on the Firmware page.';
+    return `The radio has no firmware, so the Thread network cannot start. Install ${files.rcp} on the Firmware page.`;
   if (reason === 'rcp incompatible')
-    return 'The radio firmware does not match this build, so the Thread network cannot start. Install the c6_rcp.bin of the same release.';
+    return `The radio firmware does not match this build, so the Thread network cannot start. Install the ${files.rcp} of the same release.`;
   if (reason === 'esp-hosted firmware')
-    return 'The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install c6_installer.bin once, then c6_rcp.bin of the same release.';
+    return `The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install ${files.installer} once, then ${files.rcp} of the same release.`;
   if (reason === 'rom recovery failed')
     return 'Rewriting the radio over the maintenance jumper failed. Reboot the board, or use Recover radio on the Firmware page.';
   if (reason === STORAGE_FAULT)
@@ -83,10 +105,15 @@ function isBoardFault(s: DeviceStatus): boolean {
   return s.fault_reason === STORAGE_FAULT || !isDongle(s);
 }
 
+/** No firmware this board accepts fixes a wrong radio chip, so only the other faults link the Firmware page. */
+function boardFaultHref(s: DeviceStatus): string {
+  return s.fault_reason === WRONG_CHIP_FAULT ? BOARD_HREF : FIRMWARE_HREF;
+}
+
 /** The radio fault's text and link, for the Thread segment and the problem row. */
 function radioFault(s: DeviceStatus): { text: string; href: string } {
   if (isDongle(s)) return { text: dongleFaultText(s.fault_reason), href: RADIOS_HREF };
-  return { text: faultText(s.fault_reason), href: FIRMWARE_HREF };
+  return { text: faultText(s), href: boardFaultHref(s) };
 }
 
 function segment(
@@ -104,7 +131,7 @@ function boardSegment(s: DeviceStatus | null, reachable: boolean): StripSegment 
     return segment('board', 'unknown', 'No answer from the board', 'Retrying', BOARD_HREF);
   if (!s) return segment('board', 'unknown', 'Waiting for the board', '', BOARD_HREF);
   if (isBoardFault(s))
-    return segment('board', 'fault', 'Board fault', faultText(s.fault_reason), FIRMWARE_HREF);
+    return segment('board', 'fault', 'Board fault', faultText(s), boardFaultHref(s));
   const up = typeof s.uptime_s === 'number' ? `Up ${durationText(s.uptime_s)}` : '';
   return segment('board', 'ok', 'Board OK', up, BOARD_HREF);
 }
@@ -264,6 +291,12 @@ export function groupHealth(
   return null;
 }
 
+const FAULT_ACTION: Record<string, string> = {
+  [FIRMWARE_HREF]: 'Open firmware',
+  [RADIOS_HREF]: 'Open Radios',
+  [BOARD_HREF]: 'Open Board',
+};
+
 function faultRows(s: DeviceStatus): ProblemRow[] {
   const rows: ProblemRow[] = [];
   const storageFault = s.mode === 'RADIO_FAULT' && s.fault_reason === STORAGE_FAULT;
@@ -276,7 +309,7 @@ function faultRows(s: DeviceStatus): ProblemRow[] {
       title: isBoardFault(s) ? 'Board fault' : 'Radio fault',
       text: f.text,
       href: f.href,
-      action: f.href === FIRMWARE_HREF ? 'Open firmware' : 'Open Radios',
+      action: FAULT_ACTION[f.href] ?? 'Open',
     });
   }
   if (storageFault || s.storage_ok === false) {
@@ -284,7 +317,7 @@ function faultRows(s: DeviceStatus): ProblemRow[] {
       id: 'storage',
       health: 'fault',
       title: 'Settings storage failed',
-      text: storageFault ? faultText(STORAGE_FAULT) : 'Settings are not saved.',
+      text: storageFault ? faultText(s) : 'Settings are not saved.',
       href: FIRMWARE_HREF,
       action: 'Open firmware',
     });
