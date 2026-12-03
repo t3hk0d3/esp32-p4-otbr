@@ -1,0 +1,202 @@
+// Shapes of the /device/* answers, as docs/api.md describes them. Field names stay snake_case as the board sends them.
+// Fields the board may omit (older firmware, a build without the feature) are optional, fields it may null are nullable.
+
+export type ThreadRole = 'disabled' | 'detached' | 'child' | 'router' | 'leader';
+
+/** `thread` of /device/status: null fields plus `partial` when OpenThread's lock was not free in time. */
+export interface ThreadIdentity {
+  role: ThreadRole | null;
+  network_name: string | null;
+  /** 0 means no dataset was read; the UI treats it as unknown. */
+  channel: number | null;
+  /** `0x` and 4 lowercase hex digits. */
+  pan_id: string | null;
+  /** 16 lowercase hex digits. */
+  ext_pan_id: string | null;
+  partial?: true;
+}
+
+export interface RadioPreference {
+  ieee802154: number | null;
+  trel: number | null;
+}
+
+export interface TrelPeer {
+  ext_address: string;
+  ext_pan_id: string;
+  same_network: boolean;
+  preference: RadioPreference | null;
+  address: string;
+}
+
+export interface TrelStatus {
+  enabled: boolean;
+  active: boolean | null;
+  peers: number | null;
+  peers_other: number | null;
+  tx_packets: number | null;
+  tx_failures: number | null;
+  rx_packets: number | null;
+  peer_list: TrelPeer[];
+}
+
+export interface RoutingSummary {
+  method: string;
+  omr_mode: string;
+  announced_count: number;
+  peers_established: number | null;
+  peers_configured: number | null;
+}
+
+export interface DeviceStatus {
+  mode: string;
+  app: { version: string; slot: string | number };
+  zigbee_channel: string | null;
+  otbr_channel?: string | null;
+  rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
+  jumper?: boolean;
+  eth?: { ipv4?: unknown; ipv6?: unknown; [key: string]: unknown };
+  pd?: unknown;
+  routing?: RoutingSummary | null;
+  sniffer?: { channel?: number; frames?: number; [key: string]: unknown };
+  fault_reason?: string | null;
+  storage_ok?: boolean;
+  trel?: TrelStatus | null;
+  /** Older firmware has no key: the store maps that to null. */
+  thread: ThreadIdentity | null;
+}
+
+export interface NetworkTrial {
+  remaining_s: number;
+  [key: string]: unknown;
+}
+
+export interface DeviceNetwork {
+  mode?: string;
+  active?: unknown;
+  trial?: NetworkTrial | null;
+  interfaces?: unknown;
+  fallback?: unknown;
+  error?: string | null;
+  vlan_rx_dropped?: number;
+  trel?: boolean;
+  [key: string]: unknown;
+}
+
+export interface DeviceZigbee {
+  channel: string;
+  firmware: string;
+  state: 'idle' | 'starting' | 'running' | 'no_radio' | 'incompatible';
+  reason: string;
+  client: { address: string; since: number } | null;
+  last_client: { address: string; since: number; left: number } | null;
+  radio?: {
+    channel: number;
+    pan_id: number;
+    short_address: number;
+    extended_address: string;
+    tx_power_dbm: number;
+  };
+  counters: Record<string, number>;
+  heap: { current: number; peak: number };
+  started: number;
+}
+
+export type UpdateState = 'never' | 'checking' | 'done' | 'failed';
+
+export interface DeviceUpdate {
+  state: UpdateState;
+  checked_age_s: number | null;
+  error: string | null;
+  release: {
+    tag: string | null;
+    app: string;
+    rcp: string | null;
+    url: string;
+    installer_url?: string;
+  } | null;
+  repo_url: string;
+  board_id: string;
+  chip_id: string;
+  bundle: string;
+  running: { app: string; rcp: string | null };
+  app: 'newer' | 'same' | 'older' | 'unknown' | null;
+  rcp_differs: boolean;
+  available: boolean;
+}
+
+export interface DeviceDiag {
+  uptime_s: number;
+  reset_reason: string;
+  chip_temperature_c: number | null;
+  cpu: unknown[];
+  memory: { internal: unknown; psram?: unknown; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export interface DeviceNames {
+  hostname: string;
+  hostname_default: string;
+  hostname_live: string;
+  ha_name_follows_hostname: boolean;
+  ha_name: string;
+  ha_name_effective: string;
+  http_advert: boolean;
+  http_advert_available: boolean;
+  dhcp_name: string;
+  dhcp_name_default: string;
+  mode: string;
+}
+
+export interface ChannelInfo {
+  id: string;
+  kind: 'builtin' | 'usb';
+  label: string;
+  mode: string;
+  stored_mode: string;
+  state: string;
+  error: string | null;
+  channel_state: string;
+  channel_reason: string | null;
+  mode_state: string | null;
+  mode_reason: string | null;
+  [key: string]: unknown;
+}
+
+export interface DeviceChannels {
+  available_modes: string[];
+  usbip: boolean;
+  channels: ChannelInfo[];
+  modes: {
+    mode: string;
+    channel: string | null;
+    state: string;
+    reason: string | null;
+    reboot_on_change: boolean;
+  }[];
+}
+
+export interface DeviceTopology {
+  state?: string;
+  [key: string]: unknown;
+}
+
+export interface DeviceRouting {
+  method: 'pd' | 'ripng' | 'bgp' | 'off';
+  omr: { mode: 'auto' | 'custom'; prefix: string | null };
+  announce_ula: boolean;
+  bgp?: {
+    local_asn: number;
+    router_id: string | null;
+    hold_time: number;
+    peers: { address: string; asn: number }[];
+  };
+  status?: {
+    omr_prefix: string | null;
+    own_omr_prefix: string | null;
+    ula_prefix: string | null;
+    announced: string[];
+    bgp: unknown;
+    ripng: unknown;
+  };
+}
