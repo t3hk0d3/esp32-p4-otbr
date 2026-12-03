@@ -265,8 +265,11 @@ then otbr"); `rcp-proxy` on it takes the slot and detects spinel `d1f8c0a`; `otb
 ("rcp-proxy runs on it: set it off first", code `probe_failed`, which does not fit the text). **Then the board hung once:**
 off the network, console silent (no prompt echo), no core dump; an EN reset recovered it. Not reproduced in two replays
 (the refused `otbr` alone, and off → `rcp-proxy` → 8 s → `otbr` with the nano already holding the slot); in the hung run
-the nano had just taken the slot from the CC2674P10. Open: find the hang (a debug build with the task watchdog's
-backtrace would show where).
+the nano had just taken the slot from the CC2674P10. devkit-a and nano-db-a then "hung" again on their own. **Most
+likely not a firmware hang:** the browser Flash page held or reopened those boards' serial ports at the time (user,
+2026-12-03), and its DTR/RTS sequence can restart the P4 into ROM download mode, which looks exactly like this (no
+network, silent console, no core dump, an EN reset recovers it). Not proven (no console capture of the moment). It did
+show that the supervisor would not have caught a real lwIP hang (its HTTP probe blocks with lwIP): fixed in 37a9c472.
 
 **POE-ETH field upgrade, no jumper (2026-12-03, p4-otbr-a: chip v1.3, leader of the Home Assistant network
 `ha-thread-bbc1`):** release v0.6.0 → this branch (release build `20261202T232043Z-873a924`, target
