@@ -761,6 +761,193 @@ class TestLiveBoard:
         assert run(INSTALL)["view"]["flashClass"] == "flash-part good"
 
 
+class TestPickOutline:
+    AVAILABLE = (BOARD, "ESP32-P4-NANO-WIFI6-DB", "any")
+
+    def test_a_board_with_a_drawing_gets_it(self):
+        assert (
+            logic(f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, '{BOARD}')")
+            == BOARD
+        )
+
+    def test_a_board_without_a_drawing_gets_any(self):
+        assert (
+            logic(
+                f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, 'ESP32-P4-FUTURE')"
+            )
+            == "any"
+        )
+
+    @pytest.mark.parametrize("board", ["''", "null"])
+    def test_no_board_gets_any(self, board):
+        assert (
+            logic(f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, {board})")
+            == "any"
+        )
+
+
+class TestLiveBoardOutlineIdle:
+    def test_names_no_board(self):
+        view = run(INIT)["view"]
+        assert view["outline"] == ""
+        assert view["flashText"] == ""
+        assert "Waveshare" not in view["outlineLabel"]
+
+
+class TestLiveBoardOutlineOneBoard:
+    def test_shows_that_board(self):
+        assert run(DETECT)["view"]["outline"] == BOARD
+
+    def test_shows_its_flash_size(self):
+        assert run(DETECT)["view"]["flashText"] == "32 MB"
+
+    def test_names_it_in_the_label(self):
+        assert "Waveshare " + BOARD in run(DETECT)["view"]["outlineLabel"]
+
+
+class TestLiveBoardOutlineSeveralBoards:
+    def test_shows_no_board_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["outline"] == ""
+
+    def test_shows_the_detected_flash_size_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["flashText"] == "16 MB"
+
+    def test_shows_the_picked_board(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["outline"] == "ESP32-P4-NANO-WIFI6-DB"
+        assert view["radioName"] == "ESP32-C5"
+
+    def test_follows_a_second_pick(self):
+        body = (
+            DETECT
+            + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+            + "t.flow.pickBoard('ESP32-P4-NANO');"
+        )
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["outline"] == "ESP32-P4-NANO"
+        assert view["radioName"] == "ESP32-C6"
+
+    def test_follows_a_pick_by_hand(self):
+        body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
+        assert run_sized(body)["view"]["outline"] == "ESP32-P4-NANO"
+
+    def test_lights_the_radio_once_a_board_is_picked(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "c6"
+        assert view["radioChipClass"] == "chip pick c5"
+
+    def test_highlights_a_c6_board_in_another_colour(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["radioChipClass"] == "chip pick c6"
+
+    def test_leaves_the_radio_dim_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "dim"
+        assert view["radioChipClass"] == "chip"
+
+    def test_lights_the_radio_of_a_board_picked_by_hand(self):
+        body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
+        view = run_sized(body)["view"]
+        assert view["radioChipClass"] == "chip pick c6"
+
+    def test_a_pick_by_hand_before_a_chip_names_the_boards_radio(self):
+        body = (
+            INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        )
+        assert run_sized(body)["view"]["radioName"] == "ESP32-C5"
+
+    def test_a_pick_by_hand_before_a_chip_shows_the_boards_flash_size(self):
+        body = (
+            INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        )
+        assert run_sized(body)["view"]["flashText"] == "16 MB"
+
+    def test_shows_no_board_after_restart(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO');" + "await t.flow.restart();"
+        assert run_sized(body, revision=302, flashSize=16)["view"]["outline"] == ""
+
+
+def view_in(stage, body=INSTALL):
+    """The view after `body` with the flow put into `stage`."""
+    return run(body + f"t.flow.state.stage = '{stage}';")["view"]
+
+
+class TestLiveBoardRadioDuringP4Stages:
+    @pytest.mark.parametrize("stage", ["reading", "writing", "done", "write_failed"])
+    def test_usb_and_flash_traces_follow_the_p4_stage(self, stage):
+        view = view_in(stage)
+        assert view["usbTraceClass"] == view["flashTraceClass"]
+        assert view["usbTraceClass"].startswith("trace")
+
+    def test_writing_runs_the_usb_and_flash_traces(self):
+        view = view_in("writing")
+        assert view["usbTraceClass"] == "trace live run"
+        assert view["flashTraceClass"] == "trace live run"
+
+    @pytest.mark.parametrize("stage", ["reading", "writing", "done"])
+    def test_radio_trace_is_idle(self, stage):
+        assert view_in(stage)["radioTraceClass"] == "trace"
+
+
+class TestLiveBoardRadioChecking:
+    def test_radio_trace_is_live(self):
+        assert view_in("radio_checking")["radioTraceClass"] == "trace live"
+
+
+class TestLiveBoardRadioSending:
+    def test_runs_the_usb_traces(self):
+        assert view_in("radio_sending")["usbTraceClass"] == "trace live run"
+
+    def test_does_not_run_the_flash_trace(self):
+        assert view_in("radio_sending")["flashTraceClass"] == "trace good"
+
+    def test_radio_trace_is_live(self):
+        assert view_in("radio_sending")["radioTraceClass"] == "trace live"
+
+
+class TestLiveBoardRadioInstalling:
+    def test_usb_traces_stop_running(self):
+        assert view_in("radio_installing")["usbTraceClass"] == "trace live"
+
+    def test_does_not_run_the_flash_trace(self):
+        assert view_in("radio_installing")["flashTraceClass"] == "trace good"
+
+    def test_runs_the_radio_trace(self):
+        assert view_in("radio_installing")["radioTraceClass"] == "trace live run"
+
+    def test_the_radio_chip_is_busy(self):
+        assert view_in("radio_installing")["radioChipClass"] == "chip on"
+
+
+class TestLiveBoardRadioDone:
+    @pytest.mark.parametrize("stage", ["radio_done", "radio_current"])
+    def test_radio_trace_is_good(self, stage):
+        assert view_in(stage)["radioTraceClass"] == "trace good"
+
+    @pytest.mark.parametrize("stage", ["radio_done", "radio_current"])
+    def test_the_radio_chip_is_found(self, stage):
+        assert view_in(stage)["radioChipClass"] == "chip found"
+
+
+class TestLiveBoardRadioFailed:
+    STAGES = ("radio_failed", "radio_port_lost", "radio_fault")
+
+    @pytest.mark.parametrize("stage", STAGES)
+    def test_usb_and_radio_traces_are_bad(self, stage):
+        view = view_in(stage)
+        assert view["usbTraceClass"] == "trace bad"
+        assert view["radioTraceClass"] == "trace bad"
+
+    @pytest.mark.parametrize("stage", STAGES)
+    def test_flash_trace_stays_good(self, stage):
+        assert view_in(stage)["flashTraceClass"] == "trace good"
+
+
 class TestPreRelease:
     """Review focus 1: the latest release predates targets, so only p4-flash.zip is published."""
 
@@ -814,9 +1001,53 @@ class TestTemplate:
     def test_every_binding_is_in_the_view(self):
         keys = run(INIT)["view"].keys()
         used = set(
-            re.findall(r'data-(?:text|if|class|href|list|check)="(\w+)"', template())
+            re.findall(
+                r'data-(?:text|if|class|href|list|check|aria)="(\w+)"', template()
+            )
         )
         assert used and used <= set(keys)
+
+
+def outline_groups():
+    """board id -> markup of the data-board group that draws it (a group may list several ids)."""
+    return {
+        board: m.group(2)
+        for m in re.finditer(
+            r'<g data-board="([^"]+)"[^>]*>(.*?)</g><!-- /board -->',
+            template(),
+            re.DOTALL,
+        )
+        for board in m.group(1).split()
+    }
+
+
+class TestTemplateOutlines:
+    def test_has_a_group_per_registry_board_and_any(self):
+        registry = json.loads((REPO / "p4" / "targets" / "targets.json").read_text())
+        assert set(outline_groups()) == set(registry["boards"]) | {"any"}
+
+    @pytest.mark.parametrize(
+        "binding",
+        [
+            'data-class="portRing"',
+            'data-class="buttonRing"',
+            'data-class="chipClass"',
+            'data-class="flashClass"',
+            'data-class="radioChipClass"',
+            'data-class="usbTraceClass"',
+            'data-class="flashTraceClass"',
+            'data-class="radioTraceClass"',
+            'data-text="radioName"',
+            'data-text="flashText"',
+            'data-text="revLabel"',
+        ],
+    )
+    def test_every_group_carries_the_bindings(self, binding):
+        for board, markup in outline_groups().items():
+            assert binding in markup, board
+
+    def test_the_drawing_is_labelled_by_the_view(self):
+        assert 'data-aria="outlineLabel"' in template()
 
     def test_loads_the_pinned_libraries(self):
         html = template()

@@ -14,7 +14,8 @@ with Web Serial, on a desktop.
 2. Press **Detect board** and pick the board's serial port (a CH343, often named "USB Single Serial"). The page reads
    the [chip revision](glossary.md) and the flash size, and picks the firmware built for them. When several boards
    fit (the 16 MB boards share their chip), it asks which one yours is; each choice names its radio. Look at the board
-   name printed on the PCB.
+   name printed on the PCB. The drawing beside the steps shows the board you picked, its radio chip highlighted (C6 teal, C5 amber) and
+   the USB-C port to plug in, and changes when you pick another. On the two DEV-KITs that is the port marked **USB TO UART**.
 3. Press **Install**. The page writes the P4, waits for the board's network address and links to it.
 4. The page then asks the board about its radio (C6 or C5) and offers the radio firmware of the same release. Press
    **Install radio firmware**.

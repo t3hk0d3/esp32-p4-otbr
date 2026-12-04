@@ -79,22 +79,32 @@
 
 /* the board */
 .fl .pcb { fill: #0b2c33; stroke: var(--air); stroke-width: 1.5; }
+.fl .pcb.generic { stroke-dasharray: 10 7; }
+.fl .hole { fill: #07090b; stroke: #2c363d; }
+.fl .module { fill: #16323a; stroke: #5b6b73; }
 .fl .pins { stroke: #c9a46a; stroke-width: 9; stroke-dasharray: 9 8; fill: none; }
 .fl .part { fill: #b8bfc5; stroke: #7d868d; }
 .fl .dark-part { fill: #2b3742; }
 .fl .silk { font: 500 11px var(--mono); fill: #e9e4d4; }
+.fl .silk.mid { text-anchor: middle; }
 .fl .ink { font: 600 14px var(--display); fill: #17222c; text-anchor: middle; }
 .fl .ink.small { font: 500 11.5px var(--mono); }
 .fl .rev { font: 600 15px var(--mono); fill: #0a5c55; text-anchor: middle; }
 .fl .chip { fill: #c9ced2; stroke: #8e979f; transition: stroke .3s, filter .3s; }
 .fl .chip.found { stroke: var(--air); stroke-width: 3; filter: drop-shadow(0 0 14px rgba(60, 199, 187, .55)); }
+/* the picked board's radio: bright, one colour per radio chip */
+.fl .chip.pick { stroke-width: 4; animation: fl-glow 1.6s ease-in-out infinite; }
+.fl .chip.pick.c6 { fill: #7fe3d9; stroke: #3cc7bb; --glow: rgba(60, 199, 187, .9); }
+.fl .chip.pick.c5 { fill: #ffd76a; stroke: #f2b632; --glow: rgba(242, 182, 50, .9); }
+@keyframes fl-glow { 0%, 100% { filter: drop-shadow(0 0 10px var(--glow)); } 50% { filter: drop-shadow(0 0 22px var(--glow)); } }
+.fl .chip.on { stroke: var(--wire); stroke-width: 3; filter: drop-shadow(0 0 12px rgba(217, 148, 74, .7)); animation: fl-pulse 1.5s ease-in-out infinite; }
 .fl .flash-part { fill: #c9ced2; stroke: #8e979f; transition: filter .3s; }
 .fl .flash-part.on { stroke: var(--wire); stroke-width: 2.5; filter: drop-shadow(0 0 12px rgba(217, 148, 74, .7)); }
 .fl .flash-part.good { stroke: var(--air); stroke-width: 2.5; }
 .fl .dim { opacity: .55; }
 .fl .scan { fill: var(--air); opacity: 0; }
 .fl .scan.on { opacity: .55; animation: fl-scan 1.1s ease-in-out infinite alternate; }
-@keyframes fl-scan { from { transform: translateY(0); } to { transform: translateY(162px); } }
+@keyframes fl-scan { from { transform: translateY(0); } to { transform: translateY(var(--scan, 162px)); } }
 .fl .trace { fill: none; stroke: #2a4a50; stroke-width: 3; stroke-linecap: round; transition: stroke .3s; }
 .fl .trace.live { stroke: var(--wire); }
 .fl .trace.run { stroke-dasharray: 8 9; animation: fl-run .5s linear infinite; }
@@ -109,6 +119,7 @@
 .fl .lab.on { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .fl .scan.on, .fl .trace.run, .fl .ring.on, .fl-spinner { animation: none; }
+  .fl .scan.on, .fl .trace.run, .fl .ring.on, .fl .chip.on, .fl .chip.pick, .fl-spinner { animation: none; }
+  .fl .chip.pick { filter: drop-shadow(0 0 16px var(--glow)); }
   .fl .chip, .fl .trace { transition: none; }
 }

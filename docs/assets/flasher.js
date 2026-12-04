@@ -64,6 +64,11 @@
     return (flashMb < 1 ? flashMb * 1024 + ' KB' : flashMb + ' MB');
   }
 
+  /* The live board's drawing for `board`: its own when the page has one, else the generic 'any'. */
+  function pickOutline(available, board) {
+    return board && available.includes(board) ? board : 'any';
+  }
+
   function revisionLabel(revision) {
     return 'v' + Math.floor(revision / 100) + '.' + (revision % 100);
   }
@@ -898,7 +903,11 @@
     const stage = state.stage;
     const busy = stage === 'erasing' || stage === 'writing';
     const radio = radioOf(state.radios, chosen);
-    const radioName = chosen && chosen.radio_name ? chosen.radio_name : 'ESP32-C6';
+    const boardTarget = state.board ? state.targets.find((t) => t.board === state.board) : null;
+    /* the board's facts before a chip is picked too (choose by hand) */
+    const facts = chosen || boardTarget;
+    const boardPicked = !!boardTarget && (stage === 'detected' || stage === 'manual');
+    const radioName = facts && facts.radio_name ? facts.radio_name : 'ESP32-C6';
     const radioShort = radioName.replace(/^ESP32-/, '');
     const known = state.revision !== null && ['detected', 'downloading', 'erasing', 'writing', 'done', 'no_firmware'].includes(stage);
     /* without radio files the install is the last step */
@@ -923,8 +932,32 @@
       trace = 'trace live';
     else if (stage === 'done' || stage === 'radio_done' || stage === 'radio_current')
       trace = 'trace good';
-    else if (failed || stage === 'radio_failed' || stage === 'radio_port_lost')
+    else if (failed)
       trace = 'trace bad';
+
+    /* The radio step: the board holds the image in PSRAM and writes the radio over UART; the P4's flash is done. */
+    let usbTrace = trace;
+    let flashTrace = trace;
+    let radioTrace = 'trace';
+    if (radioStage) {
+      flashTrace = 'trace good';
+      usbTrace = 'trace good';
+      if (stage === 'radio_checking') {
+        usbTrace = 'trace live';
+        radioTrace = 'trace live';
+      } else if (stage === 'radio_sending') {
+        usbTrace = 'trace live run';
+        radioTrace = 'trace live';
+      } else if (stage === 'radio_installing') {
+        usbTrace = 'trace live';
+        radioTrace = 'trace live run';
+      } else if (stage === 'radio_done' || stage === 'radio_current') {
+        radioTrace = 'trace good';
+      } else if (stage === 'radio_failed' || stage === 'radio_port_lost' || stage === 'radio_fault') {
+        usbTrace = 'trace bad';
+        radioTrace = 'trace bad';
+      }
+    }
 
     return {
       stage,
@@ -985,12 +1018,21 @@
       lostWhileInstalling: state.radioPhase === 'installing',
       /* the live board */
       revLabel: known ? revisionLabel(state.revision) : '',
-      traceClass: trace,
+      outline: state.board || '',
+      outlineLabel: (boardTarget ? 'The ' + boardTarget.board_name : 'The board') +
+        ' with its USB-C port, ESP32-P4 chip, flash and radio, lit by the current step',
+      flashText: facts && facts.flash_mb ? flashLabel(facts.flash_mb) : state.flashMb !== null ? flashLabel(state.flashMb) : '',
+      usbTraceClass: usbTrace,
+      flashTraceClass: flashTrace,
+      radioTraceClass: radioTrace,
       chipClass: known || stage === 'reading' ? 'chip found' : 'chip',
       scanClass: stage === 'reading' ? 'scan on' : 'scan',
       flashClass: 'flash-part' + (busy ? ' on' : stage === 'done' || radioStage ? ' good' : ''),
-      radioGroupClass: radioStage ? 'c6' : 'dim',
-      radioChipClass: radioBusy || stage === 'radio_done' || stage === 'radio_current' ? 'chip found' : 'chip',
+      /* a picked board highlights its radio in the chip's own colour (c6, c5), so the boards differ at a glance */
+      radioGroupClass: radioStage || boardPicked ? 'c6' : 'dim',
+      radioChipClass: boardPicked ? 'chip pick ' + (facts.radio_chip || 'esp32c6').replace(/^esp32/, '') :
+        stage === 'radio_installing' ? 'chip on' :
+        radioBusy || stage === 'radio_done' || stage === 'radio_current' ? 'chip found' : 'chip',
       portRing: stage === 'idle' ? 'ring on' : 'ring',
       portLabel: stage === 'idle' ? 'lab on' : 'lab',
       buttonRing: stage === 'connect_failed' ? 'ring on' : 'ring',
@@ -1037,6 +1079,12 @@
     doc.querySelectorAll('[data-if]').forEach((el) => { el.hidden = !v[el.dataset.if]; });
     doc.querySelectorAll('[data-class]').forEach((el) => { el.setAttribute('class', v[el.dataset.class]); });
     doc.querySelectorAll('[data-href]').forEach((el) => { el.href = v[el.dataset.href]; });
+    doc.querySelectorAll('[data-aria]').forEach((el) => { el.setAttribute('aria-label', v[el.dataset.aria]); });
+    /* a group may stand for several boards: data-board="any ESP32-P4-NANO" */
+    const outlines = Array.from(doc.querySelectorAll('[data-board]'));
+    const ids = (el) => el.dataset.board.split(' ');
+    const shown = pickOutline([].concat(...outlines.map(ids)), v.outline);
+    outlines.forEach((el) => { el.style.display = ids(el).includes(shown) ? '' : 'none'; });
     doc.querySelectorAll('[data-check]').forEach((el) => { el.checked = v[el.dataset.check]; });
     doc.querySelectorAll('[data-list="log"]').forEach((el) => renderLog(doc, el, v.log));
     doc.querySelectorAll('[data-list="boardChoices"]').forEach((el) => renderChoices(doc, el, v.boardChoices, flow.pickBoard));
@@ -1063,7 +1111,7 @@
   }
 
   const api = {
-    targetsForRevision, targetsForFlash, flashMbOf, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
+    targetsForRevision, targetsForFlash, flashMbOf, pickOutline, hostFromMac, addressIn, crc32, frame, parseReply, appDesc, wrongInstaller, createFlow, view, start,
     STAGES, ADDRESS_WAIT_MS, CLOSE_WAIT_MS, ACK_WAIT_MS, REPLY_WAIT_MS, STATUS_POLL_MS, BUSY_SILENCE_MS, RECONNECT_LISTEN_MS,
   };
   if (typeof module !== 'undefined' && module.exports)

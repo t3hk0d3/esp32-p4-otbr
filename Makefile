@@ -46,7 +46,7 @@ radio_build = info="$$(tools/targets.py radio-build $(1) $(radio_chip))" && eval
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
 .PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
-	status zigbee-test-device docs docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
+	status zigbee-test-device docs flash-outlines docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
 	case-board case case-test
 
 help: ## List the targets
@@ -136,6 +136,9 @@ status: ## Show /device/status (BOARD)
 
 docs: ## Build the documentation site into SITE (default site/); MKDOCS=<mkdocs command>
 	$(MKDOCS) build --strict --site-dir $(SITE)
+
+flash-outlines: ## Rewrite the Flash page's board drawings (docs/overrides/flash.html) from tools/flash_outlines.py
+	python3 tools/flash_outlines.py
 
 docs-serve: ## Preview the documentation site at http://127.0.0.1:8000 (the browser flasher has no firmware there)
 	$(MKDOCS) serve
