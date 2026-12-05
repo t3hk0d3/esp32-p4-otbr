@@ -2,7 +2,9 @@ import { act, render, screen, within } from '@testing-library/preact';
 import { vi } from 'vitest';
 import type { DeviceNetwork, DeviceStatus } from '../../../src/api/types';
 import { EthernetPage } from '../../../src/pages/ethernet/ethernet_page';
+import { resetNames } from '../../../src/pages/ethernet/names_state';
 import { resetEthernet } from '../../../src/pages/ethernet/network_state';
+import { resetTime } from '../../../src/pages/ethernet/time_state';
 import { network, status } from '../../../src/state/board';
 import { STATUS } from '../overview/fixtures';
 import { NETWORK } from './fixtures';
@@ -32,6 +34,8 @@ export function setup() {
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   network.value = null;
   resetEthernet();
+  resetNames();
+  resetTime();
   board.net = NETWORK;
   board.status = STATUS;
   board.netFail = false;
@@ -51,9 +55,17 @@ export function setup() {
     if (path === '/device/status') return reply({ status: 200, body: board.status });
     if (path === '/device/diag') return reply(board.diag());
     if (path === '/device/names')
-      return reply(board.names ? { status: 200, body: board.names } : { status: 404, body: {} });
+      return reply(
+        board.names
+          ? { status: 200, body: board.names }
+          : { status: 503, body: { error: 'not_started' } },
+      );
     if (path === '/device/time')
-      return reply(board.time ? { status: 200, body: board.time } : { status: 404, body: {} });
+      return reply(
+        board.time
+          ? { status: 200, body: board.time }
+          : { status: 503, body: { error: 'not_started' } },
+      );
     return reply({ status: 404, body: { error: 'not_found' } });
   });
   vi.stubGlobal('fetch', fetchMock);

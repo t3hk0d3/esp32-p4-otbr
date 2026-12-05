@@ -1,14 +1,23 @@
-import { network } from '../../state/board';
+import { network, status } from '../../state/board';
 import { operation } from '../../state/operation';
+import { usePagePoller } from '../../state/use_page_poller';
 import { Button } from '../../ui/button';
 import { MessageLine } from '../../ui/message_line';
+import { type PageSection, PageSections } from '../../ui/page_sections';
 import styles from './ethernet_page.module.css';
 import { InterfaceCard } from './interface_card';
 import { changes, ifaceIds, validate } from './logic';
+import { HostnameSection, MdnsSection } from './names_section';
+import { loadNames } from './names_state';
 import { discard, eth, openReview } from './network_state';
 import { ReviewCard } from './review_card';
 import { SetupSection } from './setup_section';
+import { ifaceRow } from './time_logic';
+import { TimeSection } from './time_section';
+import { loadTime, time } from './time_state';
 import { TrelCard } from './trel_card';
+
+const POLL_MS = 10000;
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -87,9 +96,25 @@ export function SetupAndInterfaces({
 
 /**
  * Ethernet: how the board connects (one port, or management and Thread on separate VLANs), TREL, and the names and
- * time it uses on the network. Network and status come from the board store; nothing waits on Thread.
+ * time it uses on the network. Network and status come from the board store; names and time are read every 10 s.
+ * Nothing waits on Thread.
  */
 export function EthernetPage() {
+  usePagePoller(loadNames, POLL_MS);
+  usePagePoller(loadTime, POLL_MS);
+  const hasTrel = !!status.value?.trel;
+  const row = ifaceRow(time.st.value);
+  const sections: PageSection[] = [
+    {
+      id: 'setup',
+      title: 'Setup and interfaces',
+      content: <SetupAndInterfaces timeServers={row} />,
+    },
+    ...(hasTrel ? [{ id: 'trel', title: 'Thread over Ethernet', content: <TrelCard /> }] : []),
+    { id: 'mdns', title: 'mDNS', content: <MdnsSection /> },
+    { id: 'hostname', title: 'Hostname', content: <HostnameSection /> },
+    { id: 'time', title: 'Time', content: <TimeSection /> },
+  ];
   return (
     <div class={styles.page}>
       <h1 class={styles.title}>Ethernet</h1>
@@ -98,8 +123,7 @@ export function EthernetPage() {
         traffic on separate VLANs of the same cable. And the names it uses on the network (mDNS and
         hostname).
       </p>
-      <SetupAndInterfaces />
-      <TrelCard />
+      <PageSections sections={sections} />
     </div>
   );
 }

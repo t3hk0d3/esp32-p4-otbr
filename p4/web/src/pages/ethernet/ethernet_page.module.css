@@ -207,3 +207,15 @@
 .low {
   color: var(--fault);
 }
+
+.form {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 44rem;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

@@ -16,9 +16,9 @@ export function TrelCard() {
   const disabled = eth.trelSending.value || operation.value !== null;
   const line = eth.trelMsg.value;
   return (
-    <section class={styles.card} aria-labelledby="trel-title">
+    <section class={styles.card} aria-labelledby="trel-card-title">
       <div class={styles.cardHead}>
-        <h2 id="trel-title" class={styles.cardTitle}>
+        <h2 id="trel-card-title" class={styles.cardTitle}>
           TREL
         </h2>
         <Chip tone={v.tone}>{v.chip}</Chip>

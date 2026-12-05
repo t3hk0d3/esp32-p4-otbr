@@ -1,6 +1,13 @@
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; error: string; detail: string | null };
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      detail: string | null;
+      /** The refused field, when a 400 names one (PUT /device/names, /device/time). */
+      field?: string;
+    };
 
 export interface RequestOptions {
   body?: unknown;
@@ -61,11 +68,13 @@ export async function request<T>(
     const obj =
       value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
     const error = asText(obj?.error);
+    const field = asText(obj?.field);
     return {
       ok: false,
       status: response.status,
       error: error ?? `http_${response.status}`,
       detail: asText(obj?.detail),
+      ...(field ? { field } : {}),
     };
   } catch {
     return { ok: false, status: 0, error: timedOut ? 'timeout' : 'network', detail: null };
