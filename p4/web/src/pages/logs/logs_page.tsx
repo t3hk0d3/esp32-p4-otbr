@@ -53,13 +53,13 @@ function LevelSelect({
   );
 }
 
-function SyslogTarget({ stored }: { stored: string }) {
+function SyslogTarget({ stored, reply }: { stored: string; reply: DeviceLogging }) {
   const ref = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(stored);
   // The board's value, unless the person is typing in the field.
   useEffect(() => {
     if (document.activeElement !== ref.current) setText(stored);
-  }, [stored]);
+  }, [stored, reply]);
   const value = text.trim();
   const invalid = value !== '' && !targetValid(value);
   return (
@@ -92,7 +92,11 @@ function Channels({ r }: { r: DeviceLogging }) {
     [
       { id: 'uart', name: 'UART', where: 'CH343 USB-UART, 115200 baud' },
       { id: 'jtag', name: 'USB-JTAG', where: 'header pins 27/28 (GPIO24/25)' },
-      { id: 'syslog', name: 'Syslog', where: <SyslogTarget stored={r.channels.syslog.target} /> },
+      {
+        id: 'syslog',
+        name: 'Syslog',
+        where: <SyslogTarget stored={r.channels.syslog.target} reply={r} />,
+      },
     ];
   return (
     <div class={styles.scroll}>

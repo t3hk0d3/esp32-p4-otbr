@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { PHONE_QUERY, useMedia } from '../lib/media';
 import { Fold } from './fold';
 import styles from './page_sections.module.css';
@@ -9,6 +9,8 @@ export type PageSection = {
   title: string;
   summary?: string;
   content: ComponentChildren;
+  /** Something in it needs to be seen (a running operation, a result): its fold opens on a phone. */
+  attention?: boolean;
 };
 
 /**
@@ -18,8 +20,21 @@ export type PageSection = {
 export function PageSections({ sections }: { sections: PageSection[] }) {
   const phone = useMedia(PHONE_QUERY);
   const [openIds, setOpenIds] = useState<Set<string>>(
-    () => new Set(sections[0] ? [sections[0].id] : []),
+    () =>
+      new Set([
+        ...(sections[0] ? [sections[0].id] : []),
+        ...sections.filter((s) => s.attention).map((s) => s.id),
+      ]),
   );
+  // Open a section when it starts asking for attention; the person may close it again.
+  const asking = useRef(new Set(sections.filter((s) => s.attention).map((s) => s.id)));
+  const attentionKey = sections.map((s) => (s.attention ? s.id : '')).join(',');
+  useEffect(() => {
+    const now = new Set(sections.filter((s) => s.attention).map((s) => s.id));
+    const rising = [...now].filter((id) => !asking.current.has(id));
+    asking.current = now;
+    if (rising.length) setOpenIds((prev) => new Set([...prev, ...rising]));
+  }, [attentionKey]);
 
   if (phone) {
     const toggle = (id: string) =>

@@ -7,7 +7,7 @@ import { refreshStatus, status } from '../../state/board';
 import { afterBoardBack, GIVE_UP_TEXT, waitForBoard } from '../../state/board_wait';
 import { holdOperation, runOperation } from '../../state/operation';
 import { errorText, labelOf, type Reply, saveFailureText, USB_NAMES, usbValid } from './logic';
-import { settle, startMove, type Tracker } from './move_tracker';
+import { MOVE_GIVE_UP_MS, settle, startMove, type Tracker } from './move_tracker';
 
 // The Radios page's state and actions. Module state: leaving the page keeps the result line, a running move tracker
 // and a running reboot wait.
@@ -18,6 +18,8 @@ const USB_TIMEOUT_MS = 10000;
 const REBOOTING =
   'Saved. The board is rebooting to apply the change; this page updates when it is back.';
 const RESTARTING = 'Restarting; this page updates when the board is back.';
+/** How often a running move reads the channel list (with the page open or not). */
+const MOVE_POLL_MS = 2000;
 
 export type Line = { text: string; tone: 'plain' | 'error' };
 const EMPTY: Line = { text: '', tone: 'plain' };
@@ -50,6 +52,7 @@ export function resetRadios(): void {
 function settleMove(): void {
   const t = radios.tracker.value;
   if (!t) return;
+  if (!radios.snap.value && monotonicMs() - t.atMs <= MOVE_GIVE_UP_MS) return;
   const r = settle(t, radios.snap.value, status.value, monotonicMs());
   radios.tracker.value = r.tracker;
   if (r.outcome)
@@ -75,8 +78,9 @@ export async function loadRadios(): Promise<boolean> {
   if (ok) {
     radios.snap.value = r.data;
     radios.stale.value = '';
-    settleMove();
-  } else {
+  }
+  settleMove();
+  if (!ok) {
     radios.stale.value = `The radio list could not be read: ${r.ok ? 'no radio list' : errorMessage(r)}`;
   }
   await loadUsb();
@@ -106,6 +110,19 @@ async function putAll(id: string, bodies: Record<string, unknown>[]): Promise<Re
     if (reply.status !== 200 && reply.status !== 202) break;
   }
   return replies;
+}
+
+/**
+ * A move keeps the operation lock until its outcome: it reads the list every 2 s itself, so it settles whether or not
+ * the page is open, and gives up after 90 s like the tracker.
+ */
+function followMove(hold: { release(): void }): void {
+  const step = async () => {
+    if (radios.tracker.value) await loadRadios();
+    if (radios.tracker.value) setTimeout(() => void step(), MOVE_POLL_MS);
+    else hold.release();
+  };
+  setTimeout(() => void step(), MOVE_POLL_MS);
 }
 
 /** Holds `hold` through the reboot wait, says how it ended, then lets go. */
@@ -138,8 +155,9 @@ export async function saveChannel(
   requests: Record<string, unknown>[],
   fromId: string | null,
 ): Promise<string | null> {
-  const hold = holdOperation('Radios');
-  if (!hold) return null;
+  const save = holdOperation('Radios');
+  if (!save) return null;
+  let hold = save;
   let waiting = false;
   try {
     const replies = await putAll(ch.id, requests);
@@ -156,6 +174,8 @@ export async function saveChannel(
       const movedFrom = typeof last.body?.moved_from === 'string' ? last.body.moved_from : null;
       const from = stop ? ch.id : (movedFrom ?? fromId);
       radios.tracker.value = startMove({ from, to: ch.id, stop, mode, atMs: monotonicMs() });
+      save.release();
+      hold = holdOperation('Thread move') ?? save;
       const snap = radios.snap.value;
       if (stop)
         radios.line.value = {
@@ -175,6 +195,13 @@ export async function saveChannel(
       radios.line.value = { text: REBOOTING, tone: 'plain' };
       waiting = true;
       void waitThenRelease(hold, radios.line, () => {});
+      return null;
+    }
+    if (radios.tracker.value && last.status === 202) {
+      waiting = true;
+      await loadRadios();
+      if (radios.tracker.value) followMove(hold);
+      else hold.release();
       return null;
     }
     hold.release();

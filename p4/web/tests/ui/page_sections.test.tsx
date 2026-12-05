@@ -48,4 +48,24 @@ describe('PageSections', () => {
       expect(screen.getByText('names body')).toBeTruthy();
     });
   });
+
+  describe('on a phone, a section asking for attention', () => {
+    it('opens, and can still be closed', async () => {
+      viewport({ phone: true });
+      const view = (attention: boolean) => (
+        <PageSections
+          sections={[
+            { id: 'a', title: 'A', content: <p>a body</p> },
+            { id: 'b', title: 'B', content: <p>b body</p>, attention },
+          ]}
+        />
+      );
+      const { rerender } = render(view(false));
+      expect(screen.queryByText('b body')).toBeNull();
+      rerender(view(true));
+      expect(screen.getByText('b body')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /^B/ }));
+      expect(screen.queryByText('b body')).toBeNull();
+    });
+  });
 });

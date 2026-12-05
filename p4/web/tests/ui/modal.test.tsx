@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Modal } from '../../src/ui/modal';
 import { stubDialog } from './dialog_stub';
@@ -58,6 +59,42 @@ describe('Modal', () => {
       );
       fireEvent.click(screen.getByText('body'));
       expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('on unmounting while open', () => {
+    it('gives focus back to the element that opened it', async () => {
+      // Effects the earlier tests scheduled run first, so they cannot move focus later.
+      await act(async () => {});
+      function Host() {
+        const [show, setShow] = useState(false);
+        return (
+          <>
+            <button type="button" onClick={() => setShow(true)}>
+              Open
+            </button>
+            {show && (
+              <Modal open={true} title="Ask" onClose={() => setShow(false)}>
+                <button type="button" onClick={() => setShow(false)}>
+                  Done
+                </button>
+              </Modal>
+            )}
+          </>
+        );
+      }
+      render(<Host />);
+      const opener = screen.getByRole('button', { name: 'Open' });
+      opener.focus();
+      act(() => {
+        fireEvent.click(opener);
+      });
+      const done = screen.getByRole('button', { name: 'Done' });
+      done.focus();
+      act(() => {
+        fireEvent.click(done);
+      });
+      expect(document.activeElement).toBe(opener);
     });
   });
 });

@@ -206,6 +206,20 @@ describe('LogsPage', () => {
       expect(puts()).toEqual([{ channels: { syslog: { target: 'logs.lan:1514' } } }]);
     });
 
+    it('a refused target snaps back to the board value', async () => {
+      await open();
+      fetchMock.mockImplementationOnce(async () =>
+        json({ error: 'invalid_request', detail: 'channels.syslog.target' }, 400),
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Channels/ }));
+      const t = screen.getByLabelText('Syslog target') as HTMLInputElement;
+      fireEvent.input(t, { target: { value: 'logs.lan:1514' } });
+      fireEvent.change(t);
+      t.blur();
+      await settle();
+      expect(t.value).toBe('192.168.1.10');
+    });
+
     it('an emptied target is PUT as empty', async () => {
       await open();
       fireEvent.click(screen.getByRole('button', { name: /Channels/ }));

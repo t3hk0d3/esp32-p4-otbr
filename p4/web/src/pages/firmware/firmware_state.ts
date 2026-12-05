@@ -124,7 +124,8 @@ export async function openUpdates(): Promise<void> {
   const r = await request<DeviceUpdate>('GET', '/device/update');
   if (!r.ok || !r.data) return;
   setUpdate(r.data);
-  if (updateNeedsCheck(r.data)) await startCheck();
+  // A check while an install runs would be refused (409 busy); the next visit checks.
+  if (updateNeedsCheck(r.data) && operation.value === null) await startCheck();
 }
 
 export async function checkAgain(): Promise<void> {

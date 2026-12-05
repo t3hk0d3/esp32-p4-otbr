@@ -360,4 +360,20 @@ describe('UpdatesCard', () => {
       ).toBe(true);
     });
   });
+
+  describe('On a phone after a manual install reload', () => {
+    it('the Border Router section opens with the note', async () => {
+      window.matchMedia = ((q: string) => ({
+        matches: q.includes('max-width'),
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+      store.set('ota:before', '0.9');
+      await open();
+      expect(line('ota-message').textContent).toBe(
+        'Update done: the board now runs 1.0 (before: 0.9).',
+      );
+    });
+  });
 });

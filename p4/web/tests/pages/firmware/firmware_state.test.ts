@@ -33,6 +33,14 @@ describe('firmware_state', () => {
       expect(paths()).toEqual(['GET /device/update']);
     });
 
+    it('a stale cached state sends no check while an operation runs', async () => {
+      board.updates = [u({ checked_age_s: 3601 })];
+      const hold = holdOperation('Install');
+      await openUpdates();
+      hold?.release();
+      expect(paths()).toEqual(['GET /device/update']);
+    });
+
     it('a failed cached read sends no check', async () => {
       board.updateFail = true;
       await openUpdates();
