@@ -231,6 +231,23 @@ export interface DeviceNames {
   dhcp_name: string;
   dhcp_name_default: string;
   mode: string;
+  /** PUT replies only: false when a live step failed (`detail` says which). */
+  applied?: boolean;
+  detail?: string;
+}
+
+export interface DeviceTime {
+  enabled: boolean;
+  mode: 'auto' | 'custom' | string;
+  server: string;
+  state: 'off' | 'waiting' | 'synced' | 'unreachable' | string;
+  /** Epoch seconds, null while the clock is not set. */
+  now: number | null;
+  synced_age_s: number | null;
+  source: 'custom' | 'dhcp' | 'default' | null | string;
+  servers: { address: string; answered: boolean }[];
+  dhcp_servers: string[];
+  dhcp_iface: 'single' | 'mgmt' | 'thread_bb' | null | string;
 }
 
 export interface ChannelInfo {

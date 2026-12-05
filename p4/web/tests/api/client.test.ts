@@ -40,6 +40,27 @@ describe('client', () => {
       });
     });
 
+    describe('on a 400 that names the refused field', () => {
+      it('carries the field', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockResolvedValue(
+              jsonResponse(400, { error: 'invalid_config', field: 'hostname', detail: 'too long' }),
+            ),
+        );
+        const r = await request('PUT', '/device/names', { body: {} });
+        expect(r).toEqual({
+          ok: false,
+          status: 400,
+          error: 'invalid_config',
+          detail: 'too long',
+          field: 'hostname',
+        });
+      });
+    });
+
     describe('on a 4xx/5xx answer without a JSON body', () => {
       it('returns ok false with error "http_<status>" and detail null', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 502 })));
