@@ -6,6 +6,7 @@ import type { Theme } from '../lib/theme';
 import { BoardPage } from '../pages/board/board_page';
 import { CapturePage } from '../pages/capture/capture_page';
 import { EthernetPage } from '../pages/ethernet/ethernet_page';
+import { FirmwarePage } from '../pages/firmware/firmware_page';
 import { LogsPage } from '../pages/logs/logs_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
@@ -31,6 +32,7 @@ const PAGES: Partial<Record<string, ComponentType>> = {
   logs: LogsPage,
   radios: RadiosPage,
   ethernet: EthernetPage,
+  firmware: FirmwarePage,
 };
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */

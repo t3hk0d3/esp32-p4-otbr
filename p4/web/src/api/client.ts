@@ -10,9 +10,15 @@ export type ApiResult<T> =
     };
 
 export interface RequestOptions {
+  /** Sent as JSON. */
   body?: unknown;
+  /** Sent as it is, as application/octet-stream (a file upload). */
+  raw?: Blob;
+  /** 0: no timeout (install POSTs the board holds until the job ends). */
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** 'text': the answer body as text (GET /device/radio/log). */
+  as?: 'json' | 'text';
 }
 
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -42,22 +48,31 @@ export async function request<T>(
 ): Promise<ApiResult<T>> {
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
   const onCallerAbort = () => controller.abort();
   if (opts.signal) {
     if (opts.signal.aborted) controller.abort();
     else opts.signal.addEventListener('abort', onCallerAbort, { once: true });
   }
   const init: RequestInit = { method, signal: controller.signal };
-  if (opts.body !== undefined) {
+  if (opts.raw !== undefined) {
+    init.headers = { 'Content-Type': 'application/octet-stream' };
+    init.body = opts.raw;
+  } else if (opts.body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(opts.body);
   }
   try {
     const response = await fetch(path, init);
+    if (opts.as === 'text' && response.ok)
+      return { ok: true, status: response.status, data: (await response.text()) as T };
     const body = await readBody(response);
     if (response.ok) {
       if (body.kind === 'json') return { ok: true, status: response.status, data: body.value as T };
@@ -79,7 +94,7 @@ export async function request<T>(
   } catch {
     return { ok: false, status: 0, error: timedOut ? 'timeout' : 'network', detail: null };
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
     opts.signal?.removeEventListener('abort', onCallerAbort);
   }
 }
