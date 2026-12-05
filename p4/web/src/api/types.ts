@@ -247,12 +247,50 @@ export interface ChannelInfo {
   channel_reason: string | null;
   mode_state: string | null;
   mode_reason: string | null;
+  line?: { baud: number; flow_control: boolean };
+  /** Null for the built-in radio. */
+  usb?: { vid: string; pid: string; serial: string | null; driver: string | null } | null;
+  caps?: { firmware_update: boolean; hw_reset: boolean; flow_control: boolean };
+  /** Null when no proxy driver fits the adapter. */
+  rcp_proxy?: RcpProxy | null;
+  firmware?: RadioFirmware | null;
+  counters?: { frames_in: number; frames_out: number; drops: number; [key: string]: number };
   [key: string]: unknown;
 }
 
+export interface RcpProxy {
+  direction: 'listen' | 'connect' | string;
+  adapter: 'tcp' | 'udp' | string;
+  port: number;
+  host: string;
+  framing: 'hdlc' | 'raw' | string;
+  state: string | null;
+  peer: string | null;
+  last_error: string | null;
+}
+
+export interface RadioFirmware {
+  type: string | null;
+  version: string | null;
+  chip: string | null;
+  baud?: number | null;
+  source?: string | null;
+  at?: number | null;
+}
+
+export interface DeviceUsb {
+  speed: 'high' | 'full';
+  default: 'high' | 'full';
+  active: 'high' | 'full';
+  hub: boolean;
+}
+
 export interface DeviceChannels {
+  /** Older boards send no list: they run off, otbr and rcp-proxy. */
   available_modes: string[];
   usbip: boolean;
+  /** How many USB radios the board keeps open at once (1 when missing). */
+  usb_open_max?: number;
   channels: ChannelInfo[];
   modes: {
     mode: string;
