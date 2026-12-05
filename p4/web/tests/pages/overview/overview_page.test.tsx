@@ -162,7 +162,7 @@ describe('OverviewPage', () => {
       await open();
       const problems = screen.getByRole('list', { name: 'Problems' });
       const board = screen.getByRole('link', { name: /Board OK/ });
-      expect(board.textContent).toContain('Up 8 h 19 min, 1.3 % CPU');
+      expect(board.textContent).toContain('Up 8 h 19 min, 1.3\u202f% CPU');
       expect(precedes(problems, board)).toBe(true);
       const headings = screen.getAllByRole('heading', { level: 2 });
       expect(headings.map((h) => h.textContent?.replace(/\s+(OK|off)$/, ''))).toEqual([

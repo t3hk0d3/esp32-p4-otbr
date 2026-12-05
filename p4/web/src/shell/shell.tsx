@@ -6,7 +6,7 @@ import type { Theme } from '../lib/theme';
 import { BoardPage } from '../pages/board/board_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { reachable, status, update, zigbee } from '../state/board';
-import { itemForPath, NAV } from './nav';
+import { hrefFor, itemForPath, NAV } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
 import { PlaceholderPage } from './placeholder_page';
@@ -97,7 +97,7 @@ function Layout({ theme }: { theme: Theme }) {
 /** The whole UI: top bar, sidebar or phone view, status strip or tiny lights, trial banner and the page. */
 export function Shell({ theme }: { theme: Theme }) {
   return (
-    <LocationProvider scope="/ui/">
+    <LocationProvider scope={hrefFor('overview')}>
       <Layout theme={theme} />
     </LocationProvider>
   );

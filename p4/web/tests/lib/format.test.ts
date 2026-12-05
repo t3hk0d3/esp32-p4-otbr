@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bytesText, durationText, formatRemaining, pct } from '../../src/lib/format';
+import { bytesText, durationText, formatRemaining, groupNumber, pct } from '../../src/lib/format';
+
+const NNBSP = ' ';
 
 describe('format', () => {
   describe('formatRemaining', () => {
@@ -29,24 +31,52 @@ describe('format', () => {
   });
 
   describe('pct', () => {
-    describe('on a load figure', () => {
-      it('has one decimal and a percent sign', () => {
-        expect(pct(12.5)).toBe('12.5%');
-        expect(pct(3)).toBe('3.0%');
-        expect(pct(0.04)).toBe('0.0%');
+    describe('on 12.34', () => {
+      it('is "12.3 %" with a narrow no-break space', () => {
+        expect(pct(12.34)).toBe(`12.3${NNBSP}%`);
+      });
+    });
+    describe('on 100', () => {
+      it('is "100.0 %"', () => {
+        expect(pct(100)).toBe(`100.0${NNBSP}%`);
+      });
+    });
+    describe('on a digits argument', () => {
+      it('uses that many decimals', () => {
+        expect(pct(3, 0)).toBe(`3${NNBSP}%`);
+      });
+    });
+  });
+
+  describe('groupNumber', () => {
+    describe('on 11950', () => {
+      it('groups thousands with a narrow no-break space', () => {
+        expect(groupNumber(11950)).toBe(`11${NNBSP}950`);
+        expect(groupNumber(1234567)).toBe(`1${NNBSP}234${NNBSP}567`);
+        expect(groupNumber(950)).toBe('950');
+      });
+    });
+    describe('on null or undefined', () => {
+      it('is "-"', () => {
+        expect(groupNumber(null)).toBe('-');
+        expect(groupNumber(undefined)).toBe('-');
       });
     });
   });
 
   describe('bytesText', () => {
-    describe('on 1536 bytes', () => {
-      it('is "1.5 KB"', () => {
-        expect(bytesText(1536)).toBe('1.5 KB');
-      });
-    });
-    describe('on 3 MB', () => {
-      it('is "3.0 MB"', () => {
-        expect(bytesText(3145728)).toBe('3.0 MB');
+    describe.each([
+      [0, '0 B'],
+      [500, '500 B'],
+      [4096, '4 KB'],
+      [65536, '64 KB'],
+      [1048576, '1 MB'],
+      [417792, '408 KB'],
+      [1536, '1.5 KB'],
+      [31666995, '30.2 MB'],
+    ])('on %i bytes', (bytes, text) => {
+      it(`is "${text}"`, () => {
+        expect(bytesText(bytes)).toBe(text);
       });
     });
   });

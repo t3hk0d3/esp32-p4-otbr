@@ -3,6 +3,7 @@
 
 import { request } from '../../api/client';
 import type { DeviceDiag, DiagTask, HeapStats, LoadPct, OtLockStats } from '../../api/types';
+import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { bytesText, pct } from '../../lib/format';
 
@@ -190,7 +191,7 @@ export async function waitForBoard(
   signal: AbortSignal,
 ): Promise<'back' | 'gave_up' | 'aborted'> {
   const state: BootState = { outage: false, baseline };
-  const started = Date.now();
+  const started = monotonicMs();
   for (;;) {
     const r = await request<{ uptime_s?: unknown }>('GET', '/device/diag', {
       timeoutMs: 3000,
@@ -201,7 +202,7 @@ export async function waitForBoard(
     const sample: Probe =
       typeof uptime === 'number' ? { ok: true, uptime } : { ok: false, uptime: 0 };
     if (bootObserved(state, sample)) return 'back';
-    if (Date.now() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
+    if (monotonicMs() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
     await sleep(REBOOT_WAIT_STEP_MS, signal);
     if (signal.aborted) return 'aborted';
   }

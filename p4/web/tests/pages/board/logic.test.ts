@@ -115,11 +115,13 @@ describe('board.logic', () => {
 
   describe('loadText', () => {
     it('joins the three loads with one decimal and a percent sign', () => {
-      expect(loadText({ '1s': 12.5, '10s': 3, '60s': 0.04 })).toBe('12.5% / 3.0% / 0.0%');
+      expect(loadText({ '1s': 12.5, '10s': 3, '60s': 0.04 })).toBe(
+        '12.5\u202f% / 3.0\u202f% / 0.0\u202f%',
+      );
     });
 
     it('shows "-" for a missing figure, never NaN', () => {
-      expect(loadText({ '1s': 1 })).toBe('1.0% / - / -');
+      expect(loadText({ '1s': 1 })).toBe('1.0\u202f% / - / -');
     });
   });
 
@@ -157,12 +159,12 @@ describe('board.logic', () => {
   describe('memoryRows', () => {
     it('lists free, lowest and largest block of internal RAM and PSRAM', () => {
       expect(memoryRows(DIAG)).toEqual([
-        { label: 'Internal RAM free', value: '408.9 KB' },
-        { label: 'Internal RAM lowest free', value: '350.7 KB' },
-        { label: 'Internal RAM largest free block', value: '244.0 KB' },
+        { label: 'Internal RAM free', value: '409 KB' },
+        { label: 'Internal RAM lowest free', value: '351 KB' },
+        { label: 'Internal RAM largest free block', value: '244 KB' },
         { label: 'PSRAM free', value: '30.2 MB' },
         { label: 'PSRAM lowest free', value: '29.9 MB' },
-        { label: 'PSRAM largest free block', value: '30.0 MB' },
+        { label: 'PSRAM largest free block', value: '30 MB' },
       ]);
     });
     it('shows "-" for everything while no answer came or PSRAM is missing', () => {
@@ -209,7 +211,7 @@ describe('board.logic', () => {
         core: '0',
         state: 'suspended',
         priority: '24',
-        cpu: '0.0% / 0.0% / 0.0%',
+        cpu: '0.0\u202f% / 0.0\u202f% / 0.0\u202f%',
         stack: '508 B',
       });
     });
