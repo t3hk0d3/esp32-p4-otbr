@@ -1,5 +1,6 @@
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   max-width: 80rem;
 }
@@ -35,11 +36,14 @@
 }
 
 .scroll {
+  /* Contains the visually hidden header text, which would otherwise widen the page. */
+  position: relative;
   overflow-x: auto;
 }
 
 .table {
   width: 100%;
+  min-width: 46rem;
   border-collapse: collapse;
 }
 
@@ -71,7 +75,6 @@
 
 .label {
   display: block;
-  overflow-wrap: anywhere;
 }
 
 .id,
@@ -79,7 +82,6 @@
   display: block;
   color: var(--muted);
   font-size: var(--text-sm);
-  overflow-wrap: anywhere;
 }
 
 .id {

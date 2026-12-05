@@ -1,5 +1,6 @@
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   max-width: 48rem;
 }
@@ -31,13 +32,6 @@
 
 .input {
   max-width: 8rem;
-  min-height: 32px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
 }
 
 .length {

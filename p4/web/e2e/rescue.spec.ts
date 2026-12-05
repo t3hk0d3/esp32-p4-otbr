@@ -130,4 +130,69 @@ test.describe('rescue', () => {
       expect(loads).toBe(1);
     });
   });
+
+  const RESCUE_PAGES = [
+    { route: '/ui/radios', heading: 'Radios', section: 'Radios', role: 'table' as const },
+    {
+      route: '/ui/ethernet',
+      heading: 'Ethernet',
+      section: 'Setup and interfaces',
+      role: 'region' as const,
+    },
+    {
+      route: '/ui/firmware',
+      heading: 'Firmware',
+      section: 'Border Router',
+      role: 'region' as const,
+    },
+    { route: '/ui/logs', heading: 'Logs', section: 'Live', role: 'region' as const },
+  ];
+
+  for (const [name, change] of [
+    [
+      'the radio in fault',
+      (s: Record<string, unknown>) => ({
+        ...s,
+        mode: 'RADIO_FAULT',
+        fault_reason: 'rcp timeout',
+        thread: null,
+      }),
+    ],
+    [
+      'a packet capture running',
+      (s: Record<string, unknown>) => ({
+        ...s,
+        mode: 'SNIFFER',
+        thread: null,
+        sniffer: {
+          active: true,
+          ended_by_fault: false,
+          channel: 15,
+          frames: 10,
+          drops: 0,
+          elapsed_s: 5,
+          duration_s: 60,
+        },
+      }),
+    ],
+  ] as const) {
+    test.describe(`On ${name}, with every /node/ and Thread GUI request failing`, () => {
+      test('Radios, Ethernet, Firmware and Logs render and make no Thread request', async ({
+        page,
+      }) => {
+        await routeStatus(page, change);
+        await page.route(isThreadGui, (route) => route.abort());
+        const seen = requests(page);
+        for (const p of RESCUE_PAGES) {
+          await page.goto(p.route);
+          const main = page.getByRole('main');
+          await expect(main.getByRole('heading', { name: p.heading, exact: true })).toHaveCount(1);
+          await expect(main.getByRole(p.role, { name: p.section, exact: true })).toBeVisible();
+          await page.waitForLoadState('networkidle');
+        }
+        const thread = seen.map((r) => new URL(r.url())).filter(isThreadGui);
+        expect(thread.map((u) => u.pathname)).toEqual([]);
+      });
+    });
+  }
 });

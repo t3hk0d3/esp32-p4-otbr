@@ -39,6 +39,32 @@ textarea {
   color: inherit;
 }
 
+input:not([type="checkbox"], [type="radio"], [type="file"]),
+select,
+textarea {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background: var(--page);
+  color: var(--muted);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--fault);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
 .tabular,
 td,
 output {
