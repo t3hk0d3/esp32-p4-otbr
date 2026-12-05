@@ -33,3 +33,8 @@ export async function runOperation<T>(label: string, fn: () => Promise<T>): Prom
     hold.release();
   }
 }
+
+/** Drops any lock, whoever holds it: a fresh start for module state that outlived its flow (tests). */
+export function resetOperation(): void {
+  current.value = null;
+}

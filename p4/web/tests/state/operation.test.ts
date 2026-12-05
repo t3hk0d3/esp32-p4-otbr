@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdOperation, operation, runOperation } from '../../src/state/operation';
+import { holdOperation, operation, resetOperation, runOperation } from '../../src/state/operation';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -78,6 +78,16 @@ describe('operation', () => {
         expect(holdOperation('B')).toBeNull();
         a?.release();
       });
+    });
+  });
+
+  describe('resetOperation', () => {
+    it('drops a held lock', () => {
+      holdOperation('stuck');
+      resetOperation();
+      expect(operation.value).toBeNull();
+      expect(holdOperation('next')).not.toBeNull();
+      resetOperation();
     });
   });
 });
