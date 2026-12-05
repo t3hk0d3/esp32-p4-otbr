@@ -1,11 +1,11 @@
 // What the Board page shows and how Reboot waits: ported from diagnostics.js (tables) and device_common.js (texts,
-// bootObserved, waitForBoard). Every value comes from /device/... answers only.
+// waitForBoard via state/board_wait). Every value comes from /device/... answers only.
 
 import { request } from '../../api/client';
 import type { DeviceDiag, DiagTask, HeapStats, LoadPct, OtLockStats } from '../../api/types';
-import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { bytesText, pct } from '../../lib/format';
+import { GIVE_UP_TEXT, waitForBoard } from '../../state/board_wait';
 
 const DASH = '-';
 
@@ -142,72 +142,6 @@ export function uptimeSeconds(
 
 /* ---- Reboot ---- */
 
-export const REBOOT_WAIT_STEP_MS = 2000;
-export const REBOOT_WAIT_MAX_MS = 180000;
-export const GIVE_UP_TEXT =
-  'The board did not answer within 3 minutes. After a network change its address or VLAN may have changed: open the new address. Unless the new settings are kept within 5 minutes from the management interface, the board goes back to the previous ones.';
-
-/** A probe is the answer of /device/diag: ok with its uptime, or not ok. `state` is updated. */
-export type BootState = { outage: boolean; baseline: number | null | undefined };
-export type Probe = { ok: boolean; uptime: number };
-
-/**
- * Reboot detection while waiting for the board. The board is back when a probe succeeds after at least one failed probe
- * (the outage was seen), or when the uptime is lower than the uptime seen before (it rebooted between two probes).
- * Without an outage and without a baseline nothing is accepted: the caller gives up after its time limit.
- */
-export function bootObserved(state: BootState, probe: Probe): boolean {
-  if (!probe.ok) {
-    state.outage = true;
-    return false;
-  }
-  if (state.outage) return true;
-  if (state.baseline === null || state.baseline === undefined) {
-    state.baseline = probe.uptime;
-    return false;
-  }
-  return probe.uptime < state.baseline;
-}
-
-/** Resolves after `ms`, or at once when `signal` aborts. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', done);
-  });
-}
-
-/**
- * Waits for the board to reboot and come back (bootObserved), probing /device/diag every 2 s for at most 3 minutes.
- * `baseline` is the uptime seen before the reboot, if any.
- */
-export async function waitForBoard(
-  baseline: number | null,
-  signal: AbortSignal,
-): Promise<'back' | 'gave_up' | 'aborted'> {
-  const state: BootState = { outage: false, baseline };
-  const started = monotonicMs();
-  for (;;) {
-    const r = await request<{ uptime_s?: unknown }>('GET', '/device/diag', {
-      timeoutMs: 3000,
-      signal,
-    });
-    if (signal.aborted) return 'aborted';
-    const uptime = r.ok && r.data ? r.data.uptime_s : undefined;
-    const sample: Probe =
-      typeof uptime === 'number' ? { ok: true, uptime } : { ok: false, uptime: 0 };
-    if (bootObserved(state, sample)) return 'back';
-    if (monotonicMs() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
-    await sleep(REBOOT_WAIT_STEP_MS, signal);
-    if (signal.aborted) return 'aborted';
-  }
-}
-
 export type RebootPhase =
   | { kind: 'idle' }
   | { kind: 'sending' }
@@ -242,7 +176,6 @@ export function rebootBusy(phase: RebootPhase): boolean {
  * Reports each phase through `onPhase`; an aborted flow reports nothing more.
  */
 export async function reboot(
-  baseline: number | null,
   signal: AbortSignal,
   onPhase: (phase: RebootPhase) => void,
 ): Promise<void> {
@@ -254,7 +187,7 @@ export async function reboot(
     return;
   }
   onPhase({ kind: 'waiting' });
-  const result = await waitForBoard(baseline, signal);
+  const result = await waitForBoard(signal);
   if (result === 'back') onPhase({ kind: 'back' });
   else if (result === 'gave_up') onPhase({ kind: 'gave_up' });
 }

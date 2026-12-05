@@ -1,0 +1,51 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { afterEach, describe, expect, it } from 'vitest';
+import { PageSections } from '../../src/ui/page_sections';
+import { viewport } from './dialog_stub';
+
+const realMatchMedia = window.matchMedia;
+afterEach(() => {
+  cleanup();
+  window.matchMedia = realMatchMedia;
+});
+
+const SECTIONS = [
+  { id: 'setup', title: 'Setup', summary: 'Split', content: <p>setup body</p> },
+  { id: 'names', title: 'Names', summary: 'otbr.local', content: <p>names body</p> },
+  { id: 'time', title: 'Time', content: <p>time body</p> },
+];
+
+describe('PageSections', () => {
+  describe('on a wide screen', () => {
+    it('every section is open and the index links to each section id', () => {
+      viewport({ phone: false });
+      render(<PageSections sections={SECTIONS} />);
+      for (const t of ['setup body', 'names body', 'time body'])
+        expect(screen.getByText(t)).toBeTruthy();
+      const index = screen.getByRole('navigation', { name: 'On this page' });
+      const links = [...index.querySelectorAll('a')].map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]);
+      expect(links).toEqual([
+        ['Setup', '#setup'],
+        ['Names', '#names'],
+        ['Time', '#time'],
+      ]);
+      for (const s of SECTIONS) expect(document.getElementById(s.id)).not.toBeNull();
+    });
+  });
+
+  describe('on a phone', () => {
+    it('each section is a closed Fold except the first; opening one shows its content', () => {
+      viewport({ phone: true });
+      render(<PageSections sections={SECTIONS} />);
+      expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull();
+      expect(screen.getByText('setup body')).toBeTruthy();
+      expect(screen.queryByText('names body')).toBeNull();
+      expect(screen.getByText('otbr.local')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Names/ }));
+      expect(screen.getByText('names body')).toBeTruthy();
+    });
+  });
+});

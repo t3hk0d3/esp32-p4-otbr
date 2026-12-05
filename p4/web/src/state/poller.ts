@@ -20,6 +20,8 @@ export interface PollerOptions {
    * that run ends when it took longer.
    */
   backoff?: boolean;
+  /** With backoff, the delay after an answered run when it returns a number (a faster rate while something settles). */
+  fastMs?: () => number | null;
 }
 
 /**
@@ -48,7 +50,8 @@ export function createPoller(
     if (!running || document.hidden) return;
     let delay: number;
     if (!backoff) delay = Math.max(0, startedAt + periodMs - monotonicMs());
-    else delay = failures > 0 ? Math.max(periodMs, nextDelay(periodMs, failures)) : periodMs;
+    else if (failures > 0) delay = Math.max(periodMs, nextDelay(periodMs, failures));
+    else delay = options.fastMs?.() ?? periodMs;
     timer = setTimeout(tick, delay);
   };
 

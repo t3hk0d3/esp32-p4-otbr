@@ -1,6 +1,7 @@
 .dialog {
-  max-width: min(28rem, calc(100vw - 2 * var(--space-3)));
-  padding: var(--space-3);
+  max-width: min(32rem, calc(100vw - 2 * var(--space-3)));
+  max-height: calc(100dvh - 2 * var(--space-3));
+  padding: 0;
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   background: var(--panel);
@@ -9,6 +10,10 @@
 
 .dialog::backdrop {
   background: rgb(0 0 0 / 45%);
+}
+
+.box {
+  padding: var(--space-3);
 }
 
 .title {
@@ -22,6 +27,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }
