@@ -1,0 +1,107 @@
+.page {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 72rem;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.lead {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--muted);
+}
+
+.text {
+  max-width: 70ch;
+  margin: var(--space-2) 0 0;
+}
+
+.hint {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.bad {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--fault);
+  overflow-wrap: anywhere;
+}
+
+.saveRow {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-4);
+}
+
+.devName {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+}
+
+.tile {
+  display: grid;
+  gap: 2px;
+}
+
+.tileLabel {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.tileValue {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.commands {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--page);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.comment {
+  color: var(--muted);
+}

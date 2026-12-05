@@ -44,6 +44,14 @@ describe('errors', () => {
       });
     });
 
+    describe.each(['timeout', 'network'])('on no answer (%s)', (error) => {
+      it('says the board did not answer', () => {
+        expect(errorMessage(fail(0, error, null))).toBe(
+          'No answer from the board (the connection was closed or it is rebooting).',
+        );
+      });
+    });
+
     describe('on a reply with an error code but no detail', () => {
       it('shows the code', () => {
         expect(errorMessage(fail(400, 'invalid_request', null))).toBe(

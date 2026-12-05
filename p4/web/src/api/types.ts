@@ -303,3 +303,55 @@ export interface DeviceRouting {
     ripng: unknown;
   };
 }
+
+export type UsbipState =
+  | 'off'
+  | 'blocked'
+  | 'no_device'
+  | 'unsupported'
+  | 'exportable'
+  | 'attached';
+
+export interface UsbipDevice {
+  busid: string;
+  vid: string;
+  pid: string;
+  bcd_device?: string;
+  class?: string;
+  speed: string;
+  manufacturer: string;
+  product: string;
+  serial: string;
+  interfaces: number;
+  endpoints: number;
+}
+
+export interface DeviceUsbip {
+  enabled: boolean;
+  active: boolean;
+  pending_reboot: boolean;
+  state: UsbipState | string;
+  reason: string | null;
+  port: number;
+  interface: 'mgmt' | 'single' | string;
+  device: UsbipDevice | null;
+  client: { addr: string; since: number } | null;
+  counters: {
+    sessions: number;
+    refused: number;
+    submits: number;
+    completed: number;
+    errors: number;
+    unlinks: number;
+    bytes_in: number;
+    bytes_out: number;
+    sessions_ended_overload: number;
+  };
+  memory: {
+    inflight_bytes: number;
+    inflight_peak: number;
+    waiting_bytes: number;
+    waiting_peak: number;
+  };
+  last_error: string | null;
+}
