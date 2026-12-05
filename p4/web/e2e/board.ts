@@ -33,6 +33,72 @@ export async function stubMissingAnswers(page: Page): Promise<void> {
   await page.route(pathIs('/device/topology'), (route) =>
     route.fulfill({ json: { state: 'idle', age_s: null, result: null } }),
   );
+  await stubDevicePages(page);
+}
+
+/** GET /device/usbip of a board that exports a CP2102 to one computer. */
+export const USBIP = {
+  enabled: true,
+  active: true,
+  pending_reboot: false,
+  state: 'attached',
+  reason: null,
+  port: 3240,
+  interface: 'mgmt',
+  device: {
+    busid: '1-1',
+    vid: '10c4',
+    pid: 'ea60',
+    speed: 'full',
+    manufacturer: 'Silicon Labs',
+    product: 'CP2102N USB to UART Bridge Controller',
+    serial: 'abc123',
+    interfaces: 1,
+    endpoints: 2,
+  },
+  client: { addr: '192.168.10.20:51322', since: 1800000000 },
+  counters: {
+    sessions: 3,
+    refused: 1,
+    submits: 12000,
+    completed: 11950,
+    errors: 2,
+    unlinks: 48,
+    bytes_in: 1048576,
+    bytes_out: 65536,
+    sessions_ended_overload: 0,
+  },
+  memory: { inflight_bytes: 4096, inflight_peak: 16384, waiting_bytes: 0, waiting_peak: 2048 },
+  last_error: null,
+};
+
+/** GET /device/logging of a test build: syslog to a host, one component override. */
+export const LOGGING = {
+  max_level: 'verbose',
+  channels: {
+    uart: { level: 'info' },
+    jtag: { level: 'off', host: false },
+    syslog: { level: 'warning', target: '192.168.1.10', state: 'sending' },
+  },
+  components: { '*': 'info', ziggurat: 'debug' },
+  known_tags: ['radio_mux', 'zigbee', 'ziggurat', 'OPENTHREAD'],
+  viewers: 0,
+  counters: {
+    uart: { sent: 0, dropped: 0 },
+    jtag: { sent: 0, dropped: 0 },
+    syslog: { sent: 0, dropped: 0 },
+    live: { sent: 0, dropped: 0 },
+  },
+};
+
+/** The answers of the hardware and system pages that the recording lacks. */
+export async function stubDevicePages(page: Page): Promise<void> {
+  // stub until re-recorded in the on-board pass: /device/usbip, /device/usb and /device/logging are not recorded.
+  await page.route(pathIs('/device/usbip'), (route) => route.fulfill({ json: USBIP }));
+  await page.route(pathIs('/device/usb'), (route) =>
+    route.fulfill({ json: { speed: 'full', default: 'full', active: 'full', hub: false } }),
+  );
+  await page.route(pathIs('/device/logging'), (route) => route.fulfill({ json: LOGGING }));
 }
 
 /** Console errors and uncaught exceptions of the page, collected from now on. */

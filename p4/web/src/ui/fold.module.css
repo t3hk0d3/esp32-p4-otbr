@@ -1,7 +1,3 @@
-.fold {
-  border-top: 1px solid var(--rule);
-}
-
 .heading {
   margin: 0;
   font-size: var(--text-md);

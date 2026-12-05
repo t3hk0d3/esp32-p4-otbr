@@ -3,6 +3,10 @@
   gap: var(--space-4);
 }
 
+.sections > div + div {
+  border-top: 1px solid var(--rule);
+}
+
 .index ul {
   display: flex;
   flex-wrap: wrap;

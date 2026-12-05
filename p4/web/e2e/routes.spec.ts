@@ -72,7 +72,9 @@ test.describe('routes', () => {
       const origin = new URL(baseURL ?? '').origin;
       const away = seen.map((r) => r.url()).filter((u) => new URL(u).origin !== origin);
       expect(away).toEqual([]);
+      // Only the Firmware page may ask the board to check GitHub (and only for a stale cached state).
       const check = seen
+        .filter((r) => !r.frame().url().includes('/ui/firmware'))
         .map((r) => r.url())
         .filter((u) => new URL(u).searchParams.get('check') === 'true');
       expect(check).toEqual([]);
@@ -88,6 +90,42 @@ test.describe('routes', () => {
       ).toHaveCount(1);
       await expect(page.getByRole('region', { name: 'Board status' })).toBeVisible();
     });
+  });
+
+  const NEW_ROUTES = ['radios', 'ethernet', 'usbip', 'firmware', 'logs', 'capture', 'about'].map(
+    (id) => ITEMS.find((i) => i.id === id) as (typeof ITEMS)[number],
+  );
+
+  for (const size of SIZES.filter((x) => x.name !== 'tablet')) {
+    test.describe(`On the hardware and system pages, ${size.name}`, () => {
+      test.use({ viewport: { width: size.width, height: size.height } });
+
+      for (const item of NEW_ROUTES) {
+        test(`${item.route} has no horizontal overflow`, async ({ page }) => {
+          await page.goto(item.route);
+          await expect(
+            page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+          ).toHaveCount(1);
+          await page.waitForLoadState('networkidle');
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+        });
+      }
+    });
+  }
+
+  test.describe('On reloading a hardware or system page (deep link)', () => {
+    for (const item of NEW_ROUTES) {
+      test(`${item.route} renders after a reload`, async ({ page }) => {
+        await page.goto(item.route);
+        await page.reload();
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+        ).toHaveCount(1);
+      });
+    }
   });
 
   test.describe('On /ui/unknown', () => {

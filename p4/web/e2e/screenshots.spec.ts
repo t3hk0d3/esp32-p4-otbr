@@ -13,6 +13,13 @@ const SIZES = [
 const PAGES = [
   ['overview', '/ui/', 'Overview'],
   ['board', '/ui/board', 'Board'],
+  ['radios', '/ui/radios', 'Radios'],
+  ['ethernet', '/ui/ethernet', 'Ethernet'],
+  ['usbip', '/ui/usbip', 'USB/IP'],
+  ['firmware', '/ui/firmware', 'Firmware'],
+  ['logs', '/ui/logs', 'Logs'],
+  ['capture', '/ui/capture', 'Packet capture'],
+  ['about', '/ui/about', 'About'],
 ] as const;
 
 test.beforeEach(async ({ page }) => {
