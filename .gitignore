@@ -14,3 +14,6 @@ __pycache__/
 .venv/
 p4/pytest/.routing-restore.json
 site/
+node_modules/
+p4/web/test-results/
+p4/web/playwright-report/

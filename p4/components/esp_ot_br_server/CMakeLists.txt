@@ -1,6 +1,6 @@
 if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the REST guard decision logic only (test_host/); br_core_mode.h is a plain enum header.
-    idf_component_register(SRCS "src/esp_br_guard.c"
+    idf_component_register(SRCS "src/esp_br_guard.c" "src/esp_br_web_route.c"
                            INCLUDE_DIRS "private_include" "${CMAKE_CURRENT_LIST_DIR}/../br_core/include")
     return()
 endif()

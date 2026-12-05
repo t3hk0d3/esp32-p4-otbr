@@ -31,6 +31,62 @@ static const char *pd_state_name(int state)
     return state >= 0 && state < 4 ? names[state] : "unknown";
 }
 
+// otDeviceRole: DISABLED, DETACHED, CHILD, ROUTER, LEADER.
+const char *device_api_role_name(int role)
+{
+    static const char *const names[] = {"disabled", "detached", "child", "router", "leader"};
+
+    return role >= 0 && role < 5 ? names[role] : NULL;
+}
+
+// "<prefix><digits lowercase hex digits of value>", quoted; formatted by nibble, no snprintf.
+static void write_hex(json_out_t *w, const char *prefix, uint32_t value, size_t digits)
+{
+    char text[19];
+    size_t n = 0;
+
+    for (; prefix[n]; n++) {
+        text[n] = prefix[n];
+    }
+    for (size_t i = 0; i < digits; i++) {
+        text[n + i] = "0123456789abcdef"[(value >> (4 * (digits - 1 - i))) & 0xf];
+    }
+    text[n + digits] = '\0';
+    json_out_str(w, text);
+}
+
+static void thread_json(json_out_t *w, const device_api_thread_status_t *t)
+{
+    if (!t->present) {
+        json_out_raw(w, "null");
+        return;
+    }
+    if (!t->valid) {
+        json_out_raw(w, "{\"role\":null,\"network_name\":null,\"channel\":null,\"pan_id\":null,\"ext_pan_id\":null,\"partial\":true}");
+        return;
+    }
+    json_out_raw(w, "{\"role\":");
+    json_out_str(w, device_api_role_name(t->role));
+    if (!t->has_dataset) {
+        // Without a dataset OpenThread answers its defaults (name "OpenThread", PAN ID 0xffff): none of them is real.
+        json_out_raw(w, ",\"network_name\":null,\"channel\":null,\"pan_id\":null,\"ext_pan_id\":null}");
+        return;
+    }
+    json_out_raw(w, ",\"network_name\":");
+    json_out_str(w, t->network_name);
+    json_out_raw(w, ",\"channel\":");
+    json_out_uint(w, t->channel);
+    json_out_raw(w, ",\"pan_id\":");
+    write_hex(w, "0x", t->pan_id, 4);
+    json_out_raw(w, ",\"ext_pan_id\":\"");
+    for (size_t i = 0; i < sizeof(t->ext_pan_id); i++) {
+        char pair[3] = {"0123456789abcdef"[t->ext_pan_id[i] >> 4], "0123456789abcdef"[t->ext_pan_id[i] & 0xf], '\0'};
+
+        json_out_raw(w, pair);
+    }
+    json_out_raw(w, "\"}");
+}
+
 // The peer figures only mean something with method bgp: null otherwise.
 static void routing_peer_figure(json_out_t *w, const device_api_status_t *s, uint8_t value)
 {
@@ -203,6 +259,10 @@ int device_api_status_json(char *buf, size_t cap, const device_api_status_t *s)
         json_out_raw(&w, ",\"radio_wrong_chip\":");
         json_out_str(&w, s->radio_wrong_chip);
     }
+    json_out_raw(&w, ",\"thread\":");
+    thread_json(&w, &s->thread);
+    json_out_raw(&w, ",\"uptime_s\":");
+    json_out_uint(&w, s->uptime_s);
     json_out_raw(&w, "}");
     return w.overflow ? -1 : (int)w.len;
 }
