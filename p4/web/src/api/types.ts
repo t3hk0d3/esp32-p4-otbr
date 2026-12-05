@@ -357,3 +357,29 @@ export interface DeviceUsbip {
   };
   last_error: string | null;
 }
+
+export type LogLevel = 'off' | 'error' | 'warning' | 'info' | 'debug' | 'verbose';
+
+export interface LoggingCounter {
+  sent: number;
+  dropped: number;
+}
+
+export interface DeviceLogging {
+  max_level: string;
+  channels: {
+    uart: { level: string };
+    jtag: { level: string; host: boolean };
+    syslog: { level: string; target: string; state: string };
+  };
+  /** One level per tag; "*" is the default. */
+  components: Record<string, string>;
+  known_tags: string[];
+  viewers: number;
+  counters: {
+    uart: LoggingCounter;
+    jtag: LoggingCounter;
+    syslog: LoggingCounter;
+    live: LoggingCounter;
+  };
+}

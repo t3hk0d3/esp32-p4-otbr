@@ -5,6 +5,7 @@ import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
 import { BoardPage } from '../pages/board/board_page';
 import { CapturePage } from '../pages/capture/capture_page';
+import { LogsPage } from '../pages/logs/logs_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
 import { reachable, status, update, zigbee } from '../state/board';
@@ -25,6 +26,7 @@ const PAGES: Partial<Record<string, ComponentType>> = {
   board: BoardPage,
   usbip: UsbipPage,
   capture: CapturePage,
+  logs: LogsPage,
 };
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */
