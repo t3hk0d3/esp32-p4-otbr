@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceDiag, DeviceStatus } from '../../../src/api/types';
 import { BoardPage } from '../../../src/pages/board/board_page';
 import { diagState } from '../../../src/pages/board/diag_poller';
-import { GIVE_UP_TEXT } from '../../../src/pages/board/logic';
+import { rebootPhase } from '../../../src/pages/board/reboot_state';
 import { reachable, status } from '../../../src/state/board';
+import { GIVE_UP_TEXT } from '../../../src/state/board_wait';
+import { holdOperation, operation } from '../../../src/state/operation';
 import { STATUS } from '../overview/fixtures';
 
 const DIAG: DeviceDiag = {
@@ -96,9 +98,11 @@ beforeEach(() => {
     this.removeAttribute('open');
     this.dispatchEvent(new Event('close'));
   };
-  status.value = STATUS;
+  // The store's last uptime is the reboot wait's baseline: it never runs ahead of the board's own diag answer.
+  status.value = { ...STATUS, uptime_s: DIAG.uptime_s };
   reachable.value = true;
   diagState.value = { diag: null, silent: false, note: '' };
+  rebootPhase.value = { kind: 'idle' };
   routes = {
     '/device/diag': () => json(DIAG),
     '/device/status': () => json(STATUS),
@@ -335,6 +339,65 @@ describe('BoardPage', () => {
         (within(panel('Board status')).getByRole('button', { name: 'Reboot' }) as HTMLButtonElement)
           .disabled,
       ).toBe(false);
+    });
+  });
+
+  describe('On Reboot confirmed: the operation lock', () => {
+    it('holds the lock until the wait ends', async () => {
+      await open();
+      let diagCalls = 0;
+      routes['/device/diag'] = () => {
+        diagCalls += 1;
+        if (diagCalls <= 2) return json(DIAG);
+        if (diagCalls <= 4) throw new Error('down');
+        return json({ ...DIAG, uptime_s: 4 });
+      };
+      fireEvent.click(within(panel('Board status')).getByRole('button', { name: 'Reboot' }));
+      await settle();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot' }));
+      await settle();
+      expect(operation.value).toEqual({ label: 'Reboot' });
+      await settle(30000);
+      expect(screen.getByText('Back')).toBeTruthy();
+      expect(operation.value).toBeNull();
+    });
+
+    it('disables Reboot while another operation runs', async () => {
+      const hold = holdOperation('Install');
+      await open();
+      expect(
+        (within(panel('Board status')).getByRole('button', { name: 'Reboot' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true);
+      act(() => hold?.release());
+      expect(
+        (within(panel('Board status')).getByRole('button', { name: 'Reboot' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false);
+    });
+  });
+
+  describe('On leaving the page while the reboot wait runs', () => {
+    it('the wait goes on and coming back shows its line', async () => {
+      await open();
+      let diagCalls = 0;
+      routes['/device/diag'] = () => {
+        diagCalls += 1;
+        if (diagCalls <= 2) return json(DIAG);
+        if (diagCalls <= 4) throw new Error('down');
+        return json({ ...DIAG, uptime_s: 4 });
+      };
+      fireEvent.click(within(panel('Board status')).getByRole('button', { name: 'Reboot' }));
+      await settle();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot' }));
+      await settle();
+      act(() => cleanup());
+      await settle(1000);
+      await open();
+      expect(screen.getByText('Rebooting…')).toBeTruthy();
+      await settle(30000);
+      expect(screen.getByText('Back')).toBeTruthy();
+      expect(operation.value).toBeNull();
     });
   });
 
