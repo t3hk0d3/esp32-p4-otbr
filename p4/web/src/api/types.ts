@@ -69,7 +69,14 @@ export interface DeviceStatus {
   zigbee_channel: string | null;
   otbr_channel?: string | null;
   rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
-  jumper?: boolean;
+  jumper?: {
+    present?: boolean;
+    recovery_failed?: boolean;
+    /** The radio base image the board sees, '' or null when it could not be read. */
+    base_installed?: string | null;
+    base_expected?: string | null;
+    [key: string]: unknown;
+  } | null;
   eth?: { ipv4?: string | null; ipv6?: string[]; [key: string]: unknown };
   /** Prefix delegation; with any routing method but `pd` its `state` is `disabled`. */
   pd?: { state: string | null; prefix: string | null } | null;
@@ -167,6 +174,8 @@ export interface DeviceUpdate {
   board_id: string;
   chip_id: string;
   bundle: string;
+  /** The board's radio chip, esp32c6 or esp32c5. */
+  radio_chip?: string | null;
   running: { app: string; rcp: string | null };
   app: 'newer' | 'same' | 'older' | 'unknown' | null;
   rcp_differs: boolean;
