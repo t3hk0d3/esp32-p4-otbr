@@ -4,6 +4,7 @@ import type { DeviceChannels, DeviceStatus } from '../../../src/api/types';
 import { RadiosPage } from '../../../src/pages/radios/radios_page';
 import { resetRadios } from '../../../src/pages/radios/radios_state';
 import { status } from '../../../src/state/board';
+import { resetOperation } from '../../../src/state/operation';
 import { stubDialog } from '../../ui/dialog_stub';
 import { RUNNING, SNAP } from './fixtures';
 
@@ -31,6 +32,7 @@ export function setup() {
   stubDialog();
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   resetRadios();
+  resetOperation();
   board.snap = SNAP;
   board.status = RUNNING;
   board.usb = null;

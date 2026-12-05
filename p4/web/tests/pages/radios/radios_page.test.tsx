@@ -373,7 +373,7 @@ describe('RadiosPage', () => {
         { ...OLLY, mode: 'otbr', stored_mode: 'otbr' },
       ]);
       board.status = { ...RUNNING, otbr_channel: OLLY.id };
-      await settle(1000);
+      await settle(2500); // the move reads the list itself every 2 s
       await open();
       expect(resultLine().textContent).toBe('Thread now runs on OllyZig CC2652P.');
     });
@@ -433,6 +433,39 @@ describe('RadiosPage', () => {
       expect(table().textContent).toContain(evil);
       fireEvent.click(rows()[0] as HTMLElement);
       expect(dialog().querySelector('img')).toBeNull();
+    });
+  });
+
+  describe('On a move running', () => {
+    it('holds the operation lock until its outcome, even with the page closed', async () => {
+      board.write = () => ({ status: 202, body: { moving: true, moved_from: 'builtin-c6' } });
+      await open();
+      fireEvent.click(rows()[1] as HTMLElement);
+      fireEvent.click(card(/^Thread border router/));
+      save('Move Thread here');
+      await settle();
+      expect(operation.value).toEqual({ label: 'Thread move' });
+      act(() => cleanup());
+      board.snap = snap([
+        { ...C6, mode: 'off', stored_mode: 'off' },
+        { ...OLLY, mode: 'otbr', stored_mode: 'otbr' },
+      ]);
+      board.status = { ...RUNNING, otbr_channel: OLLY.id };
+      await settle(3000);
+      expect(operation.value).toBeNull();
+    });
+
+    it('gives the lock back after 90 s without an outcome', async () => {
+      board.write = () => ({ status: 202, body: { moving: true, moved_from: 'builtin-c6' } });
+      await open();
+      fireEvent.click(rows()[1] as HTMLElement);
+      fireEvent.click(card(/^Thread border router/));
+      save('Move Thread here');
+      await settle();
+      board.channelsFail = true;
+      await settle(95000);
+      expect(operation.value).toBeNull();
+      expect(resultLine().textContent).toMatch(/^Thread did not start on OllyZig CC2652P/);
     });
   });
 });

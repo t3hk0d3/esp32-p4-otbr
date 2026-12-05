@@ -4,7 +4,7 @@ import { operation } from '../../state/operation';
 import { usePagePoller } from '../../state/use_page_poller';
 import { PageSections } from '../../ui/page_sections';
 import styles from './firmware_page.module.css';
-import { followCheck, openUpdates, showAfterReboot } from './firmware_state';
+import { followCheck, fw, openUpdates, showAfterReboot } from './firmware_state';
 import { InstallCard } from './install_card';
 import { RecoveryCard } from './recovery_card';
 import { UpdatesCard } from './updates_card';
@@ -36,10 +36,30 @@ export function FirmwarePage() {
       </p>
       <PageSections
         sections={[
-          { id: 'updates', title: 'Updates from GitHub', content: <UpdatesCard /> },
-          { id: 'border-router', title: 'Border Router', content: <InstallCard kind="ota" /> },
-          { id: 'radio', title: 'Radio Co-Processor', content: <InstallCard kind="rcp" /> },
-          { id: 'recovery', title: 'Radio recovery', content: <RecoveryCard /> },
+          {
+            id: 'updates',
+            title: 'Updates from GitHub',
+            content: <UpdatesCard />,
+            attention: !!fw.lines.upd.value.text,
+          },
+          {
+            id: 'border-router',
+            title: 'Border Router',
+            content: <InstallCard kind="ota" />,
+            attention: !!fw.lines.ota.value.text,
+          },
+          {
+            id: 'radio',
+            title: 'Radio Co-Processor',
+            content: <InstallCard kind="rcp" />,
+            attention: !!fw.lines.rcp.value.text,
+          },
+          {
+            id: 'recovery',
+            title: 'Radio recovery',
+            content: <RecoveryCard />,
+            attention: !!fw.lines.recover.value.text || fw.log.value !== null,
+          },
         ]}
       />
     </div>

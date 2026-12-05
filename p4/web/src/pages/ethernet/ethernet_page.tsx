@@ -8,7 +8,7 @@ import styles from './ethernet_page.module.css';
 import { InterfaceCard } from './interface_card';
 import { changes, ifaceIds, validate } from './logic';
 import { HostnameSection, MdnsSection } from './names_section';
-import { loadNames } from './names_state';
+import { loadNames, names } from './names_state';
 import { discard, eth, openReview } from './network_state';
 import { ReviewCard } from './review_card';
 import { SetupSection } from './setup_section';
@@ -110,10 +110,29 @@ export function EthernetPage() {
       title: 'Setup and interfaces',
       content: <SetupAndInterfaces timeServers={row} />,
     },
-    ...(hasTrel ? [{ id: 'trel', title: 'Thread over Ethernet', content: <TrelCard /> }] : []),
-    { id: 'mdns', title: 'mDNS', content: <MdnsSection /> },
-    { id: 'hostname', title: 'Hostname', content: <HostnameSection /> },
-    { id: 'time', title: 'Time', content: <TimeSection /> },
+    ...(hasTrel
+      ? [
+          {
+            id: 'trel',
+            title: 'Thread over Ethernet',
+            content: <TrelCard />,
+            attention: !!eth.trelMsg.value.text,
+          },
+        ]
+      : []),
+    {
+      id: 'mdns',
+      title: 'mDNS',
+      content: <MdnsSection />,
+      attention: !!names.lines.mdns.value.text,
+    },
+    {
+      id: 'hostname',
+      title: 'Hostname',
+      content: <HostnameSection />,
+      attention: !!names.lines.host.value.text,
+    },
+    { id: 'time', title: 'Time', content: <TimeSection />, attention: !!time.line.value.text },
   ];
   return (
     <div class={styles.page}>
