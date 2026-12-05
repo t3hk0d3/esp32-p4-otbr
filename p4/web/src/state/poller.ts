@@ -1,3 +1,5 @@
+import { monotonicMs } from '../lib/clock';
+
 export const POLL_MAX_MS = 30000;
 
 /** Delay before the next poll: the period, doubled per consecutive failure up to 30 s. */
@@ -45,7 +47,7 @@ export function createPoller(
     clear();
     if (!running || document.hidden) return;
     let delay: number;
-    if (!backoff) delay = Math.max(0, startedAt + periodMs - Date.now());
+    if (!backoff) delay = Math.max(0, startedAt + periodMs - monotonicMs());
     else delay = failures > 0 ? Math.max(periodMs, nextDelay(periodMs, failures)) : periodMs;
     timer = setTimeout(tick, delay);
   };
@@ -54,7 +56,7 @@ export function createPoller(
     clear();
     if (!running || document.hidden || inFlight) return;
     inFlight = true;
-    startedAt = Date.now();
+    startedAt = monotonicMs();
     task()
       .then(
         (answered) => {

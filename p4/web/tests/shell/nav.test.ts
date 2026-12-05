@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemForPath, NAV } from '../../src/shell/nav';
+import { hrefFor, itemForPath, NAV } from '../../src/shell/nav';
 
 const items = NAV.flatMap((g) => g.items);
 
@@ -80,6 +80,20 @@ describe('nav', () => {
       it('returns null', () => {
         expect(itemForPath('/ui/nope')).toBeNull();
         expect(itemForPath('/')).toBeNull();
+      });
+    });
+  });
+
+  describe('hrefFor', () => {
+    describe('on a known id', () => {
+      it("returns that item's route", () => {
+        expect(hrefFor('radios')).toBe('/ui/radios');
+        expect(hrefFor('overview')).toBe('/ui/');
+      });
+    });
+    describe('on an unknown id', () => {
+      it('throws', () => {
+        expect(() => hrefFor('nope')).toThrow();
       });
     });
   });

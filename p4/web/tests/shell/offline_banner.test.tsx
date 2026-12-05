@@ -34,8 +34,8 @@ describe('OfflineBanner', () => {
 
     it('names the seconds since the last answer and counts on', () => {
       vi.useFakeTimers();
-      vi.setSystemTime(100000);
-      lastAnswerAt.value = 90000;
+      vi.setSystemTime(100000); // the wall clock does not count: the banner uses the monotonic clock
+      lastAnswerAt.value = performance.now() - 10000;
       reachable.value = false;
       const { container } = render(<OfflineBanner />);
       expect(banner(container).textContent).toContain('Last answer 10 s ago, retrying…');

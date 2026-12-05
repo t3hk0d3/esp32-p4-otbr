@@ -137,14 +137,15 @@ describe('BoardPage', () => {
       await open();
       const p = panel('Load');
       expect(within(p).getByText('Core 0')).toBeTruthy();
-      expect(within(p).getByText('0.4% / 0.5% / 0.4%')).toBeTruthy();
+      // The matcher folds U+202F into a space.
+      expect(within(p).getByText('0.4 % / 0.5 % / 0.4 %')).toBeTruthy();
       expect(within(p).getByText('Core 1')).toBeTruthy();
     });
 
     it('shows internal and PSRAM memory', async () => {
       await open();
       const p = panel('Memory');
-      expect(within(p).getByText('408.9 KB')).toBeTruthy();
+      expect(within(p).getByText('409 KB')).toBeTruthy();
       expect(within(p).getByText('30.2 MB')).toBeTruthy();
       expect(within(p).getByText('PSRAM free')).toBeTruthy();
     });

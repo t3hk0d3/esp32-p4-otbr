@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Theme } from '../lib/theme';
+import { STACK_NAMES } from '../lib/words';
 import { BrandMark } from '../ui/brand_mark';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';
 import { ThemeButton } from '../ui/theme_button';
+import { hrefFor } from './nav';
 import { SearchBox } from './search_box';
 import type { StripSegment } from './status_logic';
 import styles from './top_bar.module.css';
@@ -19,8 +21,7 @@ function isTextTarget(t: EventTarget | null): boolean {
 
 const NAMES: Record<StripSegment['id'], string> = {
   board: 'Board',
-  thread: 'Thread',
-  zigbee: 'Zigbee',
+  ...STACK_NAMES,
 };
 
 type TopBarProps = {
@@ -50,13 +51,13 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
   return (
     <header class={styles.bar}>
       {pageTitle === null ? (
-        <a class={styles.brand} href="/ui/">
+        <a class={styles.brand} href={hrefFor('overview')}>
           <BrandMark />
           OTBR
         </a>
       ) : (
         <>
-          <a class={styles.back} href="/ui/" aria-label="Back to Overview">
+          <a class={styles.back} href={hrefFor('overview')} aria-label="Back to Overview">
             <Icon name="back" />
           </a>
           <h1 class={styles.title}>{pageTitle}</h1>

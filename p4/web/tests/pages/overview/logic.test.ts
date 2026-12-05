@@ -309,7 +309,7 @@ describe('overview', () => {
       it('gives the Board CPU (mean of the 10 s loads) and the chip temperature, with a link', () => {
         const p = panel(data(), 'board');
         expect(p?.rows).toEqual([
-          { label: 'CPU', value: '1.3 %' },
+          { label: 'CPU', value: '1.3\u202f%' },
           { label: 'Temperature', value: '37.5 °C' },
         ]);
         expect(p?.open).toEqual({ href: '/ui/board', label: 'Open' });
@@ -568,7 +568,7 @@ describe('overview', () => {
 
     describe('board', () => {
       it('gives "<cpu> % CPU"', () => {
-        expect(rowValue('board', data())).toBe('1.3 % CPU');
+        expect(rowValue('board', data())).toBe('1.3\u202f% CPU');
       });
 
       it('on its data null -> returns null', () => {
@@ -627,7 +627,7 @@ describe('overview', () => {
         expect(boardRow(data(), true)).toEqual({
           health: 'ok',
           title: 'Board OK',
-          line: 'Up 8 h 19 min, 1.3 % CPU',
+          line: 'Up 8 h 19 min, 1.3\u202f% CPU',
           href: '/ui/board',
         });
       });
