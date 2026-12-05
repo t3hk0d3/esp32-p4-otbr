@@ -58,6 +58,8 @@ export interface SnifferStats {
   channel?: number;
   frames?: number;
   drops?: number;
+  elapsed_s?: number;
+  duration_s?: number;
   [key: string]: unknown;
 }
 
