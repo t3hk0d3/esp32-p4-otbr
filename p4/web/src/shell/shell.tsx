@@ -3,6 +3,7 @@ import { useContext, useRef } from 'preact/hooks';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
 import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
+import { AboutPage } from '../pages/about/about_page';
 import { BoardPage } from '../pages/board/board_page';
 import { CapturePage } from '../pages/capture/capture_page';
 import { EthernetPage } from '../pages/ethernet/ethernet_page';
@@ -33,6 +34,7 @@ const PAGES: Partial<Record<string, ComponentType>> = {
   radios: RadiosPage,
   ethernet: EthernetPage,
   firmware: FirmwarePage,
+  about: AboutPage,
 };
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */

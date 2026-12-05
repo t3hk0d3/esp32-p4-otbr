@@ -9,7 +9,7 @@
 static const char *const IMAGE[] = {
     "/ui/index.html.gz", "/ui/a/3f9c2b1d.js.gz", "/ui/a/3f9c2b1d.css", "/ui/a/font.woff2", "/ui/a/logo.svg",
     "/ui/a/pic.png",     "/ui/a/fav.ico",        "/ui/a/data.json",    "/ui/a/blob.bin", "/ui/a/page.html",
-    "/ui/favicon.svg",
+    "/ui/favicon.svg",   "/ui/a/notes.txt.gz",
 };
 
 static bool fake_exists(const char *file, void *ctx)
@@ -89,6 +89,7 @@ TEST_CASE("On a hashed asset: content type comes from the extension", "[web_rout
     assert_asset("/ui/a/pic.png", "/ui/a/pic.png", "image/png");
     assert_asset("/ui/a/fav.ico", "/ui/a/fav.ico", "image/x-icon");
     assert_asset("/ui/a/data.json", "/ui/a/data.json", "application/json");
+    assert_asset("/ui/a/notes.txt", "/ui/a/notes.txt", "text/plain; charset=utf-8");
     assert_asset("/ui/a/blob.bin", "/ui/a/blob.bin", "application/octet-stream");
 }
 
