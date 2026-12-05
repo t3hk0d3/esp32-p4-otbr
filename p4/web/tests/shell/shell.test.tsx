@@ -215,13 +215,13 @@ describe('Shell', () => {
 
   describe('on a route that is in NAV but not built yet', () => {
     it('shows the item\'s label, "This page is not rebuilt yet." and a link to its oldPage', () => {
-      open('/ui/logs');
+      open('/ui/thread/console');
       const main = screen.getByRole('main');
-      expect(within(main).getByRole('heading', { name: 'Logs' })).toBeTruthy();
+      expect(within(main).getByRole('heading', { name: 'Console' })).toBeTruthy();
       expect(within(main).getByText('This page is not rebuilt yet.')).toBeTruthy();
       expect(
-        within(main).getByRole('link', { name: 'Open the old Logs page' }).getAttribute('href'),
-      ).toBe('/logs.html');
+        within(main).getByRole('link', { name: 'Open the old Console page' }).getAttribute('href'),
+      ).toBe('/console.html');
     });
 
     it('a new page without an old one only says it is not rebuilt yet', () => {
@@ -289,8 +289,8 @@ describe('Shell', () => {
   describe('on a route change on a wide viewport', () => {
     it('no slide-in class', () => {
       const { container } = open('/ui/board');
-      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Logs' }));
-      expect(screen.getByRole('main').textContent).toContain('Logs');
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Console' }));
+      expect(screen.getByRole('main').textContent).toContain('Console');
       expect((container.querySelector('[data-page]') as HTMLElement).className).not.toContain(
         'slideIn',
       );
@@ -337,7 +337,7 @@ describe('Shell', () => {
     it('keeps the Router mounted (only the page inside it changes)', () => {
       open('/ui/board');
       const mounted = routerMounts.count;
-      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Logs' }));
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Console' }));
       fireEvent.click(within(sidebar()).getByRole('link', { name: 'About' }));
       expect(screen.getByRole('main').textContent).toContain('About');
       expect(routerMounts.count).toBe(mounted);
