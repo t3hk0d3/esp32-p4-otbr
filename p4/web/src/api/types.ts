@@ -447,3 +447,8 @@ export interface DeviceLogging {
     live: LoggingCounter;
   };
 }
+
+/** GET /get_properties of the Thread web GUI (only while the border router runs). */
+export interface GetProperties {
+  result?: Record<string, string>;
+}

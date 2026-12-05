@@ -21,6 +21,7 @@ static const struct {
     {".png", "image/png"},
     {".ico", "image/x-icon"},
     {".json", "application/json"},
+    {".txt", "text/plain; charset=utf-8"},
 };
 
 static const char *content_type_of(const char *path)

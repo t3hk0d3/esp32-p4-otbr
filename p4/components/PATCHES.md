@@ -787,6 +787,8 @@ the sequence above.
    without an extension in its last segment is an app route and gets `/ui/index.html`; a `..` segment, a path outside
    `/ui` or one longer than `ESP_BR_WEB_ROUTE_PATH_MAX` (64) is NOT_FOUND (status 404). The handler sets the content type and cache
    header from the result and sends the file with `httpd_resp_send_spiffs_file` (which already prefers `.gz`).
+   Content types by extension: html, css, js, woff2, svg, png, ico, json and txt (`text/plain; charset=utf-8`, the
+   About page's licence texts, added 2026-12-05); anything else is `application/octet-stream`.
    `CMakeLists.txt`: the linux (host test) branch also compiles `src/esp_br_web_route.c`. Spec:
    `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes". Host test:
    `test_host/main/test_web_route.c`; the handler itself is checked on a board in a batched pass.
