@@ -494,7 +494,7 @@ channel `running` in `otbr` with `error` `drain_timeout`. Poll
 `PUT /device/radio/jumper` with `{"enabled": true|false}` stores whether the board listens on the maintenance jumper's
 pins (GPIO 4, 5 and 22). It is on by default, also after an update from an older release, and applies at the next
 restart: `restart_required` is true while the stored value differs from the one running since boot. `disables` lists,
-only when turning it on, the wired radios that use GPIO 4, 5 or 22 (they are locked at the restart; see
+only when turning it on, the wired radios the next restart will switch off (those that use GPIO 4, 5 or 22 and are not locked yet; they are locked at the restart; see
 [Wired radios](wired-radios.md#the-maintenance-jumpers-pins)). With the jumper off the board treats it as absent: no
 detection, no radio log, no ROM recovery, no automatic recovery, and `POST /device/radio/recover` and
 `GET /device/radio/log` answer 412 `no_jumper`. Remove the jumper wires before turning it off
@@ -503,7 +503,7 @@ detection, no radio log, no ROM recovery, no automatic recovery, and `POST /devi
 While the jumper is on now or will be after the restart, a new wired radio or a rewire onto GPIO 4, 5 or 22 is refused
 (409 `pin_unavailable`, `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`). On a locked wired
 radio a mode other than `off` is refused the same way; `label`, `off` and `DELETE` work, and `pins` clear of 4, 5 and 22
-unlock it (its mode stays `off`).
+unlock it (its mode stays `off` after a rewire alone; a rewire with a `mode` in the same PUT applies that mode).
 
 ### USB/IP
 

@@ -21,6 +21,19 @@ A repair keeps the radio firmware when it is intact. If the Dashboard asks for i
 Keep the wires off the header pins that carry the P4's GPIO 6 and 54, the radio's control pins (on the NANO and the NANO-WIFI6-DB
 P2-12 and P2-13): the board then loses its radio.
 
+The board detects the jumper at boot. Without it, the **Radio recovery** card explains how to fit it, and the API calls
+answer 412 `no_jumper`.
+
+??? note "From the command line"
+    ```
+    curl -X POST http://<board>/device/radio/recover
+    curl http://<board>/device/radio/log
+    ```
+
+    From a checkout: `make recover BOARD=<board>`.
+
+How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-recovery).
+
 ## The setting
 
 The jumper is **on** in the settings by default, also after an update from an older release. Turn it off to use GPIO 4,
@@ -37,22 +50,9 @@ answer 412 `no_jumper` ("the maintenance jumper is off in settings"). `GET /devi
 stored setting) and `jumper.restart_required`.
 
 Turning it back on while a wired radio uses one of these pins locks that radio at the restart; `disables` in the answer
-lists the radios concerned ([details](wired-radios.md#the-maintenance-jumpers-pins)).
+lists the wired radios the next restart will switch off ([details](wired-radios.md#the-maintenance-jumpers-pins)).
 
 !!! warning "Remove the wires before you turn the setting off"
     With the wires still fitted, a wired radio on GPIO 4 drives against the C6's TX, and one on GPIO 22 can hold the
     C6's BOOT low at its next reset, which leaves the built-in radio in download mode until the board restarts. The
     board cannot see the wires once it stops listening.
-
-The board detects the jumper at boot. Without it, the **Radio recovery** card explains how to fit it, and the API calls
-answer 412 `no_jumper`.
-
-??? note "From the command line"
-    ```
-    curl -X POST http://<board>/device/radio/recover
-    curl http://<board>/device/radio/log
-    ```
-
-    From a checkout: `make recover BOARD=<board>`.
-
-How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-recovery).

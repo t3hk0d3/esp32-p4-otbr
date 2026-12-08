@@ -80,7 +80,7 @@ size_t device_api_jumper_disables(const radio_mux_snapshot_t *s, const board_hea
     for (size_t i = 0; i < s->n && i < RADIO_MUX_CHANNELS_MAX && n < cap; i++) {
         const radio_mux_chan_info_t *c = &s->chans[i];
 
-        if (c->kind == RADIO_MUX_KIND_UART && radio_mux_uart_jumper_hit(hdr, &c->uart.pins) >= 0) {
+        if (c->kind == RADIO_MUX_KIND_UART && !c->uart.locked && radio_mux_uart_jumper_hit(hdr, &c->uart.pins) >= 0) {
             strlcpy(ids[n++], c->id, RADIO_MUX_ID_MAX);
         }
     }

@@ -309,8 +309,12 @@ TEST_CASE("Jumper disables: wired radios on a jumper pin, in channel order", "[d
     char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
 
     memset(&s_snap, 0, sizeof(s_snap));
-    wired(1, "uart-1", 0, (int8_t[]) {4, 40, -1, -1, -1});
-    wired(2, "uart-2", 1, (int8_t[]) {41, 42, -1, -1, 22});
+    wired(1, "uart-1", 0, (int8_t[]) {
+        4, 40, -1, -1, -1
+    });
+    wired(2, "uart-2", 1, (int8_t[]) {
+        41, 42, -1, -1, 22
+    });
     TEST_ASSERT_EQUAL(2, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
     TEST_ASSERT_EQUAL_STRING("uart-1", ids[0]);
     TEST_ASSERT_EQUAL_STRING("uart-2", ids[1]);
@@ -322,11 +326,32 @@ TEST_CASE("Jumper disables: none on a jumper pin, or a USB channel with stray pi
     char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
 
     memset(&s_snap, 0, sizeof(s_snap));
-    wired(1, "uart-1", 0, (int8_t[]) {40, 41, -1, -1, -1});
+    wired(1, "uart-1", 0, (int8_t[]) {
+        40, 41, -1, -1, -1
+    });
     TEST_ASSERT_EQUAL(0, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
-    wired(2, "uart-2", 1, (int8_t[]) {4, 5, -1, -1, -1});
+    wired(2, "uart-2", 1, (int8_t[]) {
+        4, 5, -1, -1, -1
+    });
     s_snap.chans[2].kind = RADIO_MUX_KIND_USB;
     TEST_ASSERT_EQUAL(0, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
+}
+
+TEST_CASE("Jumper disables: a radio already locked is not listed", "[device_api]")
+{
+    const board_header_t *h = mapped_board();
+    char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
+
+    memset(&s_snap, 0, sizeof(s_snap));
+    wired(1, "uart-1", 0, (int8_t[]) {
+        4, 40, -1, -1, -1
+    });
+    wired(2, "uart-2", 1, (int8_t[]) {
+        41, 5, -1, -1, -1
+    });
+    s_snap.chans[1].uart.locked = true;
+    TEST_ASSERT_EQUAL(1, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
+    TEST_ASSERT_EQUAL_STRING("uart-2", ids[0]);
 }
 
 TEST_CASE("Jumper disables: the capacity bounds the list", "[device_api]")
@@ -335,8 +360,12 @@ TEST_CASE("Jumper disables: the capacity bounds the list", "[device_api]")
     char ids[1][RADIO_MUX_ID_MAX];
 
     memset(&s_snap, 0, sizeof(s_snap));
-    wired(1, "uart-1", 0, (int8_t[]) {4, 40, -1, -1, -1});
-    wired(2, "uart-2", 1, (int8_t[]) {41, 5, -1, -1, -1});
+    wired(1, "uart-1", 0, (int8_t[]) {
+        4, 40, -1, -1, -1
+    });
+    wired(2, "uart-2", 1, (int8_t[]) {
+        41, 5, -1, -1, -1
+    });
     TEST_ASSERT_EQUAL(1, device_api_jumper_disables(&s_snap, h, ids, 1));
     TEST_ASSERT_EQUAL_STRING("uart-1", ids[0]);
 }
@@ -345,7 +374,7 @@ TEST_CASE("Jumper disables: the capacity bounds the list", "[device_api]")
 
 TEST_CASE("Jumper PUT reply: enabled, restart_required and the disabled radios", "[device_api]")
 {
-    char reply[JUMPER_REPLY_MAX];
+    char reply[DEVICE_API_JUMPER_REPLY_MAX];
     char ids[2][RADIO_MUX_ID_MAX] = {"uart-1", "uart-2"};
 
     TEST_ASSERT_GREATER_THAN(0, device_api_jumper_json(reply, sizeof(reply), true, true, ids, 2));
@@ -364,9 +393,9 @@ TEST_CASE("Jumper PUT reply: a buffer too small gives -1", "[device_api]")
     TEST_ASSERT_EQUAL(-1, device_api_jumper_json(tiny, sizeof(tiny), true, true, ids, 1));
 }
 
-TEST_CASE("Jumper PUT reply: the largest reply fits JUMPER_REPLY_MAX", "[device_api]")
+TEST_CASE("Jumper PUT reply: the largest reply fits DEVICE_API_JUMPER_REPLY_MAX", "[device_api]")
 {
-    char reply[JUMPER_REPLY_MAX];
+    char reply[DEVICE_API_JUMPER_REPLY_MAX];
     char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
 
     for (int i = 0; i < RADIO_MUX_UART_MAX; i++) {

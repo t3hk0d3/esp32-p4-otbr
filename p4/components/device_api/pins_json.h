@@ -33,15 +33,15 @@ int device_api_pins_json(char *buf, size_t cap, const board_header_t *hdr, const
 esp_err_t device_api_jumper_put_parse(const char *body, bool *enabled);
 
 /**
- * The ids of the wired radios in snapshot `s` that have a GPIO in any role on a maintenance jumper pin of `hdr` (what
- * turning the jumper on switches off and locks at the next restart), in channel order, at most `cap` of them. Returns
- * how many it wrote; 0 for a NULL or unmapped `hdr`.
+ * The ids of the wired radios in snapshot `s` that have a GPIO in any role on a maintenance jumper pin of `hdr` and are
+ * not locked yet (what turning the jumper on switches off and locks at the next restart; a radio already locked is not
+ * listed), in channel order, at most `cap` of them. Returns how many it wrote; 0 for a NULL or unmapped `hdr`.
  */
 size_t device_api_jumper_disables(const radio_mux_snapshot_t *s, const board_header_t *hdr,
                                   char ids[][RADIO_MUX_ID_MAX], size_t cap);
 
 /** Room for the PUT /device/radio/jumper reply with every wired radio listed. */
-#define JUMPER_REPLY_MAX 192
+#define DEVICE_API_JUMPER_REPLY_MAX 192
 
 /**
  * The PUT /device/radio/jumper reply {"enabled":<bool>,"restart_required":<bool>,"disables":["uart-1",...]} with the `n`

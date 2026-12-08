@@ -303,8 +303,9 @@ See [Troubleshooting](troubleshooting.md). The common first-install problems:
   [Flash in the browser](flash.md). The Status page names both chips.
 - **The radio is dead after wiring the jumper** on a NANO or a kit: a wire sits on a pin carrying GPIO 6 or 54. Check
   [the pins](#maintenance-jumper-wiring) again.
-- **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 (IO28) wire is loose, or TXD and RXD
-  are swapped.
+- **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 (IO28) wire is loose, TXD and RXD
+  are swapped, or the jumper is off in the settings (`GET /device/status` `jumper.enabled`; see
+  [The setting](maintenance-jumper.md#the-setting)).
 - **No address:** check the Ethernet cable and DHCP. The board's console (USB-C, 115200 baud) prints its state with
   `net show`.
 - **The P4 won't flash:** hold BOOT, press and release RESET, release BOOT, and flash again.

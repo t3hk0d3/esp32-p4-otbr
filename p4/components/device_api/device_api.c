@@ -2724,7 +2724,7 @@ static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
     // Everything that can fail for lack of memory comes before the setting is stored: a 500 means nothing changed.
     radio_mux_snapshot_t *s = malloc(sizeof(*s));
     char (*ids)[RADIO_MUX_ID_MAX] = malloc(RADIO_MUX_UART_MAX * sizeof(*ids));
-    char *reply = malloc(JUMPER_REPLY_MAX);
+    char *reply = malloc(DEVICE_API_JUMPER_REPLY_MAX);
     esp_err_t err;
 
     if (!s || !ids || !reply) {
@@ -2737,9 +2737,9 @@ static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
         radio_mux_set_jumper(running, enabled); // new pins are judged against both from now on
         radio_mux_get_snapshot(s);
         const size_t n = enabled ? device_api_jumper_disables(s, board_header_for(OTBR_BOARD_ID), ids, RADIO_MUX_UART_MAX) : 0;
-        const int len = device_api_jumper_json(reply, JUMPER_REPLY_MAX, enabled, enabled != running, ids, n);
+        const int len = device_api_jumper_json(reply, DEVICE_API_JUMPER_REPLY_MAX, enabled, enabled != running, ids, n);
 
-        // The reply is bounded by JUMPER_REPLY_MAX (host-tested at its largest), so len < 0 cannot happen.
+        // The reply is bounded by DEVICE_API_JUMPER_REPLY_MAX (host-tested at its largest), so len < 0 cannot happen.
         err = len < 0 ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, reply);
     }
     free(s);
