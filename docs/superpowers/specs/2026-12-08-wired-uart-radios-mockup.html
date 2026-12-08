@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wired UART radios mockup</title>
+<!-- Mockup agreed 2026-12-08 for docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md: option A (dropdowns) chosen; pin numbers are made up. -->
+<style>body{margin:0;padding:24px;background:#f4f6f8;font-family:system-ui,sans-serif;color:#17212b}h2{margin:0 0 4px}.subtitle{color:#5b6670;font-size:14px}.section{margin:20px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}.card{border:1px solid #d5dbe0;border-radius:8px;overflow:hidden;background:#fff}.card.selected{outline:3px solid #0b6e79}.card-body{padding:10px 14px}.card-body h3{margin:4px 0}.card-body p{font-size:14px;color:#5b6670;margin:4px 0}</style>
+<script>function toggleSelect(e){document.querySelectorAll(".card").forEach(function(c){c.classList.toggle("selected",c===e)})}</script>
+</head><body>
+<style>
+  .m { --page:#e6eaed; --panel:#fff; --bar:#17212b; --ink:#17212b; --muted:#5b6670; --rule:#d5dbe0; --accent:#0b6e79;
+       --accent-bg:#dceff1; --ok:#14733f; --warn:#8f5f00; --warn-bg:#fbf1da; --sel:#eef3f5;
+       font-family:"IBM Plex Sans",system-ui,sans-serif; color:var(--ink); font-size:14px; line-height:1.5; }
+  .m * { box-sizing:border-box; }
+  .m-page { background:var(--page); padding:20px; border-radius:6px; }
+  .m-head { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  .m-head h1 { font-size:24px; margin:0; }
+  .m-spacer { flex:1; }
+  .m-btn { border:1px solid var(--rule); background:var(--panel); color:var(--ink); border-radius:5px; padding:5px 12px; font:inherit; }
+  .m-btn.p { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .m-chip { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12.5px; background:#dff1e6; color:var(--ok); }
+  .m-chip.off { background:var(--sel); color:var(--muted); }
+  .m-lead { color:var(--muted); margin:0 0 12px; }
+  .m-card { background:var(--panel); border:1px solid var(--rule); border-radius:6px; overflow:hidden; }
+  .m table { width:100%; border-collapse:collapse; }
+  .m th, .m td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--rule); vertical-align:top; }
+  .m thead th { font-size:12.5px; color:var(--muted); font-weight:500; }
+  .m-sub { display:block; font-size:12.5px; color:var(--muted); }
+  .m-new { background:var(--accent-bg); }
+  .m-dialog { background:var(--panel); border:1px solid var(--rule); border-radius:6px; box-shadow:0 6px 24px rgba(0,0,0,.12); width:100%; }
+  .m-dh { padding:14px 16px 4px; font-size:18px; font-weight:600; }
+  .m-db { padding:4px 16px 12px; }
+  .m-df { padding:10px 16px; border-top:1px solid var(--rule); display:flex; gap:8px; justify-content:flex-end; }
+  .m-field { display:grid; grid-template-columns: 150px 1fr; gap:6px 10px; align-items:center; margin:6px 0; }
+  .m-field label { font-size:13px; }
+  .m-in { border:1px solid var(--rule); border-radius:5px; padding:5px 8px; background:var(--panel); font:inherit; width:100%; }
+  .m-sec { font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:12px 0 2px; }
+  .m-list { border:1px solid var(--accent); border-radius:5px; margin-top:-2px; font-size:13px; }
+  .m-list div { padding:4px 8px; }
+  .m-list .on { background:var(--accent-bg); }
+  .m-list .no { color:#9aa4ad; }
+  .m-note { font-size:12.5px; color:var(--muted); margin:8px 0 0; }
+  .m-hdr { display:grid; grid-template-columns: 1fr 1fr; gap:3px 6px; width:190px; }
+  .m-pin { display:flex; align-items:center; gap:5px; font-size:11.5px; }
+  .m-pin.r { flex-direction:row-reverse; text-align:right; }
+  .m-dot { width:16px; height:16px; border-radius:50%; border:2px solid var(--accent); flex:none; font-size:9px; display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; }
+  .m-dot.sq { border-radius:3px; }
+  .m-dot.x { border-color:#c3cad0; background:repeating-linear-gradient(45deg,#e3e7ea 0 3px,#fff 3px 6px); }
+  .m-dot.pw { border-color:#c0392b; }
+  .m-dot.g { border-color:#555; }
+  .m-dot.a { background:var(--accent); }
+  .m-dot.u { border-color:var(--warn); background:var(--warn-bg); }
+  .m-roles { font-size:13px; }
+  .m-roles div { display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px dashed var(--rule); }
+  .m-pop { position:relative; }
+  .m-menu { position:absolute; left:120px; top:-4px; background:var(--panel); border:1px solid var(--accent); border-radius:5px; font-size:12.5px; box-shadow:0 4px 12px rgba(0,0,0,.12); z-index:2; }
+  .m-menu div { padding:3px 10px; }
+  .m-legend { display:flex; flex-wrap:wrap; gap:10px; font-size:11.5px; color:var(--muted); margin-top:8px; }
+  .m-legend span { display:flex; align-items:center; gap:4px; }
+  .m-tr { font-size:12.5px; margin-top:10px; }
+  .m-tr b { color:var(--ok); } .m-tr i { color:#b3261e; font-style:normal; font-weight:600; }
+</style>
+
+<h2>Adding a radio wired to the header</h2>
+<p class="subtitle">The Radios page in the new UI. Pin numbers are made up for the mockup; the real ones come from each board's schematic.</p>
+
+<div class="section">
+  <h3>1 · The Radios page, with a wired radio added</h3>
+  <div class="m"><div class="m-page">
+    <div class="m-head"><h1>Radios</h1><span class="m-chip">Thread on ESP32-C6</span><span class="m-spacer"></span>
+      <button class="m-btn">+ Add a wired radio</button></div>
+    <p class="m-lead">Every radio the board knows. Each one runs this board's Thread border router, serves its serial line to another computer, or does nothing.</p>
+    <div class="m-card"><table>
+      <thead><tr><th>Radio</th><th>Firmware</th><th>Mode</th><th>State</th><th>Activity</th><th></th></tr></thead>
+      <tbody>
+        <tr><th><strong>ESP32-C6</strong><span class="m-sub">builtin-c6</span></th><td>OpenThread RCP<span class="m-sub">spinel 1.4</span></td><td>Thread border router</td><td><span class="m-chip">running</span></td><td><span class="m-sub">12 frames/s</span></td><td><button class="m-btn">Configure</button></td></tr>
+        <tr><th><strong>SONOFF Dongle-E</strong><span class="m-sub">usb-1a86-55d4</span></th><td>EZSP<span class="m-sub">7.4</span></td><td>Off</td><td><span class="m-chip off">USB/IP</span></td><td><span class="m-sub">exported over USB/IP</span></td><td><button class="m-btn">Configure</button></td></tr>
+        <tr class="m-new"><th><strong>CC2652P</strong><span class="m-sub">uart-1 · pins 11 TX, 12 RX, 18 reset</span></th><td>Z-Stack (ZNP)<span class="m-sub">115200 baud</span></td><td>RCP proxy</td><td><span class="m-chip">running</span></td><td><span class="m-sub">peer 192.168.1.20</span></td><td><button class="m-btn">Configure</button></td></tr>
+      </tbody></table></div>
+  </div></div>
+  <p class="subtitle" style="margin-top:6px">My call: the button sits in the page header; a wired radio is a normal row, its pins under its id. Its Configure dialog gets a Wiring panel (change pins) and "Delete this radio" (only while its mode is Off).</p>
+</div>
+
+<div class="section">
+  <h3>2 · Picking the pins: which way?</h3>
+  <div class="cards">
+
+    <div class="card selected" data-choice="a-dropdowns" onclick="toggleSelect(this)">
+      <div class="card-image"><div class="m" style="padding:12px;background:#e6eaed">
+        <div class="m-dialog">
+          <div class="m-dh">Add a wired radio</div>
+          <div class="m-db">
+            <div class="m-field"><label>Name</label><input class="m-in" value="CC2652P"></div>
+            <div class="m-sec">Wiring</div>
+            <div class="m-field"><label>Board TX → radio RX</label><div class="m-in">Pin 11 · GPIO 5 ▾</div></div>
+            <div class="m-field"><label>Board RX ← radio TX</label><div>
+              <div class="m-in">Pin 12 · GPIO 4 ▾</div>
+              <div class="m-list">
+                <div>Pin 7 · GPIO 23</div>
+                <div class="on">Pin 12 · GPIO 4</div>
+                <div class="no">Pin 13 · GPIO 6 — built-in radio control</div>
+                <div class="no">Pin 15 · GPIO 35 — boot strap</div>
+                <div class="no">Pin 16 · GPIO 22 — used by uart-2</div>
+              </div></div></div>
+            <div class="m-sec">Optional</div>
+            <div class="m-field"><label>Reset (active low)</label><div class="m-in">Pin 18 · GPIO 21 ▾</div></div>
+            <div class="m-field"><label>RTS / CTS</label><div class="m-in">— none — ▾</div></div>
+            <p class="m-note">Power the radio from the header's 3V3 and GND. After adding, the board checks which firmware answers (about 3 s).</p>
+          </div>
+          <div class="m-df"><button class="m-btn">Cancel</button><button class="m-btn p">Add radio</button></div>
+        </div></div></div>
+      <div class="card-body">
+        <h3>A · Dropdowns</h3>
+        <p>Each line lists the header pins by number with their GPIO; pins the board uses are greyed with the reason. Works on a phone; little code. You find pin 11 on the header yourself (the wiring guide in the docs has a drawing).</p>
+      </div>
+    </div>
+
+    <div class="card" data-choice="b-header-drawing" onclick="toggleSelect(this)">
+      <div class="card-image"><div class="m" style="padding:12px;background:#e6eaed">
+        <div class="m-dialog">
+          <div class="m-dh">Add a wired radio</div>
+          <div class="m-db">
+            <div class="m-field"><label>Name</label><input class="m-in" value="CC2652P"></div>
+            <div style="display:flex;gap:18px;margin-top:8px">
+              <div class="m-hdr">
+                <div class="m-pin"><span class="m-dot pw sq"></span>1 · 3V3</div><div class="m-pin r"><span class="m-dot pw"></span>2 · 5V</div>
+                <div class="m-pin"><span class="m-dot x"></span>3 · GPIO 7</div><div class="m-pin r"><span class="m-dot pw"></span>4 · 5V</div>
+                <div class="m-pin"><span class="m-dot x"></span>5 · GPIO 8</div><div class="m-pin r"><span class="m-dot g"></span>6 · GND</div>
+                <div class="m-pin"><span class="m-dot"></span>7 · GPIO 23</div><div class="m-pin r"><span class="m-dot"></span>8 · GPIO 37</div>
+                <div class="m-pin"><span class="m-dot g"></span>9 · GND</div><div class="m-pin r"><span class="m-dot"></span>10 · GPIO 38</div>
+                <div class="m-pin m-pop"><span class="m-dot a">TX</span>11 · GPIO 5</div><div class="m-pin r m-pop"><span class="m-dot a">RX</span>12 · GPIO 4
+                  <div class="m-menu" style="left:auto;right:-96px"><div><b>RX</b> ✓</div><div>TX</div><div>Reset</div><div>RTS</div><div>CTS</div><div style="color:#5b6670">Clear</div></div></div>
+                <div class="m-pin"><span class="m-dot x"></span>13 · GPIO 6</div><div class="m-pin r"><span class="m-dot g"></span>14 · GND</div>
+                <div class="m-pin"><span class="m-dot x"></span>15 · GPIO 35</div><div class="m-pin r"><span class="m-dot u"></span>16 · GPIO 22</div>
+                <div class="m-pin"><span class="m-dot pw sq"></span>17 · 3V3</div><div class="m-pin r"><span class="m-dot a">RST</span>18 · GPIO 21</div>
+              </div>
+              <div class="m-roles" style="flex:1">
+                <div><span>Board TX → radio RX</span><b>11</b></div>
+                <div><span>Board RX ← radio TX</span><b>12</b></div>
+                <div><span>Reset</span><b>18</b></div>
+                <div><span>RTS / CTS</span><span style="color:#5b6670">—</span></div>
+              </div>
+            </div>
+            <div class="m-legend"><span><span class="m-dot"></span>free</span><span><span class="m-dot a"></span>this radio</span><span><span class="m-dot u"></span>other radio</span><span><span class="m-dot x"></span>board uses it</span></div>
+          </div>
+          <div class="m-df"><button class="m-btn">Cancel</button><button class="m-btn p">Add radio</button></div>
+        </div></div></div>
+      <div class="card-body">
+        <h3>B · Header drawing</h3>
+        <p>The board's header drawn as it sits in your hand; click a pin, pick its role. Shows power and GND for the wires too. Needs a drawing per board header (5 boards), more UI and tests, and gets cramped on a phone.</p>
+      </div>
+    </div>
+
+  </div>
+  <p class="subtitle" style="margin-top:8px">My pick: <b>A</b>, with the same drawing as a static picture in the docs' wiring guide. Click one if you like, then answer in the chat.</p>
+</div>
+</body></html>
