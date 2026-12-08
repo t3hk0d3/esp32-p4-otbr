@@ -277,6 +277,33 @@ describe('RoutingPage', () => {
     });
   });
 
+  describe('On a radio fault while /device/routing still answers', () => {
+    it('shows the gate line above the form, which stays usable', async () => {
+      status.value = { ...STATUS, mode: 'RADIO_FAULT', fault_reason: 'rcp timeout' };
+      await open();
+      expect(
+        screen.getByText(/the radio that runs Thread is unavailable \(rcp timeout\)/),
+      ).toBeTruthy();
+      expect(pressed(/^BGP/)).toBe('true');
+      fireEvent.click(card(/^RIPng/));
+      expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    });
+  });
+
+  describe('On GET 503 with the radio gate after a good read', () => {
+    it('the form goes away: routing does not run', async () => {
+      await open();
+      act(() => {
+        status.value = { ...STATUS, otbr_channel: null, mode: 'NO_RADIO' };
+      });
+      get = () => json({ error: 'not_started', detail: 'routing is not running' }, 503);
+      await settle(5000);
+      expect(screen.getByText(/No radio is in Thread border router mode/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^BGP/ })).toBeNull();
+      expect(screen.queryByText(/could not be read/)).toBeNull();
+    });
+  });
+
   describe('On GET 503 with Thread up', () => {
     it('says the routing state could not be read and keeps the last values', async () => {
       await open();

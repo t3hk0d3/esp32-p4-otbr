@@ -76,25 +76,25 @@ export function RoutingPage() {
         Which IPv6 prefixes the Thread mesh uses, and how your router learns to reach them. Changes
         apply when you press Save: no reboot, no trial.
       </p>
-      <ThreadGate level="radio">
-        {stale && (
-          <p class={styles.warn} role="status">
-            {stale}
-          </p>
-        )}
-        {sections.length > 0 && <PageSections sections={sections} />}
-        <div data-testid="routing-line">
-          <MessageLine text={line.text} tone={line.tone} />
-        </div>
-        {dirty > 0 && (
-          <ActionBar
-            text={`${dirty} unsaved ${dirty === 1 ? 'change' : 'changes'}`}
-            disabled={busy}
-            secondary={{ label: 'Discard changes', onClick: discard }}
-            primary={{ label: 'Save', onClick: () => void save() }}
-          />
-        )}
-      </ThreadGate>
+      {/* The gate line sits above the form: routing keeps answering after a radio fault. */}
+      <ThreadGate level="radio">{null}</ThreadGate>
+      {stale && (
+        <p class={styles.warn} role="status">
+          {stale}
+        </p>
+      )}
+      {sections.length > 0 && <PageSections sections={sections} />}
+      <div data-testid="routing-line">
+        <MessageLine text={line.text} tone={line.tone} />
+      </div>
+      {dirty > 0 && (
+        <ActionBar
+          text={`${dirty} unsaved ${dirty === 1 ? 'change' : 'changes'}`}
+          disabled={busy}
+          secondary={{ label: 'Discard changes', onClick: discard }}
+          primary={{ label: 'Save', onClick: () => void save() }}
+        />
+      )}
     </div>
   );
 }

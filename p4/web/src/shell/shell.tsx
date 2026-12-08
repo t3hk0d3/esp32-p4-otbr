@@ -13,7 +13,7 @@ import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
 import { reachable, status, update, zigbee } from '../state/board';
-import { LAZY_PAGE_IDS, loadLazyPages } from './lazy_pages';
+import { CHUNK_LOAD_MAX_MS, LAZY_PAGE_IDS, loadLazyPages, withTimeLimit } from './lazy_pages';
 import { hrefFor, itemForPath, NAV, type NavItem } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
@@ -58,12 +58,13 @@ function framed<P extends object>(Page: ComponentType<P>, props: P): ComponentTy
 }
 
 /**
- * A page of the lazy chunk. The loader never rejects: a chunk that cannot be fetched gives the load-error panel, so
- * the Router does not wait for ever with the old route on screen.
+ * A page of the lazy chunk. The loader never rejects and never waits for ever: a chunk that cannot be fetched, or
+ * that has not come after CHUNK_LOAD_MAX_MS, gives the load-error panel, so the Router does not keep the old route on
+ * screen.
  */
 function lazyFrame(item: NavItem): ComponentType {
   return lazy(() =>
-    loadLazyPages().then(
+    withTimeLimit(loadLazyPages(), CHUNK_LOAD_MAX_MS).then(
       (pages) => {
         const Page = pages[item.id];
         return Page ? framed(Page, {}) : framed(PlaceholderPage, { item });

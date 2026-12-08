@@ -127,11 +127,12 @@ describe('Shell', () => {
     });
 
     it('marks the current route\'s item as current (aria-current="page")', () => {
-      open('/ui/thread/routing');
+      // Not Routing: the chunk-not-answering scenario needs that lazy route unopened.
+      open('/ui/zigbee');
       const current = within(sidebar())
         .getAllByRole('link')
         .filter((a) => a.getAttribute('aria-current') === 'page');
-      expect(current.map((a) => a.textContent)).toEqual(['Routing']);
+      expect(current.map((a) => a.textContent)).toEqual(['Coordinator']);
     });
 
     it('marks Overview as current at /ui/', () => {
@@ -279,6 +280,35 @@ describe('Shell', () => {
       expect(within(main).getByRole('button', { name: 'Reload' })).toBeTruthy();
       expect(screen.getByRole('navigation', { name: 'Pages' })).toBeTruthy();
       expect(screen.getByRole('region', { name: 'Status' })).toBeTruthy();
+    });
+  });
+
+  describe('on the chunk not answering', () => {
+    it('shows the load-error text after 15 s instead of keeping the old page for ever', async () => {
+      vi.useFakeTimers();
+      try {
+        lazyChunk.load = () => new Promise(() => {});
+        // A lazy route remembers its first load: no other test of this file opens this one.
+        open('/ui/thread/routing');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(14000);
+        });
+        expect(screen.queryByText(/This page could not be loaded/)).toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        // The Router shows the entered page a render after its loader settles.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(
+          within(screen.getByRole('main')).getByText(
+            'This page could not be loaded. The board may have new firmware, or it does not answer.',
+          ),
+        ).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
