@@ -11,6 +11,7 @@ numbers of the board's header pins the module is wired to; WIRED_RADIO_RESET opt
 """
 
 import os
+import re
 import socket
 import threading
 import time
@@ -397,13 +398,24 @@ def test_post_without_content_length_is_refused(board_ip, wired):
     request = (
         f"POST /device/channels HTTP/1.1\r\nHost: {board_ip}\r\nConnection: close\r\n\r\n"
     ).encode()
+    # The server answers at once but may keep the socket open despite "Connection: close" (PUT /device/console does
+    # the same): read the head and its Content-Length body instead of waiting for the close.
     with socket.create_connection((board_ip, 80), timeout=10) as sock:
         sock.sendall(request)
         sock.settimeout(10)
         raw = b""
-        while chunk := sock.recv(4096):
+        while b"\r\n\r\n" not in raw:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
             raw += chunk
-    head, _, body = raw.partition(b"\r\n\r\n")
+        head, _, body = raw.partition(b"\r\n\r\n")
+        length = re.search(rb"(?im)^content-length:\s*(\d+)", head)
+        while length and len(body) < int(length.group(1)):
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            body += chunk
     assert head.startswith(b"HTTP/1.1 400"), raw
     assert b"length_required" in body, raw
 
