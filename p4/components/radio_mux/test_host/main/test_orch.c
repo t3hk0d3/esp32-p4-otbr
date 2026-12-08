@@ -1243,3 +1243,17 @@ TEST_CASE("store_order: one channel: itself", "[radio_mux]")
     radio_mux_store_order(m, 1, order);
     TEST_ASSERT_EQUAL_UINT32(0, order[0]);
 }
+
+TEST_CASE("Built-in and a wired radio both stored otbr: the built-in keeps otbr, the wired radio is stored off",
+          "[radio_mux]")
+{
+    // Slot order: built-in, wired radios, USB channels. An interrupted move left both stored otbr.
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_OFF};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_singleton_dedupe(m, changed, 3));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_FALSE(changed[0]);
+    TEST_ASSERT_TRUE(changed[1]);
+}

@@ -2,14 +2,14 @@ if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the pure core.
     idf_component_register(SRCS "core.c" "detect.c" "hdlc.c" "orch_core.c" "pool.c"
                            INCLUDE_DIRS "include"
-                           REQUIRES radio_board) # radio_mux_core.h names the built-in channel after the radio chip
+                           REQUIRES radio_board board_header) # radio_mux_core.h names the built-in channel after the radio chip and takes its pin table
     return()
 endif()
 
 idf_component_register(SRCS "core.c" "detect.c" "hdlc.c" "orch.c" "orch_core.c" "pool.c" "mux.c" "mux_api.c"
                             "mux_deliver.c" "mux_nvs.c" "usb_transport.c" "radio_transport.c"
                        INCLUDE_DIRS "include"
-                       REQUIRES freertos radio_board
+                       REQUIRES freertos radio_board board_header
                        PRIV_REQUIRES board_cores esp_driver_gpio esp_driver_spi esp_ringbuf esp_rom esp_timer heap log
                                      nvs_flash vfs
                                      espressif__usb usb_host_cdc_acm usb_port espressif__usb_host_cp210x_vcp

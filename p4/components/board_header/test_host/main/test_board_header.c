@@ -202,26 +202,6 @@ TEST_CASE("Any table: marks every GPIO board.h names as not usable", "[board_hea
     }
 }
 
-TEST_CASE("Unmapped table: has mapped false and no usable pin", "[board_header]")
-{
-    size_t unmapped = 0;
-
-    for (size_t b = 0; b < N_BOARDS; b++) {
-        const board_header_t *h = board_header_for(k_boards[b]);
-
-        if (h->mapped) {
-            continue;
-        }
-        unmapped++;
-        for (size_t i = 0; i < h->n; i++) {
-            TEST_ASSERT_NOT_EQUAL(BOARD_HEADER_USABLE, h->pins[i].use);
-        }
-    }
-    if (unmapped == 0) {
-        TEST_IGNORE_MESSAGE("every board's header is mapped; the rule waits for the next new board");
-    }
-}
-
 void app_main(void)
 {
     UNITY_BEGIN();

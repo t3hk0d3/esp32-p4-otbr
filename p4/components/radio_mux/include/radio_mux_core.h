@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "board_header.h"
 #include "esp_err.h"
 #include "radio_board.h"
 
@@ -73,6 +74,7 @@ typedef struct {
 typedef enum {
     RADIO_MUX_KIND_BUILTIN,
     RADIO_MUX_KIND_USB,
+    RADIO_MUX_KIND_UART, // a radio wired to the board header (spec 5.1); wire name "uart"
 } radio_mux_kind_t;
 
 typedef enum {
@@ -97,11 +99,85 @@ typedef enum {
     // otbr on a standby USB channel whose firmware was never detected (409 undetected): it would move Thread with a
     // reboot onto a radio that may not be an OpenThread RCP. Set rcp-proxy first (it opens and detects it), then otbr.
     RADIO_MUX_REFUSE_UNDETECTED,
+    // Wired radios (409): a pin this board refuses (not on the header, used by the board, header not mapped), a pin the
+    // other wired radio uses, a delete or rewire while the stored mode is not off, both UARTs used, no channel slot.
+    RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
+    RADIO_MUX_REFUSE_PIN_TAKEN,
+    RADIO_MUX_REFUSE_IN_USE,
+    RADIO_MUX_REFUSE_NO_FREE_PORT,
+    RADIO_MUX_REFUSE_NO_FREE_CHANNEL,
 } radio_mux_verdict_t;
 
 // Whether a change is refused because the USB port is owned outside the mux (USB/IP): a mode change on a USB channel.
-// Line and proxy settings (mode_change false) and the built-in channel are never refused.
+// Line and proxy settings (mode_change false), the built-in channel and wired radios are never refused.
 bool radio_mux_usb_external_refuses(bool external, radio_mux_kind_t kind, bool mode_change);
+
+/* ---- Wired UART radios (spec 5.1-5.6) ---- */
+
+#define RADIO_MUX_UART_MAX 2       // wired radios at most: uart-1 on UART_NUM_2, uart-2 on UART_NUM_3
+#define RADIO_MUX_UART_FIRST_NUM 2 // the UART number of index 0
+
+typedef enum {
+    RADIO_MUX_UART_ROLE_TX,
+    RADIO_MUX_UART_ROLE_RX,
+    RADIO_MUX_UART_ROLE_RTS,
+    RADIO_MUX_UART_ROLE_CTS,
+    RADIO_MUX_UART_ROLE_RESET,
+    RADIO_MUX_UART_ROLES,
+} radio_mux_uart_role_t;
+
+// P4 GPIO numbers per role, -1 = not wired.
+typedef struct {
+    int8_t pin[RADIO_MUX_UART_ROLES];
+} radio_mux_uart_pins_t;
+
+typedef enum {
+    RADIO_MUX_UART_PINS_OK,
+    RADIO_MUX_UART_PINS_MISSING,     // tx or rx not given
+    RADIO_MUX_UART_PINS_HALF_FLOW,   // rts without cts, or cts without rts
+    RADIO_MUX_UART_PINS_TWICE,       // one GPIO in two roles
+    RADIO_MUX_UART_PINS_UNAVAILABLE, // not on the header, used by the board, or the header is not mapped
+    RADIO_MUX_UART_PINS_TAKEN,       // used by the other wired radio
+} radio_mux_uart_pins_check_t;
+
+// The detection-found-nothing reason of a wired radio: nothing wired, or TX and RX not crossed.
+#define RADIO_MUX_UART_NO_ANSWER_REASON "no answer: check board TX goes to radio RX and RX to TX, and the baud"
+
+// The NVS index keys: the built-in and USB channels, and the wired radios (never in "chans", so a build without wired
+// radios never reads a uart id from its index).
+#define RADIO_MUX_NVS_INDEX_CHANS "chans"
+#define RADIO_MUX_NVS_INDEX_WIRED "wired"
+
+// "tx", "rx", "rts", "cts", "reset".
+const char *radio_mux_uart_role_name(radio_mux_uart_role_t r);
+
+// Index 0 or 1 -> "uart-1" or "uart-2"; the id back to its index, -1 for any other id (NULL included).
+void radio_mux_uart_id(size_t index, char out[RADIO_MUX_ID_MAX]);
+int radio_mux_uart_index(const char *id);
+
+// The lowest index not used, RADIO_MUX_UART_MAX when both are.
+size_t radio_mux_uart_free_index(const bool used[RADIO_MUX_UART_MAX]);
+
+// Checks `want` against the board's header (NULL counts as not mapped) and the other wired radio's pins (`other` may
+// be NULL). In order: MISSING (tx, then rx), HALF_FLOW (the one given), then each wired role in order: TWICE (the later
+// role), UNAVAILABLE, TAKEN. A board whose header is not mapped gives UNAVAILABLE for the first wired role (tx).
+// `bad_role` (may be NULL) gets the role the result is about.
+radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want,
+                                                      const radio_mux_uart_pins_t *other,
+                                                      radio_mux_uart_role_t *bad_role);
+
+// The text of a failed check, at most `cap` bytes with the NUL (RADIO_MUX_REASON_MAX is enough). `role` as the check
+// gave it, `want` the pins checked, `hdr` the header (for the use's reason), `other_id` the other wired radio ("uart-2";
+// NULL gives "another radio"). OK writes "".
+void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_role_t role,
+                                const radio_mux_uart_pins_t *want, const board_header_t *hdr, const char *other_id,
+                                char *out, size_t cap);
+
+// Flow control needs both RTS and CTS wired; off always fits.
+bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins);
+
+// The NVS index key a channel of `kind` is listed under: RADIO_MUX_NVS_INDEX_WIRED for UART, else "chans".
+const char *radio_mux_nvs_index_of(radio_mux_kind_t kind);
 
 typedef enum {
     RADIO_MUX_PROXY_LISTEN,
