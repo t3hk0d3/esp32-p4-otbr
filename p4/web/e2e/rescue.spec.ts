@@ -249,6 +249,13 @@ test.describe('Thread pages while Thread does not run', () => {
       await expect(main.getByRole('region', { name: 'Home Assistant' })).toHaveCount(0);
       await page.waitForLoadState('networkidle');
 
+      // Routing keeps answering after a radio fault: its form stays under the gate line.
+      await page.goto('/ui/thread/routing');
+      await expect(
+        main.getByRole('region', { name: 'How your router reaches the mesh' }),
+      ).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
       await page.goto('/ui/zigbee');
       await expect(main.getByText(/Zigbee is not active/)).toBeVisible();
 
@@ -258,10 +265,12 @@ test.describe('Thread pages while Thread does not run', () => {
   });
 
   test.describe('On a packet capture running', () => {
-    test('Network and Mesh tools show the capture line; Routing keeps its form', async ({
+    test('Network and Mesh tools show the capture line; Routing keeps its form; no Thread request', async ({
       page,
     }) => {
       await routeStatus(page, (s) => ({ ...s, mode: 'SNIFFER', thread: null }));
+      await page.route(isThreadGui, (route) => route.abort());
+      const seen = requests(page);
       const main = page.getByRole('main');
       for (const route of ['/ui/thread/network', '/ui/thread/tools']) {
         await page.goto(route);
@@ -276,6 +285,15 @@ test.describe('Thread pages while Thread does not run', () => {
       await expect(
         main.getByRole('region', { name: 'How your router reaches the mesh' }),
       ).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      await page.goto('/ui/thread/console');
+      await expect(main.getByRole('heading', { name: 'Console', exact: true })).toHaveCount(1);
+      await expect(main.getByLabel('Command', { exact: true })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      const thread = seen.map((r) => new URL(r.url())).filter(isThreadGui);
+      expect(thread.map((u) => u.pathname)).toEqual([]);
     });
   });
 });

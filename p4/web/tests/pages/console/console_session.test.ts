@@ -112,6 +112,17 @@ describe('console_session', () => {
       });
     });
 
+    describe('On a packet capture running', () => {
+      it('reads the console state but sends no Thread request', async () => {
+        status.value = { ...STATUS, mode: 'SNIFFER' };
+        session.open();
+        await tick();
+        expect(reads()).toBe(1);
+        expect(fetchMock.mock.calls.filter((c) => c[0] === '/node')).toEqual([]);
+        expect(session.network.value).toBeNull();
+      });
+    });
+
     describe('On the console off', () => {
       it('says Off and opens no socket', async () => {
         consoleReply = () => json({ enabled: false, session: null });

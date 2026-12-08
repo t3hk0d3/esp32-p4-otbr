@@ -70,9 +70,14 @@ export async function loadRouting(): Promise<boolean> {
   }
   if (r.ok) routingState.stale.value = `${NOT_READ}the board sent no settings.`;
   else if (r.status === 0) routingState.stale.value = `${NOT_READ}no answer from the board.`;
-  // Routing is not started while no radio runs Thread: the gate line already says why.
-  else if (r.status === 503 && threadGate(status.value, 'radio')) routingState.stale.value = '';
-  else routingState.stale.value = NOT_READ + errorMessage(r);
+  // Routing is not started while no radio runs Thread: the gate line already says why, and there is nothing to edit.
+  else if (r.status === 503 && threadGate(status.value, 'radio')) {
+    routingState.stale.value = '';
+    routingState.routing.value = null;
+    routingState.saved.value = null;
+    routingState.draft.value = null;
+    routingState.errors.value = {};
+  } else routingState.stale.value = NOT_READ + errorMessage(r);
   return false;
 }
 

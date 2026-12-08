@@ -110,6 +110,41 @@ describe('FormSection', () => {
       expect(form().disabled).toBe(false);
     });
 
+    it('after the network has formed, the form no longer holds its key', async () => {
+      render(<FormSection />);
+      board.role = 'leader';
+      fireEvent.click(screen.getByRole('button', { name: 'Show the network key' }));
+      const key = field(KEY).value;
+      const name = field(NAME).value;
+      fireEvent.click(form());
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Replace the network?' })).getByRole('button', {
+          name: 'Form Network',
+        }),
+      );
+      await settle(2000);
+      expect(screen.getByText('Network formed — role: leader')).toBeTruthy();
+      expect(field(KEY).value).toMatch(/^[0-9a-f]{32}$/);
+      expect(field(KEY).value).not.toBe(key);
+      expect(field(NAME).value).not.toBe(name);
+      expect(field(KEY).type).toBe('password');
+    });
+
+    it('after a refusal the values stay for another try', async () => {
+      board.routes['/form_network'] = () =>
+        json({ error: 7, result: 'failed', message: 'Error: Invalid Channel' });
+      render(<FormSection />);
+      const key = field(KEY).value;
+      fireEvent.click(form());
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Replace the network?' })).getByRole('button', {
+          name: 'Form Network',
+        }),
+      );
+      await settle();
+      expect(field(KEY).value).toBe(key);
+    });
+
     it('a refusal shows the message', async () => {
       board.routes['/form_network'] = () =>
         json({ error: 7, result: 'failed', message: 'Error: Invalid Channel' });

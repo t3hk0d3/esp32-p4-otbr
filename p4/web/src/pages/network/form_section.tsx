@@ -24,7 +24,10 @@ const DEFAULT_CHANNEL = '15';
 const cryptoBytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const freshValues = (channel: string): FormValues => ({ ...randomNetwork(cryptoBytes), channel });
 
-/** Form a new Thread network. The key and IDs are random for every visit; they live in this component only. */
+/**
+ * Form a new Thread network. The key and IDs are random for every visit and are replaced once a network has formed;
+ * they live in this component only.
+ */
 export function FormSection() {
   const busy = operation.value !== null;
   const [values, setValues] = useState<FormValues>(() => freshValues(DEFAULT_CHANNEL));
@@ -127,7 +130,12 @@ export function FormSection() {
         onCancel={() => setAsking(false)}
         onConfirm={() => {
           setAsking(false);
-          void formNetwork(values);
+          // The key of the network that now runs does not stay in the form.
+          void formNetwork(values).then((formed) => {
+            if (!formed) return;
+            setValues((v) => freshValues(v.channel));
+            setKeyShown(false);
+          });
         }}
       >
         <p>{replaceQuestion(formActionText(values), currentNetwork(status.value))}</p>

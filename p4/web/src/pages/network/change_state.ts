@@ -234,10 +234,10 @@ export async function joinDataset(
   }
 }
 
-/** Forms a new network from the Form values (already validated). */
-export async function formNetwork(values: FormValues): Promise<void> {
+/** Forms a new network from the Form values (already validated). True once the board is on the new network. */
+export async function formNetwork(values: FormValues): Promise<boolean> {
   const hold = holdOperation('Thread form');
-  if (!hold) return;
+  if (!hold) return false;
   const line = changeState.formLine;
   line.value = plain('Submitting form request...');
   try {
@@ -247,7 +247,7 @@ export async function formNetwork(values: FormValues): Promise<void> {
     });
     if (!r.ok) {
       line.value = failed(`Formation failed: ${guiFailure(r)}`);
-      return;
+      return false;
     }
     line.value = plain('Request accepted — forming network...');
     const role = await attach(
@@ -256,9 +256,10 @@ export async function formNetwork(values: FormValues): Promise<void> {
       (now) => `Forming network... (${now})`,
       "Timed out — check the board's state",
     );
-    if (role === null) return;
+    if (role === null) return false;
     await afterChange();
     line.value = plain(`Network formed — role: ${role}`);
+    return true;
   } finally {
     hold.release();
   }

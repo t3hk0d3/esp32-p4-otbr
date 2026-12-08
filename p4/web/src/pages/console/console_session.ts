@@ -165,9 +165,11 @@ export function createConsoleSession(env: {
 
   async function loadConsole(): Promise<void> {
     const mine = epoch;
-    void request<NodeInfo>('GET', '/node').then((r) => {
-      if (r.ok && typeof r.data?.networkName === 'string') network.value = r.data.networkName;
-    });
+    // The network name only words the warnings. Thread REST is not asked while Thread does not run (a capture).
+    if (threadGate(status.value, 'running') === null)
+      void request<NodeInfo>('GET', '/node').then((r) => {
+        if (r.ok && typeof r.data?.networkName === 'string') network.value = r.data.networkName;
+      });
     const c = await readConsole();
     if (mine !== epoch || closed) return;
     if (!c) {

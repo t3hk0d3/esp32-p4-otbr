@@ -201,6 +201,24 @@ describe('leader_state', () => {
       });
     });
 
+    describe('On Thread stopping during the watch', () => {
+      it('ends at the next read with its own line and releases the lock', async () => {
+        await loadLeader();
+        put = () => json({ ...thread, become_leader: 'started' });
+        const done = becomeLeader();
+        await vi.advanceTimersByTimeAsync(2000);
+        status.value = { ...STATUS, mode: 'SNIFFER', thread: null };
+        await vi.advanceTimersByTimeAsync(1000);
+        await done;
+        expect(s.becomeLine.value).toEqual({
+          text: 'Thread stopped before the take-over finished.',
+          tone: 'error',
+        });
+        expect(s.watching.value).toBe(false);
+        expect(operation.value).toBeNull();
+      });
+    });
+
     describe('On a 200 without "started"', () => {
       it('says the board did not start it and reads both again', async () => {
         await loadLeader();

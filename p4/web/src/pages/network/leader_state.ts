@@ -145,6 +145,14 @@ export async function becomeLeader(): Promise<void> {
     const startedAt = monotonicMs();
     for (;;) {
       await sleep(WATCH_EVERY_MS);
+      // Thread stopped (a capture, a radio fault): there is no role to wait for, so the lock is not kept.
+      if (!threadRuns()) {
+        s.becomeLine.value = {
+          text: 'Thread stopped before the take-over finished.',
+          tone: 'error',
+        };
+        return;
+      }
       await readBoth();
       if (s.node.value?.state === 'leader') {
         s.becomeLine.value = { text: 'This board is the leader now.', tone: 'plain' };
