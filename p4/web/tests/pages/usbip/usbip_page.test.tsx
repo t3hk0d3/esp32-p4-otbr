@@ -60,6 +60,7 @@ beforeEach(() => {
   usbipState.stale.value = '';
   usbipState.line.value = { text: '', tone: 'plain' };
   usbipState.refused.value = null;
+  usbipState.saving.value = null;
   status.value = { ...STATUS, uptime_s: 100 };
   current = OFF;
   routes = {
@@ -306,6 +307,28 @@ describe('UsbipPage', () => {
       expect(calls('/device/status').length).toBeGreaterThan(statusBefore);
       expect((sw() as HTMLButtonElement).disabled).toBe(false);
     });
+
+    it('the switch shows the saved value, without the stored-state text, until the board is back', async () => {
+      routes['/device/usbip'] = (init) =>
+        init?.method === 'PUT' ? json({ reboot: true }) : json(current);
+      let probes = 0;
+      routes['/device/diag'] = () => {
+        probes += 1;
+        if (probes === 2) throw new Error('down');
+        return json({ uptime_s: probes === 1 ? 101 : 3 });
+      };
+      await open(OFF);
+      fireEvent.click(sw());
+      fireEvent.click(save() as HTMLButtonElement);
+      await settle();
+      expect(sw().getAttribute('aria-checked')).toBe('true');
+      expect(screen.queryByText('Off. The USB port belongs to the Radios page.')).toBeNull();
+      current = NO_DEVICE;
+      await settle(20000);
+      expect(line().textContent).toBe('Back');
+      expect(sw().getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByText(/^On\. Whatever you plug into the USB-A port/)).toBeTruthy();
+    });
   });
 
   describe('On Save answered {reboot:false}', () => {
@@ -445,6 +468,7 @@ describe('UsbipPage', () => {
       await open(OFF);
       expect(line().textContent).toContain('The board is rebooting');
       expect((sw() as HTMLButtonElement).disabled).toBe(true);
+      expect(sw().getAttribute('aria-checked')).toBe('true');
       await settle(200000);
     });
   });

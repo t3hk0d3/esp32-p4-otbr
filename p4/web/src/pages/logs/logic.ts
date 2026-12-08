@@ -13,6 +13,8 @@ export const TAG_MAX = 23;
 export const DEFAULT_PORT = 514;
 export const RESOLVE_POLL_MS = 2000;
 export const RESOLVE_POLLS = 10;
+/** The board answers a syslog PUT before it applies it: look again this much later. */
+export const SETTLE_MS = 1000;
 /** LOGGING_VIEWERS_MAX on the board. */
 export const MAX_VIEWERS = 2;
 export const COMPONENTS_MAX = 32;

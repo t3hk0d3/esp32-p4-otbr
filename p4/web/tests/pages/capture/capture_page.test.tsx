@@ -49,7 +49,10 @@ async function open(s: DeviceStatus | null = STATUS) {
 
 const start = () => screen.getByRole('link', { name: 'Start capture' }) as HTMLAnchorElement;
 const line = () => screen.getByTestId('capture-message');
-const command = () => screen.getByTestId('capture-command');
+const command = () => {
+  const box = screen.getByTestId('capture-command');
+  return box.querySelector('code') ?? box;
+};
 const click = (el: Element) => {
   const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
   el.dispatchEvent(ev);
@@ -94,6 +97,13 @@ describe('CapturePage', () => {
         `curl -N 'http://${location.host}/device/sniffer.pcap?duration=60' | wireshark -k -i -`,
       );
       expect(screen.queryByRole('button', { name: 'Stop capture' })).toBeNull();
+    });
+
+    it('shows the Wireshark command once, with its Copy button', async () => {
+      await open();
+      const text = `curl -N 'http://${location.host}/device/sniffer.pcap?duration=60' | wireshark -k -i -`;
+      expect(screen.getAllByText(text)).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     });
 
     it('a length choice updates the link and the command', async () => {

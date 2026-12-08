@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { request } from '../../api/client';
 import type { DeviceLogging } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
-import { putError, RESOLVE_POLL_MS, RESOLVE_POLLS } from './logic';
+import { putError, RESOLVE_POLL_MS, RESOLVE_POLLS, SETTLE_MS } from './logic';
 
 // The log settings: one GET on open, PUTs one at a time. Each PUT body is built when it is due, so queued component
 // edits build on the reply before them. A refused PUT puts the controls back to the last good reply.
@@ -20,6 +20,7 @@ let lastGood: DeviceLogging | null = null;
 let queue: Promise<void> = Promise.resolve();
 let resolvePolls = 0;
 let resolveTimer: ReturnType<typeof setTimeout> | undefined;
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Back to the state before the first load (the page's module state outlives one visit). */
 export function resetSettings(): void {
@@ -30,6 +31,8 @@ export function resetSettings(): void {
   resolvePolls = 0;
   if (resolveTimer !== undefined) clearTimeout(resolveTimer);
   resolveTimer = undefined;
+  if (settleTimer !== undefined) clearTimeout(settleTimer);
+  settleTimer = undefined;
 }
 
 /** While syslog resolves a name, look again every 2 s, at most 10 times; any other state resets the count. */
@@ -44,6 +47,15 @@ function watchResolving(r: DeviceLogging): void {
     resolveTimer = undefined;
     void loadSettings();
   }, RESOLVE_POLL_MS);
+}
+
+/** One more GET a moment after a syslog PUT: its reply still carries the state from before the change. */
+function lookAgainSoon(): void {
+  if (settleTimer !== undefined) return;
+  settleTimer = setTimeout(() => {
+    settleTimer = undefined;
+    void loadSettings();
+  }, SETTLE_MS);
 }
 
 function show(r: DeviceLogging): void {
@@ -79,6 +91,8 @@ export function putSettings(
     if (r.ok && r.data) {
       note.value = { text: '', tone: 'plain' };
       show(r.data);
+      if ('channels' in body && (body as { channels?: { syslog?: unknown } }).channels?.syslog)
+        lookAgainSoon();
       return;
     }
     note.value = { text: r.ok ? 'The board sent no settings.' : putError(r), tone: 'error' };

@@ -163,4 +163,43 @@ describe('settings_store', () => {
       expect(gets()).toHaveLength(11);
     });
   });
+
+  describe('on a PUT that changes syslog', () => {
+    // The board answers a syslog PUT with the state from before it applied it (seen on p4-otbr-a).
+    it('loads again after 1 s, so the status shows what the board does now', async () => {
+      board.channels.syslog = { level: 'off', target: '192.168.1.10', state: 'off' };
+      await loadSettings();
+      await putSettings(() => ({ channels: { syslog: { level: 'info' } } }));
+      expect(reply.value?.channels.syslog.state).toBe('off');
+      board.channels.syslog.state = 'sending';
+      await vi.advanceTimersByTimeAsync(999);
+      expect(gets()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(gets()).toHaveLength(2);
+      expect(reply.value?.channels.syslog.state).toBe('sending');
+    });
+
+    it('loads once for two quick PUTs', async () => {
+      await loadSettings();
+      await putSettings(() => ({ channels: { syslog: { target: '192.168.1.10' } } }));
+      await putSettings(() => ({ channels: { syslog: { level: 'info' } } }));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(gets()).toHaveLength(2);
+    });
+
+    it('a component edit loads nothing again', async () => {
+      await loadSettings();
+      await editComponents((c) => ({ ...c, radio_mux: 'debug' }));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(gets()).toHaveLength(1);
+    });
+
+    it('resetSettings cancels the pending look', async () => {
+      await loadSettings();
+      await putSettings(() => ({ channels: { syslog: { level: 'info' } } }));
+      resetSettings();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(gets()).toHaveLength(1);
+    });
+  });
 });

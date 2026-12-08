@@ -146,10 +146,13 @@ export function CapturePage() {
           Stream the capture straight into Wireshark from a terminal instead of saving a file. The
           command uses the channel and length chosen above.
         </p>
-        <pre class={styles.command} data-testid="capture-command">
-          {url ? liveCommand(location.host, url) : COMMAND_HINT}
-        </pre>
-        {url && <CopyField label="Command" value={liveCommand(location.host, url)} />}
+        <div data-testid="capture-command">
+          {url ? (
+            <CopyField label="Command" value={liveCommand(location.host, url)} />
+          ) : (
+            <p class={styles.hint}>{COMMAND_HINT}</p>
+          )}
+        </div>
       </Panel>
     </div>
   );
