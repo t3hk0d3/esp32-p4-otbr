@@ -1,10 +1,28 @@
+/* minmax(0, 1fr): a wide table scrolls in its own box instead of widening the page. */
 .sections {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.sections > div + div {
+/* The phone list: one rule between rows, midway between their titles. The rows carry the spacing, so there is no gap. */
+.folds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.folds > div {
+  padding: var(--space-1) 0;
   border-top: 1px solid var(--rule);
+}
+
+/* An open row's content (the Fold's body) ends as far from the next rule as a title starts after one. */
+.folds > div > section > div {
+  padding-bottom: var(--space-2);
+}
+
+.folds > div:last-child {
+  border-bottom: 1px solid var(--rule);
 }
 
 .index ul {
