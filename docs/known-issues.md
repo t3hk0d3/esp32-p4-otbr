@@ -28,7 +28,7 @@ starts FreeRTOS, and the first core's stalled access ends in the panic.
 **Also while running:** other users report that the same thing rarely crashes a running board, which then restarts.
 We have not seen this on our boards.
 
-**Fixed in:** the next release after 0.7.0. The firmware sets the data cache to serve the cores in turn, as Espressif
+**Fixed in:** 0.8.0. The firmware sets the data cache to serve the cores in turn, as Espressif
 recommends. The fix is part of the new firmware itself, so updating an affected board to a fixed release works: the
 new firmware's own first boot no longer panics.
 
