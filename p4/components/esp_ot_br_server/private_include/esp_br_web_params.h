@@ -6,7 +6,7 @@
 
 #pragma once
 
-/* Patch 54: the Web GUI's request parameters. The structs and the declarations of the parsers and string_to_hex are
+/* Patch 55: the Web GUI's request parameters. The structs and the declarations of the parsers and string_to_hex are
  * moved unchanged out of esp_br_web_base.h (which includes this file) so that the linux host build compiles them
  * (test_host/); esp_br_web_prefix_normalize is new. Only OpenThread's public type headers are used, nothing here calls
  * OpenThread. */

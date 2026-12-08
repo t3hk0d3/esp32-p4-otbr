@@ -23,7 +23,7 @@ extern "C" {
 #include "openthread/netdata.h"
 #include "openthread/netdiag.h"
 #include "openthread/thread_ftd.h"
-#include "esp_br_web_params.h" /* patch 54 */
+#include "esp_br_web_params.h" /* patch 55 */
 
 #define OPENTHREAD_INVALID_RLOC16 "0xffff"
 #define WPAN_STATUS_OFFLINE "offline"

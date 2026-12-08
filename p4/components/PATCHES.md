@@ -732,7 +732,7 @@ the sequence above.
    board (`cdc_acm_start`, `cdc_acm_submit_in_polls` -> ESP_ERR_INVALID_STATE). Host test: none (no USB host mocks,
    see patch 30); checked in the plan's on-board pass. (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md
    section 3.3, plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md)
-54. Applied (2026-12-08, found by code reading; not reproduced on a board). `esp_ot_br_server`: stack buffer overflow
+55. Applied (2026-12-08, found by code reading; not reproduced on a board). `esp_ot_br_server`: stack buffer overflow
    in the Web GUI's prefix handlers and NULL dereferences in its form request parser. Before:
    `handle_openthread_add_network_prefix_request` and `handle_openthread_delete_network_prefix_request`
    (`POST /add_prefix`, `POST /delete_prefix`) copied a `prefix` of up to 43 characters into
