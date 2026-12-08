@@ -1,11 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { stubThreadAnswers, stubZigbee } from './board';
+import { stubZigbee } from './board';
 
 test.use({ viewport: { width: 1280, height: 800 } });
-
-test.beforeEach(async ({ page }) => {
-  await stubThreadAnswers(page);
-});
 
 const GREETING = '# Connected to esp-otbr-d2cafc (OpenThread x, leader 0x7800)';
 

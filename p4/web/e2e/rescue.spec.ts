@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { requests, routeStatus, stubThreadAnswers } from './board';
+import { requests, routeStatus } from './board';
 
 /** The old Thread GUI's and the Thread REST API's paths (esp_ot_br_server), besides everything under /node. */
 const THREAD_GUI = [
@@ -217,10 +217,6 @@ const GATED_PAGES = [
 ];
 
 test.describe('Thread pages while Thread does not run', () => {
-  test.beforeEach(async ({ page }) => {
-    await stubThreadAnswers(page);
-  });
-
   test.describe('On RADIO_FAULT with every /node/ and Thread GUI request failing', () => {
     test('each Thread page shows its gate line and sends no Thread request; Leader stays', async ({
       page,

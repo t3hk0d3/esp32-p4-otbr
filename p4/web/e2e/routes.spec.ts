@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { NAV } from '../src/shell/nav';
-import { consoleErrors, requests, stubThreadAnswers } from './board';
+import { consoleErrors, requests } from './board';
 
 const ITEMS = NAV.flatMap((g) => g.items);
 const SIZES = [
@@ -9,10 +9,6 @@ const SIZES = [
   { name: 'wide', width: 1280, height: 800 },
 ];
 const WIDE = { width: 1280, height: 800 };
-
-test.beforeEach(async ({ page }) => {
-  await stubThreadAnswers(page);
-});
 
 test.describe('routes', () => {
   for (const size of SIZES) {
