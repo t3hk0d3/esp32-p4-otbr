@@ -548,6 +548,39 @@ def test_unwired_radio_stays_idle(base_url, wired, gpios):
     assert later["error"] == NO_ANSWER_REASON
 
 
+# The radio mux's log line for a wired radio whose TX FIFO did not drain before a line change (uart_transport_line).
+TX_DRAIN_LOG = re.compile(
+    rb"radio_mux: (uart-\d): TX did not drain at \d+ baud: ESP_ERR_TIMEOUT"
+)
+
+
+def test_flow_control_with_cts_not_clear_closes_instead_of_changing_the_line(
+    base_url, wired, gpios, dut
+):
+    # Flow control on, RTS and CTS on free pins with nothing wired: CTS reads not clear (pulled up), so the detection's
+    # probe stays in the TX FIFO. At the detection's first baud change the FIFO does not drain: the line is not changed
+    # (its bytes would leave at the new baud), the UART closes with "TX did not drain" (logged), the detection ends,
+    # and the board does not reboot. The reopen at the radio's own line settings that follows the detection clears
+    # that fault, so the log is where it shows.
+    mark = uptime_mark(base_url)
+    body = {
+        "kind": "uart",
+        "label": "t7 cts held",
+        "pins": pins_body(gpios[0], gpios[1], rts=gpios[4], cts=gpios[5]),
+        "flow_control": True,
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    channel_id = reply.json()["id"]
+    try:
+        match = dut.expect(TX_DRAIN_LOG, timeout=DETECT_TIMEOUT_S)
+        assert match.group(1).decode() == channel_id
+        wait_detected(base_url, channel_id)
+        assert_no_reboot_since(base_url, mark)
+    finally:
+        set_off_and_delete(base_url, channel_id)
+
+
 # --- radio_mux_set (wired radio) -----------------------------------------------------------------------------------
 
 
@@ -740,7 +773,8 @@ def test_leased_wired_radio_refuses_delete_and_rewire(
     base_url, wired, gpios, module_pins, c6_back
 ):
     # A Thread move onto a spinel module holds the radio (lease) while its stored mode is still off: DELETE is 409
-    # in_use and PUT pins (other pins) is 409 busy. Skips when the move committed before the checks ran.
+    # in_use and PUT pins (other pins) is 409 busy. Skips when the move committed before or between the checks ran (the
+    # pins PUT is then 409 in_use: otbr is stored).
     tx, rx, reset = module_pins
     body = {
         "kind": "uart",
@@ -765,6 +799,12 @@ def test_leased_wired_radio_refuses_delete_and_rewire(
         busy = put_channel(
             base_url, {"pins": pins_body(others[0], others[1])}, channel_id
         )
+        if (
+            busy.status_code == 409
+            and busy.json()["error"] == "in_use"
+            and get_channel(base_url, channel_id)["stored_mode"] == "otbr"
+        ):
+            pytest.skip("the Thread move committed between the lease checks")
         assert_refused(busy, 409, "busy")
         wait_mode(base_url, "BR_RUNNING")
     finally:
@@ -895,6 +935,7 @@ JUMPER_OFF_DETAIL = "the maintenance jumper is off in settings"
 JUMPER_REASON = "maintenance jumper"
 JUMPER_BODY_MAX = 512
 NO_REBOOT_WAIT_S = 20
+UPTIME_SLACK_S = 2  # integer seconds and request latency
 
 
 def put_jumper(base_url, enabled):
@@ -911,6 +952,22 @@ def uptime_s(base_url):
     reply = requests.get(f"{base_url}/device/diag", timeout=10)
     assert reply.status_code == 200, reply.text
     return reply.json()["uptime_s"]
+
+
+def uptime_mark(base_url):
+    """(the board's uptime, the host's monotonic time) now: the start of a no-reboot check."""
+    return uptime_s(base_url), time.monotonic()
+
+
+def assert_no_reboot_since(base_url, mark):
+    """The board's uptime grew by the host time since `mark` (less UPTIME_SLACK_S): a reboot in between shows even when
+    the new uptime is above the first reading."""
+    first_uptime, started = mark
+    grown = uptime_s(base_url) - first_uptime
+    elapsed = time.monotonic() - started
+    assert grown >= elapsed - UPTIME_SLACK_S, (
+        f"the board rebooted: uptime grew {grown} s in {elapsed:.1f} s"
+    )
 
 
 def channel_reason(channel):
@@ -1185,9 +1242,9 @@ def test_jumper_on_locks_radio_after_restart(base_url, jumper_rig, gpios):
         c["uart"] is None for c in get_channels(url)["channels"] if c["kind"] != "uart"
     )
     assert get_status(url)["otbr_channel"] != "uart-1"
-    first_uptime = uptime_s(url)
+    mark = uptime_mark(url)
     time.sleep(NO_REBOOT_WAIT_S)
-    assert uptime_s(url) > first_uptime, "the board rebooted again"
+    assert_no_reboot_since(url, mark)
     # Locked: a mode other than off is refused, nothing stored; off and a label apply and it stays locked; pins still on
     # a jumper pin are refused; a delete works.
     reply = put_channel(url, {"mode": "rcp-proxy"}, "uart-1")
