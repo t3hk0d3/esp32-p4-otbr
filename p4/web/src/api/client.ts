@@ -88,7 +88,8 @@ export async function request<T>(
       ok: false,
       status: response.status,
       error: error ?? `http_${response.status}`,
-      detail: asText(obj?.detail),
+      // Thread REST names its reason ErrorMessage, the Thread web GUI message.
+      detail: asText(obj?.detail) ?? asText(obj?.ErrorMessage) ?? asText(obj?.message),
       ...(field ? { field } : {}),
     };
   } catch {
