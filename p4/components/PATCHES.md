@@ -774,6 +774,8 @@ the sequence above.
    slots of headroom). Reason: without them the slack of `max_uri_handlers` (+30) would hide a shortfall as before
    (running out silently drops the later registrations). Host test: none (a constant); `device_api_register` logs a
    failed registration. (docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md section 5.7)
+   Updated (maintenance jumper setting, Task 12, 2026-12-08): 47 -> 48 for `PUT /device/radio/jumper` (43
+   registrations, the catch-all, `/zigbee` and three slots of headroom). (same spec, section 5.12)
 
 ## Known upstream behaviour (not patches)
 

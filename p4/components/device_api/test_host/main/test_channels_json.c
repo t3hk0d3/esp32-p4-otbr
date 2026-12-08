@@ -1632,6 +1632,20 @@ TEST_CASE("A wired radio: \"uart\" has the port (2 + index) and the pins, unwire
     cJSON_Delete(root);
 }
 
+TEST_CASE("A wired radio: \"uart\" carries \"locked\", false unless the jumper locked it", "[device_api]")
+{
+    radio_mux_chan_info_t c = uart_chan();
+    cJSON *root;
+
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c));
+    TEST_ASSERT_TRUE(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetObjectItem(rendered_channel(&root, 0), "uart"), "locked")));
+    cJSON_Delete(root);
+    c.uart.locked = true;
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c));
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(rendered_channel(&root, 0), "uart"), "locked")));
+    cJSON_Delete(root);
+}
+
 TEST_CASE("The second wired radio: \"port\" is 3 and flow pins show", "[device_api]")
 {
     radio_mux_chan_info_t c = uart_chan();

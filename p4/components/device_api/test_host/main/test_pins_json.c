@@ -53,7 +53,7 @@ TEST_CASE("Mapped board: \"board\", \"mapped\": true and every header GPIO with 
     const board_header_t *h = mapped_board();
 
     memset(&s_snap, 0, sizeof(s_snap));
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     TEST_ASSERT_NOT_NULL(root);
@@ -79,7 +79,7 @@ TEST_CASE("A usable pin: \"usable\": true and \"reason\" null; any other: the us
     bool saw_blocked = false;
 
     memset(&s_snap, 0, sizeof(s_snap));
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     for (size_t i = 0; i < h->n; i++) {
@@ -119,7 +119,7 @@ TEST_CASE("A pin a wired radio uses (any role): \"used_by\" is its id; the other
     wired(2, "uart-2", 1, (int8_t[]) {
         (int8_t)usable[3], (int8_t)usable[4], (int8_t)usable[5], -1, -1
     });
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     TEST_ASSERT_EQUAL_STRING("uart-1", cJSON_GetObjectItem(pin_entry(root, usable[0]), "used_by")->valuestring);
@@ -147,7 +147,7 @@ TEST_CASE("A USB or built-in channel with stray uart pins in the snapshot: never
         h->pins[0].gpio, -1, -1, -1, -1
     });
     s_snap.chans[0].kind = RADIO_MUX_KIND_BUILTIN;
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(pin_entry(root, h->pins[0].gpio), "used_by")));
@@ -168,7 +168,7 @@ TEST_CASE("Unmapped board: \"mapped\": false and no pins", "[device_api]")
         h = &unmapped;
     }
     memset(&s_snap, 0, sizeof(s_snap));
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     TEST_ASSERT_NOT_NULL(root);
@@ -181,7 +181,7 @@ TEST_CASE("Unmapped board: \"mapped\": false and no pins", "[device_api]")
 TEST_CASE("Unknown board (no table): \"mapped\": false and no pins", "[device_api]")
 {
     memset(&s_snap, 0, sizeof(s_snap));
-    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), NULL, &s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), NULL, &s_snap, true));
     cJSON *root = cJSON_Parse(body);
 
     TEST_ASSERT_NOT_NULL(root);
@@ -206,7 +206,7 @@ TEST_CASE("The largest table with every pin used: fits DEVICE_API_PINS_BODY_MAX 
         memset(&s_snap, 0, sizeof(s_snap));
         wired(0, "uart-1", 0, first);
         wired(1, "uart-2", 1, second);
-        const int len = device_api_pins_json(body, sizeof(body), h, &s_snap);
+        const int len = device_api_pins_json(body, sizeof(body), h, &s_snap, true);
 
         TEST_ASSERT_GREATER_THAN(0, len);
         // The rest of the pins used as well and every reason at its longest ("maintenance jumper"): 20 bytes a pin
@@ -226,5 +226,151 @@ TEST_CASE("A buffer too small: returns -1", "[device_api]")
     char tiny[32];
 
     memset(&s_snap, 0, sizeof(s_snap));
-    TEST_ASSERT_EQUAL(-1, device_api_pins_json(tiny, sizeof(tiny), mapped_board(), &s_snap));
+    TEST_ASSERT_EQUAL(-1, device_api_pins_json(tiny, sizeof(tiny), mapped_board(), &s_snap, true));
+}
+
+/* ---- jumper_reserved ---- */
+
+static const int JUMPER_GPIOS[] = {4, 5, 22};
+
+TEST_CASE("jumper_reserved true: GPIO 4, 5, 22 are not usable, reason \"maintenance jumper\"", "[device_api]")
+{
+    memset(&s_snap, 0, sizeof(s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), mapped_board(), &s_snap, true));
+    cJSON *root = cJSON_Parse(body);
+
+    for (size_t i = 0; i < sizeof(JUMPER_GPIOS) / sizeof(JUMPER_GPIOS[0]); i++) {
+        const cJSON *p = pin_entry(root, JUMPER_GPIOS[i]);
+
+        TEST_ASSERT_NOT_NULL(p);
+        TEST_ASSERT_FALSE(cJSON_IsTrue(cJSON_GetObjectItem(p, "usable")));
+        TEST_ASSERT_EQUAL_STRING("maintenance jumper", cJSON_GetObjectItem(p, "reason")->valuestring);
+    }
+    cJSON_Delete(root);
+}
+
+TEST_CASE("jumper_reserved false: GPIO 4, 5, 22 are usable with a null reason; the other blocked pins stay", "[device_api]")
+{
+    const board_header_t *h = mapped_board();
+
+    memset(&s_snap, 0, sizeof(s_snap));
+    TEST_ASSERT_GREATER_THAN(0, device_api_pins_json(body, sizeof(body), h, &s_snap, false));
+    cJSON *root = cJSON_Parse(body);
+
+    for (size_t i = 0; i < sizeof(JUMPER_GPIOS) / sizeof(JUMPER_GPIOS[0]); i++) {
+        const cJSON *p = pin_entry(root, JUMPER_GPIOS[i]);
+
+        TEST_ASSERT_NOT_NULL(p);
+        TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(p, "usable")));
+        TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(p, "reason")));
+    }
+    for (size_t i = 0; i < h->n; i++) {
+        if (h->pins[i].use != BOARD_HEADER_USABLE && h->pins[i].use != BOARD_HEADER_JUMPER) {
+            const cJSON *p = pin_entry(root, h->pins[i].gpio);
+
+            TEST_ASSERT_FALSE(cJSON_IsTrue(cJSON_GetObjectItem(p, "usable")));
+            TEST_ASSERT_TRUE(cJSON_IsString(cJSON_GetObjectItem(p, "reason")));
+        }
+    }
+    cJSON_Delete(root);
+}
+
+/* ---- device_api_jumper_put_parse ---- */
+
+TEST_CASE("Jumper PUT body {\"enabled\": true|false}: ok with the value", "[device_api]")
+{
+    bool enabled = false;
+
+    TEST_ASSERT_EQUAL(ESP_OK, device_api_jumper_put_parse("{\"enabled\":true}", &enabled));
+    TEST_ASSERT_TRUE(enabled);
+    TEST_ASSERT_EQUAL(ESP_OK, device_api_jumper_put_parse("{\"enabled\": false}", &enabled));
+    TEST_ASSERT_FALSE(enabled);
+}
+
+TEST_CASE("Jumper PUT body: enabled missing, not a boolean, other keys, not JSON: invalid", "[device_api]")
+{
+    static const char *const bad[] = {
+        "{}", "{\"enabled\":1}", "{\"enabled\":\"true\"}", "{\"enabled\":null}", "{\"enabled\":true,\"x\":1}",
+        "{\"x\":true}", "[true]", "true", "not json", "",
+    };
+
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        bool enabled = true;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, device_api_jumper_put_parse(bad[i], &enabled), bad[i]);
+    }
+}
+
+/* ---- device_api_jumper_disables ---- */
+
+TEST_CASE("Jumper disables: wired radios on a jumper pin, in channel order", "[device_api]")
+{
+    const board_header_t *h = mapped_board();
+    char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
+
+    memset(&s_snap, 0, sizeof(s_snap));
+    wired(1, "uart-1", 0, (int8_t[]) {4, 40, -1, -1, -1});
+    wired(2, "uart-2", 1, (int8_t[]) {41, 42, -1, -1, 22});
+    TEST_ASSERT_EQUAL(2, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
+    TEST_ASSERT_EQUAL_STRING("uart-1", ids[0]);
+    TEST_ASSERT_EQUAL_STRING("uart-2", ids[1]);
+}
+
+TEST_CASE("Jumper disables: none on a jumper pin, or a USB channel with stray pins: empty", "[device_api]")
+{
+    const board_header_t *h = mapped_board();
+    char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
+
+    memset(&s_snap, 0, sizeof(s_snap));
+    wired(1, "uart-1", 0, (int8_t[]) {40, 41, -1, -1, -1});
+    TEST_ASSERT_EQUAL(0, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
+    wired(2, "uart-2", 1, (int8_t[]) {4, 5, -1, -1, -1});
+    s_snap.chans[2].kind = RADIO_MUX_KIND_USB;
+    TEST_ASSERT_EQUAL(0, device_api_jumper_disables(&s_snap, h, ids, RADIO_MUX_UART_MAX));
+}
+
+TEST_CASE("Jumper disables: the capacity bounds the list", "[device_api]")
+{
+    const board_header_t *h = mapped_board();
+    char ids[1][RADIO_MUX_ID_MAX];
+
+    memset(&s_snap, 0, sizeof(s_snap));
+    wired(1, "uart-1", 0, (int8_t[]) {4, 40, -1, -1, -1});
+    wired(2, "uart-2", 1, (int8_t[]) {41, 5, -1, -1, -1});
+    TEST_ASSERT_EQUAL(1, device_api_jumper_disables(&s_snap, h, ids, 1));
+    TEST_ASSERT_EQUAL_STRING("uart-1", ids[0]);
+}
+
+/* ---- device_api_jumper_json ---- */
+
+TEST_CASE("Jumper PUT reply: enabled, restart_required and the disabled radios", "[device_api]")
+{
+    char reply[JUMPER_REPLY_MAX];
+    char ids[2][RADIO_MUX_ID_MAX] = {"uart-1", "uart-2"};
+
+    TEST_ASSERT_GREATER_THAN(0, device_api_jumper_json(reply, sizeof(reply), true, true, ids, 2));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"restart_required\":true,\"disables\":[\"uart-1\",\"uart-2\"]}", reply);
+    TEST_ASSERT_GREATER_THAN(0, device_api_jumper_json(reply, sizeof(reply), false, true, ids, 0));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":false,\"restart_required\":true,\"disables\":[]}", reply);
+    TEST_ASSERT_GREATER_THAN(0, device_api_jumper_json(reply, sizeof(reply), true, false, ids, 0));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"restart_required\":false,\"disables\":[]}", reply);
+}
+
+TEST_CASE("Jumper PUT reply: a buffer too small gives -1", "[device_api]")
+{
+    char tiny[16];
+    char ids[1][RADIO_MUX_ID_MAX] = {"uart-1"};
+
+    TEST_ASSERT_EQUAL(-1, device_api_jumper_json(tiny, sizeof(tiny), true, true, ids, 1));
+}
+
+TEST_CASE("Jumper PUT reply: the largest reply fits JUMPER_REPLY_MAX", "[device_api]")
+{
+    char reply[JUMPER_REPLY_MAX];
+    char ids[RADIO_MUX_UART_MAX][RADIO_MUX_ID_MAX];
+
+    for (int i = 0; i < RADIO_MUX_UART_MAX; i++) {
+        snprintf(ids[i], sizeof(ids[i]), "uart-%d", i + 1);
+    }
+    TEST_ASSERT_GREATER_THAN(0, device_api_jumper_json(reply, sizeof(reply), false, true, ids, RADIO_MUX_UART_MAX));
 }

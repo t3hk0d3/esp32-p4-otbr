@@ -71,7 +71,9 @@ static void uart_json(json_out_t *w, const radio_mux_chan_info_t *c)
         json_out_raw(w, "\":");
         pin_json(w, c->uart.pins.pin[role]);
     }
-    json_out_raw(w, "}}");
+    json_out_raw(w, "},\"locked\":");
+    json_out_bool(w, c->uart.locked);
+    json_out_raw(w, "}");
 }
 
 static const char *kind_name(radio_mux_kind_t kind)

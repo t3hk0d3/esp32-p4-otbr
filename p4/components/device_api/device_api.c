@@ -398,6 +398,8 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->rcp_compatible = bs.rcp_compatible;
     s->rcp_compatible_known = bs.rcp_compatible_known;
     s->jumper_present = rs.jumper;
+    s->jumper_enabled = rcp_sync_jumper_stored();
+    s->jumper_restart_required = rcp_sync_jumper_stored() != rcp_sync_jumper_enabled();
     s->jumper_recovery_failed = rs.rom_recovery_failed;
     s->radio_chip = RADIO_CHIP_ID;
     s->radio_wrong_chip = rs.wrong_chip;
@@ -1247,7 +1249,7 @@ static esp_err_t radio_recover_post_handler(httpd_req_t *req)
         return send_error(req, 400, "invalid_request", "the request takes no body", true);
     }
     if (!rcp_sync_jumper_present()) {
-        const device_api_error_t error = device_api_map_recover_error(ESP_ERR_NOT_SUPPORTED);
+        const device_api_error_t error = device_api_no_jumper_error(rcp_sync_jumper_enabled());
 
         return send_mapped_error(req, error, error.detail, false);
     }
@@ -1276,7 +1278,7 @@ static esp_err_t radio_recover_post_handler(httpd_req_t *req)
 static esp_err_t radio_log_get_handler(httpd_req_t *req)
 {
     if (!rcp_sync_jumper_present()) {
-        const device_api_error_t error = device_api_map_recover_error(ESP_ERR_NOT_SUPPORTED);
+        const device_api_error_t error = device_api_no_jumper_error(rcp_sync_jumper_enabled());
 
         return send_mapped_error(req, error, error.detail, false);
     }
@@ -2696,6 +2698,55 @@ static esp_err_t channels_post_handler(httpd_req_t *req)
     return err;
 }
 
+// PUT /device/radio/jumper: the maintenance jumper setting (spec 5.12). Stored at once, running after the next restart.
+#define JUMPER_BODY_MAX 512
+
+static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, JUMPER_BODY_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send {\"enabled\": true|false}", true);
+    }
+    char *body = read_small_body(req);
+
+    if (!body) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    bool enabled = false;
+    const esp_err_t parse_err = device_api_jumper_put_parse(body, &enabled);
+
+    free(body);
+    if (parse_err != ESP_OK) {
+        return send_error(req, 400, "invalid_request", "send {\"enabled\": true|false}, nothing else", false);
+    }
+    if (rcp_sync_jumper_set_enabled(enabled) != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the maintenance jumper setting could not be stored", false);
+    }
+    const bool running = rcp_sync_jumper_enabled();
+
+    radio_mux_set_jumper(running, enabled); // new pins are judged against both from now on
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char (*ids)[RADIO_MUX_ID_MAX] = malloc(RADIO_MUX_UART_MAX * sizeof(*ids));
+    char *reply = malloc(JUMPER_REPLY_MAX);
+    esp_err_t err;
+
+    if (!s || !ids || !reply) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else {
+        radio_mux_get_snapshot(s);
+        const size_t n = enabled ? device_api_jumper_disables(s, board_header_for(OTBR_BOARD_ID), ids, RADIO_MUX_UART_MAX) : 0;
+        const int len = device_api_jumper_json(reply, JUMPER_REPLY_MAX, enabled, enabled != running, ids, n);
+
+        err = len < 0 ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, reply);
+    }
+    free(s);
+    free(ids);
+    free(reply);
+    return err;
+}
+
 // GET /device/pins: this board's header table, with the pins the wired radios use.
 static esp_err_t pins_get_handler(httpd_req_t *req)
 {
@@ -2707,7 +2758,10 @@ static esp_err_t pins_get_handler(httpd_req_t *req)
         err = send_error(req, 500, "no_memory", "out of memory", false);
     } else {
         radio_mux_get_snapshot(s);
-        err = device_api_pins_json(body, DEVICE_API_PINS_BODY_MAX, board_header_for(OTBR_BOARD_ID), s) < 0
+        // The jumper's pins stay reserved while the jumper is on now or will be after the restart (spec 5.12).
+        const bool jumper_reserved = rcp_sync_jumper_enabled() || rcp_sync_jumper_stored();
+
+        err = device_api_pins_json(body, DEVICE_API_PINS_BODY_MAX, board_header_for(OTBR_BOARD_ID), s, jumper_reserved) < 0
               ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, body);
     }
     free(s);
@@ -2845,6 +2899,7 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/channels", HTTP_GET, channels_get_handler},
         {"/device/channels", HTTP_POST, channels_post_handler},
         {"/device/pins", HTTP_GET, pins_get_handler},
+        {"/device/radio/jumper", HTTP_PUT, radio_jumper_put_handler},
         {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler},
         {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
         {"/metrics", HTTP_GET, metrics_get_handler},

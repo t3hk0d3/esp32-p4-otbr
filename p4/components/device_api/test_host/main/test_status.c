@@ -17,6 +17,7 @@ static device_api_status_t sample(void)
         .rcp_compatible = true,
         .rcp_compatible_known = true,
         .jumper_present = true,
+        .jumper_enabled = true,
         .base_expected = "b1",
         .base_installed = "b0",
         .ipv4 = "192.168.1.5",
@@ -112,7 +113,7 @@ TEST_CASE("On the jumper: presence and the base versions are written", "[device_
     device_api_status_t s = sample();
 
     render(&s);
-    TEST_ASSERT_NOT_NULL(strstr(body, "\"jumper\":{\"present\":true,\"base_expected\":\"b1\",\"base_installed\":\"b0\",\"recovery_failed\":false}"));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"jumper\":{\"present\":true,\"enabled\":true,\"restart_required\":false,\"base_expected\":\"b1\",\"base_installed\":\"b0\",\"recovery_failed\":false}"));
 }
 
 TEST_CASE("On Ethernet addresses: the IPv4 address and the IPv6 list are written", "[device_api]")
@@ -455,4 +456,14 @@ TEST_CASE("On no wrong radio chip: radio_chip is written and radio_wrong_chip is
     s.radio_wrong_chip = NULL;
     render(&s);
     TEST_ASSERT_NULL(strstr(body, "radio_wrong_chip"));
+}
+
+TEST_CASE("On the jumper setting changed since boot: enabled is the stored value, restart_required true", "[device_api]")
+{
+    device_api_status_t s = sample();
+
+    s.jumper_enabled = false;
+    s.jumper_restart_required = true;
+    render(&s);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"jumper\":{\"present\":true,\"enabled\":false,\"restart_required\":true,"));
 }

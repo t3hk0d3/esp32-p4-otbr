@@ -860,3 +860,337 @@ def test_module_thread_moves_onto_the_radio_and_back(
         assert get_status(base_url)["otbr_channel"] == "builtin-c6"
     finally:
         set_off_and_delete(base_url, channel_id)
+
+
+# --- the maintenance jumper setting (marker jumper_setting; spec 5.12, Task 12) --------------------------------------
+#
+# PIN SAFETY (ruling R21): the board under test may have the jumper wires fitted. A wired radio put on the jumper's pins
+# here uses GPIO 4 only as `rx` and GPIO 5 only as `tx` (the jumper's own direction), never GPIO 22 in any role and
+# never GPIO 4 as `tx`. No module is wired: nothing drives the pins (the radios only open their UARTs).
+#
+# Restarts: test_jumper_default_on, test_jumper_put_reply_and_bad_bodies and test_jumper_toggle_back_needs_no_restart
+# need none; test_jumper_on_locks_radio_after_restart and test_locked_radio_rewire_and_mode need two each (off, then on
+# with a radio on 4/5). Every test ends with the setting on and no wired radio, whatever fails (the `jumper_rig` fixture).
+
+JUMPER_GPIOS = (4, 5, 22)
+JUMPER_OFF_DETAIL = "the maintenance jumper is off in settings"
+JUMPER_REASON = "maintenance jumper"
+JUMPER_BODY_MAX = 512
+NO_REBOOT_WAIT_S = 20
+
+
+def put_jumper(base_url, enabled):
+    return requests.put(
+        f"{base_url}/device/radio/jumper", json={"enabled": enabled}, timeout=10
+    )
+
+
+def jumper_status(base_url):
+    return get_status(base_url)["jumper"]
+
+
+def uptime_s(base_url):
+    reply = requests.get(f"{base_url}/device/diag", timeout=10)
+    assert reply.status_code == 200, reply.text
+    return reply.json()["uptime_s"]
+
+
+def channel_reason(channel):
+    return f"{channel['error']} {channel['channel_reason']}"
+
+
+def assert_jumper_pins(base_url, usable):
+    for gpio in JUMPER_GPIOS:
+        entry = pin_entry(base_url, gpio)
+        assert entry["usable"] is usable, entry
+        assert entry["reason"] == (None if usable else JUMPER_REASON), entry
+
+
+def get_jumper_running(base_url):
+    """Whether the jumper is on for this boot: the stored setting, flipped when a restart is pending."""
+    state = jumper_status(base_url)
+    return state["enabled"] != state["restart_required"]
+
+
+class JumperRig:
+    """The board across restarts: `url` is where it answers now."""
+
+    def __init__(self, wired, dut, reboot):
+        self.wired = wired
+        self.dut = dut
+        self.reboot = reboot
+
+    @property
+    def url(self):
+        return self.wired.target["url"]
+
+    def restart(self):
+        """Hard-reset the board and wait until it answers, in mode BR_RUNNING, at its (possibly new) address."""
+        self.reboot()
+        address = self.dut.expect(GOT_IP, timeout=BOOT_TIMEOUT_S).group(1).decode()
+        wait_reachable(address)
+        self.wired.target["url"] = f"http://{address}"
+        wait_mode(self.url, "BR_RUNNING")
+        return self.url
+
+
+@pytest.fixture
+def jumper_rig(base_url, wired, dut, reboot):
+    """A JumperRig. Teardown: delete the wired radios, then put the setting back on (a restart when the running state is
+    off), so the board ends as it started. Skips with the `wired` fixture's reasons."""
+    rig = JumperRig(wired, dut, reboot)
+    yield rig
+    sweep_wired_radios(wired.target, [])
+    deadline = time.monotonic() + SETTLE_S
+    while True:
+        try:
+            state = jumper_status(rig.url)
+            if not state["enabled"]:
+                assert put_jumper(rig.url, True).status_code == 200
+            if not get_jumper_running(rig.url):
+                rig.restart()
+            break
+        except (requests.RequestException, AssertionError):
+            if time.monotonic() > deadline:
+                pytest.fail("the maintenance jumper setting could not be put back on")
+            time.sleep(2)
+
+
+def jumper_off_and_restart(rig):
+    """PUT the setting off, restart; the board runs with the jumper off. Returns the PUT reply's body."""
+    reply = put_jumper(rig.url, False)
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    rig.restart()
+    return body
+
+
+@pytest.mark.jumper_setting
+def test_jumper_default_on(base_url, jumper_rig):
+    # The suite starts with the setting on (the key is absent after an update: decode is host-tested) and nothing
+    # pending; the radio log is not refused with the off detail. POST /device/radio/recover is not sent here: with the
+    # jumper fitted it would rewrite the C6's base image; it is checked with the jumper off.
+    state = jumper_status(base_url)
+    assert state["enabled"] is True
+    assert state["restart_required"] is False
+    reply = requests.get(f"{base_url}/device/radio/log", timeout=10)
+    if reply.status_code == 412:
+        assert reply.json()["error"] == "no_jumper"
+        assert reply.json()["detail"] != JUMPER_OFF_DETAIL
+    else:
+        assert reply.status_code == 200, reply.text
+    assert_jumper_pins(base_url, usable=False)
+
+
+@pytest.mark.jumper_setting
+def test_jumper_put_reply_and_bad_bodies(base_url, jumper_rig):
+    # PUT off: 200 with restart_required true and nothing to disable; the status shows the stored value and the
+    # pending restart; the pins stay reserved until the restart. PUT back on: restart_required false.
+    reply = put_jumper(base_url, False)
+    assert reply.status_code == 200, reply.text
+    assert reply.json() == {"enabled": False, "restart_required": True, "disables": []}
+    state = jumper_status(base_url)
+    assert (state["enabled"], state["restart_required"]) == (False, True)
+    assert_jumper_pins(base_url, usable=False)
+    reply = put_jumper(base_url, True)
+    assert reply.status_code == 200, reply.text
+    assert reply.json() == {"enabled": True, "restart_required": False, "disables": []}
+    # Bad bodies: 400 invalid_request, nothing stored.
+    for bad in (
+        b"{}",
+        b'{"enabled": 1}',
+        b'{"enabled": "true"}',
+        b'{"enabled": true, "x": 1}',
+        b"not json",
+    ):
+        reply = requests.put(
+            f"{base_url}/device/radio/jumper",
+            data=bad,
+            headers={"Content-Type": "application/json"},
+            timeout=10,
+        )
+        assert_refused(reply, 400, "invalid_request")
+    assert jumper_status(base_url)["enabled"] is True
+    # Over 512 bytes: 413 payload_too_large.
+    reply = requests.put(
+        f"{base_url}/device/radio/jumper",
+        data=b'{"enabled": true, "pad": "' + b"x" * JUMPER_BODY_MAX + b'"}',
+        headers={"Content-Type": "application/json"},
+        timeout=10,
+    )
+    assert_refused(reply, 413, "payload_too_large")
+    assert jumper_status(base_url)["enabled"] is True
+
+
+@pytest.mark.jumper_setting
+def test_jumper_toggle_back_needs_no_restart(base_url, jumper_rig, wired, gpios):
+    # Off, then on again before any restart: restart_required false, the pins as before, a wired radio on the jumper's
+    # RX pin (GPIO 4, as rx) is still refused 409 pin_unavailable with the jumper's reason, nothing is locked.
+    assert put_jumper(base_url, False).json()["restart_required"] is True
+    assert put_jumper(base_url, True).json()["restart_required"] is False
+    state = jumper_status(base_url)
+    assert (state["enabled"], state["restart_required"]) == (True, False)
+    assert_jumper_pins(base_url, usable=False)
+    reply = wired("jumper", gpios[0], 4)
+    assert_refused(reply, 409, "pin_unavailable", JUMPER_REASON)
+    assert wired_channels(base_url) == []
+    assert not any(
+        c["uart"]["locked"] for c in get_channels(base_url)["channels"] if c["uart"]
+    )
+
+
+def add_jumper_radios(wired, gpios):
+    """uart-1 on GPIO 5 as tx, uart-2 on GPIO 4 as rx (R21), the other roles on free pins; both must be accepted."""
+    first = wired("jumper tx", 5, gpios[0])
+    assert first.status_code == 201, first.text
+    second = wired("jumper rx", gpios[1], 4)
+    assert second.status_code == 201, second.text
+
+
+def lock_a_radio(rig, base_url, gpios):
+    """Jumper off and restart; uart-1 (tx 5) with rcp-proxy stored and uart-2 (rx 4) added; the setting on again (the
+    radios are listed in `disables`); restart. Returns the PUT-on reply's body. Two restarts."""
+    jumper_off_and_restart(rig)
+    url = rig.url
+    add_jumper_radios(rig.wired, gpios)
+    wait_detected(url, "uart-1")
+    wait_detected(url, "uart-2")
+    assert (
+        put_channel(url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1").status_code
+        == 200
+    )
+    set_mode(url, "rcp-proxy", "uart-1")
+    reply = put_jumper(url, True)
+    assert reply.status_code == 200, reply.text
+    rig.restart()
+    return reply.json()
+
+
+@pytest.mark.jumper_setting
+def test_jumper_on_locks_radio_after_restart(base_url, jumper_rig, gpios):
+    rig = jumper_rig
+    c6_before = get_channel(base_url)
+    # Off, with the old reserved pins until the restart; a radio on 4/5 is refused meanwhile.
+    reply = put_jumper(base_url, False)
+    assert reply.json() == {"enabled": False, "restart_required": True, "disables": []}
+    assert_refused(
+        rig.wired("early", 5, gpios[0]), 409, "pin_unavailable", JUMPER_REASON
+    )
+    rig.restart()
+    url = rig.url
+    # After a restart with the jumper off: pins usable, radios on 4/5 added and rewired, recover and log answer 412.
+    state = jumper_status(url)
+    assert (state["enabled"], state["restart_required"], state["present"]) == (
+        False,
+        False,
+        False,
+    )
+    assert_jumper_pins(url, usable=True)
+    add_jumper_radios(rig.wired, gpios)
+    wait_detected(url, "uart-1")
+    wait_detected(url, "uart-2")
+    assert pin_entry(url, 5)["used_by"] == "uart-1"
+    assert pin_entry(url, 4)["used_by"] == "uart-2"
+    reply = put_channel(url, {"pins": pins_body(gpios[1], gpios[2])}, "uart-2")
+    assert reply.status_code == 200, reply.text
+    reply = put_channel(url, {"pins": pins_body(gpios[1], 4)}, "uart-2")
+    assert reply.status_code == 200, reply.text
+    for reply in (
+        requests.post(f"{url}/device/radio/recover", timeout=30),
+        requests.get(f"{url}/device/radio/log", timeout=10),
+    ):
+        assert_refused(reply, 412, "no_jumper", JUMPER_OFF_DETAIL)
+    # Turned on at runtime with uart-1 running rcp-proxy on GPIO 5: accepted, both radios listed, nothing is knocked out.
+    assert (
+        put_channel(url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1").status_code
+        == 200
+    )
+    set_mode(url, "rcp-proxy", "uart-1")
+    reply = put_jumper(url, True)
+    assert reply.status_code == 200, reply.text
+    assert reply.json() == {
+        "enabled": True,
+        "restart_required": True,
+        "disables": ["uart-1", "uart-2"],
+    }
+    running = get_channel(url, "uart-1")
+    assert (running["mode"], running["state"]) == ("rcp-proxy", "running")
+    assert running["uart"]["locked"] is False
+    # A reopen before the restart (mode off, then rcp-proxy again) is not refused: the running state decides.
+    set_mode(url, "off", "uart-1")
+    set_mode(url, "rcp-proxy", "uart-1")
+    assert get_channel(url, "uart-1")["state"] == "running"
+    # New pins on a jumper pin are refused now (the setting is on after the restart): rewire uart-2 clear, then back.
+    reply = put_channel(url, {"pins": pins_body(gpios[1], gpios[2])}, "uart-2")
+    assert reply.status_code == 200, reply.text
+    reply = put_channel(url, {"pins": pins_body(gpios[1], 4)}, "uart-2")
+    assert_refused(reply, 409, "pin_unavailable", JUMPER_REASON)
+    # Restart with the jumper on: uart-1 is off, locked, listed in fault with the jumper's reason; uart-2 (moved) is not.
+    rig.restart()
+    url = rig.url
+    state = jumper_status(url)
+    assert (state["enabled"], state["restart_required"]) == (True, False)
+    locked = get_channel(url, "uart-1")
+    assert (locked["mode"], locked["stored_mode"]) == ("off", "off")
+    assert locked["uart"]["locked"] is True
+    assert locked["state"] == "fault"
+    assert JUMPER_REASON in channel_reason(locked)
+    assert get_channel(url, "uart-2")["uart"]["locked"] is False
+    # The built-in radio is untouched, no other channel is locked (a built-in or USB channel has no uart object), Thread
+    # is not on the locked radio, and the board does not reboot again.
+    c6 = get_channel(url)
+    assert (c6["mode"], c6["stored_mode"]) == (
+        c6_before["mode"],
+        c6_before["stored_mode"],
+    )
+    assert all(
+        c["uart"] is None for c in get_channels(url)["channels"] if c["kind"] != "uart"
+    )
+    assert get_status(url)["otbr_channel"] != "uart-1"
+    first_uptime = uptime_s(url)
+    time.sleep(NO_REBOOT_WAIT_S)
+    assert uptime_s(url) > first_uptime, "the board rebooted again"
+    # Locked: a mode other than off is refused, nothing stored; off and a label apply and it stays locked; pins still on
+    # a jumper pin are refused; a delete works.
+    reply = put_channel(url, {"mode": "rcp-proxy"}, "uart-1")
+    assert_refused(reply, 409, "pin_unavailable", JUMPER_REASON)
+    assert get_channel(url, "uart-1")["stored_mode"] == "off"
+    reply = put_channel(url, {"mode": "off", "label": "locked one"}, "uart-1")
+    assert reply.status_code == 200, reply.text
+    again = get_channel(url, "uart-1")
+    assert again["label"] == "locked one"
+    assert again["uart"]["locked"] is True
+    reply = put_channel(url, {"pins": pins_body(5, gpios[3])}, "uart-1")
+    assert_refused(reply, 409, "pin_unavailable", JUMPER_REASON)
+    assert delete_channel(url, "uart-1").status_code == 204
+    assert get_channel_or_none(url, "uart-1") is None
+
+
+@pytest.mark.jumper_setting
+def test_locked_radio_rewire_and_mode(base_url, jumper_rig, gpios):
+    # One PUT on a locked radio with new pins clear of the jumper's and a mode: judged on the new pins, so it unlocks, the
+    # pins change and the mode applies (rcp-proxy runs on the new pins).
+    rig = jumper_rig
+    lock_a_radio(rig, base_url, gpios)
+    url = rig.url
+    locked = get_channel(url, "uart-1")
+    assert locked["uart"]["locked"] is True
+    assert locked["stored_mode"] == "off"
+    reply = put_channel(
+        url,
+        {"pins": pins_body(gpios[4], gpios[5]), "mode": "rcp-proxy"},
+        "uart-1",
+    )
+    assert reply.status_code in (200, 202), reply.text
+    set_mode(url, "rcp-proxy", "uart-1")  # waits until settled
+    after = get_channel(url, "uart-1")
+    assert after["uart"]["locked"] is False
+    assert (after["uart"]["pins"]["tx"], after["uart"]["pins"]["rx"]) == (
+        gpios[4],
+        gpios[5],
+    )
+    assert (after["stored_mode"], after["state"]) == ("rcp-proxy", "running")
+    assert pin_entry(url, 5)["used_by"] is None
+    # uart-2 (rx 4) is locked too, and a delete of a locked radio works (204).
+    assert get_channel(url, "uart-2")["uart"]["locked"] is True
+    assert delete_channel(url, "uart-2").status_code == 204

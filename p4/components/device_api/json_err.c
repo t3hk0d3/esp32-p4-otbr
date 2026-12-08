@@ -187,12 +187,17 @@ device_api_error_t device_api_map_push_error(esp_err_t err)
     };
 }
 
+device_api_error_t device_api_no_jumper_error(bool jumper_on)
+{
+    return (device_api_error_t) {
+        412, "no_jumper", jumper_on ? "the maintenance jumper is not detected" : "the maintenance jumper is off in settings"
+    };
+}
+
 device_api_error_t device_api_map_recover_error(esp_err_t err)
 {
     if (err == ESP_ERR_NOT_SUPPORTED) {
-        return (device_api_error_t) {
-            412, "no_jumper", "the maintenance jumper is not detected"
-        };
+        return device_api_no_jumper_error(true);
     }
     if (err == RADIO_MUX_ERR_PEER_CONNECTED) {
         return C6_BUSY;
