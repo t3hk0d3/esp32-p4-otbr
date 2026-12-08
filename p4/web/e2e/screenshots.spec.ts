@@ -2,7 +2,7 @@
 // in `make web-e2e`:  OTBR_SHOTS_DIR=/tmp/shots npx playwright test screenshots
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { stubThreadAnswers, stubZigbee } from './board';
+import { stubZigbee } from './board';
 
 const DIR = process.env.OTBR_SHOTS_DIR ?? '';
 const SIZES = [
@@ -34,7 +34,6 @@ for (const [width, height] of SIZES) {
 
       for (const [name, route, title] of PAGES) {
         test(name, async ({ page }) => {
-          await stubThreadAnswers(page);
           if (name === 'zigbee') await stubZigbee(page);
           await page.goto(route);
           await expect(

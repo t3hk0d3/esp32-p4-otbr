@@ -1,5 +1,5 @@
-// Shared pieces of the end-to-end specs: a changed /device/status, the answers the recording lacks, and what the
-// page logs and requests.
+// Shared pieces of the end-to-end specs: a changed /device/status, a board that runs Zigbee, and what the page logs
+// and requests.
 
 import type { Page, Request, Route } from '@playwright/test';
 
@@ -15,18 +15,6 @@ export async function routeStatus(
     const status = (await recorded.json()) as Record<string, unknown>;
     await route.fulfill({ response: recorded, json: change(status) });
   });
-}
-
-/** The GETs of the Thread pages that the committed recording lacks: the console is off, the commissioner too. */
-export async function stubThreadAnswers(page: Page): Promise<void> {
-  // stub until re-recorded in the on-board pass: /device/console and /node/commissioner/* are not recorded.
-  await page.route(pathIs('/device/console'), (route) =>
-    route.fulfill({ json: { enabled: false, session: null } }),
-  );
-  await page.route(pathIs('/node/commissioner/state'), (route) =>
-    route.fulfill({ json: 'disabled' }),
-  );
-  await page.route(pathIs('/node/commissioner/joiner'), (route) => route.fulfill({ json: [] }));
 }
 
 /** GET /device/zigbee of a coordinator on the built-in radio with ZHA connected. */
