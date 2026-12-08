@@ -603,13 +603,23 @@ def test_set_label_is_stored_and_shown(base_url, wired, gpios):
     assert channel["uart"]["pins"]["tx"] == gpios[0]
 
 
-def test_set_label_with_a_thread_move_goes_alone(base_url, wired, gpios):
-    # A label together with an otbr change: 400 bad_value (a Thread move goes alone); nothing changes.
+@pytest.mark.parametrize("change", ["label", "pins"])
+def test_set_label_or_pins_with_a_thread_move_goes_alone(
+    base_url, wired, gpios, change
+):
+    # A label or new pins together with an otbr change: 400 bad_value naming them (a Thread start or move goes alone),
+    # before the mux's firmware check (a mode-only PUT on this undetected radio is 409 incompatible); nothing changes.
     assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
-    reply = put_channel(base_url, {"label": "t7 renamed", "mode": "otbr"}, "uart-1")
-    assert_refused(reply, 400, "bad_value")
+    extra = (
+        {"label": "t7 renamed"}
+        if change == "label"
+        else {"pins": pins_body(gpios[2], gpios[3])}
+    )
+    reply = put_channel(base_url, {"mode": "otbr", **extra}, "uart-1")
+    assert_refused(reply, 400, "bad_value", "the label or new pins")
     channel = get_channel(base_url, "uart-1")
     assert channel["label"] == "t7 one"
+    assert channel["uart"]["pins"]["tx"] == gpios[0]
     assert channel["stored_mode"] == "off"
 
 

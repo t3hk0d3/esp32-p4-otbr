@@ -845,12 +845,19 @@ bool device_api_channel_proxy_off_first(const radio_mux_set_req_t *req, const ch
 }
 
 const char *device_api_channel_move_refusal(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
-                                            uint32_t reboot_modes, radio_mux_mode_t current)
+                                            uint32_t reboot_modes, radio_mux_mode_t current,
+                                            const radio_mux_uart_pins_t *wired_pins)
 {
-    const bool more = req->has_baud || req->has_flow || req->has_proxy || req->kick;
+    const bool line = req->has_baud || req->has_flow || req->has_proxy || req->kick;
+    // Identical pins are no pins change (R12): they go with a move as if not given.
+    const bool wiring = wired_pins && (req->has_label || radio_mux_uart_is_rewire(wired_pins, req->has_pins,
+                                                                                  &req->pins));
 
-    return more && device_api_channel_is_move(req, id, otbr_id, reboot_modes, current)
-           ? "send line or proxy settings in a separate request from starting, moving or stopping Thread" : NULL;
+    if ((!line && !wiring) || !device_api_channel_is_move(req, id, otbr_id, reboot_modes, current)) {
+        return NULL;
+    }
+    return line ? "send line or proxy settings in a separate request from starting, moving or stopping Thread" :
+           "send the label or new pins in a separate request from starting, moving or stopping Thread";
 }
 
 const char *device_api_channel_move_busy(const radio_mux_set_req_t *req, bool move_running)

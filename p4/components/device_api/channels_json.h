@@ -131,10 +131,14 @@ bool device_api_channel_proxy_off_first(const radio_mux_set_req_t *req, const ch
  * A start, move or stop of Thread (device_api_channel_is_move) goes alone: with baud, flow_control or any rcp_proxy
  * setting (kick included) the PUT is refused, 400 bad_value with the returned detail, before anything is claimed or
  * stored (the mux refuses them with a move too: they would not be stored). The settings go in a request of their own,
- * before or after it. NULL when the PUT may go on.
+ * before or after it. On a wired radio (`wired_pins`: its stored pins) a label, and pins that change them
+ * (radio_mux_uart_is_rewire: the same pins again are no change), are refused the same way, with their own detail.
+ * `wired_pins` NULL: the channel is not a wired radio, and a label or pins on it are the mux's to refuse. NULL when the
+ * PUT may go on.
  */
 const char *device_api_channel_move_refusal(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
-                                            uint32_t reboot_modes, radio_mux_mode_t current);
+                                            uint32_t reboot_modes, radio_mux_mode_t current,
+                                            const radio_mux_uart_pins_t *wired_pins);
 
 /**
  * While a move of Thread runs (`move_running`: br_core_move_running, or the long-operation slot held by RADIO_MOVE), a

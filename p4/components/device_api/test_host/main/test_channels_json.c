@@ -1073,7 +1073,7 @@ TEST_CASE("On a move of Thread that also carries line or proxy settings: 400, no
         const radio_mux_set_req_t req = proxy_req(bodies[i]);
 
         TEST_ASSERT_EQUAL_STRING_MESSAGE("send line or proxy settings in a separate request from starting, moving or stopping Thread",
-                                         device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF), bodies[i]);
+                                         device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, NULL), bodies[i]);
     }
 }
 
@@ -1081,11 +1081,11 @@ TEST_CASE("On a move of Thread alone, or settings with otbr that is no move: acc
 {
     radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
 
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, NULL));
     req = proxy_req("{\"mode\":\"otbr\",\"baud\":460800}");
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", 0, RADIO_MUX_MODE_OTBR));  // already there: no move
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", 0, RADIO_MUX_MODE_OTBR, NULL));  // already there: no move
     req = proxy_req("{\"mode\":\"rcp-proxy\",\"rcp_proxy\":{\"port\":7000}}");
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF)); // another channel's mode: no move
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, NULL)); // another channel's mode: no move
 }
 
 TEST_CASE("On a stop of Thread that also carries line or proxy settings: 400, nothing to claim", "[device_api]")
@@ -1101,7 +1101,7 @@ TEST_CASE("On a stop of Thread that also carries line or proxy settings: 400, no
         const radio_mux_set_req_t req = proxy_req(bodies[i]);
 
         TEST_ASSERT_EQUAL_STRING_MESSAGE("send line or proxy settings in a separate request from starting, moving or "
-                                         "stopping Thread", device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR),
+                                         "stopping Thread", device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR, NULL),
                                          bodies[i]);
     }
 }
@@ -1110,11 +1110,11 @@ TEST_CASE("On a stop of Thread alone, or settings without a mode on the Thread c
 {
     radio_mux_set_req_t req = proxy_req("{\"mode\":\"off\"}");
 
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR, NULL));
     req = proxy_req("{\"rcp_proxy\":{\"port\":7000}}");
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR, NULL));
     req = proxy_req("{\"baud\":115200}");
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR, NULL));
 }
 
 TEST_CASE("On a start of Thread (no channel has it) that also carries line or proxy settings: 400", "[device_api]")
@@ -1122,7 +1122,117 @@ TEST_CASE("On a start of Thread (no channel has it) that also carries line or pr
     const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\",\"baud\":460800}");
 
     TEST_ASSERT_EQUAL_STRING("send line or proxy settings in a separate request from starting, moving or stopping Thread",
-                             device_api_channel_move_refusal(&req, "usb-1", NULL, 0, RADIO_MUX_MODE_OFF));
+                             device_api_channel_move_refusal(&req, "usb-1", NULL, 0, RADIO_MUX_MODE_OFF, NULL));
+}
+
+/* ---- device_api_channel_move_refusal on a wired radio: label and pins ---- */
+
+#define LABEL_OR_PINS_DETAIL "send the label or new pins in a separate request from starting, moving or stopping Thread"
+
+// uart-1's stored pins: tx 23, rx 21, reset 20.
+static const radio_mux_uart_pins_t wired_pins = {{23, 21, -1, -1, 20}};
+
+// A start, a move and a stop of Thread on uart-1: the mode the PUT sets, the OTBR channel, uart-1's mode now.
+static const struct {
+    const char *mode;
+    const char *otbr_id;
+    radio_mux_mode_t current;
+} thread_changes[] = {
+    {"otbr", NULL, RADIO_MUX_MODE_OFF},         // a start
+    {"otbr", "builtin-c6", RADIO_MUX_MODE_OFF}, // a move
+    {"off", "uart-1", RADIO_MUX_MODE_OTBR},     // a stop
+};
+
+// The PUT {"mode": <mode>, <extra>}.
+static radio_mux_set_req_t mode_and(const char *mode, const char *extra)
+{
+    char json[192];
+
+    snprintf(json, sizeof(json), "{\"mode\":\"%s\",%s}", mode, extra);
+    return proxy_req(json);
+}
+
+TEST_CASE("On a start, move or stop of Thread on a wired radio that also carries a label: 400 with the label or pins "
+          "detail", "[device_api]")
+{
+    for (size_t i = 0; i < sizeof(thread_changes) / sizeof(thread_changes[0]); i++) {
+        const radio_mux_set_req_t req = mode_and(thread_changes[i].mode, "\"label\":\"Bench radio\"");
+
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(LABEL_OR_PINS_DETAIL,
+                                         device_api_channel_move_refusal(&req, "uart-1", thread_changes[i].otbr_id, 0,
+                                                                         thread_changes[i].current, &wired_pins),
+                                         thread_changes[i].mode);
+    }
+}
+
+TEST_CASE("On a start, move or stop of Thread on a wired radio that also carries new pins: 400 with the label or pins "
+          "detail", "[device_api]")
+{
+    static const char *const pins[] = {
+        "\"pins\":{\"tx\":2,\"rx\":3,\"reset\":20}", // other pins
+        "\"pins\":{\"tx\":23,\"rx\":21}",            // the reset pin left out: unwired
+    };
+
+    for (size_t i = 0; i < sizeof(thread_changes) / sizeof(thread_changes[0]); i++) {
+        for (size_t j = 0; j < sizeof(pins) / sizeof(pins[0]); j++) {
+            const radio_mux_set_req_t req = mode_and(thread_changes[i].mode, pins[j]);
+
+            TEST_ASSERT_EQUAL_STRING_MESSAGE(LABEL_OR_PINS_DETAIL,
+                                             device_api_channel_move_refusal(&req, "uart-1", thread_changes[i].otbr_id,
+                                                                             0, thread_changes[i].current, &wired_pins),
+                                             pins[j]);
+        }
+    }
+}
+
+TEST_CASE("On a start, move or stop of Thread on a wired radio with its stored pins again: accepted (no pins change)",
+          "[device_api]")
+{
+    static const char *const pins[] = {
+        "\"pins\":{\"tx\":23,\"rx\":21,\"reset\":20}",
+        "\"pins\":{\"tx\":23,\"rx\":21,\"rts\":null,\"cts\":null,\"reset\":20}",
+    };
+
+    for (size_t i = 0; i < sizeof(thread_changes) / sizeof(thread_changes[0]); i++) {
+        for (size_t j = 0; j < sizeof(pins) / sizeof(pins[0]); j++) {
+            const radio_mux_set_req_t req = mode_and(thread_changes[i].mode, pins[j]);
+
+            TEST_ASSERT_NULL_MESSAGE(device_api_channel_move_refusal(&req, "uart-1", thread_changes[i].otbr_id, 0,
+                                                                     thread_changes[i].current, &wired_pins), pins[j]);
+        }
+    }
+}
+
+TEST_CASE("On a label or new pins on a wired radio without a start, move or stop: accepted", "[device_api]")
+{
+    radio_mux_set_req_t req = proxy_req("{\"label\":\"Bench radio\"}");
+
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "uart-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, &wired_pins));
+    req = proxy_req("{\"mode\":\"rcp-proxy\",\"label\":\"Bench radio\"}"); // another mode than otbr: no move
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "uart-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, &wired_pins));
+    req = proxy_req("{\"mode\":\"otbr\",\"label\":\"Bench radio\"}"); // already there: no move
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "uart-1", "uart-1", 0, RADIO_MUX_MODE_OTBR, &wired_pins));
+    req = proxy_req("{\"pins\":{\"tx\":2,\"rx\":3}}"); // no mode on the OTBR channel: no stop (the mux says in_use)
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "uart-1", "uart-1", 0, RADIO_MUX_MODE_OTBR, &wired_pins));
+}
+
+TEST_CASE("On a start of Thread with a label or pins on a channel that is not a wired radio: left to the mux",
+          "[device_api]")
+{
+    radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\",\"label\":\"Bench radio\"}");
+
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, NULL));
+    req = proxy_req("{\"mode\":\"otbr\",\"pins\":{\"tx\":2,\"rx\":3}}");
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "usb-1", "builtin-c6", 0, RADIO_MUX_MODE_OFF, NULL));
+}
+
+TEST_CASE("On a start of Thread on a wired radio with line settings and a label: 400 with the line or proxy detail",
+          "[device_api]")
+{
+    const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\",\"baud\":115200,\"label\":\"Bench radio\"}");
+
+    TEST_ASSERT_EQUAL_STRING("send line or proxy settings in a separate request from starting, moving or stopping Thread",
+                             device_api_channel_move_refusal(&req, "uart-1", NULL, 0, RADIO_MUX_MODE_OFF, &wired_pins));
 }
 
 TEST_CASE("On a mode PUT while a move of Thread runs: 409 busy on any channel", "[device_api]")
@@ -1284,7 +1394,7 @@ TEST_CASE("On a PUT of otbr on a channel leaving a rebooting mode (ziggurat): no
     TEST_ASSERT_TRUE(device_api_channel_is_move(&req, "builtin-c6", NULL, 0, RADIO_MUX_MODE_ZIGGURAT)); // no reboot: a start
     TEST_ASSERT_TRUE(device_api_channel_is_move(&req, "builtin-c6", NULL, reboots, RADIO_MUX_MODE_OFF)); // from off: a start
     req = proxy_req("{\"mode\":\"otbr\",\"baud\":460800}");
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", NULL, reboots, RADIO_MUX_MODE_ZIGGURAT));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", NULL, reboots, RADIO_MUX_MODE_ZIGGURAT, NULL));
 }
 
 TEST_CASE("On a PUT of ziggurat with settings on the OTBR channel while ziggurat reboots: the settings are not refused",
@@ -1292,8 +1402,8 @@ TEST_CASE("On a PUT of ziggurat with settings on the OTBR channel while ziggurat
 {
     const radio_mux_set_req_t req = proxy_req("{\"mode\":\"ziggurat\",\"baud\":115200}");
 
-    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_ZIGGURAT), RADIO_MUX_MODE_OTBR));
-    TEST_ASSERT_NOT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", 0, RADIO_MUX_MODE_OTBR));
+    TEST_ASSERT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_ZIGGURAT), RADIO_MUX_MODE_OTBR, NULL));
+    TEST_ASSERT_NOT_NULL(device_api_channel_move_refusal(&req, "builtin-c6", "builtin-c6", 0, RADIO_MUX_MODE_OTBR, NULL));
 }
 
 TEST_CASE("On a PUT of otbr on the OTBR channel in RADIO_FAULT: OpenThread's start is retried", "[device_api]")

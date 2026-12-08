@@ -2513,7 +2513,8 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
         return send_error(req, 400, "bad_value", bad, false);
     }
     otbr_channel_id(otbr);
-    const char *mixed = device_api_channel_move_refusal(set, id, otbr[0] ? otbr : NULL, s->reboot_modes, c->mode);
+    const char *mixed = device_api_channel_move_refusal(set, id, otbr[0] ? otbr : NULL, s->reboot_modes, c->mode,
+                                                        c->kind == RADIO_MUX_KIND_UART ? &c->uart.pins : NULL);
 
     if (mixed) { // before port_taken: settings that go with a start, move or stop are never stored
         return send_error(req, 400, "bad_value", mixed, false);
