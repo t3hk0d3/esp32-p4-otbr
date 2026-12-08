@@ -992,6 +992,17 @@ size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, cons
     return count;
 }
 
+size_t radio_mux_chans_listed(const radio_mux_chans_rec_t *recs, size_t n, size_t room, bool *listed)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        listed[i] = recs[i] == RADIO_MUX_CHANS_REC_USB && count < room;
+        count += listed[i] ? 1 : 0;
+    }
+    return count;
+}
+
 /* ---- Wired UART radios ---- */
 
 static const char *const uart_role_names[RADIO_MUX_UART_ROLES] = {"tx", "rx", "rts", "cts", "reset"};

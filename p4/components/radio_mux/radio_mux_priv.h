@@ -479,8 +479,9 @@ esp_err_t radio_transport_reset(void);
 esp_err_t uart_transport_open(mux_port_t *p, const radio_mux_uart_pins_t *pins, uint32_t baud, bool flow, char *err,
                               size_t cap);
 // New baud and flow control on the open UART without reinstalling the driver (under tx_lock, after what was written
-// left at the old baud). Any failure (a baud the UART refuses or reads back far off, flow without RTS and CTS:
-// ESP_ERR_INVALID_ARG) closes the UART, as usb_transport_line closes its device. ESP_ERR_INVALID_STATE when not open.
+// left at the old baud). Any failure (what was written did not leave in time, e.g. CTS held: the line is not changed;
+// a baud the UART refuses or reads back far off; flow without RTS and CTS: ESP_ERR_INVALID_ARG) closes the UART, as
+// usb_transport_line closes its device. ESP_ERR_INVALID_STATE when not open.
 esp_err_t uart_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err, size_t cap);
 // The single closer: senders are shut out under tx_lock, the RX task leaves its loop and deletes itself, the driver is
 // deleted, and every pin the open routed (the reset pin included) goes back to its reset state (gpio_reset_pin), so a

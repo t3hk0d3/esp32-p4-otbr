@@ -297,7 +297,8 @@ esp_err_t mux_store_chan(struct radio_mux_chan *ch)
     return mux_store_chan_list(&ch, 1);
 }
 
-// Owner. Erases the channel's blob and drops it from the index.
+// Owner. Erases the channel's blob and drops it from the index. A failure leaves the channel remembered, so a retry
+// erases again instead of reporting success while the record may survive.
 esp_err_t mux_erase_chan(struct radio_mux_chan *ch)
 {
     nvs_handle_t nvs;
@@ -313,13 +314,16 @@ esp_err_t mux_erase_chan(struct radio_mux_chan *ch)
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         err = ESP_OK;
     }
-    ch->remembered = false;
+    ch->remembered = false; // before the index write: the index leaves it out
     err = err == ESP_OK ? store_index(nvs, radio_mux_nvs_index_of(ch->kind)) : err;
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         err = ESP_OK; // erasing an index that was already gone
     }
     err = err == ESP_OK ? nvs_commit(nvs) : err;
     nvs_close(nvs);
+    if (err != ESP_OK) {
+        ch->remembered = true;
+    }
     ESP_RETURN_ON_ERROR(err, TAG, "erasing %s", ch->id);
     return ESP_OK;
 }
@@ -425,8 +429,9 @@ static void dedupe_singletons(void)
 
 // The stored wired radios (RADIO_MUX_NVS_INDEX_WIRED) into the slots from `slot` on: they come right after the
 // built-in channel, before the USB channels. Returns the next free slot. A blob that is unreadable, of another
-// version, or whose id and index disagree is skipped (logged), as is a second radio on the same index.
-static size_t load_wired(nvs_handle_t nvs, size_t slot)
+// version, or whose id and index disagree is skipped (logged), as is a second radio on the same index. With `fill`
+// false it only counts the slots the load would fill (no channel changed, nothing logged): the USB/IP preflight's.
+static size_t load_wired(nvs_handle_t nvs, size_t slot, bool fill)
 {
     char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX]; // room for more than this build has: a later build's index
     size_t len = sizeof(ids);
@@ -435,7 +440,7 @@ static size_t load_wired(nvs_handle_t nvs, size_t slot)
     const esp_err_t err = nvs_get_blob(nvs, RADIO_MUX_NVS_INDEX_WIRED, ids, &len);
 
     if (err != ESP_OK) {
-        if (err != ESP_ERR_NVS_NOT_FOUND) {
+        if (fill && err != ESP_ERR_NVS_NOT_FOUND) {
             ESP_LOGE(TAG, "reading the wired radios failed (%s): none listed", esp_err_to_name(err));
         }
         return slot;
@@ -450,7 +455,14 @@ static size_t load_wired(nvs_handle_t nvs, size_t slot)
         radio_mux_nvs_key(ids[i], key);
         if (index < 0 || taken[index] || nvs_get_blob(nvs, key, &b, &blen) != ESP_OK || blen != sizeof(b) ||
                 b.version != WIRED_BLOB_VERSION || b.index != index || strncmp(b.id, ids[i], RADIO_MUX_ID_MAX) != 0) {
-            ESP_LOGW(TAG, "stored wired radio %s unreadable: skipped", ids[i]);
+            if (fill) {
+                ESP_LOGW(TAG, "stored wired radio %s unreadable: skipped", ids[i]);
+            }
+            continue;
+        }
+        if (!fill) {
+            taken[index] = true;
+            slot++;
             continue;
         }
         struct radio_mux_chan *ch = &g_mux.chans[slot++];
@@ -464,38 +476,65 @@ static size_t load_wired(nvs_handle_t nvs, size_t slot)
     return slot;
 }
 
-// The built-in channel's settings and the remembered USB channels (RADIO_MUX_NVS_INDEX_CHANS) into the slots from
-// `slot` on. A USB channel that finds no slot left (wired radios took theirs) is skipped for this boot: still stored,
-// still in "chans" (s_skipped), nothing rewritten now.
-static void load_chans_index(nvs_handle_t nvs, size_t slot)
+// A record of the USB channels' index (RADIO_MUX_NVS_INDEX_CHANS): its blob into *b, and what the load makes of it.
+static radio_mux_chans_rec_t read_chans_rec(nvs_handle_t nvs, const char *id, chan_blob_t *b)
 {
-    char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
-    size_t len = sizeof(ids);
-    chan_blob_t b;
+    char key[16];
+    size_t blen = sizeof(*b);
+
+    radio_mux_nvs_key(id, key);
+    if (nvs_get_blob(nvs, key, b, &blen) != ESP_OK || blen != sizeof(*b) || b->version != BLOB_VERSION ||
+            strncmp(b->id, id, RADIO_MUX_ID_MAX) != 0) {
+        return RADIO_MUX_CHANS_REC_UNREADABLE;
+    }
+    // The built-in's is stored as RADIO_MUX_BUILTIN_NVS_ID.
+    return radio_mux_is_builtin_id(id) ? RADIO_MUX_CHANS_REC_BUILTIN : RADIO_MUX_CHANS_REC_USB;
+}
+
+// The USB channels' index into ids (each terminated) and what each record is (recs, read_chans_rec; *b is scratch).
+// Returns how many ids; 0 when there is no index.
+static size_t read_chans_index(nvs_handle_t nvs, char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX],
+                               radio_mux_chans_rec_t recs[RADIO_MUX_CHANNELS_MAX], chan_blob_t *b)
+{
+    size_t len = RADIO_MUX_CHANNELS_MAX * RADIO_MUX_ID_MAX;
 
     if (nvs_get_blob(nvs, RADIO_MUX_NVS_INDEX_CHANS, ids, &len) != ESP_OK) {
         len = 0;
     }
     for (size_t i = 0; i < len / RADIO_MUX_ID_MAX; i++) {
-        char key[16];
-        size_t blen = sizeof(b);
-
         ids[i][RADIO_MUX_ID_MAX - 1] = '\0';
-        radio_mux_nvs_key(ids[i], key);
-        if (nvs_get_blob(nvs, key, &b, &blen) != ESP_OK || blen != sizeof(b) || b.version != BLOB_VERSION ||
-                strncmp(b.id, ids[i], RADIO_MUX_ID_MAX) != 0) {
-            ESP_LOGW(TAG, "stored channel %s unreadable: skipped", ids[i]);
-            continue;
-        }
-        const bool c6 = radio_mux_is_builtin_id(ids[i]); // stored as RADIO_MUX_BUILTIN_NVS_ID
-        struct radio_mux_chan *ch = c6 ? &g_mux.chans[0] : (slot < RADIO_MUX_CHANNELS_MAX ? &g_mux.chans[slot++] : NULL);
+        recs[i] = read_chans_rec(nvs, ids[i], b);
+    }
+    return len / RADIO_MUX_ID_MAX;
+}
 
-        if (ch == NULL) {
+// The built-in channel's settings and the remembered USB channels (RADIO_MUX_NVS_INDEX_CHANS) into the slots from
+// `slot` on, as radio_mux_chans_listed picks them. A USB channel that finds no slot left (wired radios took theirs) is
+// skipped for this boot: still stored, still in "chans" (s_skipped), nothing rewritten now.
+static void load_chans_index(nvs_handle_t nvs, size_t slot)
+{
+    char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
+    radio_mux_chans_rec_t recs[RADIO_MUX_CHANNELS_MAX];
+    bool listed[RADIO_MUX_CHANNELS_MAX];
+    chan_blob_t b;
+    const size_t n = read_chans_index(nvs, ids, recs, &b);
+
+    radio_mux_chans_listed(recs, n, slot < RADIO_MUX_CHANNELS_MAX ? RADIO_MUX_CHANNELS_MAX - slot : 0, listed);
+    for (size_t i = 0; i < n; i++) {
+        if (recs[i] == RADIO_MUX_CHANS_REC_USB && !listed[i]) {
             ESP_LOGW(TAG, "stored channel %s: no channel slot left (wired radios take theirs): not listed this boot, "
                      "still stored", ids[i]);
             memcpy(s_skipped[s_n_skipped++], ids[i], RADIO_MUX_ID_MAX); // at most RADIO_MUX_CHANNELS_MAX ids
             continue;
         }
+        // Read again for its settings: the first read only told what the record is.
+        if (recs[i] == RADIO_MUX_CHANS_REC_UNREADABLE || read_chans_rec(nvs, ids[i], &b) != recs[i]) {
+            ESP_LOGW(TAG, "stored channel %s unreadable: skipped", ids[i]);
+            continue;
+        }
+        const bool c6 = recs[i] == RADIO_MUX_CHANS_REC_BUILTIN;
+        struct radio_mux_chan *ch = c6 ? &g_mux.chans[0] : &g_mux.chans[slot++];
+
         if (!c6) {
             mux_chan_defaults(ch, ids[i], RADIO_MUX_KIND_USB);
         }
@@ -523,60 +562,57 @@ void mux_load_chans(void)
         return;
     }
     // Slot 0 is the C6; then the wired radios; then the USB channels in what is left.
-    load_chans_index(nvs, load_wired(nvs, 1));
+    load_chans_index(nvs, load_wired(nvs, 1, true));
     nvs_close(nvs);
     lock_wired(); // before the dedupe: a singleton on a locked radio and another channel stays on the other
     dedupe_singletons();
 }
 
-// Any task, before or after the start: reads the stored blobs itself (the loaded records are not there before the start).
-// The modes are deduplicated as at load: the C6 (slot 0, otbr when nothing is stored) and then the USB channels in index
-// order; a USB channel whose singleton mode another channel has before it, or that the one-USB-mode rule turns off
-// (radio_mux_usb_stored_limit, with each blob's last_seen), is stored off at load, so it does not count.
-bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
+// The slot after the C6's and the stored wired radios' at load (load_wired without filling). Not inlined, nor is
+// stored_usb_holder: their arrays are never on the stack together (radio_mux_stored_usb_stack runs on the main task).
+static __attribute__((noinline)) size_t stored_wired_end(nvs_handle_t nvs)
+{
+    return load_wired(nvs, 1, false);
+}
+
+// radio_mux_stored_usb_stack on the open handle, with `room` channel slots left for the USB channels.
+static __attribute__((noinline)) bool stored_usb_holder(nvs_handle_t nvs, size_t room, char *id, size_t cap,
+                                                        radio_mux_mode_t *mode)
 {
     char ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
-    char usb_ids[RADIO_MUX_CHANNELS_MAX][RADIO_MUX_ID_MAX];
+    radio_mux_chans_rec_t recs[RADIO_MUX_CHANNELS_MAX];
+    bool listed[RADIO_MUX_CHANNELS_MAX];
+    size_t at[RADIO_MUX_CHANNELS_MAX]; // modes[k]'s index in ids
     radio_mux_mode_t modes[RADIO_MUX_CHANNELS_MAX];
     bool changed[RADIO_MUX_CHANNELS_MAX], usb[RADIO_MUX_CHANNELS_MAX];
     int64_t seen[RADIO_MUX_CHANNELS_MAX] = {0};
-    size_t len = sizeof(ids), n = 1; // modes[0] is the C6
-    nvs_handle_t nvs;
+    chan_blob_t b;
+    size_t n = 1; // modes[0] is the C6
+    const size_t n_ids = read_chans_index(nvs, ids, recs, &b); // never a wired radio
 
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
-        return false;
-    }
-    if (nvs_get_blob(nvs, RADIO_MUX_NVS_INDEX_CHANS, ids, &len) != ESP_OK) { // never a wired radio
-        len = 0;
-    }
+    radio_mux_chans_listed(recs, n_ids, room, listed);
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
         modes[i] = RADIO_MUX_MODE_OFF;
     }
     modes[0] = RADIO_MUX_MODE_OTBR;
-    for (size_t i = 0; i < len / RADIO_MUX_ID_MAX; i++) {
-        char key[16];
-        chan_blob_t b;
-        size_t blen = sizeof(b);
+    for (size_t i = 0; i < n_ids; i++) {
+        const bool c6 = recs[i] == RADIO_MUX_CHANS_REC_BUILTIN;
 
-        ids[i][RADIO_MUX_ID_MAX - 1] = '\0';
-        radio_mux_nvs_key(ids[i], key);
-        if (nvs_get_blob(nvs, key, &b, &blen) != ESP_OK || blen != sizeof(b) || b.version != BLOB_VERSION ||
-                strncmp(b.id, ids[i], RADIO_MUX_ID_MAX) != 0) {
+        if ((!c6 && !listed[i]) || read_chans_rec(nvs, ids[i], &b) != recs[i]) {
             continue;
         }
         const radio_mux_mode_t m = (radio_mux_mode_t)b.mode;
         const bool valid = m == RADIO_MUX_MODE_OFF || m == RADIO_MUX_MODE_OTBR || m == RADIO_MUX_MODE_ZIGGURAT ||
                            m == RADIO_MUX_MODE_RCP_PROXY;
 
-        if (radio_mux_is_builtin_id(ids[i])) {
+        if (c6) {
             modes[0] = valid ? m : RADIO_MUX_MODE_OTBR;
         } else if (n < RADIO_MUX_CHANNELS_MAX) {
-            memcpy(usb_ids[n], ids[i], RADIO_MUX_ID_MAX); // terminated above
+            at[n] = i;
             seen[n] = b.last_seen;
             modes[n++] = valid ? m : RADIO_MUX_MODE_OFF;
         }
     }
-    nvs_close(nvs);
     radio_mux_singleton_dedupe(modes, changed, n);
     for (size_t i = 0; i < n; i++) {
         usb[i] = i > 0;
@@ -585,7 +621,7 @@ bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
     for (size_t i = 1; i < n; i++) {
         if (modes[i] == RADIO_MUX_MODE_OTBR || modes[i] == RADIO_MUX_MODE_ZIGGURAT) {
             if (id && cap > 0) {
-                snprintf(id, cap, "%s", usb_ids[i]);
+                snprintf(id, cap, "%s", ids[at[i]]);
             }
             if (mode) {
                 *mode = modes[i];
@@ -594,4 +630,25 @@ bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
         }
     }
     return false;
+}
+
+// Any task, before or after the start: reads the stored blobs itself (the loaded records are not there before the start).
+// Only the USB channels the load lists count: the stored wired radios take their slots first, then the USB records in
+// index order while slots are left (radio_mux_chans_listed, as at load); one the load skips is not listed, so it holds
+// nothing. The modes are deduplicated as at load: the C6 (slot 0, otbr when nothing is stored) and then the listed USB
+// channels in index order; a USB channel whose singleton mode another channel has before it, or that the one-USB-mode
+// rule turns off (radio_mux_usb_stored_limit, with each blob's last_seen), is stored off at load, so it does not count.
+bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode)
+{
+    nvs_handle_t nvs;
+
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
+        return false;
+    }
+    const size_t end = stored_wired_end(nvs);
+    const bool held = stored_usb_holder(nvs, end < RADIO_MUX_CHANNELS_MAX ? RADIO_MUX_CHANNELS_MAX - end : 0, id, cap,
+                                        mode);
+
+    nvs_close(nvs);
+    return held;
 }

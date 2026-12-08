@@ -571,6 +571,20 @@ radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8
 size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, const int64_t *last_seen, bool *changed,
                                   size_t n, size_t open_max);
 
+// A record of the USB channels' NVS index ("chans") as the load reads it.
+typedef enum {
+    RADIO_MUX_CHANS_REC_UNREADABLE, // its blob is missing, of another version or for another id: skipped
+    RADIO_MUX_CHANS_REC_BUILTIN,    // the built-in channel's settings: its slot is 0, it takes none of the room
+    RADIO_MUX_CHANS_REC_USB,        // a USB channel's
+} radio_mux_chans_rec_t;
+
+// Which records of the "chans" index (recs[0..n), in index order) become USB channels at load: listed[i] for a USB
+// record while any of `room` slots is left (the channel slots after the built-in's and the wired radios'), in index
+// order; one that finds no slot left is skipped for this boot (still stored). The built-in's record and an unreadable
+// one are never listed and take no room. Returns how many are listed. The load and the USB/IP preflight
+// (radio_mux_stored_usb_stack) both decide by it, so the preflight sees only the channels the load lists.
+size_t radio_mux_chans_listed(const radio_mux_chans_rec_t *recs, size_t n, size_t room, bool *listed);
+
 // "idle", "starting", "running", "fault", "busy"; NULL for anything else.
 const char *radio_mux_state_name(radio_mux_state_t state);
 // "probe", "passive"; NULL for NONE.

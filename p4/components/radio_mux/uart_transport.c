@@ -441,9 +441,15 @@ esp_err_t uart_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err
         snprintf(err, cap, "%s", FLOW_PINS_REASON);
     } else {
         xSemaphoreTake(p->tx_lock, portMAX_DELAY); // no sender inside the driver while the line changes
-        // What was written leaves at the old settings first (bounded: a radio holding CTS keeps the FIFO full).
-        uart_wait_tx_done(num, TICKS_AT_LEAST(radio_mux_tx_timeout_ms(SOC_UART_FIFO_LEN, u->baud)));
-        ret = set_line(num, &p->uart_pins, baud, flow, err, cap);
+        // What was written leaves at the old settings first (bounded: a radio holding CTS keeps the FIFO full). Bytes
+        // still in the FIFO would leave at the new baud (uart_set_baudrate keeps them): the line is not changed then,
+        // and the close below resets the FIFO.
+        ret = uart_wait_tx_done(num, TICKS_AT_LEAST(radio_mux_tx_timeout_ms(SOC_UART_FIFO_LEN, u->baud)));
+        if (ret != ESP_OK) {
+            snprintf(err, cap, "TX did not drain at %lu baud: %s", (unsigned long)u->baud, esp_err_to_name(ret));
+        } else {
+            ret = set_line(num, &p->uart_pins, baud, flow, err, cap);
+        }
         if (ret == ESP_OK) {
             u->baud = baud;
             u->flow = flow;

@@ -394,10 +394,10 @@ bool radio_mux_usb_external(void);
 
 // Whether a stored USB channel (attached or not) is in mode otbr or ziggurat: its id goes into `id` (cap:
 // RADIO_MUX_ID_MAX fits any) and its mode into *mode (either may be NULL). Reads the stored channels from NVS, so it
-// works before and after radio_mux_start. Wired radios are not read (they are never in the USB channels' index). The
-// C6's stored otbr/ziggurat wins over a USB channel's (as at load, an interrupted move leaves both). false when none
-// is, or NVS cannot be read. Boot sequence and API handlers only: it
-// uses about 0.6 KB of stack, so not from a small one.
+// works before and after radio_mux_start. Only the USB channels the load lists count (radio_mux_chans_listed): the
+// stored wired radios are counted for the slots they take, never checked themselves. The C6's stored otbr/ziggurat
+// wins over a USB channel's (as at load, an interrupted move leaves both). false when none is, or NVS cannot be read.
+// Boot sequence and API handlers only: it uses about 1.1 KB of stack besides NVS's own, so not from a small one.
 bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode);
 
 // Whether radio_mux_start has run (the API calls answer). Any task.
