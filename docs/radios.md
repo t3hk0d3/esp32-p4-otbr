@@ -91,7 +91,8 @@ A radio module connected to the board's header over a serial line (UART) is a **
 add one.
 
 - At most 2 wired radios. They count toward the 8 radios the board remembers: with two wired radios, up to 5 USB
-  dongles are remembered, not 7.
+  dongles are remembered, not 7. Adding one when all 8 are used forgets the unplugged dongle in mode Off seen longest
+  ago; only when there is none is the add refused (409 `no_free_channel`).
 - Like a dongle, a wired radio gets its firmware checked and runs one mode. A spinel RCP can run Thread, Zigbee or the
   RCP proxy; EZSP or ZNP coordinator firmware only the RCP proxy.
 - Unlike a dongle, it has no plug: it stays listed until you delete it. Its wiring changes (and it is deleted) only while its mode is

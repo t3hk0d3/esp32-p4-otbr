@@ -328,7 +328,7 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
                "uart_errors": 0},
    "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null, "open": true,
    "usb_owner": "mux"},
-  {"id": "uart-1", "kind": "uart", "label": "nRF52840 RCP", "mode": "off", "stored_mode": "off",
+  {"id": "uart-1", "kind": "uart", "label": "ESP32-H2 RCP", "mode": "off", "stored_mode": "off",
    "state": "idle", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
    "uart": {"port": 2, "pins": {"tx": 23, "rx": 21, "rts": null, "cts": null, "reset": 20}},
    "caps": {"firmware_update": false, "hw_reset": true, "flow_control": false},
@@ -399,7 +399,7 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
 - `counters` count since boot: `drops` are frames (raw: chunks) lost to a full pool or queue, `resets` the radio's
   resets, `rx_errors` HDLC frames with a bad CRC or too long, `uart_errors` receive errors: those the USB bridge itself
   reported (a CH34x status packet with an overrun, parity, framing or receive error bit, as the ch34x driver's defines read it, not confirmed against a datasheet; 0 on other bridges and the
-  C6), and on a wired radio the UART's own overrun, framing and parity errors. A dongle that sends them is also logged, at most once per 10 s.
+  C6), and on a wired radio its UART's receive FIFO overflows: bytes lost because the board fell behind (a wrong speed does not count there; it shows as `rx_errors` or as no answer). A dongle that sends them, and a wired radio that overflows, is also logged, at most once per 10 s.
 
 `PUT /device/channels/{id}` takes a body of at most 512 bytes with any of: `mode` (`off`, `otbr`, `ziggurat`,
 `rcp-proxy`), `baud` (38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000; refused on the C6),
@@ -413,7 +413,7 @@ settings are stored and applied at once, also for an unplugged radio.
 | --- | --- |
 | 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. A mode on a `standby` dongle switches to it: the open dongle is closed and stored `off` in the same commit; `rcp-proxy` switches at once, `otbr` and `ziggurat` answer `"reboot": true` (the board reboots into the switch), `off` only stores. A switch that closes a dongle stored in `otbr` or `ziggurat` also answers `"reboot": true`, also for `rcp-proxy`: Thread or Zigbee is never stopped live. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
 | 202 `{"moving": true, "moved_from": "<id>"}` | `otbr` on a channel while another has it: Thread moves after the target passed a probe; the target shows `starting` until it settles. The stored modes change once OpenThread stopped on the old radio, before it starts on the target; a start that fails leaves Thread on the target in `fault` (`RADIO_FAULT`, no rollback), and an abandoned start is `RADIO_FAULT` "an earlier OpenThread start was abandoned: reboot" without a reboot ([Radios](reference/internals.md#moving-thread)). The same for a start (`otbr` while no channel has it; `moved_from` null) and a stop (another mode on the channel that has `otbr`; `moved_from` is that channel: its sessions drain, OpenThread stops, then the new mode is stored) |
-| 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `label`, `pins`, `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored); `label` or `pins` on a channel that is not a wired radio; unknown keys inside `pins` (`detail` `pins.<key>`) |
+| 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `label`, new `pins` (the same pins again are no change), `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored); `label` or `pins` on a channel that is not a wired radio; unknown keys inside `pins` (`detail` `pins.<key>`) |
 | 404 `unknown_channel` | no such id |
 | 409 `unavailable`, `incompatible`, `not_available` | the radio is not usable, its detected firmware does not fit the mode (`otbr` or `ziggurat` on a wired radio whose firmware was not detected is `incompatible` too), or no consumer is registered for the mode (`ziggurat`) |
 | 409 `in_use` | `pins` on a wired radio whose stored mode is not `off` (`detail` "pins change only while the mode is off: set it off first") |
@@ -432,7 +432,7 @@ settings are stored and applied at once, also for an unplugged radio.
 `POST /device/channels` adds a [wired radio](wired-radios.md). The body is at most 512 bytes:
 
 ```
-{"kind": "uart", "label": "nRF52840 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800, "flow_control": false}
+{"kind": "uart", "label": "ESP32-H2 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800, "flow_control": false}
 ```
 
 `kind` (`uart`) and `label` (not empty) are required, `pins` takes `tx` and `rx` (required), `rts` and `cts` (both or
@@ -448,7 +448,7 @@ lowest free id, mode `off`), whose firmware the board then checks.
 | 409 `pin_unavailable` | a pin is not usable on this board's header; `detail` says which and why ("Ethernet", "built-in radio", "console", "maintenance jumper", "boot strap", "USB", "1.8 V", "on-board part", or not on the header). On a board whose header is not mapped yet: every pin |
 | 409 `pin_taken` | a pin is used by the other wired radio |
 | 409 `no_free_port` | both wired radios exist: delete one first |
-| 409 `no_free_channel` | all 8 channels are used: forget an unplugged USB radio first |
+| 409 `no_free_channel` | all 8 channels are used, and none is an unplugged USB radio in mode `off` that the board could forget to make room (it forgets the one seen longest ago): forget an unplugged USB radio first |
 | 413 `payload_too_large` | the body is over 512 bytes |
 | 500 `failed` | the add failed |
 | 503 `not_started`, `mux_busy` | the radio mux is not running, or did not answer in time (the radio may still be added: read the channels) |

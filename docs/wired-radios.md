@@ -6,9 +6,10 @@ checks its firmware, and it runs one [mode](radios.md). Use it when you have no 
 USB: an nRF52840 board running OpenThread RCP firmware, an EFR32 module, a CC2652P board.
 
 !!! note "Over the API only, for now"
-    The web UI for adding a wired radio comes with the new web UI. Today you add, rewire and delete a wired radio with
-    the [HTTP API](api.md#radio-channels), as shown below. Once added, it is listed and configured on the Radios page
-    like any other radio.
+    The web UI for adding a wired radio comes with the new web UI. Today you add, rewire, rename and delete a wired
+    radio with the [HTTP API](api.md#radio-channels), as shown below. Once added, it is listed on the Radios page, where
+    you pick its mode and its proxy settings. Its speed (`baud`) and `flow_control` are set over the API too: the
+    Radios page shows the serial line settings for USB dongles only.
 
 - At most **2** wired radios. The first one is `uart-1` (the P4's UART2), the second `uart-2` (UART3). A deleted id is
   free for the next one you add.
@@ -33,7 +34,8 @@ detected are refused (409 `incompatible`).
 ## Wiring
 
 Four wires: TX, RX, 3V3 and GND. The lines cross: the **board's TX goes to the module's RX**, and the **board's RX to
-the module's TX**. Wire GND to a header ground pin, and give the module power from a 3V3 pin of the header (pin 1 on the 40-pin header).
+the module's TX**. Wire GND to a header ground pin, and give the module power from a 3V3 pin of the header: pin 1 on
+the 40-pin header; P1-1, P1-17 or P2-5 on the NANO boards ([their power pins](#esp32-p4-nano)).
 
 !!! warning "Power"
     The header's 3V3 is not made for a heavy load. A module with a power amplifier (a CC2652P, an EFR32 with a PA) can
@@ -54,6 +56,21 @@ The roles, as GPIO numbers of the P4 (see [the header tables](#header-pins-per-b
 The line is 8N1. The speed defaults to 460800; set the speed your module's firmware uses (`baud`: 38400, 57600,
 115200, 230400, 460800, 921600, 1000000 or 2000000).
 
+### Firmware settings
+
+The usual serial settings of common module firmware. A build can differ: its own notes come first.
+
+| Firmware | Speed | Flow control | Source |
+| --- | --- | --- | --- |
+| Espressif `ot_rcp` (the ESP-IDF example) | 460800 | off | ESP-IDF v6.1, `examples/openthread/ot_rcp/main/esp_ot_config.h` |
+| nRF52840 `ot-rcp` built from OpenThread's `ot-nrf528xx` | 115200 | on: wire RTS and CTS | [`transport-config.h`](https://github.com/openthread/ot-nrf528xx/blob/main/src/nrf52840/transport-config.h) |
+| Another nRF52840 RCP build (nRF Connect SDK, a vendor's) | check your firmware's notes | check your firmware's notes | |
+| EFR32 spinel RCP (Silicon Labs) | 460800 | check your firmware's notes | [Silicon Labs: the border router host's default](https://docs.silabs.com/openthread/2.7.2/using-sl-rcp-with-openthread-border-router/03-build-and-installation-instructions-for-the-border-router-host) |
+| CC2652P with Z-Stack (ZNP) | 115200 | off | [Zigbee2MQTT's defaults](https://www.zigbee2mqtt.io/guide/configuration/adapter-settings.html) |
+| EFR32 with EZSP (NCP) firmware | 115200; some builds 57600 | check your firmware's notes | [Zigbee2MQTT's defaults](https://www.zigbee2mqtt.io/guide/configuration/adapter-settings.html) |
+
+When the firmware uses flow control, wire RTS and CTS and set `"flow_control": true`.
+
 ### Flow control
 
 `"flow_control": true` needs RTS and CTS wired; without them it is refused (400 `bad_value`). Wire them when the
@@ -70,11 +87,11 @@ the module's firmware: some firmware stays in whatever state it was. A reset pin
 
 ## Add a wired radio
 
-`POST /device/channels` with the kind, a name and the pins. The example is an nRF52840 with `ot-rcp` on GPIO 23 (board
-TX), 21 (board RX) and 20 (reset), which are usable on all five boards:
+`POST /device/channels` with the kind, a name and the pins. The example is an ESP32-H2 running Espressif's `ot_rcp`
+(460800, no flow control) on GPIO 23 (board TX), 21 (board RX) and 20 (reset), which are usable on all five boards:
 
 ```
-curl -X POST -d '{"kind": "uart", "label": "nRF52840 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800}' \
+curl -X POST -d '{"kind": "uart", "label": "ESP32-H2 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800}' \
   http://<board>/device/channels
 ```
 
@@ -93,8 +110,9 @@ curl -X PUT -d '{"mode": "otbr"}' http://<board>/device/channels/uart-1
 - Other keys at the top level of the body are ignored. An unknown key inside `pins` is refused: 400 `bad_value` with
   `pins.<key>` as the detail, so a typo such as `rtss` does not silently drop flow control.
 - A pin is refused when it is not usable on this board (409 `pin_unavailable`, with the reason) or when the other wired
-  radio uses it (409 `pin_taken`). A third wired radio is 409 `no_free_port`, and a board with all 8 channel slots
-  used is 409 `no_free_channel` (forget an unplugged USB dongle first).
+  radio uses it (409 `pin_taken`). A third wired radio is 409 `no_free_port`.
+- When all 8 channel slots are used, the board forgets the unplugged USB dongle in mode `off` it saw longest ago to
+  make room. Only when there is none is the add refused, 409 `no_free_channel`: forget an unplugged dongle first.
 
 ### Rewire, rename, delete
 
@@ -103,8 +121,8 @@ curl -X PUT -d '{"mode": "otbr"}' http://<board>/device/channels/uart-1
 - `pins` in a `PUT` is the whole wiring: a role you leave out is unwired. A `PUT` with the same pins as before changes
   nothing.
 - **Rename** (`label`), `baud`, `flow_control`, the mode and the proxy settings can change any time.
-- A Thread start, move or stop goes **alone**: with `label`, `baud`, `flow_control`, `pins` or `rcp_proxy` in the same
-  `PUT` it is refused (400 `bad_value`). Send them in a request of their own.
+- A Thread start, move or stop goes **alone**: with `label`, `baud`, `flow_control`, new `pins` or `rcp_proxy` in the
+  same `PUT` it is refused (400 `bad_value`, before anything changes). Send them in a request of their own.
 
 ```
 curl -X PUT -d '{"mode": "off"}' http://<board>/device/channels/uart-1
@@ -133,14 +151,16 @@ The board then stops resetting it. The same happens with nothing wired at all. C
 5. The reset pin goes to the module's reset input, not to a boot pin.
 
 While there is no firmware, `rcp-proxy` and `off` can still be picked; `otbr` and `ziggurat` are refused until the board
-has seen a spinel RCP.
+has seen a spinel RCP. The reason shows only while the radio does not run: in `rcp-proxy` the channel is `running`
+without it, and its error is then the proxy's, as on a USB dongle.
 
 **After you fix the wiring** with the same pins, the board checks the radio again at its **next boot**: restart the
 board, or delete the radio and add it again. (If you changed the pins, the rewire checks it at once.) There is no "check
 again" button yet. A `PUT` of the same pins is no change, and does not check again.
 
-A receive error on the line (overrun, framing or parity) counts in the channel's `uart_errors` counter, as for a USB
-bridge. A rising count points at a wrong speed, a long or noisy wire, or missing flow control.
+On a wired radio the channel's `uart_errors` counter counts receive FIFO overflows: bytes lost because the board fell
+behind. A rising count asks for flow control or a lower speed. A wrong speed does not count there: it shows as no
+answer, or as rising `rx_errors` (HDLC frames with a bad CRC).
 
 ## Going back to an older release
 
@@ -243,7 +263,16 @@ The 40-pin header, the same as the WIFI6-DEV-KIT's; pin 1 is 3V3 and pin 2 is 5V
 
 ### ESP32-P4-NANO
 
-Two 2x13 headers, P1 and P2, named as on the schematic. P2's other pins are power, ground and the C6's own lines: leave them alone. Pinout: [Waveshare's page for the board](https://docs.waveshare.com/ESP32-P4-NANO).
+Two 2x13 headers, P1 and P2, named as on the schematic. Pinout: [Waveshare's page for the board](https://docs.waveshare.com/ESP32-P4-NANO).
+
+Power and ground, from the schematic:
+
+- **3V3**: P1-1, P1-17 and P2-5.
+- **GND**: P1-6, P1-9, P1-14, P1-20, P1-25 and P2-3, P2-4, P2-7, P2-10, P2-18, P2-25, P2-26.
+- **5 V**: P1-2, P1-4 and P2-1. Never wire them to a module's 3.3 V supply or to a serial line.
+- **1.8 V**: P2-2 is the P4's ESP_LDO_VO4 rail, 1.8 V by default. It is no 3V3 supply.
+
+P2-20 to P2-24 are the C6's own lines: leave them alone.
 
 P1 header (odd pins | even pins)
 
@@ -277,7 +306,16 @@ P2 header (odd pins | even pins)
 
 ### ESP32-P4-NANO-WIFI6-DB
 
-The same P1 and P2 headers as the NANO. P2's other pins are power, ground, the C5's own lines and the P4's USB data lines: leave them alone. Pinout: [Waveshare's page for the board](https://docs.waveshare.com/ESP32-P4-NANO-WIFI6-DB).
+The same P1 and P2 headers as the NANO. Pinout: [Waveshare's page for the board](https://docs.waveshare.com/ESP32-P4-NANO-WIFI6-DB).
+
+Power and ground, from the schematic, the same pins as on the NANO:
+
+- **3V3**: P1-1, P1-17 and P2-5.
+- **GND**: P1-6, P1-9, P1-14, P1-20, P1-25 and P2-3, P2-4, P2-7, P2-10, P2-18, P2-25, P2-26.
+- **5 V**: P1-2, P1-4 and P2-1. Never wire them to a module's 3.3 V supply or to a serial line.
+- **1.8 V**: P2-2 is the P4's ESP_LDO_VO4 rail, 1.8 V by default. It is no 3V3 supply.
+
+P2-20, P2-22 and P2-24 are the C5's own lines, and P2-21 and P2-23 the P4's USB data lines: leave them alone.
 
 P1 header (odd pins | even pins)
 

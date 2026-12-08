@@ -239,7 +239,10 @@ typedef enum {
 
 // Per-channel counters. drops: frames (raw: chunks) lost because the pool, the event queue or the raw ring was full;
 // rx_errors: HDLC frames with a bad CRC or too long for a slot; uart_errors: receive errors the USB bridge itself
-// reported (CH34x status packets with an overrun, parity, framing or receive error bit, radio_mux_ch34x_uart_error).
+// reported (CH34x status packets with an overrun, parity, framing or receive error bit, radio_mux_ch34x_uart_error),
+// and on a wired radio its UART's RX FIFO overflows only (bytes lost: the board fell behind). A wired radio's framing
+// errors are not counted (the UART driver leaves their interrupt off; on, a line held low would raise one per
+// character) and 8N1 has no parity: a wrong speed shows as rx_errors or as no answer.
 typedef struct {
     uint32_t frames_in, frames_out;
     uint64_t bytes_in, bytes_out;

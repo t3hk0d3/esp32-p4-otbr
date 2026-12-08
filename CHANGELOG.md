@@ -36,8 +36,8 @@ release's `versions.txt`.
   control and an open-drain active-low reset pin. Added over the API for now (`POST /device/channels`, `label` and
   `pins` on `PUT`, `GET /device/pins`, `uart` and `uart_max` in `GET /device/channels`); every pin is checked against a
   per-board table of the header, read from the schematics and not yet checked on a board. `uart_errors` also counts a
-  wired radio's receive errors. See `docs/wired-radios.md`. Before going back to an older release, set wired radios
-  off: an older build never sees them, and they come back after updating again.
+  wired radio's receive FIFO overflows. See `docs/wired-radios.md`. Before going back to an older release, set wired
+  radios off: an older build never sees them, and they come back after updating again.
 - 3D-printable case for the board (`case/`, `make case`): a one-piece base with keyholes for two wall screws and a
   honeycomb lid on snap-in corner tabs, checked against the vendor 3D model for fit and printability. See
   `docs/case.md`.
