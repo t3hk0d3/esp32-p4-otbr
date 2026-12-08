@@ -1,9 +1,6 @@
 #include "board_header.h"
 #include <string.h>
-
-/** Defined in boards.c. */
-extern const board_header_t board_header_tables[];
-extern const size_t board_header_table_count;
+#include "board_header_priv.h"
 
 const board_header_t *board_header_for(const char *board_id)
 {
