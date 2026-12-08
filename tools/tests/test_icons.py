@@ -46,6 +46,26 @@ class TestTheIconSource:
             value.startswith("url(#") for _, value in attributes if "url(" in value
         )
 
+    def test_overlaps_the_fields_at_their_seams_only_so_no_seam_shows_the_page(self):
+        # Four units under the next field at each seam: a whole pixel down to 16 px. Not a full
+        # layer under all: at the tile's rounded corners two layers are blended twice and darken
+        # the edge.
+        tile = ET.parse(ICON).getroot().find(f"{SVG_NS}g")
+        thread, zigbee, board = list(tile)[:3]
+        assert thread.attrib == {"width": "36", "height": "36", "fill": "#1f78c8"}
+        assert zigbee.attrib == {
+            "y": "32",
+            "width": "36",
+            "height": "32",
+            "fill": "#d63c46",
+        }
+        assert board.attrib == {
+            "x": "32",
+            "width": "32",
+            "height": "64",
+            "fill": "#0e3b43",
+        }
+
     def test_uses_only_the_colours_of_the_palette(self):
         paints = {
             el.get(name)
@@ -150,6 +170,24 @@ class TestRender:
         assert "rsvg-convert" in str(exit_info.value.code)
 
 
+RECORDED = {
+    "/device/status": {"body": "e30=", "status": 200, "type": "application/json"},
+    "/favicon.ico": {"body": "b2xk", "status": 200, "type": "image/x-icon"},
+}
+
+
+def fake_outputs(monkeypatch, tmp_path):
+    """Points the tool at two favicon paths and a recording of its own; returns the favicon paths."""
+    outputs = (tmp_path / "firmware" / "favicon.ico", tmp_path / "docs" / "favicon.ico")
+    for output in outputs:
+        output.parent.mkdir()
+    recording = tmp_path / "recording.json"
+    recording.write_text(json.dumps(RECORDED))
+    monkeypatch.setattr(icons, "OUTPUTS", outputs)
+    monkeypatch.setattr(icons, "RECORDING", recording, raising=False)
+    return outputs
+
+
 class TestMain:
     """icons.main: on success"""
 
@@ -161,14 +199,8 @@ class TestMain:
             rendered.append((svg, size))
             return png(size)
 
-        outputs = (
-            tmp_path / "firmware" / "favicon.ico",
-            tmp_path / "docs" / "favicon.ico",
-        )
-        for output in outputs:
-            output.parent.mkdir()
+        outputs = fake_outputs(monkeypatch, tmp_path)
         monkeypatch.setattr(icons, "render", render)
-        monkeypatch.setattr(icons, "OUTPUTS", outputs)
         icons.main()
         return rendered, outputs
 
@@ -184,6 +216,45 @@ class TestMain:
     def test_writes_the_same_bytes_to_both_output_paths(self, run):
         _, outputs = run
         assert outputs[0].read_bytes() == outputs[1].read_bytes()
+
+    def test_puts_the_same_bytes_into_the_recording_as_the_body_of_favicon_ico(
+        self, run
+    ):
+        _, outputs = run
+        favicon = json.loads(icons.RECORDING.read_text())["/favicon.ico"]
+        assert base64.b64decode(favicon["body"]) == outputs[0].read_bytes()
+
+    def test_leaves_the_rest_of_the_recording_as_it_was(self, run):
+        after = json.loads(icons.RECORDING.read_text())
+        after["/favicon.ico"]["body"] = RECORDED["/favicon.ico"]["body"]
+        assert after == RECORDED
+
+    def test_writes_the_recording_in_the_format_of_the_preview(self, run):
+        text = icons.RECORDING.read_text()
+        assert text == json.dumps(json.loads(text), indent=1, sort_keys=True) + "\n"
+
+
+class TestMainWhenRenderingFails:
+    """icons.main: one image cannot be rendered"""
+
+    @pytest.fixture
+    def run(self, monkeypatch, tmp_path):
+        def render(svg, size):
+            if size == 64:
+                sys.exit("icons.py: rsvg-convert (librsvg) is not installed")
+            return png(size)
+
+        outputs = fake_outputs(monkeypatch, tmp_path)
+        monkeypatch.setattr(icons, "render", render)
+        with pytest.raises(SystemExit):
+            icons.main()
+        return outputs
+
+    def test_writes_no_favicon(self, run):
+        assert not [output for output in run if output.exists()]
+
+    def test_leaves_the_recording_as_it_was(self, run):
+        assert json.loads(icons.RECORDING.read_text()) == RECORDED
 
 
 class TestTheFavicons:

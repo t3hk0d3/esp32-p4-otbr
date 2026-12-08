@@ -28,7 +28,8 @@ close to the copper trace at 16 px.
 
 **Architecture:** One hand-written SVG file is the source: `docs/images/icon.svg`. A new tool, `tools/icons.py`
 (`make icons`), renders it with `rsvg-convert` and packs one `favicon.ico` that holds 16, 32, 48 and 64 px PNG images. It writes that file twice: into the vendored web server component (the firmware's icon) and into
-`docs/images/` (the site's icon). The firmware serves it exactly as before: same file name, same handler, same
+`docs/images/` (the site's icon), and puts the same bytes into the preview's recording
+(`tools/docs_preview/recording.json`, `/favicon.ico`; added after the review, see Task 3). The firmware serves it exactly as before: same file name, same handler, same
 `image/x-icon` type, no C or CMake change. The site gets it through two `theme` keys in `mkdocs.yml`.
 
 **Tech stack:** SVG, Python 3 standard library (`struct`, `subprocess`), `rsvg-convert` (librsvg) on the machine that
@@ -98,6 +99,12 @@ icons (tools/icons.py)
         On success
             - writes a favicon with 16, 32, 48 and 64 px images, each rendered from icon.svg at that size
             - writes the same bytes to both output paths
+            - puts the same bytes into the recording as the body of /favicon.ico
+            - leaves the rest of the recording as it was
+            - writes the recording in the format of the preview
+        When an image cannot be rendered
+            - writes no favicon
+            - leaves the recording as it was
 
 The committed files (tools/tests/test_icons.py)
     docs/images/icon.svg
@@ -105,6 +112,7 @@ The committed files (tools/tests/test_icons.py)
             - parses as XML with viewBox "0 0 64 64"
             - has no style, script or image element and no external reference
             - uses only the colours of the table
+            - overlaps the fields at their seams only, so no seam shows the page
     The two favicon.ico files
         As committed
             - are byte-identical
@@ -160,7 +168,8 @@ scenario replaces `render` and the output paths with pytest's `monkeypatch`.
 - [ ] Write the `mkdocs.yml` and `recording.json` tests; run `make test-tools`; they fail.
 - [ ] `mkdocs.yml`, under `theme`: `favicon: images/favicon.ico` and `logo: images/icon.svg`.
 - [ ] `recording.json`: replace the body of `/favicon.ico` with the new file, base64 as it is today; nothing else in
-      the file changes.
+      the file changes. (After the review: `tools/icons.py` does this on every run, so `make icons` cannot leave
+      the recording behind.)
 - [ ] `STYLEGUIDE.md`, "Commands and docs", the images paragraph: the icon's source and that both `favicon.ico` files
       come from `make icons`, never edited by hand. `docs/development.md`: the same in the list of scripts that make
       the images.

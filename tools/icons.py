@@ -5,12 +5,16 @@ Usage: tools/icons.py
 
 One favicon.ico with a 16, 32, 48 and 64 px PNG image of the icon, written twice: into the vendored web server
 component (the P4 app embeds it and serves it at /favicon.ico) and into docs/images/ (the documentation site's).
-A browser takes the image that fits the tab and draws <img src="/favicon.ico"> from the largest one.
+A browser takes the image that fits the tab and draws <img src="/favicon.ico"> from the largest one. The preview
+server's recording (tools/docs_preview/recording.json) answers /favicon.ico for the board, so its body gets the same
+bytes. Nothing is written unless every image was rendered.
 
 The images are rendered by rsvg-convert (librsvg), which must be installed. Another librsvg version may render
 other bytes, so run this only after the icon changed.
 """
 
+import base64
+import json
 import struct
 import subprocess
 import sys
@@ -23,6 +27,7 @@ OUTPUTS = (
     REPO / "p4" / "components" / "esp_ot_br_server" / "favicon.ico",
     REPO / "docs" / "images" / "favicon.ico",
 )
+RECORDING = REPO / "tools" / "docs_preview" / "recording.json"
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ICO_HEADER = struct.Struct("<HHH")  # reserved, type (1: icon), number of images
@@ -78,8 +83,12 @@ def render(svg: Path, size: int) -> bytes:
 
 def main() -> None:
     ico = pack_ico([render(SOURCE, size) for size in SIZES])
+    recording = json.loads(RECORDING.read_text())
+    recording["/favicon.ico"]["body"] = base64.b64encode(ico).decode()
     for output in OUTPUTS:
         output.write_bytes(ico)
+    # the format tools/docs_preview.py writes
+    RECORDING.write_text(json.dumps(recording, indent=1, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":

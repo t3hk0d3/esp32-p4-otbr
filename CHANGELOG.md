@@ -9,7 +9,8 @@ release's `versions.txt`.
 
 ### Changed
 
-- The web UI and the documentation site show the project's own icon instead of the Espressif logo.
+- The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
+  favicon and logo.
 
 ## [0.8.0] - 2026-12-08
 
