@@ -65,8 +65,9 @@ Hardware:
   the built-in radio's SPI/SDIO lines (14–19), its UPDATE (6) and RESET (54) lines, the jumper (4, 5, 22). Plus the
   console's UART0 pins, the flash, PSRAM and USB pins, the P4's strapping pins (P4 datasheet), and pins wired to
   on-board parts on a given board (an audio codec's I2C, an amplifier enable, as its schematic shows).
-- The jumper pins are refused whether or not a jumper is fitted *(my call)*: the UART1 receiver always listens on GPIO
-  4 and ROM recovery drives 5 and 22; freeing them would mean changing `rcp_sync`, the built-in radio's path.
+- The jumper pins (4, 5, 22) are refused only while the maintenance jumper is on in settings (§5.12, decided with the
+  user 2026-12-08; it replaces the first draft's "refused whether or not a jumper is fitted"). The UART1 receiver
+  listens on GPIO 4 and ROM recovery drives 5 and 22 only while it is on.
 - Pins on a 1.8 V I/O bank are never offered: the modules are 3.3 V.
 - Header layouts differ per board (pin numbering, which GPIOs reach a header at all). The five boards' headers must be
   read from Waveshare's schematics.
@@ -220,8 +221,10 @@ All under the existing `/device/channels` resource, plus one read-only endpoint.
   Unchanged for other kinds.
 - `GET /device/pins` (new): this board's header table:
   `{"board": "<OTBR_BOARD_ID>", "pins": [{"gpio": 23, "header": "P1-7", "usable": true, "reason": null, "used_by": "uart-1"}, ...]}`
-  where `used_by` is the wired radio's id holding it. Static apart from `used_by`; the UI reads it when the Add or
-  Configure dialog opens, not on the Radios poll.
+  where `used_by` is the wired radio's id holding it. Static apart from `used_by` and the jumper pins (§5.12); the UI
+  reads it when the Add or Configure dialog opens, not on the Radios poll.
+- The maintenance jumper setting (§5.12): `PUT /device/radio/jumper`, `jumper.enabled` and
+  `jumper.restart_required` in `GET /device/status`, `uart.locked` on a wired radio in `GET /device/channels`.
 - `docs/api.md` documents all of it.
 
 ### 5.8 Web UI (new SPA only)
@@ -240,6 +243,10 @@ made up):
   saying why) and "Delete this radio" (only while the mode is Off, with a confirm).
 - The old pages get nothing new; they must still list a wired radio without breaking (they treat it like the built-in
   radio) until the redesign replaces them.
+- The maintenance jumper switch (§5.12) *(my call: in the built-in radio's Configure dialog, where the jumper's other
+  actions, recovery and the radio log, belong)*: on/off, the "applies after a restart" note, and before turning it on
+  the list of wired radios it will switch off. A locked wired radio's row says why and offers only Rewire, Rename and
+  Delete.
 
 ### 5.9 Docs
 
@@ -263,13 +270,49 @@ Two PRs *(my call)*:
 - Host tests (`radio_mux/test_host/`, and `test_host_c5/` where the built-in radio's pins differ): the pin check, id
   and port allocation, the blob or key read-back (including a v1 blob), the reset decisions, the attach paths of a
   UART channel, the API's parsing of the new bodies.
-- Target tests (`p4/pytest/`): add, rewire, delete and the refusals over HTTP; a wired radio surviving a reboot.
+- Target tests (`p4/pytest/`): add, rewire, delete and the refusals over HTTP; a wired radio surviving a reboot; the
+  jumper setting (§5.12): off frees the pins after a restart, on switches off and locks a wired radio on them after a
+  restart, a rewire unlocks it.
 - One batched on-board pass after review and fixes (per the usual hardware budget), with a real module wired to the
   header: detection, `otbr` moved onto it and back, `rcp-proxy` with a remote client, reset with and without a reset
   pin, 2 wired radios plus a USB dongle under USB/IP at once, heap and socket headroom, and the old pages listing it.
 - Test modules: the user names what is on hand when the plan is written. Fallback *(my call)*: Espressif's `ot_rcp`
   example (UART by default) built for a spare ESP32-C6 or ESP32-H2 dev board, once with its EN pin wired as reset and
   once without; an EZSP or ZNP module only if one is on hand (rcp-proxy is checked with the spinel module otherwise).
+
+### 5.12 Maintenance jumper setting (added 2026-12-08)
+
+The user's rule: the jumper pins are refused only when the maintenance jumper is enabled in settings, and turning the
+jumper on switches off and locks a wired radio that uses one of its pins.
+
+- **The setting:** `enabled`, stored on the board, **on by default** *(my call: first install "way B" and boards that
+  already have the jumper fitted keep the radio log, ROM recovery and automatic recovery after the update)*. Owned by
+  `rcp_sync`, which owns the jumper.
+- **Applies at the next restart** *(my call)*: the running state is read once at boot. Off: `rcp_sync` never starts
+  the UART1 receiver and never touches GPIO 4, 5 or 22; the board treats the jumper as absent (no detection, no radio
+  log, no ROM recovery, no automatic recovery). The built-in radio's path changes only by that "do not start" gate,
+  with no live stop of the log task or the flasher hand-over.
+- **Pins:** GPIO 4, 5 and 22 are refused for a new wired radio or a rewire while the jumper is on now *or* will be on
+  after the restart, with the reason "maintenance jumper". Otherwise they are usable like any header pin.
+- **Turning it on while a wired radio uses a jumper pin:** accepted. The reply lists those radios (`disables`); they
+  keep running until the restart. At the restart (and at every boot with the jumper on) such a radio is **switched
+  off** (its stored mode becomes `off`, so Thread or Zigbee on it does not start; nothing moves them elsewhere) and
+  **locked**: listed in fault with a reason naming the pin and the jumper, its UART never opened, `uart.locked` true.
+  While locked, a mode other than `off` is refused with 409 `pin_unavailable` (the lock's reason); a rename, a delete
+  and a rewire are allowed. A rewire onto pins clear of the jumper's unlocks it (plugged in, mode still `off`);
+  turning the jumper off unlocks it at the restart (mode still `off`) *(my call: the user turns it back on; nothing
+  is switched on by surprise)*.
+- **API:** `PUT /device/radio/jumper` body `{"enabled": bool}` (required, no other keys) replies
+  `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` (`restart_required` true when the stored
+  value differs from the running one; `disables` empty when turning it off). Errors as `PUT /device/console`: 400
+  `invalid_request`, `length_required`, 413 over 512 bytes, 500 `storage_failed`. `GET /device/status` `jumper` gains
+  `enabled` (stored) and `restart_required`. With the jumper off, `POST /device/radio/recover` and
+  `GET /device/radio/log` answer 412 `no_jumper` with the detail "the maintenance jumper is off in settings".
+- **Wires left fitted with the setting off:** a wired radio on GPIO 4 then drives against the C6's TX, and one on 22
+  can hold the C6's BOOT low at its next reset (the built-in radio stays in download mode until the board restarts).
+  The board cannot see the wires while it does not listen. The docs say to remove the wires before turning the
+  setting off *(my call: a docs warning, no boot-time check, which would mean more change in `rcp_sync`)*.
+- **Old pages:** nothing new. **New UI:** §5.8.
 
 ## 6. Left to the builder
 

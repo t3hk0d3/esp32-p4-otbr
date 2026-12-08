@@ -16,7 +16,7 @@
 - At most `RADIO_MUX_UART_MAX` = 2 wired radios; `uart-1` uses `UART_NUM_2`, `uart-2` uses `UART_NUM_3`; the lowest free index is taken.
 - Kind wire name `"uart"`; ids `"uart-1"`, `"uart-2"`.
 - Pins are P4 GPIO numbers 0..54; roles `tx`, `rx` (required), `rts` + `cts` (together or neither), `reset` (optional).
-- Refused pins: not on this board's header; Ethernet; built-in radio lines (14–19, 6, 54); console UART0; maintenance jumper (4, 5, 22, always); P4 strapping pins; USB PHY pins; 1.8 V banks; on-board parts; a pin the other wired radio uses; any pin on a board whose header is not mapped.
+- Refused pins: not on this board's header; Ethernet; built-in radio lines (14–19, 6, 54); console UART0; maintenance jumper (4, 5, 22) while its setting is on (addendum, spec §5.12); P4 strapping pins; USB PHY pins; 1.8 V banks; on-board parts; a pin the other wired radio uses; any pin on a board whose header is not mapped.
 - Reset pin: active low, open-drain (released = high impedance).
 - Rewire (`pins`) and delete only while the stored mode is `off`; label, line, mode and rcp-proxy changes any time.
 - Flow control on requires RTS and CTS wired.
@@ -394,7 +394,7 @@ device_api
 
 ### Task 9: On-board pass (batched, after review and fixes)
 
-Not inside any earlier task. One pass with the user present, after the whole-branch review and its fixes.
+Not inside any earlier task. One pass with the user present, after the whole-branch review and its fixes, and after Tasks 10–13 (addendum) and their review.
 
 **Files:** none (results go to the PR description and memory).
 
@@ -402,4 +402,234 @@ Not inside any earlier task. One pass with the user present, after the whole-bra
 - [ ] **Step 2: Flash** a test build: `make build-test` then flash per `docs/development.md`, logging to `<scratch>/flash.log`.
 - [ ] **Step 3: Run** `make test-target TEST=p4/pytest/test_wired_radios.py 2>&1 | tee <scratch>/target-wired.log`; then the existing `test_channels.py` and `test_usbip.py` to show the old paths unchanged.
 - [ ] **Step 4: With modules wired** (the user's, or Espressif's `ot_rcp` example on a spare ESP32-C6/H2 dev board, spec §5.11): run the marked tests with `WIRED_RADIO_*` set; by hand: Thread moved onto the wired radio and back, `rcp-proxy` with a remote client, reset with and without the reset pin, two wired radios plus a USB dongle under USB/IP at once, internal heap and free sockets before and after, the old Radios page listing the wired radio.
+- [ ] **Step 4b: Maintenance jumper setting** (addendum): `-m jumper_setting` tests; with the jumper wires fitted and the setting on, ROM recovery and the radio log still work after the update (default on); with the wires removed and the setting off, GPIO 4/5/22 measure idle (no pull, not driven) after boot and a wired radio on 4/5 detects; turning the setting on with that radio running Thread: after the restart Thread is off and the radio is locked.
 - [ ] **Step 5: Restore** the board's previous build and settings; release the lease; record results and anything unchecked.
+
+---
+
+## Addendum: maintenance jumper setting (spec §5.12, 2026-12-08)
+
+Tasks 1–8 are done (commits da4b75b6..382a0423). Tasks 10–13 implement spec §5.12; Task 9 runs after them. The Global
+Constraints, the styleguide and the review rules above still bind.
+
+### Global Constraints (addendum)
+
+- GPIO 4, 5, 22 (`P4_PIN_JUMPER_RX/TX/BOOT`) are refused for **new pins** (add, rewire) while the jumper is on now *or*
+  after the restart; a **stored** radio's pins (boot, reopen, a mode change) are checked against the running state only.
+- The setting is stored by `rcp_sync` in NVS, **on when the key is absent**, read once at boot (the running state); a
+  change applies at the next restart.
+- Jumper off at boot: `rcp_sync` never installs UART1 and never configures GPIO 4, 5 or 22; one info log line says so;
+  no warning per updater entry.
+- The lock is decided at `radio_mux_start` only. At runtime nothing locks a radio; only a rewire clear of the jumper
+  pins unlocks one.
+- Lock and refusal reason: `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)` (fits
+  `RADIO_MUX_REASON_MAX`).
+- 412 detail with the jumper off: `the maintenance jumper is off in settings`.
+- `PUT /device/radio/jumper`: body at most 512 bytes; errors as `PUT /device/console` (400 `invalid_request`,
+  `length_required`; 413 `payload_too_large`; 500 `storage_failed`); one new URI registration (`EXTRA_HANDLER_SLOTS`
+  47 → 48, PATCHES.md item 54 updated).
+- Docs wording for the jumper pins in the pin tables: `GPIO <n>, usable when the maintenance jumper is off` (not bold).
+
+### Review Focus (addendum)
+
+1. **Upgrade from a build without the setting** (key absent): the jumper is on; recovery, the radio log and automatic
+   recovery work as before. Pinned in Task 10 (decode: absent → on) and Task 12 (`test_jumper_default_on`).
+2. **Turning the jumper on while Thread or Zigbee is stored on the radio that uses a jumper pin:** after the restart the
+   mode is off, the radio locked, the built-in radio untouched, no reboot loop. Pinned in Task 11 (boot lock stores
+   off) and Task 12 (`test_jumper_on_locks_radio_after_restart`, rcp-proxy; Thread in Task 9 step 4b).
+3. **Setting toggled back before a restart** (off, then on): `restart_required` false, nothing locked, pins as before.
+   Pinned in Task 12 (`test_jumper_toggle_back_needs_no_restart`).
+4. **One PUT on a locked radio with new pins clear of the jumper's and a mode:** judged on the new pins: unlocked, the
+   mode applies. Pinned in Task 11 (`radio_mux_set` scenario) and Task 12 (`test_locked_radio_rewire_and_mode`).
+5. **Jumper turned on at runtime with a wired radio running on a jumper pin:** it keeps running (a reset or reopen
+   before the restart does not knock it out). Pinned in Task 11 (stored pins use the running state).
+
+### BDD skeleton (addendum)
+
+```
+rcp_sync (jumper setting)
+    rcp_sync_jumper_setting_decode(found, raw)        [pure, host]
+        Key absent
+            - returns true
+        Raw 0
+            - returns false
+        Raw 1, or any other value
+            - returns true
+    rcp_sync_jumper_enabled                           [target]
+        Stored off at boot
+            - returns false for the whole boot, whatever is stored later
+    rcp_sync_jumper_set_enabled / rcp_sync_jumper_stored
+        Set on or off
+            - stores it; rcp_sync_jumper_stored returns it; rcp_sync_jumper_enabled unchanged
+        NVS write fails
+            - returns the error; rcp_sync_jumper_stored unchanged
+    jumper_start
+        Jumper off at boot
+            - installs no UART1 driver and leaves GPIO 4, 5, 22 alone
+            - rcp_sync_jumper_present stays false; rcp_sync_log_read returns 0
+
+radio_mux core
+    radio_mux_uart_pins_check (gains jumper_on)
+        A jumper pin, jumper_on false, everything else usable
+            - returns OK
+        A jumper pin, jumper_on true
+            - returns UNAVAILABLE with its role
+    radio_mux_uart_pins_reason
+        UNAVAILABLE on a jumper pin
+            - writes "pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)"
+    radio_mux_uart_jumper_hit(hdr, pins)
+        Pins using a jumper pin
+            - returns the first such role
+        Pins clear of them, NULL or unmapped header
+            - returns -1
+
+board_header (invariant changed)
+    every board table
+        Any table
+            - marks every GPIO board.h names as not usable, the jumper's as BOARD_HEADER_JUMPER
+
+radio_mux (owner task; target tests)
+    radio_mux_set_jumper(now, after_restart)
+        after_restart or now true
+            - add and rewire refuse a jumper pin (PIN_UNAVAILABLE, the jumper reason)
+        both false
+            - add and rewire accept a jumper pin
+        now false, after_restart true, a wired radio running on a jumper pin
+            - it keeps running; a reset or reopen of it is not refused
+    radio_mux_start
+        now true, a stored wired radio on a jumper pin
+            - stores its mode off (a mode stored on it does not start)
+            - lists it in fault with the jumper reason, its UART never opened, uart.locked true
+        now false
+            - plugs it in as any wired radio
+    radio_mux_set (locked wired radio)
+        mode other than off
+            - refuses PIN_UNAVAILABLE with the jumper reason; nothing stored
+        mode off, label
+            - applies; stays locked
+        pins clear of the jumper pins (with or without a mode)
+            - applies; unlocks; plugs it in; the mode, when given, applies on the new pins
+        pins still on a jumper pin
+            - refuses PIN_UNAVAILABLE
+    radio_mux_forget (locked wired radio)
+        - deletes it (204)
+    radio_mux_get_snapshot
+        Locked wired radio
+            - uart.locked true
+        Any other channel
+            - uart.locked false
+
+device_api
+    device_api_jumper_put_parse(body) -> enabled
+        {"enabled": true|false}
+            - ok with the value
+        enabled missing, not a boolean, other keys, not JSON
+            - invalid_request
+    device_api_jumper_disables(snapshot, hdr, out)    [pure]
+        Wired radios on a jumper pin
+            - lists their ids in channel order
+        None
+            - empty
+    device_api_pins_json (gains jumper_reserved)
+        jumper_reserved true
+            - GPIO 4, 5, 22: usable false, reason "maintenance jumper"
+        jumper_reserved false
+            - GPIO 4, 5, 22: usable true, reason null
+    device_api_channels_json
+        A wired radio
+            - "uart" carries "locked"
+    status_json
+        Any status
+            - "jumper" carries "enabled" (stored) and "restart_required"
+    HTTP (target, marker jumper_setting)
+        PUT /device/radio/jumper {"enabled": false}
+            - 200 {"enabled": false, "restart_required": true, "disables": []}
+        PUT back to the running value
+            - restart_required false
+        PUT {"enabled": true} with a wired radio on a jumper pin
+            - 200, "disables": ["uart-N"]; the radio still running
+        Bad body
+            - 400 invalid_request; 413 over 512 bytes
+        After a restart with the jumper off
+            - GET /device/pins shows 4, 5, 22 usable; a wired radio on 4/5 is added (201)
+            - POST /device/radio/recover and GET /device/radio/log answer 412 no_jumper with the off detail
+        After a restart with the jumper on and a wired radio on a jumper pin
+            - the radio is mode off, uart.locked true, state fault with the jumper reason
+            - PUT mode rcp-proxy is 409 pin_unavailable
+            - PUT pins clear of the jumper pins unlocks it
+```
+
+### Task 10: `rcp_sync`: the jumper setting
+
+**Files:**
+- Modify: `p4/components/rcp_sync/include/rcp_sync.h`, `jumper.c`, `jumper.h`, `link_spi.c`
+- Create: a pure file for `rcp_sync_jumper_setting_decode` (builder's name, listed in the pure source set of
+  `p4/components/rcp_sync/CMakeLists.txt`)
+- Test: `p4/components/rcp_sync/test_host/main/` (a new test file or the existing one)
+
+**Interfaces:**
+- Produces:
+  - `bool rcp_sync_jumper_setting_decode(bool found, uint8_t raw);` (pure)
+  - `bool rcp_sync_jumper_enabled(void);` the running state, read once at boot; any task
+  - `bool rcp_sync_jumper_stored(void);`
+  - `esp_err_t rcp_sync_jumper_set_enabled(bool enabled);`
+
+- [ ] **Step 1: Write the failing host tests** for the decode scenarios in the skeleton.
+- [ ] **Step 2: Run** `make test-host 2>&1 | tee <scratch>/host-jumper-setting.log`; expected: the rcp_sync project fails to build.
+- [ ] **Step 3: Implement** the decode, the stored/enabled accessors (NVS namespace one `rcp_sync` already uses or its own; key name the builder's, at most 15 characters), and the gate: with the jumper off at boot, `jumper_start` installs nothing and touches no pin; `link_spi.c` logs nothing per updater entry for it; one info line at boot.
+- [ ] **Step 4: Run** `make test-host` and `make build 2>&1 | tee <scratch>/build-jumper-setting.log`; expected: pass, build OK.
+- [ ] **Step 5: Commit** (`feat(rcp_sync): maintenance jumper setting, on by default`).
+
+### Task 11: `radio_mux`: jumper pins follow the setting, the lock
+
+**Files:**
+- Modify: `p4/components/radio_mux/include/radio_mux_core.h`, `core.c`, `include/radio_mux.h`, `mux.c`
+- Modify: `p4/components/board_header/test_host/main/test_board_header.c` (the invariant)
+- Test: `p4/components/radio_mux/test_host/main/` (and `test_host_c5/` where it shares the core sources)
+
+**Interfaces:**
+- Consumes: `board_header_t`, `BOARD_HEADER_JUMPER`.
+- Produces:
+  - `radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want, const radio_mux_uart_pins_t *other, bool jumper_on, radio_mux_uart_role_t *bad_role)` (gains `jumper_on`)
+  - `int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pins_t *pins);` role or -1
+  - `void radio_mux_set_jumper(bool now, bool after_restart);` any task; before `radio_mux_start` it sets the state the boot lock uses
+  - `bool locked` in the snapshot channel's `uart` struct
+
+- [ ] **Step 1: Write the failing host tests** for the core scenarios (pins check with and without the jumper, the reason text, `radio_mux_uart_jumper_hit`) and the changed board_header invariant.
+- [ ] **Step 2: Run** `make test-host 2>&1 | tee <scratch>/host-mux-jumper.log`; expected: build fails on the new signatures.
+- [ ] **Step 3: Implement** the core changes; in `mux.c` the two checks (new pins: `now || after_restart`; stored pins: `now`), the boot lock in the wired radio's boot path (mode stored off before any instance binds; fault with the jumper reason; UART not opened), the lock refusal and the unlock by a clear rewire in the set path, `locked` in the snapshot. Update every caller of `radio_mux_uart_pins_check`.
+- [ ] **Step 4: Run** `make test-host` and `make build 2>&1 | tee <scratch>/build-mux-jumper.log`; expected: pass, build OK.
+- [ ] **Step 5: Commit** (`feat(radio_mux): jumper pins follow the maintenance jumper setting; lock on boot`).
+
+### Task 12: `device_api` and `app_main`: `PUT /device/radio/jumper`, status, pins, target tests
+
+**Files:**
+- Modify: `p4/components/device_api/device_api.c`, `device_api_priv.h`, `status_json.c`, `channels_json.c`, `pins_json.c`, `pins_json.h`, `include/device_api.h`, `json_err.c` (the 412 detail)
+- Modify: `p4/main/app_main.c` (`radio_mux_set_jumper(rcp_sync_jumper_enabled(), rcp_sync_jumper_stored())` before `radio_mux_start`)
+- Modify: `p4/components/esp_ot_br_server/src/esp_br_web.c` (`EXTRA_HANDLER_SLOTS` 48), `PATCHES.md` item 54
+- Test: `p4/components/device_api/test_host/main/` (parse, disables, pins, channels, status), `p4/pytest/test_wired_radios.py` (marker `jumper_setting`, registered in the pytest config)
+
+**Interfaces:**
+- Consumes: Task 10's accessors, Task 11's `radio_mux_set_jumper`, `radio_mux_uart_jumper_hit`, `uart.locked`.
+- Produces:
+  - `device_api_jumper_put_parse(const char *body, size_t len, bool *enabled)` → ok or invalid_request (builder's return type, as the console PUT parse)
+  - `size_t device_api_jumper_disables(const radio_mux_snapshot_t *s, const board_header_t *hdr, char ids[][RADIO_MUX_ID_MAX], size_t cap);`
+  - `device_api_pins_json(char *buf, size_t cap, const board_header_t *hdr, const radio_mux_snapshot_t *s, bool jumper_reserved)`
+
+- [ ] **Step 1: Write the failing host tests** for the device_api scenarios in the skeleton.
+- [ ] **Step 2: Write the target tests** (marker `jumper_setting`) for the HTTP scenarios, restoring the setting to on and removing any wired radio they add, whatever fails; the names in Review Focus (addendum) included.
+- [ ] **Step 3: Run** `make test-host 2>&1 | tee <scratch>/host-api-jumper.log`; expected: fails on the missing functions.
+- [ ] **Step 4: Implement**: the handler (store via Task 10, then `radio_mux_set_jumper(running, new)`, reply with `disables`), status fields, `uart.locked`, the pins JSON's jumper state (`running || stored`), the 412 detail on recover and log when off, `app_main` wiring, the URI slot.
+- [ ] **Step 5: Run** `make test-host`, `make build`, `make test-tools 2>&1 | tee <scratch>/verify-api-jumper.log`; expected: pass. Target tests run in Task 9.
+- [ ] **Step 6: Commit** (`feat(device_api): PUT /device/radio/jumper; jumper state in status, pins and channels`).
+
+### Task 13: Docs
+
+**Files:**
+- Modify: `docs/wired-radios.md` (pin tables' jumper rows; the setting and the lock), `docs/maintenance-jumper.md` (the setting, what off means, remove the wires before turning it off, default on), `docs/api.md` (endpoint, status fields, `uart.locked`, the 412 detail), `docs/first-install.md` (way B needs the setting on; it is on by default), `docs/radios.md` (a locked wired radio), `CHANGELOG.md`
+- Modify: `tools/tests/test_wired_radio_docs.py` (the jumper rows' wording)
+
+- [ ] **Step 1: Update the docs test** for the new jumper row wording; run `make test-tools 2>&1 | tee <scratch>/tools-jumper-docs.log`; expected: fails on the old wording.
+- [ ] **Step 2: Write the docs.**
+- [ ] **Step 3: Run** `make test-tools` and `make docs 2>&1 | tee <scratch>/docs-jumper.log`; expected: pass.
+- [ ] **Step 4: Commit** (`docs: maintenance jumper setting and wired radios on its pins`).
