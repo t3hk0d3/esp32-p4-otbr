@@ -61,7 +61,8 @@ export function UsbipPage() {
   }, [s, staged]);
 
   const v = view(s, location.host);
-  const shown = staged ?? s?.enabled ?? false;
+  const saving = usbipState.saving.value;
+  const shown = staged ?? saving ?? s?.enabled ?? false;
   const line = usbipState.line.value;
   const refused = usbipState.refused.value;
   const stale = usbipState.stale.value;
@@ -102,7 +103,7 @@ export function UsbipPage() {
           disabled={!s || busy}
           onChange={stage}
         />
-        <p class={styles.text}>{switchText(s)}</p>
+        {saving === null && <p class={styles.text}>{switchText(s)}</p>}
         <p class={styles.hint}>
           No password and no encryption: anyone on the {interfaceName(s)} can take the device and do
           anything with it, including flashing it.

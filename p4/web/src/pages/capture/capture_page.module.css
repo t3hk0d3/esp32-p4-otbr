@@ -74,15 +74,3 @@
   border-radius: 3px;
   background: var(--accent);
 }
-
-.command {
-  margin: 0 0 var(--space-2);
-  padding: var(--space-2);
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--page);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

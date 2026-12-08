@@ -25,6 +25,8 @@ export const usbipState = {
   line: signal<Line>({ text: '', tone: 'plain' }),
   /** The detail of a 409 usb_channel_in_use, or null. */
   refused: signal<string | null>(null),
+  /** The value a save sent, while the board reboots into it; null otherwise. */
+  saving: signal<boolean | null>(null),
 };
 
 /** Reads /device/usbip; true when the board answered. */
@@ -53,8 +55,11 @@ export async function saveEnabled(enabled: boolean): Promise<void> {
     });
     if (r.ok && r.data?.reboot) {
       line.value = { text: SAVED_TEXT, tone: 'plain' };
+      // The board still answers with the old state for a moment: the switch shows what was saved meanwhile.
+      usbipState.saving.value = enabled;
       const result = await waitForBoard(new AbortController().signal);
       if (result === 'back') {
+        await loadUsbip();
         line.value = { text: 'Back', tone: 'plain' };
         afterBoardBack('refresh');
       } else if (result === 'gave_up') {
@@ -70,6 +75,7 @@ export async function saveEnabled(enabled: boolean): Promise<void> {
     const text = errorMessage(r) + (r.status === 0 ? NO_ANSWER_SUFFIX : '');
     line.value = { text, tone: 'error' };
   } finally {
+    usbipState.saving.value = null;
     hold.release();
   }
 }
