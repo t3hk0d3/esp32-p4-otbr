@@ -1,6 +1,6 @@
 .sidebar {
   flex: none;
-  width: 184px;
+  width: 216px;
   padding: var(--space-2) 0 var(--space-3);
   border-right: 1px solid var(--rule);
   background: var(--panel);
