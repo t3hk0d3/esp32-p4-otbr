@@ -21,6 +21,8 @@ hooks:
 theme:
   name: material
   custom_dir: docs/overrides
+  favicon: images/favicon.ico
+  logo: images/icon.svg
   features:
     - navigation.sections
     - navigation.top
