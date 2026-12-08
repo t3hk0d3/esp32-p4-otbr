@@ -538,6 +538,12 @@ export interface ScannedNetwork {
   li?: number;
 }
 
+/** GET and PUT /device/console: the setting, and who holds the one session. */
+export interface DeviceConsole {
+  enabled: boolean;
+  session: { peer: string; since_s: number } | null;
+}
+
 /** GET /node/commissioner/state (Thread REST). */
 export type CommissionerState = 'disabled' | 'petitioning' | 'active';
 
