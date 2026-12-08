@@ -99,7 +99,7 @@ curl -X PUT -d '{"mode": "otbr"}' http://<board>/device/channels/uart-1
 ### Rewire, rename, delete
 
 - **Rewire** (`pins` in a `PUT`) and **delete** only while the radio's mode is **off**. Otherwise they are refused (409
-  `in_use`): set the mode off first. While Thread is being moved onto the radio, both are refused as 409 `busy`.
+  `in_use`): set the mode off first. While Thread is being moved onto the radio, a rewire is refused as 409 `busy` and a delete as 409 `in_use`.
 - `pins` in a `PUT` is the whole wiring: a role you leave out is unwired. A `PUT` with the same pins as before changes
   nothing.
 - **Rename** (`label`), `baud`, `flow_control`, the mode and the proxy settings can change any time.
