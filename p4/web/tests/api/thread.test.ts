@@ -54,6 +54,27 @@ describe('api/thread', () => {
       });
     });
 
+    describe("On HTTP 200 with an error and OpenThread's reason in the result", () => {
+      it('adds the reason to the detail', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue(
+            json(200, {
+              error: 1,
+              result: { status: 'error', message: 'InvalidArgs' },
+              message: 'Failed to add address',
+            }),
+          ),
+        );
+        expect(await guiRequest('POST', '/add_ipaddr', { body: { address: 'x' } })).toEqual({
+          ok: false,
+          status: 200,
+          error: 'ot_1',
+          detail: 'Failed to add address: InvalidArgs',
+        });
+      });
+    });
+
     describe('On HTTP 200 with a body that is no envelope', () => {
       it('resolves not ok with bad_json', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(200, ['x'])));

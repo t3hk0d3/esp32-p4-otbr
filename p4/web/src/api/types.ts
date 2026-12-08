@@ -538,6 +538,23 @@ export interface ScannedNetwork {
   li?: number;
 }
 
+/** GET /node/commissioner/state (Thread REST). */
+export type CommissionerState = 'disabled' | 'petitioning' | 'active';
+
+/** `result` of POST /ping: the replies (at most 10) and the statistics. */
+export interface PingResult {
+  replies?: { from: string; seq: number; size: number; rtt: number; hlim: number }[];
+  statistics?: {
+    sent?: number;
+    received?: number;
+    loss_percent?: number;
+    /** Only with replies, in ms. */
+    rtt_min?: number;
+    rtt_avg?: number;
+    rtt_max?: number;
+  };
+}
+
 export interface GetProperties {
   result?: Record<string, string>;
 }
