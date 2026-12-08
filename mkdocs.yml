@@ -64,6 +64,7 @@ nav:
   - Using the board:
       - Web UI tour: web-ui.md
       - Radios and USB dongles: radios.md
+      - Wired radios: wired-radios.md
       - Zigbee coordinator: zigbee.md
       - USB/IP server: usbip.md
       - Networking: networking.md

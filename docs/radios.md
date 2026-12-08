@@ -3,7 +3,8 @@
 The board has one radio built in: an ESP32-C6 on most [supported boards](first-install.md#supported-boards), an ESP32-C5 on
 the ESP32-P4-NANO-WIFI6-DB. The page says which as "ESP32-C6 (built-in)" or "ESP32-C5 (built-in)"; the two behave the
 same, and this guide says "the built-in radio" or "the C6" for either. The board also has a
-USB-A port for a second one: a USB radio dongle such as the ZigStar OllyZig. Each radio runs in one **mode** that you pick on the **Radios** page:
+USB-A port for a second one: a USB radio dongle such as the ZigStar OllyZig. A radio module wired to the board's
+header is a third kind, see [Wired radios](#wired-radios). Each radio runs in one **mode** that you pick on the **Radios** page:
 
 | Mode | What the radio does |
 | --- | --- |
@@ -82,6 +83,23 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
   whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
   dongle that is running a mode.
 - Two dongles of the same model that report no serial number get the same id, and the board lists only the first.
+
+## Wired radios
+
+A radio module connected to the board's header over a serial line (UART) is a **wired radio**: a channel of kind `uart`,
+`uart-1` or `uart-2`. [Wired radios](wired-radios.md) has the wiring, the pins you may use on each board and how to
+add one.
+
+- At most 2 wired radios. They count toward the 8 radios the board remembers: with two wired radios, up to 5 USB
+  dongles are remembered, not 7.
+- Like a dongle, a wired radio gets its firmware checked and runs one mode. A spinel RCP can run Thread, Zigbee or the
+  RCP proxy; EZSP or ZNP coordinator firmware only the RCP proxy.
+- Unlike a dongle, it has no plug: it stays listed until you delete it. Its wiring changes (and it is deleted) only while its mode is
+  **Off**. The "one USB radio keeps a mode" rule does not apply to it.
+- [USB/IP](usbip.md) leaves a wired radio alone.
+- The list order is: the built-in radio, the wired radios, the USB dongles.
+- Add one over the API for now; the Radios page gets the dialog with the new web UI.
+- Before you go back to an older release, set the wired radios off ([Wired radios](wired-radios.md#going-back-to-an-older-release)).
 
 ## USB port speed
 
@@ -200,6 +218,8 @@ A dongle's firmware is updated with its own tools, not through the board.
 
 ## More
 
-- The API: `GET /device/usb`, `GET /device/channels`, `PUT /device/channels/{id}` ([HTTP API](api.md#radio-channels)). The API calls a
-  radio a **channel**: `builtin-c6` for the C6 (`builtin-c5` for the NANO-WIFI6-DB's C5), `usb-<vid>-<pid>[-<serial>]` for a dongle.
+- The API: `GET /device/usb`, `GET /device/channels`, `POST /device/channels`, `PUT /device/channels/{id}`, `GET /device/pins`
+  ([HTTP API](api.md#radio-channels)). The API calls a
+  radio a **channel**: `builtin-c6` for the C6 (`builtin-c5` for the NANO-WIFI6-DB's C5), `usb-<vid>-<pid>[-<serial>]` for a dongle,
+  `uart-1` or `uart-2` for a wired radio.
 - How detection, moves, unplugs and the proxy work in detail: [Internals](reference/internals.md#radios).

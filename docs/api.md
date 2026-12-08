@@ -41,8 +41,10 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `PUT /device/logging` | any subset of `channels.<name>.level`, `channels.syslog.target` and `components`; applied at once and stored; `components` replaces the override set (`"*"` sets the default); a level above `max_level`, or `"*"` above `debug`, is refused; unknown keys are ignored, so a client may PUT back what GET gave it; replies like GET | 400 `invalid_request` (`detail` names the field, e.g. `channels.syslog.target`, `components.<tag>`; a tag listed twice is refused), `length_required`; 413 `payload_too_large` (over 4096 bytes); 500 `storage_failed` (the levels are in force but were not stored), `no_memory`; 503 `not_started` |
 | `GET /device/logging/ws` | WebSocket: the live log, see [Live log](#live-log) | 400 `invalid_request` (`level` in the URL is not a level or is above `max_level`), 403 on an interface that does not serve the device API, 503 `too_many_viewers` (two viewers are open) |
 | `GET /device/channels` | every radio channel and the modes the board offers, see [Radio channels](#radio-channels) | |
-| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `undetected`, `mode_taken`, `probe_failed`, `port_taken`, `busy`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
-| `DELETE /device/channels/{id}` | forget an unplugged radio and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6 or a plugged-in radio); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
+| `POST /device/channels` | add a [wired radio](wired-radios.md) (`kind` `uart`, `label`, `pins`, optionally `baud`, `flow_control`); 201 with the channel | 400 `bad_value` (`detail` names the field, e.g. `pins.rx`), `length_required`; 409 `pin_unavailable`, `pin_taken`, `no_free_port`, `no_free_channel`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `not_started`, `mux_busy` (the radio may still be added) |
+| `GET /device/pins` | the board's header pins and which are usable for a wired radio, see [Radio channels](#radio-channels) | |
+| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object, on a wired radio also `label` and `pins`; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `undetected`, `mode_taken`, `probe_failed`, `port_taken`, `busy`, `in_use`, `pin_unavailable`, `pin_taken`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
+| `DELETE /device/channels/{id}` | forget an unplugged radio, or a wired radio whose mode is `off`, and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6, a plugged-in radio, or a wired radio whose mode is not `off` or onto which Thread is being moved); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
 | `GET /device/usb` | the USB port speed, see [USB port speed](#usb-port-speed) | 500 `storage_failed` |
 | `PUT /device/usb` | `{"speed": "full"\|"high"}`: stores the speed (it applies at the next USB host start, a restart) and answers `{"restart_required": bool}` | 400 `invalid_request`, `length_required`; 413 `payload_too_large` (over 64 bytes); 500 `storage_failed` |
 | `GET /device/zigbee` | Zigbee mode status, see [Zigbee coordinator](#zigbee-coordinator-experimental) | 409 `not_zigbee` (no channel runs `ziggurat`) |
@@ -300,13 +302,13 @@ websocat 'ws://<board>/device/logging/ws?level=debug'
 
 Every radio is a channel: the built-in radio, the ESP32-C6 (`builtin-c6`) or on a board with an ESP32-C5 the ESP32-C5
 (`builtin-c5`, label "ESP32-C5 (built-in)"), kind `builtin` (its id was `c6` before, which is no longer accepted; the NVS key and the error code `c6_busy` keep the `c6` name on every board) and a USB dongle (`usb-<vid>-<pid>`, plus `-<serial>` when the device
-reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /device/channels` answers
+reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired radios](wired-radios.md)). Concepts, modes and behaviour are in [Radios](radios.md). `GET /device/channels` answers
 
 ```
-{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 1,
+{"available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"], "usbip": false, "usb_open_max": 1, "uart_max": 2,
  "channels": [
   {"id": "builtin-c6", "kind": "builtin", "label": "ESP32-C6 (built-in)", "mode": "otbr", "stored_mode": "otbr",
-   "state": "running", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
+   "state": "running", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null, "uart": null,
    "caps": {"firmware_update": true, "hw_reset": true, "flow_control": false},
    "rcp_proxy": {"direction": "listen", "adapter": "tcp", "port": 6638, "host": "", "framing": "hdlc",
                  "state": null, "peer": null, "last_error": null},
@@ -317,7 +319,7 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "usb_owner": null},
   {"id": "usb-10c4-ea60-abc123", "kind": "usb", "label": "Sonoff Zigbee 3.0 USB Dongle Plus", "mode": "rcp-proxy",
    "stored_mode": "rcp-proxy", "state": "running", "error": null, "line": {"baud": 115200, "flow_control": true},
-   "usb": {"vid": "10c4", "pid": "ea60", "serial": "abc123", "driver": "cp210x"},
+   "usb": {"vid": "10c4", "pid": "ea60", "serial": "abc123", "driver": "cp210x"}, "uart": null,
    "caps": {"firmware_update": false, "hw_reset": false, "flow_control": true},
    "rcp_proxy": {"direction": "connect", "adapter": "udp", "port": 9999, "host": "host.local", "framing": "raw",
                  "state": "connected", "peer": "192.168.1.20:9999", "last_error": null},
@@ -325,7 +327,18 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
    "counters": {"frames_in": 0, "frames_out": 0, "bytes_in": 0, "bytes_out": 0, "drops": 0, "resets": 0, "rx_errors": 0,
                "uart_errors": 0},
    "channel_state": "ready", "channel_reason": null, "mode_state": "connected", "mode_reason": null, "open": true,
-   "usb_owner": "mux"}
+   "usb_owner": "mux"},
+  {"id": "uart-1", "kind": "uart", "label": "nRF52840 RCP", "mode": "off", "stored_mode": "off",
+   "state": "idle", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
+   "uart": {"port": 2, "pins": {"tx": 23, "rx": 21, "rts": null, "cts": null, "reset": 20}},
+   "caps": {"firmware_update": false, "hw_reset": true, "flow_control": false},
+   "rcp_proxy": {"direction": "listen", "adapter": "tcp", "port": 6638, "host": "", "framing": "hdlc",
+                 "state": null, "peer": null, "last_error": null},
+   "firmware": {"type": "spinel", "version": "1.4.0", "chip": null, "baud": 460800, "source": "probe", "at": null},
+   "counters": {"frames_in": 0, "frames_out": 0, "bytes_in": 0, "bytes_out": 0, "drops": 0, "resets": 0, "rx_errors": 0,
+               "uart_errors": 0},
+   "channel_state": "ready", "channel_reason": null, "mode_state": null, "mode_reason": null, "open": true,
+   "usb_owner": null}
  ],
  "modes": [
   {"mode": "otbr", "channel": "builtin-c6", "state": "running", "reason": null, "reboot_on_change": false},
@@ -336,6 +349,11 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
 
 - `usbip` is `true` while the [USB/IP server](usbip.md) is on: the USB channels are then `unavailable` with
   `channel_reason` "USB is exported over USB/IP".
+- `uart_max` is how many wired radios the board takes (2); `uart` is `null` on every channel but a wired radio, where it
+  holds `port` (the P4's UART number: 2 for `uart-1`, 3 for `uart-2`) and `pins` (`tx`, `rx`, `rts`, `cts`, `reset` as
+  P4 GPIO numbers, `null` for a role not wired). Channels are listed in this order: the built-in radio, the wired
+  radios, the USB dongles. A wired radio's `caps` are `hw_reset` true with a reset pin, `flow_control` true with RTS and
+  CTS, `firmware_update` false. Wired radios count toward the 8 channels the board remembers.
 - `usb_open_max` is how many USB dongles the board keeps open at once (1). Every supported dongle that is plugged in is
   listed; the others are in `standby`. Which one is open: a dongle stored in a mode other than `off` first, else the
   one already open, else the lowest in the list; unplugging the open one opens a standby one. At most one USB channel
@@ -371,7 +389,7 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
   is the channel stored in that mode (`null` for none: Thread is `no_radio` "no channel in otbr", Zigbee `idle`);
   `state` and `reason` are that channel's `mode_state` and `mode_reason`; `reboot_on_change` says whether entering or
   leaving the mode reboots the board.
-- `usb` is `null` for the C6. `rcp_proxy` always carries the stored settings; `state` (`listening`, `connecting`,
+- `usb` is `null` for the C6 and for a wired radio. `rcp_proxy` always carries the stored settings; `state` (`listening`, `connecting`,
   `backoff`, `connected`) and `peer` are set only while the channel runs `rcp-proxy`. `last_error` says why the
   proxy's last try to listen or connect failed (`"tcp port 6638: Address already in use"`, `"host.local does not
   resolve"`, `"connect timed out"`) and is `null` once a try worked; while the proxy is in `backoff` it is also the
@@ -379,24 +397,27 @@ reports one). Concepts, modes and behaviour are in [Radios](radios.md). `GET /de
 - `firmware` is `null` before a detection; `type` is `spinel`, `ziggurat`, `znp`, `ezsp` or `unknown`; `source` is
   `probe` or `passive`; `version`, `chip`, `baud` and `at` are `null` when unknown.
 - `counters` count since boot: `drops` are frames (raw: chunks) lost to a full pool or queue, `resets` the radio's
-  resets, `rx_errors` HDLC frames with a bad CRC or too long, `uart_errors` receive errors the USB bridge itself
+  resets, `rx_errors` HDLC frames with a bad CRC or too long, `uart_errors` receive errors: those the USB bridge itself
   reported (a CH34x status packet with an overrun, parity, framing or receive error bit, as the ch34x driver's defines read it, not confirmed against a datasheet; 0 on other bridges and the
-  C6). A dongle that sends them is also logged, at most once per 10 s.
+  C6), and on a wired radio the UART's own overrun, framing and parity errors. A dongle that sends them is also logged, at most once per 10 s.
 
 `PUT /device/channels/{id}` takes a body of at most 512 bytes with any of: `mode` (`off`, `otbr`, `ziggurat`,
 `rcp-proxy`), `baud` (38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000; refused on the C6),
 `flow_control` (bool), and `rcp_proxy` with any of `direction` (`listen`, `connect`), `adapter` (`tcp`, `udp`), `port`
 (1-65535, not 80 or 179), `host` (up to 63 bytes, needed for `connect`), `framing` (`hdlc`, `raw`; UDP only) and
-`kick` (`true` drops the current peer or releases the UDP lock; not stored). Unknown keys are refused. Line and proxy
+`kick` (`true` drops the current peer or releases the UDP lock; not stored). On a wired radio also `label` (not empty) and `pins`
+(see below). Unknown keys are refused. Line and proxy
 settings are stored and applied at once, also for an unplugged radio.
 
 | Reply | Meaning |
 | --- | --- |
 | 200 + the channel | applied; with `"reboot": true` when the mode's consumer reboots the board on a change. A mode on a `standby` dongle switches to it: the open dongle is closed and stored `off` in the same commit; `rcp-proxy` switches at once, `otbr` and `ziggurat` answer `"reboot": true` (the board reboots into the switch), `off` only stores. A switch that closes a dongle stored in `otbr` or `ziggurat` also answers `"reboot": true`, also for `rcp-proxy`: Thread or Zigbee is never stopped live. `otbr` on the channel that runs Zigbee is such a reboot, not a 202 move: no probe; both radios are stored at once (this one `otbr`, the radio Thread ran on `off`), and Thread starts here after the reboot |
 | 202 `{"moving": true, "moved_from": "<id>"}` | `otbr` on a channel while another has it: Thread moves after the target passed a probe; the target shows `starting` until it settles. The stored modes change once OpenThread stopped on the old radio, before it starts on the target; a start that fails leaves Thread on the target in `fault` (`RADIO_FAULT`, no rollback), and an abandoned start is `RADIO_FAULT` "an earlier OpenThread start was abandoned: reboot" without a reboot ([Radios](reference/internals.md#moving-thread)). The same for a start (`otbr` while no channel has it; `moved_from` null) and a stop (another mode on the channel that has `otbr`; `moved_from` is that channel: its sessions drain, OpenThread stops, then the new mode is stored) |
-| 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored) |
+| 400 `bad_value` | wrong type or value; `detail` names the field (`mode`, `baud`, `rcp_proxy.port`, `rcp_proxy.host`, ...); `unavailable` cannot be set; a start, move or stop of Thread may not carry `label`, `pins`, `baud`, `flow_control` or `rcp_proxy` settings (send them in a request of their own; nothing is stored); `label` or `pins` on a channel that is not a wired radio; unknown keys inside `pins` (`detail` `pins.<key>`) |
 | 404 `unknown_channel` | no such id |
-| 409 `unavailable`, `incompatible`, `not_available` | the radio is not usable, its detected firmware does not fit the mode, or no consumer is registered for the mode (`ziggurat`) |
+| 409 `unavailable`, `incompatible`, `not_available` | the radio is not usable, its detected firmware does not fit the mode (`otbr` or `ziggurat` on a wired radio whose firmware was not detected is `incompatible` too), or no consumer is registered for the mode (`ziggurat`) |
+| 409 `in_use` | `pins` on a wired radio whose stored mode is not `off` (`detail` "pins change only while the mode is off: set it off first") |
+| 409 `pin_unavailable`, `pin_taken` | `pins` with a pin that is not usable on this board, or that the other wired radio uses; as for `POST` |
 | 409 `undetected` | `otbr` on a `standby` dongle whose firmware was never detected (`detail` "detect it first: set rcp-proxy, then otbr"): set `rcp-proxy` first, which opens the dongle and detects its firmware, then `otbr` (a probed move) |
 | 409 `mode_taken` | the mode is at its channel limit (one radio runs Thread, one runs Zigbee; both may run at once on different radios) |
 | 409 `probe_failed` | the target of a move or start did not answer as a spinel RCP; nothing changed. A target that runs `rcp-proxy` is set off first and gets `rcp-proxy` back when `otbr` is refused; a target the mux could not lease (in use, already being moved, not open) is 409 `busy` with the reason |
@@ -405,6 +426,54 @@ settings are stored and applied at once, also for an unplugged radio.
 | 409 `busy` | an update, a firmware push, a recovery or another move runs, a mode is changed during a move, or the board is stopping or starting OpenThread on its radio (after an unplug, a plug-in) |
 | 500 `failed` | the mux is not started, storage failed or a probe took too long |
 | 503 `mux_busy` | the radio mux took the change but did not answer within 5 s; a mode, speed or proxy change may still be applied, a start, move or stop will not (read the channel again) |
+
+#### Wired radios
+
+`POST /device/channels` adds a [wired radio](wired-radios.md). The body is at most 512 bytes:
+
+```
+{"kind": "uart", "label": "nRF52840 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800, "flow_control": false}
+```
+
+`kind` (`uart`) and `label` (not empty) are required, `pins` takes `tx` and `rx` (required), `rts` and `cts` (both or
+neither) and `reset` (optional, active low, open-drain), each a P4 GPIO number 0 to 54 or `null`. `baud` (default
+460800) and `flow_control` are optional; `flow_control` needs `rts` and `cts`. Unknown keys at the top level are
+ignored; an unknown key inside `pins` is refused. The answer is 201 with the new channel (`uart-1` or `uart-2`, the
+lowest free id, mode `off`), whose firmware the board then checks.
+
+| Reply | Meaning |
+| --- | --- |
+| 201 + the channel | added |
+| 400 `bad_value` | `detail` names the field: `body`, `kind`, `label`, `pins`, `pins.tx`, `pins.rx`, `pins.rts`, `pins.cts`, `pins.reset`, `pins.<unknown key>`, `baud`, `flow_control`; or the reason: `tx` or `rx` missing, RTS without CTS (or the reverse), one GPIO in two roles, `flow_control` without RTS and CTS |
+| 409 `pin_unavailable` | a pin is not usable on this board's header; `detail` says which and why ("Ethernet", "built-in radio", "console", "maintenance jumper", "boot strap", "USB", "1.8 V", "on-board part", or not on the header). On a board whose header is not mapped yet: every pin |
+| 409 `pin_taken` | a pin is used by the other wired radio |
+| 409 `no_free_port` | both wired radios exist: delete one first |
+| 409 `no_free_channel` | all 8 channels are used: forget an unplugged USB radio first |
+| 413 `payload_too_large` | the body is over 512 bytes |
+| 500 `failed` | the add failed |
+| 503 `not_started`, `mux_busy` | the radio mux is not running, or did not answer in time (the radio may still be added: read the channels) |
+
+`PUT /device/channels/{id}` on a wired radio also takes `label` and `pins`. `pins` replaces the wiring (a role left out
+is unwired) and is allowed only while the stored mode is `off` (409 `in_use` otherwise; 409 `busy` while Thread is
+moved onto the radio). The same pins as before are no change. After a rewire the board checks the radio's firmware
+again; after a wiring fix with the same pins it does so at its next boot. `DELETE` works only while the stored mode is
+`off`: a wired radio whose mode is not `off`, or onto which Thread is being moved, is 409 `in_use`.
+
+`GET /device/pins` lists the header of the board the firmware is built for:
+
+```
+{"board": "ESP32-P4-WIFI6-POE-ETH", "mapped": true,
+ "pins": [
+  {"gpio": 7, "header": "3", "usable": false, "reason": "on-board part", "used_by": null},
+  {"gpio": 23, "header": "7", "usable": true, "reason": null, "used_by": "uart-1"},
+  ...
+ ]}
+```
+
+`header` is the pin's label in the board's pinout (`3`, or `P1-12` on the NANO boards), `usable` whether the table allows
+it for a wired radio, `reason` why not (`null` when usable), and `used_by` the id of the wired radio that has it in any
+role (`null` when free). A board whose header is not mapped yet answers `"mapped": false` and no pins. The tables are
+in [Wired radios](wired-radios.md#header-pins-per-board).
 
 A move can fail in two ways after the 202. When open Thread sessions do not end within 45 s, nothing is committed:
 Thread keeps running on the old channel, `otbr_channel` still names it, and the target shows `"state": "fault"` with
