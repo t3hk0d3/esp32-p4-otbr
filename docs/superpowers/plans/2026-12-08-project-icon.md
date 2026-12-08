@@ -9,9 +9,10 @@
 `.ico` name. It is embedded in the P4 app and served at `/favicon.ico`; the web UI uses it for the tab, the nav brand
 (22 px) and the About page (64 px). The documentation site sets no favicon or logo and shows MkDocs Material's defaults.
 
-**The icon (chosen 2026-12-08, sketch "2a"):** a rounded tile split down the middle. The right half is the board, with a
-copper trace running to the edge. The left half is the air: Thread on top, Zigbee below, with radio waves across both.
-A node sits on the line between the halves: the border router.
+**The icon (chosen 2026-12-08, sketch "2a" with one wave):** a rounded tile split down the middle. The right half is
+the board, with a copper trace running to the edge. The left half is the air: Thread on top, Zigbee below, with one
+radio wave across both. A node sits on the line between the halves: the border router. The same drawing is used at
+every size.
 
 | Part | Colour |
 |---|---|
@@ -20,15 +21,13 @@ A node sits on the line between the halves: the border router.
 | Zigbee field (bottom left) | `#d63c46` |
 | Trace | `#d39a52` (the copper of `hero.svg`) |
 | Node | `#e9e4d4` (the silk of `hero.svg`) |
-| Waves | `#ffffff`, partly transparent |
+| Wave | `#ffffff`, 70 % opaque |
 
 Blue and red are used only in the icon. The diagrams keep teal for Thread and yellow for Zigbee: the yellow is too
 close to the copper trace at 16 px.
 
-**Architecture:** Two hand-written SVG files are the source: `docs/images/icon.svg` (two waves) for 32 px and up, and
-`docs/images/icon-16.svg` (one thicker wave, larger node) for 16 px, where two waves blur into a texture. A new tool,
-`tools/icons.py` (`make icons`), renders them with `rsvg-convert` and packs one `favicon.ico` that holds 16, 32, 48 and
-64 px PNG images. It writes that file twice: into the vendored web server component (the firmware's icon) and into
+**Architecture:** One hand-written SVG file is the source: `docs/images/icon.svg`. A new tool, `tools/icons.py`
+(`make icons`), renders it with `rsvg-convert` and packs one `favicon.ico` that holds 16, 32, 48 and 64 px PNG images. It writes that file twice: into the vendored web server component (the firmware's icon) and into
 `docs/images/` (the site's icon). The firmware serves it exactly as before: same file name, same handler, same
 `image/x-icon` type, no C or CMake change. The site gets it through two `theme` keys in `mkdocs.yml`.
 
@@ -44,7 +43,7 @@ target with a `## ` help comment; images live in `docs/images/`; generated files
 
 ## Global Constraints
 
-- Both SVG files: `viewBox="0 0 64 64"`, fixed colours from the table (no light or dark scheme), no `<style>`,
+- `icon.svg`: `viewBox="0 0 64 64"`, fixed colours from the table (no light or dark scheme), no `<style>`,
   `<script>`, `<image>`, font or external reference.
 - `favicon.ico` holds PNG images of 16, 32, 48 and 64 px, in that order, and is at most 8 KB (today's file: 6.4 KB).
 - The two `favicon.ico` files are byte-identical.
@@ -97,15 +96,15 @@ icons (tools/icons.py)
             - exits with a message that names rsvg-convert
     main() -> None
         On success
-            - writes a favicon with the 16 px image rendered from icon-16.svg and the 32, 48 and 64 px images from icon.svg
+            - writes a favicon with 16, 32, 48 and 64 px images, each rendered from icon.svg at that size
             - writes the same bytes to both output paths
 
 The committed files (tools/tests/test_icons.py)
-    docs/images/icon.svg and docs/images/icon-16.svg
+    docs/images/icon.svg
         As committed
-            - parse as XML with viewBox "0 0 64 64"
-            - have no style, script or image element and no external reference
-            - use only the colours of the table
+            - parses as XML with viewBox "0 0 64 64"
+            - has no style, script or image element and no external reference
+            - uses only the colours of the table
     The two favicon.ico files
         As committed
             - are byte-identical
@@ -125,26 +124,24 @@ scenario replaces `render` and the output paths with pytest's `monkeypatch`.
 
 ## Tasks
 
-### Task 1: the icon sources
+### Task 1: the icon source
 
-**Files:** create `docs/images/icon.svg`, `docs/images/icon-16.svg`, `tools/tests/test_icons.py`
+**Files:** create `docs/images/icon.svg`, `tools/tests/test_icons.py`
 
-- [ ] Write the three "icon.svg and icon-16.svg" tests; run `make test-tools`; they fail (files missing).
+- [ ] Write the three "icon.svg" tests; run `make test-tools`; they fail (file missing).
 - [ ] Write `icon.svg`: tile 64x64 with corner radius 14; left half split at y 32 into the Thread and Zigbee fields;
-      two half-rings of radius 19 and 28.5 around the centre, 4.5 wide, 60 % opaque, on the left half only; trace 7
-      wide from the centre to the right edge; node of radius 10 at the centre.
-- [ ] Write `icon-16.svg`: the same tile and fields; one half-ring of radius 24, 7 wide, 70 % opaque; trace 8 wide;
-      node of radius 11.
+      one half-ring of radius 24 around the centre, 7 wide, 70 % opaque, on the left half only; trace 8 wide from the
+      centre to the right edge; node of radius 11 at the centre.
 - [ ] Run `make test-tools`; the three tests pass.
-- [ ] Commit: `feat(icon): project icon sources`.
+- [ ] Commit: `feat(icon): project icon source`.
 
 ### Task 2: the favicon tool and the two favicons
 
 **Files:** create `tools/icons.py`; modify `Makefile`, `tools/tests/test_icons.py`,
 `p4/components/esp_ot_br_server/favicon.ico`, `p4/components/PATCHES.md`; create `docs/images/favicon.ico`
 
-**Interfaces:** `pack_ico`, `ico_sizes`, `render` and `main` as in the skeleton. Module constants: `SOURCES` (size to
-SVG path: 16 to `icon-16.svg`; 32, 48, 64 to `icon.svg`) and `OUTPUTS` (the two favicon paths).
+**Interfaces:** `pack_ico`, `ico_sizes`, `render` and `main` as in the skeleton. Module constants: `SOURCE`
+(`docs/images/icon.svg`), `SIZES` (16, 32, 48, 64) and `OUTPUTS` (the two favicon paths).
 
 - [ ] Write the `pack_ico`, `ico_sizes`, `render` and `main` tests; run `make test-tools`; they fail.
 - [ ] Write `tools/icons.py` with a docstring in the manner of `tools/flash_outlines.py` (what it writes, usage, that
@@ -164,7 +161,7 @@ SVG path: 16 to `icon-16.svg`; 32, 48, 64 to `icon.svg`) and `OUTPUTS` (the two 
 - [ ] `mkdocs.yml`, under `theme`: `favicon: images/favicon.ico` and `logo: images/icon.svg`.
 - [ ] `recording.json`: replace the body of `/favicon.ico` with the new file, base64 as it is today; nothing else in
       the file changes.
-- [ ] `STYLEGUIDE.md`, "Commands and docs", the images paragraph: the icon's sources and that both `favicon.ico` files
+- [ ] `STYLEGUIDE.md`, "Commands and docs", the images paragraph: the icon's source and that both `favicon.ico` files
       come from `make icons`, never edited by hand. `docs/development.md`: the same in the list of scripts that make
       the images.
 - [ ] `CHANGELOG.md`, under Unreleased, "Changed": the web UI and the documentation site have the project's own icon.
