@@ -28,6 +28,8 @@ const char *device_api_status_line(int http_status)
     switch (http_status) {
     case 200:
         return "200 OK";
+    case 201:
+        return "201 Created";
     case 202:
         return "202 Accepted";
     case 204:

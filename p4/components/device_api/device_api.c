@@ -31,7 +31,9 @@
 #include "board.h"
 #include "driver/gpio.h"
 #endif
+#include "board_header.h"
 #include "channels_json.h"
+#include "pins_json.h"
 #include "device_api_priv.h"
 #include "diag_handler.h"
 #include "mesh_scan.h"
@@ -2458,8 +2460,9 @@ static bool channel_id_from_uri(httpd_req_t *req, char id[RADIO_MUX_ID_MAX])
     return true;
 }
 
-// The 200 reply: the channel as it is after the change (proxy and board state filled in), "reboot" when it reboots.
-static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot)
+// The reply with `status` (200, or 201 for an add): the channel as it is after the change (proxy and board state filled
+// in), "reboot" when it reboots.
+static esp_err_t send_channel_status(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot, int status)
 {
     char *body = malloc(DEVICE_API_CHANNEL_BODY_MAX);
     esp_err_t err;
@@ -2475,10 +2478,18 @@ static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const c
     } else if (device_api_channel_json(body, DEVICE_API_CHANNEL_BODY_MAX, c, reboot) < 0) {
         err = send_error(req, 500, "internal", "the reply does not fit its buffer", false);
     } else {
+        if (status != 200) {
+            httpd_resp_set_status(req, device_api_status_line(status));
+        }
         err = send_json(req, body);
     }
     free(body);
     return err;
+}
+
+static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot)
+{
+    return send_channel_status(req, s, id, reboot, 200);
 }
 
 // Validates against the stored settings, takes the long-operation slot for a move, applies through the mux, kicks the
@@ -2634,6 +2645,75 @@ static esp_err_t channel_put_handler(httpd_req_t *req)
     return err;
 }
 
+// POST /device/channels: adds a wired radio (spec 2026-12-08 wired UART radios, 5.7).
+static esp_err_t channels_post_handler(httpd_req_t *req)
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad = NULL;
+
+    if (!radio_mux_started()) {
+        return send_error(req, 503, "not_started", "the radio mux is not running", true);
+    }
+    const int length_status = device_api_length_check(req->content_len, DEVICE_API_CHANNEL_PUT_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the radio as a JSON body", true);
+    }
+    char *body = read_small_body(req);
+
+    if (!body) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    const esp_err_t parse_err = device_api_channel_post_parse(body, label, &pins, &line, &bad);
+
+    free(body);
+    if (parse_err != ESP_OK) {
+        return send_error(req, 400, "bad_value", bad, false);
+    }
+    char id[RADIO_MUX_ID_MAX];
+    char reason[RADIO_MUX_REASON_MAX] = "";
+    const radio_mux_verdict_t v = radio_mux_uart_add(label, &pins, &line, id, sizeof(id), reason, sizeof(reason));
+
+    if (v != RADIO_MUX_APPLY) {
+        int status;
+        const char *code;
+
+        device_api_channel_refusal(v, &status, &code);
+        return send_error(req, status, code ? code : "failed", device_api_channel_add_detail(v, reason), false);
+    }
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+
+    if (!s) {
+        return send_error(req, 500, "no_memory", "out of memory", false);
+    }
+    const esp_err_t err = send_channel_status(req, s, id, false, 201);
+
+    free(s);
+    return err;
+}
+
+// GET /device/pins: this board's header table, with the pins the wired radios use.
+static esp_err_t pins_get_handler(httpd_req_t *req)
+{
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char *body = malloc(DEVICE_API_PINS_BODY_MAX);
+    esp_err_t err;
+
+    if (!s || !body) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else {
+        radio_mux_get_snapshot(s);
+        err = device_api_pins_json(body, DEVICE_API_PINS_BODY_MAX, board_header_for(OTBR_BOARD_ID), s) < 0
+              ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, body);
+    }
+    free(s);
+    free(body);
+    return err;
+}
+
 static esp_err_t channel_delete_handler(httpd_req_t *req)
 {
     char id[RADIO_MUX_ID_MAX];
@@ -2762,6 +2842,8 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/logging", HTTP_GET, logging_get_handler},
         {"/device/logging", HTTP_PUT, logging_put_handler},
         {"/device/channels", HTTP_GET, channels_get_handler},
+        {"/device/channels", HTTP_POST, channels_post_handler},
+        {"/device/pins", HTTP_GET, pins_get_handler},
         {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler},
         {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
         {"/metrics", HTTP_GET, metrics_get_handler},

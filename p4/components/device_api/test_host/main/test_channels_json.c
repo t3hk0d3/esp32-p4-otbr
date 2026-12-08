@@ -2,6 +2,7 @@
 #include <string.h>
 #include "unity.h"
 #include "unity_test_runner.h"
+#include "cJSON.h"
 #include "br_core_mode.h"
 #include "channels_json.h"
 #include "device_api_priv.h"
@@ -102,7 +103,7 @@ TEST_CASE("On a ready channel whose instance runs: channel_state ready, its mode
 
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"running\","
-                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,"
+                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,"
                              "\"modes\":[]}", orchestrator_fields());
 }
 
@@ -120,7 +121,7 @@ TEST_CASE("On an absent dongle stored in otbr: channel_state absent, Thread's st
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"absent\",\"channel_reason\":null,\"mode_state\":\"no_radio\","
                              "\"mode_reason\":\"radio unplugged (usb-10c4-ea60-abc123)\",\"open\":false,\"usb_owner\":\"mux\"}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}",
+                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
                              orchestrator_fields());
 }
 
@@ -134,7 +135,7 @@ TEST_CASE("On the C6 in its boot steps: channel_state reinit with the work, noth
     c.mode_state[0] = '\0';
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"reinit\",\"channel_reason\":\"boot steps\",\"mode_state\":null,"
-                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,"
+                             "\"mode_reason\":null,\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,"
                              "\"modes\":[]}", orchestrator_fields());
 }
 
@@ -150,7 +151,7 @@ TEST_CASE("On the C6 in a firmware fault: channel_state fault with its reason", 
     TEST_ASSERT_GREATER_THAN(0, render_one(&c));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"fault\",\"channel_reason\":\"no RCP firmware on the C6\","
                              "\"mode_state\":\"fault\",\"mode_reason\":\"no rcp firmware\",\"open\":true,\"usb_owner\":null}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}",
+                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
                              orchestrator_fields());
 }
 
@@ -183,7 +184,7 @@ TEST_CASE("On a standby dongle: mode off, its stored_mode, channel_state standby
     TEST_ASSERT_NOT_NULL(strstr(body, "\"mode\":\"off\",\"stored_mode\":\"rcp-proxy\",\"state\":\"idle\","));
     TEST_ASSERT_EQUAL_STRING("\"channel_state\":\"standby\",\"channel_reason\":\"usb-1a86-55d4 is open\","
                              "\"mode_state\":null,\"mode_reason\":null,\"open\":false,\"usb_owner\":\"mux\"}],"
-                             "\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}", orchestrator_fields());
+                             "\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", orchestrator_fields());
 }
 
 TEST_CASE("On the channels body: usb_open_max is RADIO_MUX_USB_OPEN_MAX (1)", "[device_api]")
@@ -193,7 +194,7 @@ TEST_CASE("On the channels body: usb_open_max is RADIO_MUX_USB_OPEN_MAX (1)", "[
     memset(&s, 0, sizeof(s));
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
     TEST_ASSERT_EQUAL(1, RADIO_MUX_USB_OPEN_MAX);
-    TEST_ASSERT_NOT_NULL(strstr(body, ",\"usb_open_max\":1,"));
+    TEST_ASSERT_NOT_NULL(strstr(body, ",\"usb_open_max\":1,\"uart_max\":2,"));
 }
 
 TEST_CASE("On a USB channel while USB/IP owns the host: usb_owner usbip; the built-in channel: usb_owner null",
@@ -224,7 +225,7 @@ TEST_CASE("On Thread with no channel stored in otbr: modes lists it with channel
         .mode = RADIO_MUX_MODE_OTBR, .chan = -1, .reboot_on_change = false,
     };
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"modes\":["
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":["
                              "{\"mode\":\"otbr\",\"channel\":null,\"state\":\"no_radio\","
                              "\"reason\":\"no channel in otbr\",\"reboot_on_change\":false}]}", body);
 }
@@ -280,7 +281,7 @@ TEST_CASE("On the registry snapshot: the C6 has the spec's fields in order, usb 
     TEST_ASSERT_EQUAL_STRING(
         "{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[{\"id\":\"builtin-c6\",\"kind\":\"builtin\",\"label\":\"ESP32-C6 (built-in)\",\"mode\":\"otbr\","
         "\"stored_mode\":\"otbr\",\"state\":\"running\",\"error\":null,"
-        "\"line\":{\"baud\":460800,\"flow_control\":false},\"usb\":null,"
+        "\"line\":{\"baud\":460800,\"flow_control\":false},\"usb\":null,\"uart\":null,"
         "\"caps\":{\"firmware_update\":true,\"hw_reset\":true,\"flow_control\":false},"
         "\"rcp_proxy\":{\"direction\":\"listen\",\"adapter\":\"tcp\",\"port\":6638,\"host\":\"\",\"framing\":\"hdlc\","
         "\"state\":null,\"peer\":null,\"last_error\":null},"
@@ -289,7 +290,7 @@ TEST_CASE("On the registry snapshot: the C6 has the spec's fields in order, usb 
         "\"counters\":{\"frames_in\":10,\"frames_out\":9,\"bytes_in\":1000,\"bytes_out\":900,\"drops\":1,\"resets\":2,"
         "\"rx_errors\":3,\"uart_errors\":4},"
         "\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"running\",\"mode_reason\":null,"
-        "\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}",
+        "\"open\":true,\"usb_owner\":null}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
         body);
 }
 
@@ -302,7 +303,7 @@ TEST_CASE("On the registry snapshot: a dongle in rcp-proxy has usb, the proxy's 
         "{\"available_modes\":[\"off\",\"otbr\",\"rcp-proxy\"],\"channels\":[{\"id\":\"usb-10c4-ea60-abc123\",\"kind\":\"usb\",\"label\":\"Sonoff Zigbee 3.0 USB Dongle Plus\","
         "\"mode\":\"rcp-proxy\",\"stored_mode\":\"rcp-proxy\",\"state\":\"running\",\"error\":null,"
         "\"line\":{\"baud\":115200,\"flow_control\":true},"
-        "\"usb\":{\"vid\":\"10c4\",\"pid\":\"ea60\",\"serial\":\"abc123\",\"driver\":\"cp210x\"},"
+        "\"usb\":{\"vid\":\"10c4\",\"pid\":\"ea60\",\"serial\":\"abc123\",\"driver\":\"cp210x\"},\"uart\":null,"
         "\"caps\":{\"firmware_update\":false,\"hw_reset\":false,\"flow_control\":true},"
         "\"rcp_proxy\":{\"direction\":\"connect\",\"adapter\":\"udp\",\"port\":9999,\"host\":\"host.local\",\"framing\":\"raw\","
         "\"state\":\"connected\",\"peer\":\"192.168.1.20:9999\",\"last_error\":null},"
@@ -310,7 +311,7 @@ TEST_CASE("On the registry snapshot: a dongle in rcp-proxy has usb, the proxy's 
         "\"counters\":{\"frames_in\":0,\"frames_out\":0,\"bytes_in\":0,\"bytes_out\":0,\"drops\":0,\"resets\":0,"
         "\"rx_errors\":0,\"uart_errors\":0},"
         "\"channel_state\":\"ready\",\"channel_reason\":null,\"mode_state\":\"connected\",\"mode_reason\":null,"
-        "\"open\":true,\"usb_owner\":\"mux\"}],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}",
+        "\"open\":true,\"usb_owner\":\"mux\"}],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
         body);
 }
 
@@ -337,7 +338,7 @@ TEST_CASE("On no channel (before the mux starts): an empty list", "[device_api]"
 
     memset(&s, 0, sizeof(s));
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On a build with every consumer: available_modes lists off, otbr, ziggurat, rcp-proxy in enum order",
@@ -348,7 +349,7 @@ TEST_CASE("On a build with every consumer: available_modes lists off, otbr, zigg
     memset(&s, 0, sizeof(s));
     s.available_modes = MODES_BUILT_IN | RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_ZIGGURAT);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"ziggurat\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}",
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\",\"otbr\",\"ziggurat\",\"rcp-proxy\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}",
                              body);
 }
 
@@ -359,7 +360,7 @@ TEST_CASE("On only off set: available_modes renders [\"off\"]", "[device_api]")
     memset(&s, 0, sizeof(s));
     s.available_modes = RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_OFF);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On unavailable and invalid bits set: they are never listed", "[device_api]")
@@ -370,7 +371,7 @@ TEST_CASE("On unavailable and invalid bits set: they are never listed", "[device
     s.available_modes = RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_OFF) | RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_UNAVAILABLE) |
                         RADIO_MUX_MODE_BIT(RADIO_MUX_MODE_INVALID);
     TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
-    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"modes\":[]}", body);
+    TEST_ASSERT_EQUAL_STRING("{\"available_modes\":[\"off\"],\"channels\":[],\"usbip\":false,\"usb_open_max\":1,\"uart_max\":2,\"modes\":[]}", body);
 }
 
 TEST_CASE("On an unplugged dongle: mode unavailable, stored_mode the mode it returns to", "[device_api]")
@@ -1452,4 +1453,555 @@ TEST_CASE("On otbr for the channel that already runs it: nothing goes off first"
     const radio_mux_set_req_t req = proxy_req("{\"mode\":\"otbr\"}");
 
     TEST_ASSERT_FALSE(device_api_channel_proxy_off_first(&req, "usb-1", "usb-1", 0, RADIO_MUX_MODE_OTBR));
+}
+
+/* ---- wired radios (kind uart): device_api_channels_json ---- */
+
+/* A wired radio: uart-1 on UART 2, tx 23, rx 24, reset 32, no flow pins, stored off. */
+static radio_mux_chan_info_t uart_chan(void)
+{
+    radio_mux_chan_info_t c = {
+        .kind = RADIO_MUX_KIND_UART,
+        .present = true,
+        .supported = true,
+        .mode = RADIO_MUX_MODE_OFF,
+        .stored_mode = RADIO_MUX_MODE_OFF,
+        .state = RADIO_MUX_STATE_STARTING,
+        .line = {.baud = 460800, .flow_control = false},
+        .caps = {.firmware_update = false, .hw_reset = true, .flow_control = false},
+        .chan_state = RADIO_MUX_CS_READY,
+        .open = true,
+        .uart = {.index = 0, .pins = {.pin = {23, 24, -1, -1, 32}}},
+    };
+
+    strcpy(c.id, "uart-1");
+    strcpy(c.label, "Zigbee dongle");
+    radio_mux_proxy_defaults(&c.proxy);
+    return c;
+}
+
+/* The channel at `i` of the rendered body, as parsed JSON (the caller deletes the root). */
+static cJSON *rendered_channel(cJSON **root, int i)
+{
+    *root = cJSON_Parse(body);
+    TEST_ASSERT_NOT_NULL(*root);
+    return cJSON_GetArrayItem(cJSON_GetObjectItem(*root, "channels"), i);
+}
+
+TEST_CASE("A wired radio: \"kind\" is \"uart\" and \"usb\" is null", "[device_api]")
+{
+    radio_mux_chan_info_t c = uart_chan();
+    cJSON *root;
+
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c));
+    const cJSON *ch = rendered_channel(&root, 0);
+
+    TEST_ASSERT_EQUAL_STRING("uart", cJSON_GetObjectItem(ch, "kind")->valuestring);
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(ch, "usb")));
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(ch, "usb_owner")));
+    TEST_ASSERT_EQUAL_STRING("Zigbee dongle", cJSON_GetObjectItem(ch, "label")->valuestring);
+    cJSON_Delete(root);
+}
+
+TEST_CASE("A wired radio: \"uart\" has the port (2 + index) and the pins, unwired roles null", "[device_api]")
+{
+    radio_mux_chan_info_t c = uart_chan();
+    cJSON *root;
+
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c));
+    const cJSON *u = cJSON_GetObjectItem(rendered_channel(&root, 0), "uart");
+    const cJSON *pins = cJSON_GetObjectItem(u, "pins");
+
+    TEST_ASSERT_EQUAL(2, cJSON_GetObjectItem(u, "port")->valueint);
+    TEST_ASSERT_EQUAL(23, cJSON_GetObjectItem(pins, "tx")->valueint);
+    TEST_ASSERT_EQUAL(24, cJSON_GetObjectItem(pins, "rx")->valueint);
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(pins, "rts")));
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(pins, "cts")));
+    TEST_ASSERT_EQUAL(32, cJSON_GetObjectItem(pins, "reset")->valueint);
+    TEST_ASSERT_EQUAL(5, cJSON_GetArraySize(pins));
+    cJSON_Delete(root);
+}
+
+TEST_CASE("The second wired radio: \"port\" is 3 and flow pins show", "[device_api]")
+{
+    radio_mux_chan_info_t c = uart_chan();
+    cJSON *root;
+
+    strcpy(c.id, "uart-2");
+    c.uart.index = 1;
+    c.uart.pins = (radio_mux_uart_pins_t) {
+        .pin = {10, 11, 12, 13, -1}
+    };
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c));
+    const cJSON *u = cJSON_GetObjectItem(rendered_channel(&root, 0), "uart");
+    const cJSON *pins = cJSON_GetObjectItem(u, "pins");
+
+    TEST_ASSERT_EQUAL(3, cJSON_GetObjectItem(u, "port")->valueint);
+    TEST_ASSERT_EQUAL(12, cJSON_GetObjectItem(pins, "rts")->valueint);
+    TEST_ASSERT_EQUAL(13, cJSON_GetObjectItem(pins, "cts")->valueint);
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(pins, "reset")));
+    cJSON_Delete(root);
+}
+
+TEST_CASE("A built-in or USB channel: \"uart\" is null", "[device_api]")
+{
+    const radio_mux_chan_info_t c6 = c6_chan();
+    const radio_mux_chan_info_t usb = usb_chan();
+    cJSON *root;
+
+    TEST_ASSERT_GREATER_THAN(0, render_one(&c6));
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(rendered_channel(&root, 0), "uart")));
+    cJSON_Delete(root);
+    TEST_ASSERT_GREATER_THAN(0, render_one(&usb));
+    TEST_ASSERT_TRUE(cJSON_IsNull(cJSON_GetObjectItem(rendered_channel(&root, 0), "uart")));
+    TEST_ASSERT_EQUAL_STRING("usb", cJSON_GetObjectItem(rendered_channel(&root, 0), "kind")->valuestring);
+    cJSON_Delete(root);
+}
+
+TEST_CASE("Any snapshot: the top level has \"uart_max\": 2", "[device_api]")
+{
+    static radio_mux_snapshot_t s;
+
+    memset(&s, 0, sizeof(s));
+    s.available_modes = MODES_BUILT_IN;
+    TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
+    cJSON *root = cJSON_Parse(body);
+
+    TEST_ASSERT_NOT_NULL(root);
+    TEST_ASSERT_EQUAL(2, cJSON_GetObjectItem(root, "uart_max")->valueint);
+    cJSON_Delete(root);
+}
+
+TEST_CASE("A single wired channel (the POST and PUT reply): has \"uart\" too", "[device_api]")
+{
+    const radio_mux_chan_info_t c = uart_chan();
+    char one[DEVICE_API_CHANNEL_BODY_MAX];
+
+    TEST_ASSERT_GREATER_THAN(0, device_api_channel_json(one, sizeof(one), &c, false));
+    cJSON *root = cJSON_Parse(one);
+
+    TEST_ASSERT_NOT_NULL(root);
+    TEST_ASSERT_EQUAL_STRING("uart", cJSON_GetObjectItem(root, "kind")->valuestring);
+    TEST_ASSERT_EQUAL(2, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "uart"), "port")->valueint);
+    cJSON_Delete(root);
+}
+
+TEST_CASE("The largest snapshot with two wired radios: still fits DEVICE_API_CHANNELS_BODY_MAX", "[device_api]")
+{
+    static radio_mux_snapshot_t s;
+
+    memset(&s, 0, sizeof(s));
+    s.available_modes = MODES_BUILT_IN;
+    s.n = RADIO_MUX_CHANNELS_MAX;
+    for (size_t i = 0; i < s.n; i++) {
+        s.chans[i] = usb_chan();
+        memset(s.chans[i].label, 'a', RADIO_MUX_LABEL_MAX - 1);
+        s.chans[i].label[RADIO_MUX_LABEL_MAX - 1] = '\0';
+    }
+    for (size_t i = 0; i < RADIO_MUX_UART_MAX; i++) {
+        s.chans[1 + i] = uart_chan();
+        s.chans[1 + i].uart.index = (int8_t)i;
+        s.chans[1 + i].uart.pins = (radio_mux_uart_pins_t) {
+            .pin = {54, 53, 52, 51, 50}
+        };
+        s.chans[1 + i].id[5] = (char)('1' + i);
+        memset(s.chans[1 + i].label, 'a', RADIO_MUX_LABEL_MAX - 1);
+        s.chans[1 + i].label[RADIO_MUX_LABEL_MAX - 1] = '\0';
+    }
+    TEST_ASSERT_GREATER_THAN(0, device_api_channels_json(body, sizeof(body), &s));
+}
+
+/* ---- device_api_channel_post_parse ---- */
+
+static esp_err_t post(const char *json, char label[RADIO_MUX_LABEL_MAX], radio_mux_uart_pins_t *pins,
+                      radio_mux_set_req_t *line, const char **bad)
+{
+    memset(label, 0xa5, RADIO_MUX_LABEL_MAX);
+    memset(pins, 0xa5, sizeof(*pins));
+    memset(line, 0xa5, sizeof(*line));
+    *bad = "untouched";
+    return device_api_channel_post_parse(json, label, pins, line, bad);
+}
+
+#define POST_BODY(pins) "{\"kind\":\"uart\",\"label\":\"Radio\",\"pins\":" pins "}"
+
+TEST_CASE("POST, valid body: fills the label and the pins, no line settings", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, post(POST_BODY("{\"tx\":23,\"rx\":24,\"reset\":32}"), label, &pins, &line, &bad));
+    TEST_ASSERT_NULL(bad);
+    TEST_ASSERT_EQUAL_STRING("Radio", label);
+    TEST_ASSERT_EQUAL(23, pins.pin[RADIO_MUX_UART_ROLE_TX]);
+    TEST_ASSERT_EQUAL(24, pins.pin[RADIO_MUX_UART_ROLE_RX]);
+    TEST_ASSERT_EQUAL(-1, pins.pin[RADIO_MUX_UART_ROLE_RTS]);
+    TEST_ASSERT_EQUAL(-1, pins.pin[RADIO_MUX_UART_ROLE_CTS]);
+    TEST_ASSERT_EQUAL(32, pins.pin[RADIO_MUX_UART_ROLE_RESET]);
+    TEST_ASSERT_FALSE(line.has_baud);
+    TEST_ASSERT_FALSE(line.has_flow);
+    TEST_ASSERT_FALSE(line.has_mode);
+}
+
+TEST_CASE("POST, baud and flow_control given: line has them", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, post("{\"kind\":\"uart\",\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2,\"rts\":3,\"cts\":4},"
+                                   "\"baud\":115200,\"flow_control\":true}", label, &pins, &line, &bad));
+    TEST_ASSERT_TRUE(line.has_baud);
+    TEST_ASSERT_EQUAL(115200, line.baud);
+    TEST_ASSERT_TRUE(line.has_flow);
+    TEST_ASSERT_TRUE(line.flow);
+    TEST_ASSERT_EQUAL(3, pins.pin[RADIO_MUX_UART_ROLE_RTS]);
+    TEST_ASSERT_EQUAL(4, pins.pin[RADIO_MUX_UART_ROLE_CTS]);
+}
+
+TEST_CASE("POST, pins 0 and 54 and null for an optional role: accepted", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, post(POST_BODY("{\"tx\":0,\"rx\":54,\"rts\":null,\"cts\":null,\"reset\":null}"), label,
+                                   &pins, &line, &bad));
+    TEST_ASSERT_EQUAL(0, pins.pin[RADIO_MUX_UART_ROLE_TX]);
+    TEST_ASSERT_EQUAL(54, pins.pin[RADIO_MUX_UART_ROLE_RX]);
+    TEST_ASSERT_EQUAL(-1, pins.pin[RADIO_MUX_UART_ROLE_RESET]);
+}
+
+TEST_CASE("POST, kind missing or not \"uart\": bad field kind", "[device_api]")
+{
+    static const char *const bodies[] = {
+        "{\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2}}",
+        "{\"kind\":\"usb\",\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2}}",
+        "{\"kind\":1,\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2}}",
+        "{\"kind\":null,\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2}}",
+    };
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(bodies[i], label, &pins, &line, &bad), bodies[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("kind", bad, bodies[i]);
+    }
+}
+
+TEST_CASE("POST, label missing, empty, not a string or 48 bytes or longer: bad field label", "[device_api]")
+{
+    char long48[RADIO_MUX_LABEL_MAX + 40];
+    char with_long[RADIO_MUX_LABEL_MAX + 100];
+
+    memset(long48, 'x', RADIO_MUX_LABEL_MAX);
+    long48[RADIO_MUX_LABEL_MAX] = '\0';
+    snprintf(with_long, sizeof(with_long), "{\"kind\":\"uart\",\"label\":\"%s\",\"pins\":{\"tx\":1,\"rx\":2}}", long48);
+    const char *const bodies[] = {
+        "{\"kind\":\"uart\",\"pins\":{\"tx\":1,\"rx\":2}}",
+        "{\"kind\":\"uart\",\"label\":\"\",\"pins\":{\"tx\":1,\"rx\":2}}",
+        "{\"kind\":\"uart\",\"label\":5,\"pins\":{\"tx\":1,\"rx\":2}}",
+        with_long,
+    };
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(bodies[i], label, &pins, &line, &bad), bodies[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("label", bad, bodies[i]);
+    }
+}
+
+TEST_CASE("POST, label of 47 bytes: accepted whole", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+    char text[RADIO_MUX_LABEL_MAX + 100];
+    char want[RADIO_MUX_LABEL_MAX];
+
+    memset(want, 'y', RADIO_MUX_LABEL_MAX - 1);
+    want[RADIO_MUX_LABEL_MAX - 1] = '\0';
+    snprintf(text, sizeof(text), "{\"kind\":\"uart\",\"label\":\"%s\",\"pins\":{\"tx\":1,\"rx\":2}}", want);
+    TEST_ASSERT_EQUAL(ESP_OK, post(text, label, &pins, &line, &bad));
+    TEST_ASSERT_EQUAL_STRING(want, label);
+}
+
+TEST_CASE("POST, pins missing or not an object: bad field pins", "[device_api]")
+{
+    static const char *const bodies[] = {
+        "{\"kind\":\"uart\",\"label\":\"R\"}",
+        "{\"kind\":\"uart\",\"label\":\"R\",\"pins\":[1,2]}",
+        "{\"kind\":\"uart\",\"label\":\"R\",\"pins\":5}",
+        "{\"kind\":\"uart\",\"label\":\"R\",\"pins\":null}",
+    };
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(bodies[i], label, &pins, &line, &bad), bodies[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("pins", bad, bodies[i]);
+    }
+}
+
+TEST_CASE("POST, a pin not an integer 0..54 or null: bad field pins.<role>", "[device_api]")
+{
+    static const struct {
+        const char *pins;
+        const char *field;
+    } cases[] = {
+        {"{\"tx\":4.5,\"rx\":2}", "pins.tx"},
+        {"{\"tx\":1,\"rx\":\"2\"}", "pins.rx"},
+        {"{\"tx\":1,\"rx\":true}", "pins.rx"},
+        {"{\"tx\":55,\"rx\":2}", "pins.tx"},
+        {"{\"tx\":-1,\"rx\":2}", "pins.tx"},
+        {"{\"tx\":1,\"rx\":2,\"rts\":300,\"cts\":4}", "pins.rts"},
+        {"{\"tx\":1,\"rx\":2,\"rts\":3,\"cts\":4294967297}", "pins.cts"},
+        {"{\"tx\":1,\"rx\":2,\"reset\":[5]}", "pins.reset"},
+        {"{\"tx\":1,\"rx\":2,\"reset\":1e2}", "pins.reset"},
+        {"{\"tx\":1,\"rx\":2,\"reset\":false}", "pins.reset"},
+        {"{\"tx\":1,\"rx\":2,\"reset\":{}}", "pins.reset"},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+        char text[160];
+
+        snprintf(text, sizeof(text), POST_BODY("%s"), cases[i].pins);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(text, label, &pins, &line, &bad), text);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(cases[i].field, bad, text);
+    }
+}
+
+TEST_CASE("POST, an unknown key inside pins: bad field pins.<key>", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, post(POST_BODY("{\"tx\":1,\"rx\":2,\"rtss\":3}"), label, &pins, &line, &bad));
+    TEST_ASSERT_EQUAL_STRING("pins.rtss", bad);
+}
+
+TEST_CASE("POST, bad baud or flow_control: bad field baud or flow_control", "[device_api]")
+{
+    static const struct {
+        const char *extra;
+        const char *field;
+    } cases[] = {
+        {",\"baud\":12345", "baud"},
+        {",\"baud\":\"115200\"", "baud"},
+        {",\"baud\":0", "baud"},
+        {",\"flow_control\":1", "flow_control"},
+        {",\"flow_control\":\"yes\"", "flow_control"},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+        char text[160];
+
+        snprintf(text, sizeof(text), "{\"kind\":\"uart\",\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2}%s}", cases[i].extra);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(text, label, &pins, &line, &bad), text);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(cases[i].field, bad, text);
+    }
+}
+
+TEST_CASE("POST, unknown top-level keys: ignored", "[device_api]")
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, post("{\"kind\":\"uart\",\"label\":\"R\",\"pins\":{\"tx\":1,\"rx\":2},\"color\":\"red\","
+                                   "\"mode\":\"otbr\"}", label, &pins, &line, &bad));
+    TEST_ASSERT_NULL(bad);
+    TEST_ASSERT_FALSE(line.has_mode);
+}
+
+TEST_CASE("POST, a body that is not a JSON object: bad field body", "[device_api]")
+{
+    static const char *const bodies[] = {"", "not json", "[1]", "5", "null"};
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        char label[RADIO_MUX_LABEL_MAX];
+        radio_mux_uart_pins_t pins;
+        radio_mux_set_req_t line;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, post(bodies[i], label, &pins, &line, &bad), bodies[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("body", bad, bodies[i]);
+    }
+}
+
+/* ---- device_api_channel_put_parse: label and pins ---- */
+
+TEST_CASE("PUT, label given: has_label and the label", "[device_api]")
+{
+    radio_mux_set_req_t req;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse("{\"label\":\"Bench radio\"}", &req, &bad));
+    TEST_ASSERT_NULL(bad);
+    TEST_ASSERT_TRUE(req.has_label);
+    TEST_ASSERT_EQUAL_STRING("Bench radio", req.label);
+    TEST_ASSERT_FALSE(req.has_pins);
+}
+
+TEST_CASE("PUT, pins given: has_pins and the pins, unwired roles -1", "[device_api]")
+{
+    radio_mux_set_req_t req;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse("{\"pins\":{\"tx\":23,\"rx\":24,\"rts\":25,\"cts\":26,\"reset\":null}}", &req, &bad));
+    TEST_ASSERT_NULL(bad);
+    TEST_ASSERT_TRUE(req.has_pins);
+    TEST_ASSERT_FALSE(req.has_label);
+    TEST_ASSERT_EQUAL(23, req.pins.pin[RADIO_MUX_UART_ROLE_TX]);
+    TEST_ASSERT_EQUAL(24, req.pins.pin[RADIO_MUX_UART_ROLE_RX]);
+    TEST_ASSERT_EQUAL(25, req.pins.pin[RADIO_MUX_UART_ROLE_RTS]);
+    TEST_ASSERT_EQUAL(26, req.pins.pin[RADIO_MUX_UART_ROLE_CTS]);
+    TEST_ASSERT_EQUAL(-1, req.pins.pin[RADIO_MUX_UART_ROLE_RESET]);
+}
+
+TEST_CASE("PUT, label and mode and pins together: all three set", "[device_api]")
+{
+    radio_mux_set_req_t req;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse("{\"mode\":\"off\",\"label\":\"L\",\"pins\":{\"tx\":1,\"rx\":2}}", &req, &bad));
+    TEST_ASSERT_TRUE(req.has_mode);
+    TEST_ASSERT_TRUE(req.has_label);
+    TEST_ASSERT_TRUE(req.has_pins);
+}
+
+TEST_CASE("PUT, a bad label: bad field label", "[device_api]")
+{
+    static const char *const bodies[] = {"{\"label\":\"\"}", "{\"label\":3}", "{\"label\":null}",
+                                         "{\"label\":\"123456789012345678901234567890123456789012345678\"}"
+                                        };
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        radio_mux_set_req_t req;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, parse(bodies[i], &req, &bad), bodies[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("label", bad, bodies[i]);
+    }
+}
+
+TEST_CASE("PUT, pins not an object or a pin not an integer 0..54 or null: bad field pins or pins.<role>", "[device_api]")
+{
+    static const struct {
+        const char *json;
+        const char *field;
+    } cases[] = {
+        {"{\"pins\":5}", "pins"},
+        {"{\"pins\":[]}", "pins"},
+        {"{\"pins\":{\"tx\":4.5,\"rx\":2}}", "pins.tx"},
+        {"{\"pins\":{\"tx\":1,\"rx\":55}}", "pins.rx"},
+        {"{\"pins\":{\"tx\":1,\"rx\":2,\"cts\":\"3\"}}", "pins.cts"},
+        {"{\"pins\":{\"tx\":1,\"rx\":2,\"reset\":-2}}", "pins.reset"},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        radio_mux_set_req_t req;
+        const char *bad;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, parse(cases[i].json, &req, &bad), cases[i].json);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(cases[i].field, bad, cases[i].json);
+    }
+}
+
+TEST_CASE("PUT, a body without label and pins: has_label and has_pins stay false", "[device_api]")
+{
+    radio_mux_set_req_t req;
+    const char *bad;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse("{\"mode\":\"off\"}", &req, &bad));
+    TEST_ASSERT_FALSE(req.has_label);
+    TEST_ASSERT_FALSE(req.has_pins);
+}
+
+/* ---- device_api_channel_refusal: wired radios ---- */
+
+TEST_CASE("PIN_UNAVAILABLE, PIN_TAKEN, IN_USE, NO_FREE_PORT, NO_FREE_CHANNEL: 409 with their own codes", "[device_api]")
+{
+    static const struct {
+        radio_mux_verdict_t v;
+        const char *code;
+    } cases[] = {
+        {RADIO_MUX_REFUSE_PIN_UNAVAILABLE, "pin_unavailable"},
+        {RADIO_MUX_REFUSE_PIN_TAKEN, "pin_taken"},
+        {RADIO_MUX_REFUSE_IN_USE, "in_use"},
+        {RADIO_MUX_REFUSE_NO_FREE_PORT, "no_free_port"},
+        {RADIO_MUX_REFUSE_NO_FREE_CHANNEL, "no_free_channel"},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int status = 0;
+        const char *code = NULL;
+
+        device_api_channel_refusal(cases[i].v, &status, &code);
+        TEST_ASSERT_EQUAL_MESSAGE(409, status, cases[i].code);
+        TEST_ASSERT_EQUAL_STRING(cases[i].code, code);
+        TEST_ASSERT_TRUE(device_api_channel_refusal_detail(cases[i].v)[0] != '\0');
+    }
+}
+
+TEST_CASE("An add refused: the detail is the mux's reason, else the verdict's default", "[device_api]")
+{
+    TEST_ASSERT_EQUAL_STRING("GPIO 36 is a boot strap",
+                             device_api_channel_add_detail(RADIO_MUX_REFUSE_PIN_UNAVAILABLE, "GPIO 36 is a boot strap"));
+    TEST_ASSERT_EQUAL_STRING(device_api_channel_refusal_detail(RADIO_MUX_REFUSE_NO_FREE_PORT),
+                             device_api_channel_add_detail(RADIO_MUX_REFUSE_NO_FREE_PORT, ""));
+    TEST_ASSERT_EQUAL_STRING(device_api_channel_refusal_detail(RADIO_MUX_REFUSE_BAD_VALUE),
+                             device_api_channel_add_detail(RADIO_MUX_REFUSE_BAD_VALUE, NULL));
+}
+
+TEST_CASE("An add the mux took but did not answer in time: 503 mux_busy, the detail says it may still be added",
+          "[device_api]")
+{
+    int status = 0;
+    const char *code = NULL;
+
+    device_api_channel_refusal(RADIO_MUX_REFUSE_PENDING, &status, &code);
+    TEST_ASSERT_EQUAL(503, status);
+    TEST_ASSERT_EQUAL_STRING("mux_busy", code);
+    TEST_ASSERT_NOT_NULL(strstr(device_api_channel_add_detail(RADIO_MUX_REFUSE_PENDING, ""), "may still be added"));
+}
+
+TEST_CASE("On a forget of a wired radio that is not off or is leased (ESP_ERR_INVALID_STATE): 409 in_use", "[device_api]")
+{
+    const device_api_error_t e = device_api_channel_forget_error(ESP_ERR_INVALID_STATE, true);
+
+    TEST_ASSERT_EQUAL(409, e.http_status);
+    TEST_ASSERT_EQUAL_STRING("in_use", e.code);
+    TEST_ASSERT_NOT_NULL(strstr(e.detail, "wired"));
+}
+
+TEST_CASE("The status line of 201 is Created", "[device_api]")
+{
+    TEST_ASSERT_EQUAL_STRING("201 Created", device_api_status_line(201));
 }
