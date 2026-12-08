@@ -43,7 +43,7 @@ input:not([type="checkbox"], [type="radio"], [type="file"]),
 select,
 textarea {
   max-width: 100%;
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 var(--space-2);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
