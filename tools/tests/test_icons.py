@@ -1,5 +1,8 @@
 """tools/icons.py: the project icon and the favicons made from it."""
 
+import base64
+import json
+import re
 import shutil
 import struct
 import sys
@@ -197,3 +200,25 @@ class TestTheFavicons:
 
     def test_are_at_most_8_kb(self):
         assert FAVICONS[0].stat().st_size <= 8 * 1024
+
+
+class TestTheDocumentationSite:
+    """mkdocs.yml, as committed"""
+
+    @pytest.mark.parametrize("key", ["favicon", "logo"])
+    def test_the_theme_names_an_icon_file_that_exists_under_docs(self, key):
+        named = re.search(
+            rf"^  {key}: (\S+)$", (REPO / "mkdocs.yml").read_text(), re.MULTILINE
+        )
+        assert named and (REPO / "docs" / named[1]).is_file()
+
+
+class TestThePreviewRecording:
+    """tools/docs_preview/recording.json, as committed"""
+
+    def test_the_body_of_favicon_ico_decodes_to_the_firmware_favicon(self):
+        recording = json.loads(
+            (REPO / "tools" / "docs_preview" / "recording.json").read_text()
+        )
+        body = base64.b64decode(recording["/favicon.ico"]["body"])
+        assert body == FAVICONS[0].read_bytes()

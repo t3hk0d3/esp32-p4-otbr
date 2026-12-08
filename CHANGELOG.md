@@ -7,6 +7,10 @@ release's `versions.txt`.
 
 ## [Unreleased]
 
+### Changed
+
+- The web UI and the documentation site show the project's own icon instead of the Espressif logo.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added

@@ -117,7 +117,9 @@ see `.pre-commit-config.yaml`).
   channel** or **Zigbee channel** is the 802.15.4 channel 11 to 26. Jargon is defined in `docs/glossary.md` and linked
   at its first use on a page.
 - Images live in `docs/images/`. Diagrams come from `tools/docs_diagrams.py docs/images`. The Flash page's board
-  drawings come from `tools/flash_outlines.py` (`make flash-outlines`), never edited by hand. Screenshots are PNG, taken from the preview server (`tools/docs_preview.py`) where it
+  drawings come from `tools/flash_outlines.py` (`make flash-outlines`), never edited by hand. The project icon is
+  `docs/images/icon.svg`; the two `favicon.ico` files (the web UI's in `p4/components/esp_ot_br_server/`, the site's in
+  `docs/images/`) come from it through `tools/icons.py` (`make icons`), never edited by hand. Screenshots are PNG, taken from the preview server (`tools/docs_preview.py`) where it
   can show the page, and carry an `alt` text that says what the reader should notice. Diagrams are standalone SVG in
   the style of `docs/images/hero.svg`: their own `<style>` with a light and a dark scheme, teal for radio, copper for
   wire.

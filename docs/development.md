@@ -642,6 +642,9 @@ docs-serve` previews it.
 Diagrams and screenshots are made by scripts, so they can be retaken after a UI change:
 
 - `python3 tools/docs_diagrams.py docs/images` writes the SVG diagrams.
+- `make icons` writes the two `favicon.ico` files (the web UI's in `p4/components/esp_ot_br_server/` and the site's in
+  `docs/images/`) from the project icon, `docs/images/icon.svg`. It needs `rsvg-convert` (librsvg); run it only after
+  the icon changed.
 - `python3 tools/docs_preview.py` serves this checkout's web UI on `http://localhost:8766/` with the board answers
   recorded in `tools/docs_preview/recording.json` (`--record http://<board>` records new ones: only GETs reach the
   board, and network keys and global IPv6 addresses are scrubbed). With it running,
