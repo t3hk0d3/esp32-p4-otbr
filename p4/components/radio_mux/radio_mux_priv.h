@@ -278,15 +278,16 @@ typedef struct {
     radio_mux_rules_t rules;
     atomic_bool started;
     atomic_bool usb_external;                // radio_mux_set_usb_external: set before the start, never cleared
-    atomic_uint jumper;                      // radio_mux_set_jumper: MUX_JUMPER_NOW, MUX_JUMPER_AFTER (both at first)
+    atomic_uint jumper_off; // radio_mux_set_jumper: MUX_JUMPER_OFF_NOW, MUX_JUMPER_OFF_AFTER (0, both on, at first)
     char usb_ext_reason[RADIO_MUX_REASON_MAX]; // its reason: written before the start, read-only after
     esp_err_t (*_Atomic mover)(const char *from, const char *to, char *reason, size_t cap);
     uint32_t gen; // owner: the generation of the last attach or lease (radio_mux_gen_next), on any transport
 } mux_t;
 
-// g_mux.jumper: the maintenance jumper is on now (the running state, read at boot) and after the restart (stored).
-#define MUX_JUMPER_NOW (1u << 0)
-#define MUX_JUMPER_AFTER (1u << 1)
+// g_mux.jumper_off: the maintenance jumper is off now (the running state, read at boot) and after the restart (stored).
+// Inverted, so the zero of a g_mux in .bss is the setting's default (on) until radio_mux_set_jumper.
+#define MUX_JUMPER_OFF_NOW (1u << 0)
+#define MUX_JUMPER_OFF_AFTER (1u << 1)
 
 extern mux_t g_mux;
 
@@ -395,8 +396,9 @@ esp_err_t mux_erase_chan(struct radio_mux_chan *ch);
 void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind_t kind);
 // Lists c6, then the stored wired radios (RADIO_MUX_NVS_INDEX_WIRED) in the slots right after it, then the remembered
 // USB channels (RADIO_MUX_NVS_INDEX_CHANS) in the slots left; one that does not fit is skipped for this boot, still
-// stored and kept in the index. OTBR stored on more than one channel keeps the first in slot order (the C6 first);
-// the others are stored off.
+// stored and kept in the index. With the maintenance jumper on now, a wired radio on its pins is locked and stored off
+// (spec 5.12). Then OTBR stored on more than one channel keeps the first in slot order (the C6 first); the others are
+// stored off.
 void mux_load_chans(void);
 
 /* ---- mux_api.c ---- */

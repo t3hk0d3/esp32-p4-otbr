@@ -355,6 +355,37 @@ void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind
     }
 }
 
+// At load, before the owner task runs (so before any instance is bound and before radio_mux_otbr_channel answers) and
+// before the dedupe (spec 5.12): with the maintenance jumper on now (radio_mux_set_jumper), a stored wired radio with a
+// pin on the jumper's is locked and its stored mode becomes off (stored; a failed store leaves it off for this boot, as
+// the dedupe does), so a mode stored on it does not start and nothing moves it elsewhere; the dedupe then keeps a
+// singleton on the channel that still has it. uart_boot lists the radio in fault.
+static void lock_wired(void)
+{
+    const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
+
+    if (atomic_load(&g_mux.jumper_off) & MUX_JUMPER_OFF_NOW) {
+        return;
+    }
+    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+        struct radio_mux_chan *ch = &g_mux.chans[i];
+
+        if (!ch->used || ch->kind != RADIO_MUX_KIND_UART || radio_mux_uart_jumper_hit(hdr, &ch->uart_pins) < 0) {
+            continue;
+        }
+        ch->uart_locked = true; // uart_boot logs it
+        if (ch->mode == RADIO_MUX_MODE_OFF) {
+            continue;
+        }
+        ESP_LOGW(TAG, "%s: a pin on the maintenance jumper's while it is on: %s stored off", ch->id,
+                 radio_mux_mode_name(ch->mode));
+        ch->mode = RADIO_MUX_MODE_OFF;
+        if (mux_store_chan(ch) != ESP_OK) {
+            ESP_LOGW(TAG, "%s: storing off failed: off until the next boot's lock", ch->id);
+        }
+    }
+}
+
 // At load: a singleton (otbr, ziggurat) stored on more than one channel (a move's stores cut apart) keeps the first in
 // slot order (the C6 is slot 0); the others are stored off. Then at most RADIO_MUX_USB_OPEN_MAX USB channels keep a
 // mode other than off (older builds stored one per dongle): the most recently seen, or without a usable last_seen the
@@ -494,6 +525,7 @@ void mux_load_chans(void)
     // Slot 0 is the C6; then the wired radios; then the USB channels in what is left.
     load_chans_index(nvs, load_wired(nvs, 1));
     nvs_close(nvs);
+    lock_wired(); // before the dedupe: a singleton on a locked radio and another channel stays on the other
     dedupe_singletons();
 }
 

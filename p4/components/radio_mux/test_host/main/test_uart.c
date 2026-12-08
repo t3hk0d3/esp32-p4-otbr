@@ -319,55 +319,31 @@ TEST_CASE("Pins clear of them, NULL or unmapped header: returns -1", "[radio_mux
 
 /* ---- radio_mux_uart_lock_verdict (a locked wired radio in radio_mux_set) ---- */
 
-TEST_CASE("Locked, a mode other than off without a rewire: PIN_UNAVAILABLE, stays locked", "[radio_mux]")
+TEST_CASE("Locked, a mode other than off without a rewire: PIN_UNAVAILABLE", "[radio_mux]")
 {
     static const radio_mux_mode_t modes[] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_ZIGGURAT, RADIO_MUX_MODE_RCP_PROXY};
 
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
-        bool unlock = true;
-
-        TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
-                          radio_mux_uart_lock_verdict(true, false, true, modes[i], &unlock));
-        TEST_ASSERT_FALSE(unlock);
+        TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE, radio_mux_uart_lock_verdict(true, false, true, modes[i]));
     }
-    // No unlock asked for (NULL).
-    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
-                      radio_mux_uart_lock_verdict(true, false, true, RADIO_MUX_MODE_OTBR, NULL));
 }
 
-TEST_CASE("Locked, mode off or no mode (a label): APPLY, stays locked", "[radio_mux]")
+TEST_CASE("Locked, mode off or no mode (a label): APPLY", "[radio_mux]")
 {
-    bool unlock = true;
-
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, true, RADIO_MUX_MODE_OFF, &unlock));
-    TEST_ASSERT_FALSE(unlock);
-    unlock = true;
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, false, RADIO_MUX_MODE_OTBR, &unlock));
-    TEST_ASSERT_FALSE(unlock);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, true, RADIO_MUX_MODE_OFF));
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, false, RADIO_MUX_MODE_OTBR));
 }
 
-TEST_CASE("Locked, a rewire onto accepted pins, with or without a mode: APPLY, unlocks", "[radio_mux]")
+TEST_CASE("Locked, a rewire onto accepted pins, with or without a mode: APPLY", "[radio_mux]")
 {
-    bool unlock = false;
-
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY,
-                      radio_mux_uart_lock_verdict(true, true, true, RADIO_MUX_MODE_RCP_PROXY, &unlock));
-    TEST_ASSERT_TRUE(unlock);
-    unlock = false;
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, true, false, RADIO_MUX_MODE_OFF, &unlock));
-    TEST_ASSERT_TRUE(unlock);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, true, true, RADIO_MUX_MODE_RCP_PROXY));
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, true, false, RADIO_MUX_MODE_OFF));
 }
 
-TEST_CASE("Not locked: APPLY, nothing to unlock", "[radio_mux]")
+TEST_CASE("Not locked: APPLY", "[radio_mux]")
 {
-    bool unlock = true;
-
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(false, false, true, RADIO_MUX_MODE_OTBR, &unlock));
-    TEST_ASSERT_FALSE(unlock);
-    unlock = true;
-    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY,
-                      radio_mux_uart_lock_verdict(false, true, true, RADIO_MUX_MODE_RCP_PROXY, &unlock));
-    TEST_ASSERT_FALSE(unlock);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(false, false, true, RADIO_MUX_MODE_OTBR));
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(false, true, true, RADIO_MUX_MODE_RCP_PROXY));
 }
 
 /* ---- radio_mux_uart_pins_reason ---- */

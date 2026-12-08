@@ -1157,14 +1157,10 @@ int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pi
     return -1;
 }
 
-radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode,
-                                                bool *unlock)
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode)
 {
     const bool refused = locked && !rewire && has_mode && mode != RADIO_MUX_MODE_OFF;
 
-    if (unlock != NULL) {
-        *unlock = locked && rewire;
-    }
     return refused ? RADIO_MUX_REFUSE_PIN_UNAVAILABLE : RADIO_MUX_APPLY;
 }
 

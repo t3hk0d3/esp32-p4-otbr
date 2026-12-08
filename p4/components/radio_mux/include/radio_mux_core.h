@@ -190,9 +190,8 @@ int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pi
 // A change of a wired radio that may be locked (spec 5.12: the jumper on at the start and a stored pin on it). `rewire`:
 // the change rewires it onto new pins its pins check accepted (so clear of the jumper's pins: the jumper is on while
 // one is locked). While locked, a mode other than off without such a rewire is REFUSE_PIN_UNAVAILABLE; anything else
-// is APPLY. *unlock (may be NULL): the change unlocks it (locked and rewired), false when refused.
-radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode,
-                                                bool *unlock);
+// is APPLY (radio_mux_set unlocks it with the rewire's new pins).
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode);
 
 // The verdict of a pins check for an add or a rewire: OK applies; UNAVAILABLE and TAKEN are PIN_UNAVAILABLE and
 // PIN_TAKEN (409); MISSING, HALF_FLOW and TWICE are a malformed definition, BAD_VALUE.

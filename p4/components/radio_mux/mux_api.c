@@ -639,7 +639,7 @@ bool radio_mux_usb_external(void)
 
 void radio_mux_set_jumper(bool now, bool after_restart)
 {
-    atomic_store(&g_mux.jumper, (now ? MUX_JUMPER_NOW : 0u) | (after_restart ? MUX_JUMPER_AFTER : 0u));
+    atomic_store(&g_mux.jumper_off, (now ? 0u : MUX_JUMPER_OFF_NOW) | (after_restart ? 0u : MUX_JUMPER_OFF_AFTER));
 }
 
 bool radio_mux_started(void)

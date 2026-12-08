@@ -56,9 +56,7 @@ _Static_assert(sizeof(RADIO_MUX_UART_NO_ANSWER_REASON) <= RADIO_MUX_REASON_MAX, 
 // At least one tick: at CONFIG_FREERTOS_HZ 100, pdMS_TO_TICKS(10) is 1 and smaller waits would not block.
 #define WAIT_TICKS(ms) (pdMS_TO_TICKS(ms) > 0 ? pdMS_TO_TICKS(ms) : 1)
 
-mux_t g_mux = {
-    .jumper = MUX_JUMPER_NOW | MUX_JUMPER_AFTER, // the maintenance jumper setting's default until radio_mux_set_jumper
-};
+mux_t g_mux;
 
 static void feed(mux_port_t *p, radio_mux_attach_ev_t ev);
 static void c6_apply(bool reattach);
@@ -185,8 +183,9 @@ static radio_mux_verdict_t uart_pins_verdict(int index, const radio_mux_uart_pin
                                              size_t cap)
 {
     const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
-    const unsigned jumper = atomic_load(&g_mux.jumper);
-    const bool jumper_on = radio_mux_uart_jumper_on(jumper & MUX_JUMPER_NOW, jumper & MUX_JUMPER_AFTER, new_pins);
+    const unsigned off = atomic_load(&g_mux.jumper_off);
+    const bool jumper_on = radio_mux_uart_jumper_on(!(off & MUX_JUMPER_OFF_NOW), !(off & MUX_JUMPER_OFF_AFTER),
+                                                    new_pins);
     const struct radio_mux_chan *other = NULL;
     radio_mux_uart_role_t role = RADIO_MUX_UART_ROLE_TX;
 
@@ -1694,8 +1693,8 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
             return v;
         }
     }
-    // An unlock (a rewire) is applied by handle_set with the new pins.
-    if (radio_mux_uart_lock_verdict(ch->uart_locked, rewire, req->has_mode, req->mode, NULL) != RADIO_MUX_APPLY) {
+    // A rewire that passed above unlocks it: handle_set clears the lock with the new pins.
+    if (radio_mux_uart_lock_verdict(ch->uart_locked, rewire, req->has_mode, req->mode) != RADIO_MUX_APPLY) {
         uart_lock_reason(ch, reason, cap);
         return RADIO_MUX_REFUSE_PIN_UNAVAILABLE;
     }
@@ -1942,7 +1941,7 @@ static void handle_forget(mux_call_t *call)
 
 // Owner task start: the stored wired radio of UART port p (if any) is plugged in, as a dongle at boot: its UART opens
 // and the detection runs. One whose stored pins this build refuses (a pin table changed in an update; spec 5.2) or that
-// the start locked (the maintenance jumper's pins, spec 5.12: uart_lock_at_start) is never opened: it is listed in
+// the load locked (the maintenance jumper's pins, spec 5.12: mux_load_chans) is never opened: it is listed in
 // fault with the reason naming the pin (idle, its UART closed), and can still be rewired or deleted; a PUT of its mode
 // checks the pins again (open_dev; a locked radio stays closed).
 static void uart_boot(mux_port_t *p)
@@ -2438,36 +2437,6 @@ static esp_err_t port_init(mux_port_t *p, radio_mux_kind_t kind)
     return ESP_OK;
 }
 
-// The start, before the owner task runs, so before any instance is bound and before radio_mux_otbr_channel answers
-// (spec 5.12): with the maintenance jumper on now (radio_mux_set_jumper), a stored wired radio with a pin on the
-// jumper's is locked and its stored mode becomes off (stored; a failed store leaves it off for this boot, as the load's
-// dedupe does), so a mode stored on it does not start and nothing moves it elsewhere. uart_boot lists it in fault.
-static void uart_lock_at_start(void)
-{
-    const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
-
-    if (!(atomic_load(&g_mux.jumper) & MUX_JUMPER_NOW)) {
-        return;
-    }
-    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
-        struct radio_mux_chan *ch = &g_mux.chans[i];
-
-        if (!ch->used || ch->kind != RADIO_MUX_KIND_UART || radio_mux_uart_jumper_hit(hdr, &ch->uart_pins) < 0) {
-            continue;
-        }
-        ch->uart_locked = true; // uart_boot logs it
-        if (ch->mode == RADIO_MUX_MODE_OFF) {
-            continue;
-        }
-        ESP_LOGW(TAG, "%s: a pin on the maintenance jumper's while it is on: %s stored off", ch->id,
-                 radio_mux_mode_name(ch->mode));
-        ch->mode = RADIO_MUX_MODE_OFF;
-        if (mux_store_chan(ch) != ESP_OK) {
-            ESP_LOGW(TAG, "%s: storing off failed: off until the next boot's lock", ch->id);
-        }
-    }
-}
-
 // The built-in RCP's boot steps, on a task of their own (they run even when the network does not come up, and cost no
 // RAM once done): the C6 is in reinit from the start until they end. Deletes itself.
 static void boot_task(void *arg)
@@ -2490,8 +2459,7 @@ esp_err_t radio_mux_start(void)
         ESP_RETURN_ON_ERROR(port_init(&g_mux.uart[i], RADIO_MUX_KIND_UART), TAG, "UART port %u", (unsigned)i);
         g_mux.uart[i].uart_index = (int8_t)i;
     }
-    mux_load_chans();
-    uart_lock_at_start(); // before the owner task binds any instance
+    mux_load_chans(); // locks wired radios on the maintenance jumper's pins: before the owner task binds any instance
     ESP_RETURN_ON_ERROR(radio_transport_start(), TAG, "c6 task");
     atomic_store(&g_mux.started, true);
     if (xTaskCreatePinnedToCore(owner_task, "radio_mux", OWNER_STACK, NULL, OWNER_PRIORITY, NULL, MGMT_CORE) !=
