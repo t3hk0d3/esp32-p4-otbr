@@ -2721,12 +2721,7 @@ static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
     if (parse_err != ESP_OK) {
         return send_error(req, 400, "invalid_request", "send {\"enabled\": true|false}, nothing else", false);
     }
-    if (rcp_sync_jumper_set_enabled(enabled) != ESP_OK) {
-        return send_error(req, 500, "storage_failed", "the maintenance jumper setting could not be stored", false);
-    }
-    const bool running = rcp_sync_jumper_enabled();
-
-    radio_mux_set_jumper(running, enabled); // new pins are judged against both from now on
+    // Everything that can fail for lack of memory comes before the setting is stored: a 500 means nothing changed.
     radio_mux_snapshot_t *s = malloc(sizeof(*s));
     char (*ids)[RADIO_MUX_ID_MAX] = malloc(RADIO_MUX_UART_MAX * sizeof(*ids));
     char *reply = malloc(JUMPER_REPLY_MAX);
@@ -2734,11 +2729,17 @@ static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
 
     if (!s || !ids || !reply) {
         err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else if (rcp_sync_jumper_set_enabled(enabled) != ESP_OK) {
+        err = send_error(req, 500, "storage_failed", "the maintenance jumper setting could not be stored", false);
     } else {
+        const bool running = rcp_sync_jumper_enabled();
+
+        radio_mux_set_jumper(running, enabled); // new pins are judged against both from now on
         radio_mux_get_snapshot(s);
         const size_t n = enabled ? device_api_jumper_disables(s, board_header_for(OTBR_BOARD_ID), ids, RADIO_MUX_UART_MAX) : 0;
         const int len = device_api_jumper_json(reply, JUMPER_REPLY_MAX, enabled, enabled != running, ids, n);
 
+        // The reply is bounded by JUMPER_REPLY_MAX (host-tested at its largest), so len < 0 cannot happen.
         err = len < 0 ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, reply);
     }
     free(s);

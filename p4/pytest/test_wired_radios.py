@@ -940,19 +940,38 @@ def jumper_rig(base_url, wired, dut, reboot):
     off), so the board ends as it started. Skips with the `wired` fixture's reasons."""
     rig = JumperRig(wired, dut, reboot)
     yield rig
-    sweep_wired_radios(wired.target, [])
+    restore_failure = None
+    try:
+        restore_jumper_on(rig)
+    except (
+        Exception,  # noqa: BLE001
+        pytest.fail.Exception,
+    ) as error:  # a restart failure is Failed or pexpect.TIMEOUT
+        restore_failure = error
+    try:
+        sweep_wired_radios(wired.target, [])
+    finally:
+        if restore_failure is not None:
+            pytest.fail(
+                "THE BOARD'S MAINTENANCE JUMPER SETTING MAY BE LEFT OFF (or a restart failed): check "
+                f"GET /device/status jumper and PUT /device/radio/jumper before the next run. Cause: {restore_failure!r}",
+                pytrace=False,
+            )
+
+
+def restore_jumper_on(rig):
+    """Put the setting back on, with a restart when the running state is off. Retried for SETTLE_S, then raises."""
     deadline = time.monotonic() + SETTLE_S
     while True:
         try:
-            state = jumper_status(rig.url)
-            if not state["enabled"]:
+            if not jumper_status(rig.url)["enabled"]:
                 assert put_jumper(rig.url, True).status_code == 200
             if not get_jumper_running(rig.url):
                 rig.restart()
-            break
-        except (requests.RequestException, AssertionError):
+            return
+        except (requests.RequestException, AssertionError, pytest.fail.Exception):
             if time.monotonic() > deadline:
-                pytest.fail("the maintenance jumper setting could not be put back on")
+                raise
             time.sleep(2)
 
 
