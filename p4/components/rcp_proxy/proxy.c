@@ -32,11 +32,12 @@ static const char *TAG = "rcp_proxy";
 #define TASK_STACK 6144
 #define RESOLVER_PRIORITY 5 // below the proxy task: frames first
 #define RESOLVER_STACK 4096
-// One session per transport: the C6 and the one open USB device. The mux detaches before it attaches again on the
-// same transport, so a slot never has two channels.
-#define SLOTS 2
+// One session per transport: the C6, the one open USB device and each wired radio's UART. The mux detaches before it
+// attaches again on the same transport, so a slot never has two channels.
+#define SLOTS (2 + RADIO_MUX_UART_MAX)
 #define SLOT_C6 0
 #define SLOT_USB 1
+#define SLOT_UART_FIRST 2 // uart-1's; uart-2's next
 // The wait is set by the back-off, lock and connect timers and a new TCP client's first-bytes hold (50 ms); without one
 // it is a long safety wake. Never shorter than 10 ms, so a timer already due does not spin the task.
 #define WAIT_MIN_MS 10
@@ -932,7 +933,13 @@ static void proxy_task(void *arg)
 
 static int slot_of(const radio_mux_chan_t *ch)
 {
-    return strcmp(radio_mux_chan_id(ch), RADIO_MUX_BUILTIN_ID) == 0 ? SLOT_C6 : SLOT_USB;
+    const char *id = radio_mux_chan_id(ch);
+    const int uart = radio_mux_uart_index(id);
+
+    if (uart >= 0) {
+        return SLOT_UART_FIRST + uart; // a wired radio has its own transport
+    }
+    return strcmp(id, RADIO_MUX_BUILTIN_ID) == 0 ? SLOT_C6 : SLOT_USB;
 }
 
 // Owner task: the orchestrator's input is noted as the slot's latest and the proxy task woken; nothing waits. A bind
@@ -1001,7 +1008,7 @@ esp_err_t rcp_proxy_register(void)
         .needs = RADIO_MUX_FW_UNKNOWN,
         .limit = 0,
         .reboot_on_change = false,
-        .frames = false, // USB channels: raw bytes; the C6 always delivers frames (radio_mux_chan_frames)
+        .frames = false, // byte channels (USB, wired radios): raw; the C6 always frames (radio_mux_chan_frames)
         .per_channel = true,
         .input = on_input,
         .ctx = NULL,

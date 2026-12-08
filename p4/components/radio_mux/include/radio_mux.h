@@ -1,6 +1,7 @@
-// Radio channel mux: every radio (the on-board C6, a USB dongle) is a channel with a stored mode, and the channel/mode
-// orchestrator binds the mode's instance to it while the channel is ready and its firmware fits (design
-// docs/superpowers/specs/2026-11-08-channel-mode-orchestrator-design.md). A published contract: OpenThread (otbr),
+// Radio channel mux: every radio (the on-board C6, a USB dongle, a radio module wired to the header's UART pins) is a
+// channel with a stored mode, and the channel/mode orchestrator binds the mode's instance to it while the channel is
+// ready and its firmware fits (design docs/superpowers/specs/2026-11-08-channel-mode-orchestrator-design.md; wired
+// radios: docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md). A published contract: OpenThread (otbr),
 // rcp_proxy (rcp-proxy, one instance per channel) and the Zigbee work (ziggurat) are the instances; the instance bound
 // to a channel is its consumer (it takes its frames and sends through its handle).
 //
@@ -25,16 +26,18 @@
 extern "C" {
 #endif
 
-// Channels the mux knows at once: c6 plus up to 7 USB channels (attached or remembered in NVS). Only one USB device
-// is open at a time. When an 8th USB channel appears, the unplugged one in mode off seen longest ago is forgotten (one
-// stored in another mode never is, and a device with no driver never makes room); with none, the new one is not listed.
+// Channels the mux knows at once: c6, the wired radios (at most RADIO_MUX_UART_MAX) and the USB channels (attached or
+// remembered in NVS) share these slots: 7 USB channels without wired radios, 5 with two. Only one USB device is open at
+// a time. When a new USB channel or wired radio finds no free slot, the unplugged USB channel in mode off seen longest
+// ago is forgotten (one stored in another mode never is, a wired radio never is, and a device with no driver never
+// makes room); with none, the new one is not listed (a wired radio is not added: RADIO_MUX_REFUSE_NO_FREE_CHANNEL).
 #define RADIO_MUX_CHANNELS_MAX 8
 // USB devices the mux keeps open at once (its open slots, spec 3.11): every supported dongle that is plugged in is
 // listed, the others in standby. Raising it needs more eventfds (RADIO_MUX_EVENTFD_COUNT) and a frame pool per slot.
 #define RADIO_MUX_USB_OPEN_MAX 1
-// Eventfds the mux creates: one per channel it can have open at once (c6, one USB). app_main adds them to the eventfd
-// VFS registration.
-#define RADIO_MUX_EVENTFD_COUNT 2
+// Eventfds the mux creates: one per transport, i.e. per channel it can have open at once (c6, one USB, each wired
+// radio's UART). app_main adds them to the eventfd VFS registration.
+#define RADIO_MUX_EVENTFD_COUNT (2 + RADIO_MUX_UART_MAX)
 // Frame-pool slots per transport. A consumer's bound queue should hold at least this many events plus 2, so that
 // GONE and RESET always fit behind the frames it has not taken yet.
 #define RADIO_MUX_POOL_SLOTS 8
@@ -46,7 +49,8 @@ extern "C" {
 // The rcp-proxy's last open or connect failure, as text (rcp_proxy fills it, device_api renders it).
 #define RADIO_MUX_PROXY_ERROR_MAX 48
 // RADIO_MUX_BUILTIN_ID ("builtin-c6" or "builtin-c5", radio_mux_core.h): the id of the built-in RCP's channel, kind
-// RADIO_MUX_KIND_BUILTIN; USB channels are "usb-<vid>-<pid>[-serial]".
+// RADIO_MUX_KIND_BUILTIN; USB channels are "usb-<vid>-<pid>[-serial]"; wired radios "uart-1" and "uart-2" (kind
+// RADIO_MUX_KIND_UART, on UART RADIO_MUX_UART_FIRST_NUM + 0 and + 1).
 
 /* ---- events ---- */
 
@@ -92,9 +96,9 @@ typedef struct {
     radio_mux_fw_t needs;   // firmware the mode needs; UNKNOWN = any (otbr always needs spinel, rcp-proxy nothing)
     uint8_t limit;          // channels that may run the mode at once; 0 = no limit (otbr is always 1)
     bool reboot_on_change;  // binding or unbinding it reboots the board (the orchestrator answers APPLY_REBOOT)
-    // Byte transports (USB) only. true: spinel frames (RX_FRAME events, radio_mux_tx takes frames); false: raw bytes
-    // (radio_mux_read_raw, radio_mux_tx takes bytes). Ignored on the C6, which always delivers and takes frames: ask
-    // radio_mux_chan_frames once bound.
+    // Byte transports (USB, wired radios) only. true: spinel frames (RX_FRAME events, radio_mux_tx takes frames);
+    // false: raw bytes (radio_mux_read_raw, radio_mux_tx takes bytes). Ignored on the C6, which always delivers and
+    // takes frames: ask radio_mux_chan_frames once bound.
     bool frames;
     bool per_channel;       // one instance per channel bound to the mode (the RCP proxy); else a singleton
     // Called on the owner task for every input. Copy *in as the latest input and wake the instance's own task: never
@@ -173,28 +177,32 @@ bool radio_mux_poll(radio_mux_chan_t *ch, radio_mux_ev_t *ev);
 // Gives back the slot of an RX_FRAME event: the `slot` pointer the event carried. Allowed after GONE and detach, and
 // through a handle of an earlier attach (the slot goes back to the channel's pool).
 void radio_mux_release(radio_mux_chan_t *ch, uint8_t *slot);
-// Sends one spinel frame (frame consumers; HDLC-encoded on USB) or bytes (raw consumers). The data is copied before
-// the call returns. ESP_ERR_INVALID_STATE at once when the channel is not attached (gone, closed, reopening) or the
-// handle is of an earlier attach, and only then: nothing was written (a transport's own ESP_ERR_INVALID_STATE comes
-// back as ESP_FAIL, radio_mux_tx_transport_err); ESP_FAIL also for a write the device or transport failed;
-// ESP_ERR_INVALID_SIZE for a frame above RADIO_MUX_FRAME_MAX. Blocks at most radio_mux_tx_timeout_ms (100 ms plus
-// twice the write's wire time at the channel's baud) on a stalled device. On the C6: one SPI transaction, sent again a
-// tick apart while the RCP is busy (at most 4 times, ESP_ERR_TIMEOUT), once more 15 ms after a bad header
+// Sends one spinel frame (frame consumers; HDLC-encoded on USB and wired radios) or bytes (raw consumers). The data is
+// copied before the call returns. ESP_ERR_INVALID_STATE at once when the channel is not attached (gone, closed,
+// reopening) or the handle is of an earlier attach, and only then: nothing was written (a transport's own
+// ESP_ERR_INVALID_STATE comes back as ESP_FAIL, radio_mux_tx_transport_err); ESP_FAIL also for a write the device or
+// transport failed; ESP_ERR_INVALID_SIZE for a frame above RADIO_MUX_FRAME_MAX. Blocks at most radio_mux_tx_timeout_ms
+// (100 ms plus twice the write's wire time at the channel's baud) on a stalled device. On the C6: one SPI transaction,
+// sent again a tick apart while the RCP is busy (at most 4 times, ESP_ERR_TIMEOUT), once more 15 ms after a bad header
 // (ESP_ERR_INVALID_RESPONSE); about 60 ms at worst, plus a receive burst in progress.
 esp_err_t radio_mux_tx(radio_mux_chan_t *ch, const uint8_t *data, size_t n);
 // Asks for a reset (ignored through the handle of an earlier attach): a dongle is closed and reopened over USB (never
-// DTR/RTS pulses, never VBUS), RESET when it is back,
-// GONE when it did not reopen. The C6 gets a 20 ms pulse of its reset GPIO; the next SPI transaction carries the reset
-// bit, and RESET is posted on the RCP's first header with its own reset bit (before its first frame), or after 2 s
-// without one (the consumer's own timeouts then see a dead RCP). Does not wait for the reset; waits up to 1 s for room
-// in the owner task's queue (ESP_ERR_TIMEOUT when there was none: nothing was asked). Not from the owner task.
+// DTR/RTS pulses, never VBUS), RESET when it is back, GONE when it did not reopen. The C6 gets a 20 ms pulse of its
+// reset GPIO; the next SPI transaction carries the reset bit, and RESET is posted on the RCP's first header with its
+// own reset bit (before its first frame), or after 2 s without one (the consumer's own timeouts then see a dead RCP). A
+// wired radio with a reset pin gets a 20 ms pulse of it (open-drain, active low; its UART stays open): RESET is posted
+// before the radio's first frame (raw: its first bytes) after it, or after 2 s without one; without a reset pin its
+// UART is closed and reopened as a dongle is. Dongles and wired radios: the RADIO_MUX_USB_DEAD_RESETS-th reset in a row
+// with nothing received in between is not carried out: the channel goes to fault (RADIO_MUX_USB_DEAD_REASON,
+// RADIO_MUX_UART_DEAD_REASON) and its holder gets GONE. Does not wait for the reset; waits up to 1 s for room in the
+// owner task's queue (ESP_ERR_TIMEOUT when there was none: nothing was asked). Not from the owner task.
 esp_err_t radio_mux_reset(radio_mux_chan_t *ch);
 // Raw channels: takes up to cap received bytes without waiting; 0 when there are none.
 size_t radio_mux_read_raw(radio_mux_chan_t *ch, uint8_t *out, size_t cap);
 const char *radio_mux_chan_id(const radio_mux_chan_t *ch);
 // Whether the attached consumer gets frames on this channel (RX_FRAME, radio_mux_tx of frames) rather than raw bytes:
-// always true on the C6, the consumer's `frames` on a USB channel. Valid from attach (the delivery kind is set before
-// attach is called) until the next attach on the transport.
+// always true on the C6, the consumer's `frames` on a USB channel or a wired radio. Valid from attach (the delivery
+// kind is set before attach is called) until the next attach on the transport.
 bool radio_mux_chan_frames(const radio_mux_chan_t *ch);
 // The channel's stored rcp_proxy settings (for the rcp-proxy consumer, read at attach: a change re-attaches it).
 void radio_mux_get_proxy(const radio_mux_chan_t *ch, radio_mux_proxy_settings_t *out);
@@ -215,6 +223,12 @@ typedef struct {
     radio_mux_proxy_settings_t proxy;
     uint8_t proxy_fields; // RADIO_MUX_PROXY_F_* bits: which fields of `proxy` are given
     bool kick;            // never stored; radio_mux_set ignores it (device_api kicks through rcp_proxy)
+    // Wired radios only (BAD_VALUE on any other channel): a new label (1..RADIO_MUX_LABEL_MAX - 1 characters, NUL in
+    // the array), new pins (a rewire, only while the stored mode is off).
+    bool has_label;
+    char label[RADIO_MUX_LABEL_MAX];
+    bool has_pins;
+    radio_mux_uart_pins_t pins;
 } radio_mux_set_req_t;
 
 typedef struct {
@@ -233,11 +247,11 @@ typedef enum {
 typedef struct {
     char id[RADIO_MUX_ID_MAX];
     radio_mux_kind_t kind;
-    char label[RADIO_MUX_LABEL_MAX]; // USB product string, or a name made from the bridge
-    bool present;                    // attached (USB) or answering (C6)
-    bool supported;                  // a driver exists (USB) / the transport exists (C6)
-    // Its device is open in one of the mux's slots (the built-in channel: while present). A present, supported USB
-    // channel that is not open is in standby (chan_state STANDBY).
+    char label[RADIO_MUX_LABEL_MAX]; // USB product string, or a name made from the bridge; a wired radio's user label
+    bool present;                    // attached (USB) or answering (C6); a wired radio always
+    bool supported;                  // a driver exists (USB) / the transport exists (C6); a wired radio always
+    // Its device is open in one of the mux's slots (the built-in channel: while present; a wired radio: while its UART
+    // is open). A present, supported USB channel that is not open is in standby (chan_state STANDBY).
     bool open;
     radio_mux_usb_owner_t usb_owner; // USB channels only
     radio_mux_mode_t mode;           // the API's mode: UNAVAILABLE when not present or not supported
@@ -253,6 +267,11 @@ typedef struct {
         char serial[RADIO_MUX_SERIAL_MAX];
         radio_mux_driver_t driver;
     } usb; // kind USB only
+    struct {
+        int8_t index;               // 0 for uart-1 (UART RADIO_MUX_UART_FIRST_NUM + index); -1 for other kinds
+        radio_mux_uart_pins_t pins; // its stored pins (every role -1 for other kinds)
+    } uart; // kind UART only
+    // A wired radio: firmware_update false, hw_reset when a reset pin is wired, flow_control when RTS and CTS are.
     struct {
         bool firmware_update, hw_reset, flow_control;
     } caps;
@@ -284,7 +303,8 @@ typedef struct {
     uint32_t available_modes; // RADIO_MUX_MODE_BIT set: off, plus every mode with a registered consumer
     uint32_t reboot_modes;    // RADIO_MUX_MODE_BIT set: modes whose consumer reboots the board (reboot_on_change)
     size_t n;
-    radio_mux_chan_info_t chans[RADIO_MUX_CHANNELS_MAX]; // c6 first, then USB channels in the order first seen
+    // c6 first, then wired radios (uart-1, uart-2), then USB channels in the order first seen
+    radio_mux_chan_info_t chans[RADIO_MUX_CHANNELS_MAX];
     size_t n_modes;
     radio_mux_mode_info_t modes[RADIO_MUX_RULES_MAX + RADIO_MUX_CHANNELS_MAX];
     bool usb_external; // radio_mux_usb_external(): USB/IP owns the USB port
@@ -311,13 +331,38 @@ void radio_mux_get_snapshot(radio_mux_snapshot_t *out);
 // called). Waits for the owner task (up to 5 s to post, 5 s for the answer): REFUSE_FAILED when it could not post
 // (nothing changes), REFUSE_PENDING when the answer did not come in time (the owner still applies the change when it
 // gets to it; a start, move or stop does not run then).
+// A wired radio: `label` and `pins` (BAD_VALUE on any other channel, and with a start, move or stop). Pins only while
+// its stored mode is off (REFUSE_IN_USE otherwise; REFUSE_BUSY while leased, as every change), checked as an add's
+// (REFUSE_PIN_UNAVAILABLE, REFUSE_PIN_TAKEN, BAD_VALUE for a malformed set) and applied as an unplug and a plug-in at
+// the new pins (the old ones released, the detection run again; settings in the same request are stored with them).
+// Flow control needs RTS and CTS among its pins as they will be (BAD_VALUE). Mode changes are never REFUSE_USB_EXTERNAL
+// and never turn another channel off (the one-USB-mode rule is for USB channels). Its refusals put their text in
+// `reason`.
 radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req, char *moved_from, size_t cap,
                                   char *reason, size_t reason_cap);
 
+// Adds a wired radio (spec 5.1, 5.2): "uart-1" or "uart-2", the lowest one free, on its UART, in mode off; stored, then
+// plugged in (its UART opens at the stored baud and the detection runs). `label`: 1..RADIO_MUX_LABEL_MAX - 1
+// characters; `pins`: tx and rx, rts and cts together or neither, reset optional; `line` (may be NULL): only has_baud
+// and baud (default 460800), has_flow and flow (needs rts and cts) are read. APPLY with the id in `id_out`; otherwise
+// nothing is stored, with the reason in `reason` (both may be NULL): REFUSE_NO_FREE_PORT (both wired radios exist),
+// REFUSE_NO_FREE_CHANNEL (every channel slot used and no unplugged USB channel in mode off to forget for it),
+// REFUSE_PIN_UNAVAILABLE (a pin not usable on this board's header, or its header not mapped), REFUSE_PIN_TAKEN (a pin
+// of the other wired radio), REFUSE_BAD_VALUE (pins given twice or half a flow pair, flow control without rts and cts,
+// the label, the baud), REFUSE_FAILED (not started, NVS). Checked in that order, but for a NULL `pins` or a label of
+// RADIO_MUX_LABEL_MAX characters or more (BAD_VALUE at once, nothing posted). Waits for the owner task as
+// radio_mux_set does (REFUSE_FAILED when it could not post, REFUSE_PENDING when the answer did not come in time: the
+// radio may still be added). Two adds at once get different ids.
+radio_mux_verdict_t radio_mux_uart_add(const char *label, const radio_mux_uart_pins_t *pins,
+                                       const radio_mux_set_req_t *line, char *id_out, size_t id_cap, char *reason,
+                                       size_t reason_cap);
+
 // Forgets an unplugged USB channel: erases its settings and removes it from the list. ESP_ERR_INVALID_STATE for the
 // C6 or a present channel (and before radio_mux_start: radio_mux_started tells them apart), ESP_ERR_NOT_FOUND for an
-// unknown id. Waits for the owner task: ESP_ERR_TIMEOUT when it could not post (nothing changes), ESP_ERR_NOT_FINISHED
-// when the answer did not come in 5 s (the owner may still forget the channel).
+// unknown id. Deletes a wired radio: its UART closes, its pins are released (back to their reset state), its settings
+// erased; ESP_ERR_INVALID_STATE when its stored mode is not off or it is leased (a Thread move onto it runs).
+// Waits for the owner task: ESP_ERR_TIMEOUT when it could not post (nothing changes), ESP_ERR_NOT_FINISHED when the
+// answer did not come in 5 s (the owner may still forget the channel).
 esp_err_t radio_mux_forget(const char *id);
 
 // The USB port belongs to someone else (USB/IP): the mux does not start its USB transport, lists every stored USB
@@ -331,8 +376,9 @@ bool radio_mux_usb_external(void);
 
 // Whether a stored USB channel (attached or not) is in mode otbr or ziggurat: its id goes into `id` (cap:
 // RADIO_MUX_ID_MAX fits any) and its mode into *mode (either may be NULL). Reads the stored channels from NVS, so it
-// works before and after radio_mux_start. The C6's stored otbr/ziggurat wins over a USB channel's (as at load, an
-// interrupted move leaves both). false when none is, or NVS cannot be read. Boot sequence and API handlers only: it
+// works before and after radio_mux_start. Wired radios are not read (they are never in the USB channels' index). The
+// C6's stored otbr/ziggurat wins over a USB channel's (as at load, an interrupted move leaves both). false when none
+// is, or NVS cannot be read. Boot sequence and API handlers only: it
 // uses about 0.6 KB of stack, so not from a small one.
 bool radio_mux_stored_usb_stack(char *id, size_t cap, radio_mux_mode_t *mode);
 

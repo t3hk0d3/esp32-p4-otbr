@@ -117,9 +117,14 @@ typedef struct mux_port {
     uint8_t *dec_slot;   // slot the decoder writes into (at MUX_SLOT_HDR); NULL = into `discard`
     uint8_t *discard;    // decoder target while the pool is empty: the frame is parsed and dropped
     uint32_t dec_errors; // crc_errors + overruns already added to the counters
-    // USB: reset requests with nothing received since (RADIO_MUX_USB_DEAD_RESETS); cleared by every RX frame or raw
-    // byte and at every attach, counted by the owner's handle_reset.
+    // USB and UART: reset requests with nothing received since (RADIO_MUX_USB_DEAD_RESETS); cleared by every RX frame
+    // or raw byte and at every attach, counted by the owner's handle_reset.
     radio_mux_reset_count_t reset_count;
+    // UART after a reset pulse (R9): RESET is owed to the holder. mux_rx_bytes posts it before the radio's first frame
+    // (raw: its first bytes); the owner posts it at reset_due_ms if nothing came. Any receive mode but FRAMES and RAW
+    // drops it (mux_set_rx), so a later consumer never gets an earlier one's RESET. Under rx_lock.
+    bool reset_wait;
+    int64_t reset_due_ms; // owner: when RESET goes anyway (0: none due)
     RingbufHandle_t ring; // raw and detection bytes
 
     // Pool and counters: under `lock` (taken by the transport, the consumers' release and tx, and the snapshot).
@@ -152,6 +157,7 @@ typedef enum {
     MUX_MSG_LEASE_END,    // radio_mux_lease_end
     MUX_MSG_COMMIT_OTBR,  // radio_mux_commit_otbr
     MUX_MSG_REINIT_REPLY, // radio_mux_reinit_reply
+    MUX_MSG_UART_ADD,     // radio_mux_uart_add
 #ifdef OTBR_TEST_BUILD
     MUX_MSG_TEST_REOPEN,  // radio_mux_test_usb_reopen
 #endif
@@ -164,7 +170,7 @@ typedef struct {
     union {
         mux_usb_dev_t dev;        // NEW_DEV
         const void *hdl;          // GONE: the CDC handle that went away
-        mux_call_t *call;         // SET, FORGET, MAINT_ASK, MAINT_DONE, LEASE, LEASE_END, COMMIT_OTBR
+        mux_call_t *call;         // SET, FORGET, MAINT_ASK, MAINT_DONE, LEASE, LEASE_END, COMMIT_OTBR, UART_ADD
         radio_mux_chan_t *h;      // RESET: the consumer's handle
         struct {
             radio_mux_chan_t *h;
@@ -181,7 +187,8 @@ struct radio_mux_chan {
     char id[RADIO_MUX_ID_MAX];
     radio_mux_kind_t kind;
     // The C6: its transport. A USB channel: the open slot it was last open in (g_mux.usb[0] before its first open), so
-    // a handle of its last attach still names that slot's pool and generation.
+    // a handle of its last attach still names that slot's pool and generation. A wired radio: its UART's port
+    // (g_mux.uart[uart_index]), for good.
     mux_port_t *port;
     // Owner (read under the lock): the USB open slot its device is open in (index into g_mux.usb), -1 when it is not
     // open (unplugged, or in standby); and whether reconcile wants it open (radio_mux_usb_open_set).
@@ -196,14 +203,21 @@ struct radio_mux_chan {
     int64_t first_seen, last_seen;
     mux_usb_dev_t usb;
     char label[RADIO_MUX_LABEL_MAX];
+    // A wired radio (kind UART): its index (uart-1: 0) and its stored pins; -1 and every role -1 for other kinds.
+    int8_t uart_index;
+    radio_mux_uart_pins_t uart_pins;
     // Runtime, published through the snapshot.
-    bool present, supported;
+    bool present, supported; // a wired radio: always both (it has no presence signal)
+    // A wired radio's UART is open: the owner publishes the port's state here (the snapshot never reads the port's).
+    bool uart_open;
     radio_mux_mode_t eff_mode;
     radio_mux_state_t state;
     char reason[RADIO_MUX_REASON_MAX];
     radio_mux_counters_t ctr; // while not on its port
     radio_mux_mode_t leave_mode; // owner: the mode a stop of OpenThread on it stores at its commit (radio_mux_set)
-    bool det_failed; // runtime: its last detection found nothing and the earlier record was kept (shown as the reason)
+    // runtime: its last detection found nothing and the earlier record was kept (shown as the reason); a wired radio:
+    // also when there was no earlier record (RADIO_MUX_UART_NO_ANSWER_REASON)
+    bool det_failed;
     // Runtime, the orchestrator's view (radio_mux_chan_info_t): set by refresh, mode_* also by radio_mux_report.
     radio_mux_chan_state_t chan_state;
     radio_mux_fault_kind_t fault_kind;
@@ -216,8 +230,8 @@ struct radio_mux_chan {
 struct mux_call {
     SemaphoreHandle_t done;
     atomic_int refs; // the caller and the owner; the last one frees
-    char id[RADIO_MUX_ID_MAX];
-    radio_mux_set_req_t req;
+    char id[RADIO_MUX_ID_MAX]; // UART_ADD: "" asked, the new radio's id answered
+    radio_mux_set_req_t req;   // UART_ADD: the label, pins and line (has_baud, has_flow) of the new radio
     bool have_mover;
     bool stop; // SET: the MOVE is a stop of OpenThread on this channel (it leaves otbr), not a move to it
     radio_mux_work_t work;       // MAINT_ASK: the maintenance
@@ -230,7 +244,7 @@ struct mux_call {
     char from[RADIO_MUX_ID_MAX];         // SET: the source of a MOVE; COMMIT_OTBR: the channel that leaves otbr
     radio_mux_chan_t *handle;            // LEASE: the lease's handle; LEASE_END: the lease to give back
     char reason[RADIO_MUX_REASON_MAX];   // LEASE: why it was refused; LEASE_END: the fault to show ("" none);
-    // MAINT_ASK: why it was refused; MAINT_DONE: the boot steps' fault
+    // MAINT_ASK: why it was refused; MAINT_DONE: the boot steps' fault; SET, UART_ADD: why it was refused ("" none)
 };
 
 // mux_call_t.claim (calloc: PENDING).
@@ -244,9 +258,10 @@ struct mux_call {
 typedef struct {
     QueueHandle_t queue;   // the owner task's messages
     SemaphoreHandle_t lock; // the channel records: written by the owner, read by the API and consumers
-    struct radio_mux_chan chans[RADIO_MUX_CHANNELS_MAX]; // c6 in slot 0
+    struct radio_mux_chan chans[RADIO_MUX_CHANNELS_MAX]; // c6 in slot 0; at load the wired radios next, then USB
     mux_port_t c6;
     mux_port_t usb[RADIO_MUX_USB_OPEN_MAX]; // the USB open slots
+    mux_port_t uart[RADIO_MUX_UART_MAX];    // the wired radios' UARTs: uart[i] is uart-<i+1>'s port, used or not
     orch_inst_t insts[RADIO_MUX_RULES_MAX]; // the registered instances (orch.c)
     size_t n_insts;
     radio_mux_reinit_run_t reinit;           // owner: the maintenance's reinit run
@@ -346,8 +361,12 @@ uint8_t *mux_slot_take(mux_port_t *p);
 void mux_rx_frame(mux_port_t *p, uint8_t *slot, size_t len);
 // Frame transport (C6) task, rx_lock held: RESET to the attached consumer; nothing while none is attached.
 void mux_rx_reset(mux_port_t *p);
-// Owner: what the receive path does with incoming bytes; waits for a callback in progress.
+// Owner: what the receive path does with incoming bytes; waits for a callback in progress. A mode other than FRAMES
+// and RAW drops a RESET a reset pulse still owes (reset_wait).
 void mux_set_rx(mux_port_t *p, mux_rx_mode_t mode);
+// Owner, at a reset pulse's deadline: the RESET it still owes goes to the holder now (nothing when the radio answered
+// meanwhile, or when it was dropped).
+void mux_reset_wait_end(mux_port_t *p);
 // Owner: GONE or RESET to the attached consumer.
 void mux_post_ctl(mux_port_t *p, radio_mux_ev_type_t type);
 // Counts n receive errors (bad headers, CRC) on the port.
@@ -363,9 +382,12 @@ esp_err_t mux_store_chan(struct radio_mux_chan *ch);
 // radio_mux_store_order, so a reset that cuts it leaves the safer state.
 esp_err_t mux_store_chan_list(struct radio_mux_chan *const *chs, size_t n);
 esp_err_t mux_erase_chan(struct radio_mux_chan *ch);
+// A wired radio's id (radio_mux_uart_id) sets its index and port; any other kind gets -1 and no pins.
 void mux_chan_defaults(struct radio_mux_chan *ch, const char *id, radio_mux_kind_t kind);
-// Lists c6 and every remembered channel from NVS. OTBR stored on more than one channel keeps the first in slot order
-// (the C6 first); the others are stored off.
+// Lists c6, then the stored wired radios (RADIO_MUX_NVS_INDEX_WIRED) in the slots right after it, then the remembered
+// USB channels (RADIO_MUX_NVS_INDEX_CHANS) in the slots left; one that does not fit is skipped for this boot, still
+// stored and kept in the index. OTBR stored on more than one channel keeps the first in slot order (the C6 first);
+// the others are stored off.
 void mux_load_chans(void);
 
 /* ---- mux_api.c ---- */

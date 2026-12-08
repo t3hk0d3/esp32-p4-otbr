@@ -31,6 +31,7 @@
 #include "openthread/thread.h"
 #include "publisher.h"
 #include "routing_util.h"
+#include "radio_mux.h" // RADIO_MUX_UART_MAX
 #include "rcp_proxy.h" // RCP_PROXY_CHANNEL_SOCKETS
 #include "usbip.h"     // USBIP_SOCKETS
 
@@ -64,17 +65,19 @@ static const char *TAG = "routing";
  * RIPng is one socket and never runs with BGP), one HTTP client (OTA or a radio firmware URL), the RCP proxy's C6
  * channel (a listener, its client and one connection being refused, rcp_proxy.h), the USB port: either the RCP
  * proxy's USB channel or USB/IP (usbip.h), never both, as USB/IP takes the port from the radio mux for the whole boot,
+ * the RCP proxy on each wired radio (RADIO_MUX_UART_MAX of them, each as the C6's channel; USB/IP never takes them),
  * and the logging component's syslog UDP socket (logging.h).
  */
 #define WEB_SERVER_SOCKETS (ESP_BR_WEB_MAX_OPEN_SOCKETS + 3)
 #define ROUTING_SOCKETS (1 + MAX_CONNS)
 #define HTTP_CLIENT_SOCKETS 1
 #define USB_PORT_SOCKETS MAX(RCP_PROXY_CHANNEL_SOCKETS, USBIP_SOCKETS)
+#define WIRED_RADIO_SOCKETS (RADIO_MUX_UART_MAX * RCP_PROXY_CHANNEL_SOCKETS)
 #define SOCKETS_NEEDED                                                                                                 \
     (WEB_SERVER_SOCKETS + ROUTING_SOCKETS + HTTP_CLIENT_SOCKETS + RCP_PROXY_CHANNEL_SOCKETS + USB_PORT_SOCKETS +       \
-     LOGGING_SOCKETS)
+     WIRED_RADIO_SOCKETS + LOGGING_SOCKETS)
 #if CONFIG_LWIP_MAX_SOCKETS < SOCKETS_NEEDED
-#error "CONFIG_LWIP_MAX_SOCKETS is below what the web server, routing, the RCP proxy, USB/IP and syslog need: raise it in p4/sdkconfig.defaults if ESP_BR_WEB_MAX_OPEN_SOCKETS, the routing sockets, RCP_PROXY_CHANNEL_SOCKETS, USBIP_SOCKETS or LOGGING_SOCKETS grew"
+#error "CONFIG_LWIP_MAX_SOCKETS is below what the web server, routing, the RCP proxy, USB/IP and syslog need: raise it in p4/sdkconfig.defaults if ESP_BR_WEB_MAX_OPEN_SOCKETS, the routing sockets, RCP_PROXY_CHANNEL_SOCKETS, USBIP_SOCKETS, RADIO_MUX_UART_MAX or LOGGING_SOCKETS grew"
 #endif
 
 typedef struct {

@@ -62,24 +62,27 @@ CONFIG_LWIP_NUM_NETIF_CLIENT_DATA=0
 # once) + 1 HTTP client (OTA, a radio firmware URL or the update check, which share it) + 3 RCP proxy C6 channel (a
 # listener, its client and one connection being refused) + 5 USB port: the RCP proxy's USB channel (3, as the C6's) or
 # USB/IP (a listener, the session, 2 pending connections and one accepted while the oldest pending one is evicted;
-# usbip.h USBIP_SOCKETS), never both in one boot + 1 syslog (UDP) = 27. mDNS, OpenThread, DNS and SNTP use lwIP raw PCBs,
-# not sockets.
+# usbip.h USBIP_SOCKETS), never both in one boot + 6 RCP proxy on the two wired radios (3 each, as the C6's;
+# RADIO_MUX_UART_MAX) + 1 syslog (UDP) = 33. mDNS, OpenThread, DNS and SNTP use lwIP raw PCBs, not sockets. lwIP's
+# sockets take the top of select()'s 64 descriptors (LWIP_SOCKET_OFFSET = FD_SETSIZE - this): the 31 below them are for
+# stdio, the eventfds (app_main: 10) and the three SPIFFS mounts' open files (5 each at most).
 # routing/task.c fails the build below that. An existing p4/sdkconfig keeps its old value: delete it after pulling
 # (docs/development.md).
-CONFIG_LWIP_MAX_SOCKETS=27
+CONFIG_LWIP_MAX_SOCKETS=33
 # Active TCP PCBs: the 16 of before were used up by the same sockets; the RCP proxy adds per channel its client and a
 # refused connection, plus headroom for PCBs still closing (TIME_WAIT) = 22; USB/IP holds 4 connections (all its
-# sockets but the listener, usbip.h USBIP_SOCKETS) where the RCP proxy's USB channel held 2, so 2 more = 24. A refused
+# sockets but the listener, usbip.h USBIP_SOCKETS) where the RCP proxy's USB channel held 2, so 2 more = 24; the RCP
+# proxy on the two wired radios, 2 each = 28. A refused
 # proxy client is closed with a FIN (an RST only when its bytes were still unread: lwIP's SO_LINGER {1, 0} resets only
 # a connection with unsent data), so its PCB lingers in FIN_WAIT or TIME_WAIT; its socket is free at once, and lwIP
 # takes such PCBs back, oldest first, when a new connection needs one (tcp_alloc).
-CONFIG_LWIP_MAX_ACTIVE_TCP=24
+CONFIG_LWIP_MAX_ACTIVE_TCP=28
 # UDP PCBs (every UDP socket holds one too), the most open at once: lwIP's DNS client 4 (a random source port per
 # request, DNS_TABLE_SIZE) + DHCP client 1 (shared by the netifs) + mDNS 1 (one PCB for both interfaces) + TREL 1 +
 # OpenThread's platform UDP 5 (DNS-SD server, Border Agent, its ephemeral-key agent, backbone TMF, DNS client) + the
-# DHCPv6-PD client (OpenThread infra_if) 1 + RIPng 1 + RCP proxy over UDP 2 (one per channel) + syslog 1 + SNTP 1
-# (time sync) = 18. On top come PCBs made per flow: a socket per DNS query OpenThread forwards upstream, and a PCB per
-# NAT64 UDP session; the other 14 are their room. lwIP allocates PCBs from the heap (MEMP_MEM_MALLOC),
+# DHCPv6-PD client (OpenThread infra_if) 1 + RIPng 1 + RCP proxy over UDP 4 (one per channel: the C6, the USB port and
+# the two wired radios) + syslog 1 + SNTP 1 (time sync) = 20. On top come PCBs made per flow: a socket per DNS query
+# OpenThread forwards upstream, and a PCB per NAT64 UDP session; the other 12 are their room. lwIP allocates PCBs from the heap (MEMP_MEM_MALLOC),
 # so the limit costs nothing until used. logging_capture.c fails the build below 32; an existing p4/sdkconfig keeps
 # its old value (16): delete it after pulling (docs/development.md).
 CONFIG_LWIP_MAX_UDP_PCBS=32

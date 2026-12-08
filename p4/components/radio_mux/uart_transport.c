@@ -165,7 +165,11 @@ static esp_err_t bring_up(mux_port_t *p)
     u->installed = true;
     // No break interrupt: a line held low (a module without power clamps its TX) would raise one per character time.
     // A break means nothing to HDLC; its NUL bytes reach the decoder like any garbage.
-    uart_disable_intr_mask(num, UART_INTR_BRK_DET);
+    ret = uart_disable_intr_mask(num, UART_INTR_BRK_DET);
+    if (ret != ESP_OK) {
+        snprintf(u->start_msg, sizeof(u->start_msg), "UART%d break interrupt off: %s", (int)num, esp_err_to_name(ret));
+        return ret;
+    }
     ret = uart_param_config(num, &cfg);
     if (ret != ESP_OK) {
         snprintf(u->start_msg, sizeof(u->start_msg), "baud %lu not accepted: %s", (unsigned long)u->baud,
@@ -180,9 +184,13 @@ static esp_err_t bring_up(mux_port_t *p)
     }
     // Idle levels where nothing drives the line: an RX with nothing on it reads a quiet line, not noise, and a CTS with
     // nothing on it holds TX (no bytes into a radio that is not there).
-    gpio_pullup_en((gpio_num_t)pin[RADIO_MUX_UART_ROLE_RX]);
-    if (pin[RADIO_MUX_UART_ROLE_CTS] >= 0) {
-        gpio_pullup_en((gpio_num_t)pin[RADIO_MUX_UART_ROLE_CTS]);
+    ret = gpio_pullup_en((gpio_num_t)pin[RADIO_MUX_UART_ROLE_RX]);
+    if (ret == ESP_OK && pin[RADIO_MUX_UART_ROLE_CTS] >= 0) {
+        ret = gpio_pullup_en((gpio_num_t)pin[RADIO_MUX_UART_ROLE_CTS]);
+    }
+    if (ret != ESP_OK) {
+        snprintf(u->start_msg, sizeof(u->start_msg), "pull-up on RX or CTS: %s", esp_err_to_name(ret));
+        return ret;
     }
     return set_line(num, &p->uart_pins, u->baud, u->flow, u->start_msg, sizeof(u->start_msg));
 }
@@ -304,6 +312,9 @@ static esp_err_t reset_pin_release(const mux_port_t *p)
 
     if (pin < 0) {
         return ESP_OK;
+    }
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) { // before the shift: a pin out of range would be undefined there
+        return ESP_ERR_INVALID_ARG;
     }
     const uint64_t mask = 1ULL << pin;
     const gpio_config_t od = {
@@ -535,6 +546,7 @@ void uart_transport_free(mux_port_t *p)
     p->tx_cap = 0;
     xSemaphoreGive(p->tx_lock);
     xSemaphoreTake(p->rx_lock, portMAX_DELAY); // the receive path's decoder and ring (mux_set_rx, detection)
+    p->rx_mode = MUX_RX_DISCARD;                // nothing may reach the ring or decoder being freed
     xSemaphoreTake(p->ev_lock, portMAX_DELAY); // consumers' ring takes (radio_mux_read_raw, radio_mux_poll's rearm)
     const RingbufHandle_t ring = p->ring;
 

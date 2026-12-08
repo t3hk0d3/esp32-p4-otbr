@@ -338,3 +338,125 @@ TEST_CASE("Kind BUILTIN or USB: chans", "[radio_mux]")
     TEST_ASSERT_EQUAL_STRING("chans", radio_mux_nvs_index_of(RADIO_MUX_KIND_BUILTIN));
     TEST_ASSERT_EQUAL_STRING("chans", radio_mux_nvs_index_of(RADIO_MUX_KIND_USB));
 }
+
+/* ---- radio_mux_uart_pins_verdict ---- */
+
+TEST_CASE("Pins check OK: APPLY", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_OK));
+}
+
+TEST_CASE("Pin not usable on this board: PIN_UNAVAILABLE", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_UNAVAILABLE));
+}
+
+TEST_CASE("Pin used by the other wired radio: PIN_TAKEN", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_TAKEN, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_TAKEN));
+}
+
+TEST_CASE("Malformed definition (missing, half flow, twice): BAD_VALUE", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_BAD_VALUE, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_MISSING));
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_BAD_VALUE, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_HALF_FLOW));
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_BAD_VALUE, radio_mux_uart_pins_verdict(RADIO_MUX_UART_PINS_TWICE));
+}
+
+TEST_CASE("The dead wired radio's reason: fits a reason and hints at the wiring", "[radio_mux]")
+{
+    TEST_ASSERT_LESS_THAN_UINT32(RADIO_MUX_REASON_MAX, strlen(RADIO_MUX_UART_DEAD_REASON));
+    TEST_ASSERT_NOT_NULL(strstr(RADIO_MUX_UART_DEAD_REASON, RADIO_MUX_USB_DEAD_REASON));
+    TEST_ASSERT_NOT_NULL(strstr(RADIO_MUX_UART_DEAD_REASON, "TX"));
+}
+
+/* ---- the orchestrator: a wired radio is never a USB channel (spec 5.3) ---- */
+
+#define N_WIRED 4
+#define OPEN_MAX_1 1 // RADIO_MUX_USB_OPEN_MAX today
+
+static radio_mux_chan_view_t view(const char *id, radio_mux_mode_t mode, bool open, bool wired)
+{
+    return (radio_mux_chan_view_t) {
+        .id = id, .mode = mode, .present = true, .supported = true, .open = open, .fw = RADIO_MUX_FW_SPINEL,
+        .wired = wired,
+    };
+}
+
+// [0] the built-in (otbr), [1] uart-1 (off, open), [2] the open dongle (rcp-proxy), [3] a standby dongle (off).
+static void wired_and_usb(radio_mux_chan_view_t c[N_WIRED])
+{
+    c[0] = view(RADIO_MUX_BUILTIN_ID, RADIO_MUX_MODE_OTBR, true, false);
+    c[1] = view("uart-1", RADIO_MUX_MODE_OFF, true, true);
+    c[2] = view("usb-303a-1001", RADIO_MUX_MODE_RCP_PROXY, true, false);
+    c[3] = view("usb-10c4-ea60", RADIO_MUX_MODE_OFF, false, false);
+}
+
+TEST_CASE("Standby USB target: the switch takes the open dongle's slot, never a wired radio's", "[radio_mux]")
+{
+    const radio_mux_rules_t none = {.n = 0};
+    radio_mux_chan_view_t c[N_WIRED];
+    size_t from = N_WIRED;
+
+    wired_and_usb(c);
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY_SWITCH,
+                      radio_mux_orch_check_bind(&none, c, N_WIRED, 3, RADIO_MUX_MODE_RCP_PROXY, false, &from));
+    TEST_ASSERT_EQUAL(2, from);
+}
+
+TEST_CASE("Wired radio not open: no standby switch; the mode applies on it alone", "[radio_mux]")
+{
+    const radio_mux_rules_t none = {.n = 0};
+    radio_mux_chan_view_t c[N_WIRED];
+    radio_mux_mode_t out[N_WIRED];
+    size_t from = 0;
+
+    wired_and_usb(c);
+    c[1].open = false; // its UART failed to open, or its pins are refused
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY,
+                      radio_mux_orch_check_bind(&none, c, N_WIRED, 1, RADIO_MUX_MODE_RCP_PROXY, false, &from));
+    TEST_ASSERT_EQUAL(N_WIRED, from);
+    radio_mux_orch_modes_after(c, N_WIRED, 1, RADIO_MUX_MODE_RCP_PROXY, from, OPEN_MAX_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]); // the open dongle keeps its mode
+}
+
+TEST_CASE("Wired radio given a mode: other USB channels keep theirs (no one-USB-mode rule)", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_WIRED];
+    radio_mux_mode_t out[N_WIRED];
+
+    wired_and_usb(c);
+    radio_mux_orch_modes_after(c, N_WIRED, 1, RADIO_MUX_MODE_RCP_PROXY, N_WIRED, OPEN_MAX_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, out[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[3]);
+}
+
+TEST_CASE("USB channel given a mode: a wired radio's mode is kept and not counted", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_WIRED];
+    radio_mux_mode_t out[N_WIRED];
+
+    wired_and_usb(c);
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY; // uart-1 in a mode, below the dongle in slot order
+    c[2].mode = RADIO_MUX_MODE_OFF;
+    radio_mux_orch_modes_after(c, N_WIRED, 2, RADIO_MUX_MODE_RCP_PROXY, N_WIRED, OPEN_MAX_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[2]);
+}
+
+TEST_CASE("USB channel given a mode: another USB channel in a mode is still turned off", "[radio_mux]")
+{
+    radio_mux_chan_view_t c[N_WIRED];
+    radio_mux_mode_t out[N_WIRED];
+
+    wired_and_usb(c);
+    c[1].mode = RADIO_MUX_MODE_RCP_PROXY;
+    c[3].open = true; // a second open dongle (two open slots), stored off
+    radio_mux_orch_modes_after(c, N_WIRED, 3, RADIO_MUX_MODE_RCP_PROXY, N_WIRED, OPEN_MAX_1, out);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[1]); // the wired radio keeps its mode
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);       // the rule still holds between the dongles
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[3]);
+}

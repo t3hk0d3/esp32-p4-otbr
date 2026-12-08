@@ -122,6 +122,12 @@ void radio_mux_release(radio_mux_chan_t *ch, uint8_t *slot)
     }
 }
 
+// With p->tx_lock held: bytes to a byte transport, a dongle's USB device or a wired radio's UART.
+static esp_err_t byte_write(mux_port_t *p, const uint8_t *data, size_t n)
+{
+    return p->kind == RADIO_MUX_KIND_UART ? uart_transport_write(p, data, n) : usb_transport_write(p, data, n);
+}
+
 esp_err_t radio_mux_tx(radio_mux_chan_t *ch, const uint8_t *data, size_t n)
 {
     mux_port_t *p = current_port(ch, NULL);
@@ -143,9 +149,9 @@ esp_err_t radio_mux_tx(radio_mux_chan_t *ch, const uint8_t *data, size_t n)
     } else if (p->tx_frames) {
         const size_t len = radio_mux_hdlc_encode(data, n, p->tx_buf, p->tx_cap);
 
-        err = len ? radio_mux_tx_transport_err(usb_transport_write(p, p->tx_buf, len)) : ESP_ERR_INVALID_SIZE;
+        err = len ? radio_mux_tx_transport_err(byte_write(p, p->tx_buf, len)) : ESP_ERR_INVALID_SIZE;
     } else {
-        err = radio_mux_tx_transport_err(usb_transport_write(p, data, n));
+        err = radio_mux_tx_transport_err(byte_write(p, data, n));
     }
     xSemaphoreGive(p->tx_lock);
     if (err == ESP_OK) {
@@ -328,7 +334,8 @@ static void fill_info(const struct radio_mux_chan *ch, radio_mux_chan_info_t *o)
     memcpy(o->label, ch->label, sizeof(o->label));
     o->present = ch->present;
     o->supported = ch->supported;
-    o->open = ch->kind == RADIO_MUX_KIND_BUILTIN ? ch->present : ch->open_slot >= 0;
+    o->open = ch->kind == RADIO_MUX_KIND_BUILTIN ? ch->present :
+              ch->kind == RADIO_MUX_KIND_UART ? ch->uart_open : ch->open_slot >= 0;
     o->usb_owner = atomic_load(&g_mux.usb_external) ? RADIO_MUX_USB_OWNER_USBIP : RADIO_MUX_USB_OWNER_MUX;
     o->mode = ch->eff_mode;
     o->stored_mode = ch->mode;
@@ -336,12 +343,24 @@ static void fill_info(const struct radio_mux_chan *ch, radio_mux_chan_info_t *o)
     memcpy(o->reason, ch->reason, sizeof(o->reason));
     o->line.baud = mux_eff_baud(ch);
     o->line.flow_control = ch->flow;
+    o->uart.index = -1;
+    for (size_t r = 0; r < RADIO_MUX_UART_ROLES; r++) {
+        o->uart.pins.pin[r] = -1;
+    }
     if (ch->kind == RADIO_MUX_KIND_USB) {
         o->usb.vid = ch->usb.vid;
         o->usb.pid = ch->usb.pid;
         memcpy(o->usb.serial, ch->usb.serial, sizeof(o->usb.serial));
         o->usb.driver = ch->usb.driver;
         o->caps.flow_control = ch->usb.driver == RADIO_MUX_DRV_CP210X;
+    } else if (ch->kind == RADIO_MUX_KIND_UART) {
+        const int8_t *pin = ch->uart_pins.pin;
+
+        o->uart.index = ch->uart_index;
+        o->uart.pins = ch->uart_pins;
+        o->caps.firmware_update = false; // no update path over a wired radio's UART
+        o->caps.hw_reset = pin[RADIO_MUX_UART_ROLE_RESET] >= 0;
+        o->caps.flow_control = pin[RADIO_MUX_UART_ROLE_RTS] >= 0 && pin[RADIO_MUX_UART_ROLE_CTS] >= 0;
     } else {
         o->caps.firmware_update = true;
         o->caps.hw_reset = true;
@@ -378,8 +397,24 @@ void radio_mux_get_snapshot(radio_mux_snapshot_t *out)
     mux_lock();
     out->available_modes = radio_mux_available_modes(&g_mux.rules);
     out->reboot_modes = radio_mux_reboot_modes(&g_mux.rules);
+    // The built-in channel, the wired radios (uart-1, uart-2), then the USB channels in slot order: a wired radio added
+    // at runtime may sit in any free slot, but it is listed with the others.
     for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
-        if (g_mux.chans[i].used) {
+        if (g_mux.chans[i].used && g_mux.chans[i].kind == RADIO_MUX_KIND_BUILTIN) {
+            fill_info(&g_mux.chans[i], &out->chans[out->n++]);
+        }
+    }
+    for (int u = 0; u < RADIO_MUX_UART_MAX; u++) {
+        for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+            const struct radio_mux_chan *ch = &g_mux.chans[i];
+
+            if (ch->used && ch->kind == RADIO_MUX_KIND_UART && ch->uart_index == u) {
+                fill_info(ch, &out->chans[out->n++]);
+            }
+        }
+    }
+    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+        if (g_mux.chans[i].used && g_mux.chans[i].kind == RADIO_MUX_KIND_USB) {
             fill_info(&g_mux.chans[i], &out->chans[out->n++]);
         }
     }
@@ -505,6 +540,9 @@ radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req
     const bool stop = call->stop;
 
     snprintf(from, sizeof(from), "%s", call->from);
+    if (v != RADIO_MUX_MOVE && reason && reason_cap > 0) {
+        snprintf(reason, reason_cap, "%s", call->reason); // a wired radio's refusal says why; "" otherwise
+    }
     mux_call_put(call);
     if (v != RADIO_MUX_MOVE) {
         return v;
@@ -528,6 +566,60 @@ radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req
         snprintf(moved_from, cap, "%s", from);
     }
     return RADIO_MUX_MOVE; // the move stores the modes; it carries no line or rcp_proxy settings (handle_set)
+}
+
+radio_mux_verdict_t radio_mux_uart_add(const char *label, const radio_mux_uart_pins_t *pins,
+                                       const radio_mux_set_req_t *line, char *id_out, size_t id_cap, char *reason,
+                                       size_t reason_cap)
+{
+    if (id_out && id_cap > 0) {
+        id_out[0] = '\0';
+    }
+    if (reason && reason_cap > 0) {
+        reason[0] = '\0';
+    }
+    if (!atomic_load(&g_mux.started)) {
+        return RADIO_MUX_REFUSE_FAILED;
+    }
+    if (!label || !pins || strnlen(label, RADIO_MUX_LABEL_MAX) >= RADIO_MUX_LABEL_MAX) {
+        if (reason && reason_cap > 0) {
+            snprintf(reason, reason_cap, "%s", !pins ? "pins.tx and pins.rx are required" :
+                     "label: 1 to 47 characters");
+        }
+        return RADIO_MUX_REFUSE_BAD_VALUE; // the owner checks the rest: a label this long cannot even be carried
+    }
+    mux_call_t *call = call_new("");
+
+    if (!call) {
+        return RADIO_MUX_REFUSE_FAILED;
+    }
+    snprintf(call->req.label, sizeof(call->req.label), "%s", label);
+    call->req.has_label = true;
+    call->req.pins = *pins;
+    call->req.has_pins = true;
+    if (line) {
+        call->req.has_baud = line->has_baud;
+        call->req.baud = line->baud;
+        call->req.has_flow = line->has_flow;
+        call->req.flow = line->flow;
+    }
+    const esp_err_t posted = call_owner(MUX_MSG_UART_ADD, call);
+
+    if (posted != ESP_OK) {
+        mux_call_put(call);
+        // Not posted: nothing happens. Posted but not answered: the owner may still add the radio when it gets to it.
+        return posted == ESP_ERR_NOT_FINISHED ? RADIO_MUX_REFUSE_PENDING : RADIO_MUX_REFUSE_FAILED;
+    }
+    const radio_mux_verdict_t v = call->verdict;
+
+    if (id_out && id_cap > 0) {
+        snprintf(id_out, id_cap, "%s", call->id);
+    }
+    if (reason && reason_cap > 0) {
+        snprintf(reason, reason_cap, "%s", call->reason);
+    }
+    mux_call_put(call);
+    return v;
 }
 
 esp_err_t radio_mux_set_usb_external(const char *reason)

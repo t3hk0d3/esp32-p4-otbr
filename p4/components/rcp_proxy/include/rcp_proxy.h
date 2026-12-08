@@ -16,8 +16,9 @@ extern "C" {
 
 // lwIP sockets one channel in rcp-proxy holds at most: a TCP listener, its client and one connection being refused.
 #define RCP_PROXY_CHANNEL_SOCKETS 3
-// lwIP sockets the proxy holds at most: two channels in rcp-proxy at once (the C6 and the one open USB device).
-#define RCP_PROXY_SOCKETS (2 * RCP_PROXY_CHANNEL_SOCKETS)
+// lwIP sockets the proxy holds at most: every channel the mux can have open in rcp-proxy at once (the C6, the one open
+// USB device and each wired radio).
+#define RCP_PROXY_SOCKETS ((2 + RADIO_MUX_UART_MAX) * RCP_PROXY_CHANNEL_SOCKETS)
 // Eventfds the proxy creates (its kick eventfd); app_main adds it to the eventfd VFS registration.
 #define RCP_PROXY_EVENTFD_COUNT 1
 
@@ -29,8 +30,8 @@ typedef struct {
     char last_error[RADIO_MUX_PROXY_ERROR_MAX];
 } rcp_proxy_status_t;
 
-// Registers the rcp-proxy consumer with the mux (any firmware, no channel limit, no reboot; raw bytes on USB
-// channels, frames on the C6, which it HDLC-encodes itself), then starts the proxy task (MGMT_CORE). Before
+// Registers the rcp-proxy consumer with the mux (any firmware, no channel limit, no reboot; raw bytes on USB channels
+// and wired radios, frames on the C6, which it HDLC-encodes itself), then starts the proxy task (MGMT_CORE). Before
 // radio_mux_start, after the eventfd VFS is registered. Once: ESP_ERR_INVALID_STATE on a second call. ESP_ERR_NO_MEM
 // when the task cannot be created (the consumer stays registered and refuses attach).
 esp_err_t rcp_proxy_register(void);

@@ -69,6 +69,9 @@ typedef struct {
     // USB channel in standby: plugged in while other dongles take every open slot (spec 3.11).
     bool open;
     radio_mux_fw_t fw;
+    // A wired radio (kind UART): never a USB channel to the orchestrator: no open slot, no standby switch, and the
+    // one-USB-mode rule neither counts it nor turns it off (spec 5.3). false: the built-in channel or a USB one.
+    bool wired;
 } radio_mux_chan_view_t;
 
 typedef enum {
@@ -172,6 +175,10 @@ radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr,
 void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_role_t role,
                                 const radio_mux_uart_pins_t *want, const board_header_t *hdr, const char *other_id,
                                 char *out, size_t cap);
+
+// The verdict of a pins check for an add or a rewire: OK applies; UNAVAILABLE and TAKEN are PIN_UNAVAILABLE and
+// PIN_TAKEN (409); MISSING, HALF_FLOW and TWICE are a malformed definition, BAD_VALUE.
+radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c);
 
 // Flow control needs both RTS and CTS wired; off always fits.
 bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins);
@@ -401,6 +408,9 @@ bool radio_mux_ch34x_uart_error(const uint8_t *pkt, size_t len);
 // replug, or a PUT of its mode, opens it again.
 #define RADIO_MUX_USB_DEAD_RESETS 3
 #define RADIO_MUX_USB_DEAD_REASON "no answer after 3 resets"
+// The same rule on a wired radio (with or without a reset pin, spec 5.4), with the wiring hint of
+// RADIO_MUX_UART_NO_ANSWER_REASON; rewiring it, a PUT of its mode or a restart opens it again.
+#define RADIO_MUX_UART_DEAD_REASON "no answer after 3 resets: check board TX goes to radio RX and RX to TX, and the baud"
 
 typedef struct {
     uint8_t unanswered; // reset requests since the last thing received

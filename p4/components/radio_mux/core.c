@@ -1119,6 +1119,20 @@ void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_ro
     }
 }
 
+radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c)
+{
+    switch (c) {
+    case RADIO_MUX_UART_PINS_OK:
+        return RADIO_MUX_APPLY;
+    case RADIO_MUX_UART_PINS_UNAVAILABLE:
+        return RADIO_MUX_REFUSE_PIN_UNAVAILABLE;
+    case RADIO_MUX_UART_PINS_TAKEN:
+        return RADIO_MUX_REFUSE_PIN_TAKEN;
+    default:
+        return RADIO_MUX_REFUSE_BAD_VALUE;
+    }
+}
+
 bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins)
 {
     return !flow || (uart_wired(pins, RADIO_MUX_UART_ROLE_RTS) && uart_wired(pins, RADIO_MUX_UART_ROLE_CTS));
