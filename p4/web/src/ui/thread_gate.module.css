@@ -1,0 +1,7 @@
+.gate {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--muted);
+}

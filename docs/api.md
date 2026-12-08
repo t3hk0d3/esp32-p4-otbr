@@ -602,6 +602,48 @@ connects to `http://<board>`: `tools/otbr_compat.py` checks the `python-otbr-api
 (`delete_active_dataset`, its fallback for a router without factory reset, is not used here: the board supports
 `DELETE /node`); see [Home Assistant](home-assistant.md).
 
+### Commissioner (Thread REST)
+
+The web UI's **Mesh tools** page commissions a device with these:
+
+- `GET /node/commissioner/state` answers the JSON string `"disabled"`, `"petitioning"` or `"active"`.
+- `PUT /node/commissioner/state` takes the JSON string `"enable"` or `"disable"`: 200, 400 for another body, 409 when
+  OpenThread refuses the change in its current state. Starting takes a moment: the state goes through `petitioning`.
+- `GET /node/commissioner/joiner` lists the waiting joiners as `[{"pskd", "timeout", "joinerId": "*" | "eui": "<16 hex>" |
+  "discerner": "0x<hex>/<bits>"}]`.
+- `POST /node/commissioner/joiner` adds one: `{"pskd": "<6 to 32 characters>", "timeout": <seconds, default 60>}` and at
+  most one of `"joinerId": "*"` (any device), `"eui"` or `"discerner"`. 200, 400 for a bad body, 409 unless the
+  commissioner is `active`, 507 when the joiner table is full.
+
+## Thread web GUI endpoints the web UI uses
+
+Upstream esp-thread-br's web GUI calls, kept for the **Thread network** and **Mesh tools** pages. They follow the mode
+rules of the Thread REST API: 409 during a capture and 503 while Thread does not run for the changes, 503 for the reads
+when OpenThread is not up; 403 on an interface that does not serve Thread. Every body is JSON and must stay under
+1024 bytes.
+
+They answer **HTTP 200 for success and for failure** with `{"error": <number>, "result": <any>, "message": "<text>"}`:
+`error` is 0 on success, otherwise an OpenThread error number, and `message` says what failed. A mode refusal has the
+same envelope with status 409 or 503 and the reason in `message` (`sniffer active`, `no radio in OTBR mode`,
+`radio not available`). When a call fails before the board can build the envelope (a scan that does not end, a ping to
+an address it cannot parse, a ping while another one runs), the board closes the connection without an answer.
+
+| Call | Body | `result` |
+| --- | --- | --- |
+| `GET /get_properties` | | an object of strings: `Network:Name`, `Thread:Role`, `RCP:Channel`, `RCP:TxPower`, `Network:PANID`, `Network:XPANID`, `Network:PartitionID`, `OpenThread:Version`, `RCP:EUI64`, `Network:BorderAgentID`, `IPv6:RoutingLocalAddress`, and `OpenThread:PSKc`, which is a secret |
+| `GET /ipaddr` | | `[{"address", "prefixLength", "origin", "preferred", "meshLocal", "rloc"}]`; `origin` is `thread`, `slaac`, `dhcpv6`, `manual` or `unknown` |
+| `POST /add_ipaddr` | `{"address"}` | `{"status": "ok"}`, or `{"status": "error", "message": "<OpenThread's reason>"}` with `error` 1. The address gets prefix length 64 |
+| `POST /delete_ipaddr` | `{"address"}` | as `/add_ipaddr` |
+| `POST /add_prefix` | `{"prefix", "defaultRoute": <bool>}` | `"successful"` or `"failed"`. `/64` is added to a prefix without a length; the prefix becomes on-mesh, SLAAC, preferred and stable. `defaultRoute` must be present |
+| `POST /delete_prefix` | `{"prefix"}` | `"successful"` or `"failed"` |
+| `GET /available_network` | | the scan, which the board waits for up to 30 s: `[{"id", "nn", "ch", "pi", "ep", "ri", "ha", "li"}]` (index, network name, channel, PAN ID, extended PAN ID, RSSI, extended address, LQI) |
+| `POST /join_network` | `{"index", "credentialType": "networkKeyType", "networkKey": "<32 hex>", "pskd": ""}` | `"successful"` once the join is started; the board then attaches by itself. `index` is the `id` of the board's latest scan. All four keys must be present |
+| `POST /form_network` | `{"networkName", "networkKey": "<32 hex>", "panId": "0x....", "channel": <11 to 26>, "extPanId": "<16 hex>"}` | `"successful"` once the network is being formed |
+| `POST /ping` | `{"address", "count": <1 to 10, default 4>, "size": <bytes, default 32>}` | `{"replies": [{"from", "seq", "size", "rtt", "hlim"}], "statistics": {"sent", "received", "loss_percent", "rtt_min", "rtt_avg", "rtt_max"}}`; the `rtt_*` only with replies. The board holds the request until the ping ends, up to `count` + 4 seconds. One ping at a time for the whole board |
+
+Whether a join or a form worked shows in `GET /node/state` (and in `thread` of `/device/status`): the role becomes
+`child`, `router` or `leader`.
+
 ## Web UI and guides
 
 The web pages are described in the [Web UI tour](web-ui.md). Creating a network, adding border routers and choosing the

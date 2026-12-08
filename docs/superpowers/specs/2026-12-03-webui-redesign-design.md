@@ -172,9 +172,12 @@ I recommended 3. **The user picked 2** (User).
   - The build fails loudly if a name does not fit; `pack_web.py` already knows the limit.
 - Few files:
   - One JS entry chunk and one CSS file.
-  - Code splitting only for heavy pages the first screen does not need (Topology's map, the Console's terminal).
+  - Code splitting only for pages the first screen does not need: the Thread and Zigbee pages are one split chunk
+    (amended 2026-12-08 with Plan 3: with every page in the entry chunk the first screen passes its budget), and
+    Topology may get its own.
   - Fonts.
-  - The first load of any route needs at most 6 requests (index, JS, CSS, up to 3 font files).
+  - The first load of a route in the entry chunk needs at most 6 requests (index, JS, CSS, up to 3 font files); a
+    route of a split chunk needs one more.
 - **Size budget**, enforced in CI by `make sizes` or a test:
   - Packed web image at most 400 KB.
   - JS + CSS needed for the first screen at most 90 KB gzipped.
