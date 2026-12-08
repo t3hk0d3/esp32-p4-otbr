@@ -152,11 +152,23 @@ esp_err_t radio_mux_set_builtin(const radio_mux_builtin_t *b);
 // The built-in RCP's descriptor; NULL when none was set. Any task.
 const radio_mux_builtin_t *radio_mux_builtin(void);
 
+// The maintenance jumper setting (spec 5.12, owned by rcp_sync): `now` is the running state (read once at boot),
+// `after_restart` the stored one. While the jumper is on now or after the restart, a new wired radio or a rewire is
+// refused a jumper pin (GPIO 4, 5, 22: REFUSE_PIN_UNAVAILABLE); a stored radio's pins (its open at boot, a reopen, a
+// reset, a mode change) are refused one only while it is on now, so a radio running on a jumper pin keeps running
+// until the restart. Called before radio_mux_start, `now` also decides the lock at the start: a stored wired radio
+// with a pin on the jumper's is stored in mode off (a mode stored on it does not start, nothing moves it elsewhere),
+// listed in fault with the jumper's reason, never opened, and locked (radio_mux_chan_info_t uart.locked) until a
+// rewire onto pins clear of the jumper's. Nothing else locks or unlocks a radio. Until it is called both are true
+// (the setting's default). Any task.
+void radio_mux_set_jumper(bool now, bool after_restart);
+
 // Loads the channels from NVS, lists c6, creates the eventfds (the eventfd VFS must be registered), starts the owner
 // task (MGMT_CORE), which installs the USB host from NET_CORE (its interrupt and the CDC driver's task run there, off
 // the management core's interrupt-masking code) and binds registered instances to present channels. Once.
 // The built-in RCP's channel starts in reinit for its boot steps: a short-lived task (mux_boot) runs them, then the
-// channel is ready and its stored mode's instance bound once, or in fault (LOST to that instance).
+// channel is ready and its stored mode's instance bound once, or in fault (LOST to that instance). Wired radios on the
+// maintenance jumper's pins are locked first (radio_mux_set_jumper), before any instance is bound.
 esp_err_t radio_mux_start(void);
 
 /* ---- consumer side (between attach and detach) ---- */
@@ -270,6 +282,7 @@ typedef struct {
     struct {
         int8_t index;               // 0 for uart-1 (UART RADIO_MUX_UART_FIRST_NUM + index); -1 for other kinds
         radio_mux_uart_pins_t pins; // its stored pins (every role -1 for other kinds)
+        bool locked;                // locked by the maintenance jumper (radio_mux_set_jumper); false for other kinds
     } uart; // kind UART only
     // A wired radio: firmware_update false, hw_reset when a reset pin is wired, flow_control when RTS and CTS are.
     struct {
@@ -338,8 +351,10 @@ void radio_mux_get_snapshot(radio_mux_snapshot_t *out);
 // set) and applied as an unplug and a plug-in at the new pins (the old ones released, the detection run again;
 // settings in the same request are stored with them). Flow control needs RTS and CTS among its pins as they will be
 // (BAD_VALUE). Mode changes are never REFUSE_USB_EXTERNAL
-// and never turn another channel off (the one-USB-mode rule is for USB channels). Its refusals put their text in
-// `reason`.
+// and never turn another channel off (the one-USB-mode rule is for USB channels). Locked by the maintenance jumper
+// (radio_mux_set_jumper): a mode other than off is REFUSE_PIN_UNAVAILABLE with the lock's reason, nothing stored; mode
+// off, label and line settings apply and it stays locked; new pins clear of the jumper's apply, unlock it and plug it
+// in, a mode in the same request judged on them. Its refusals put their text in `reason`.
 radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req, char *moved_from, size_t cap,
                                   char *reason, size_t reason_cap);
 
@@ -349,7 +364,8 @@ radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req
 // and baud (default 460800), has_flow and flow (needs rts and cts) are read. APPLY with the id in `id_out`; otherwise
 // nothing is stored, with the reason in `reason` (both may be NULL): REFUSE_NO_FREE_PORT (both wired radios exist),
 // REFUSE_NO_FREE_CHANNEL (every channel slot used and no unplugged USB channel in mode off to forget for it),
-// REFUSE_PIN_UNAVAILABLE (a pin not usable on this board's header, or its header not mapped), REFUSE_PIN_TAKEN (a pin
+// REFUSE_PIN_UNAVAILABLE (a pin not usable on this board's header, the maintenance jumper's while it is on now or after
+// the restart, or its header not mapped), REFUSE_PIN_TAKEN (a pin
 // of the other wired radio), REFUSE_BAD_VALUE (pins given twice or half a flow pair, flow control without rts and cts,
 // the label, the baud), REFUSE_FAILED (not started, NVS). Checked in that order, but for a NULL `pins` or a label of
 // RADIO_MUX_LABEL_MAX characters or more (BAD_VALUE at once, nothing posted). Waits for the owner task as

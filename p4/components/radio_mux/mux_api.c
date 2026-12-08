@@ -358,6 +358,7 @@ static void fill_info(const struct radio_mux_chan *ch, radio_mux_chan_info_t *o)
 
         o->uart.index = ch->uart_index;
         o->uart.pins = ch->uart_pins;
+        o->uart.locked = ch->uart_locked;
         o->caps.firmware_update = false; // no update path over a wired radio's UART
         o->caps.hw_reset = pin[RADIO_MUX_UART_ROLE_RESET] >= 0;
         o->caps.flow_control = pin[RADIO_MUX_UART_ROLE_RTS] >= 0 && pin[RADIO_MUX_UART_ROLE_CTS] >= 0;
@@ -634,6 +635,11 @@ esp_err_t radio_mux_set_usb_external(const char *reason)
 bool radio_mux_usb_external(void)
 {
     return atomic_load(&g_mux.usb_external);
+}
+
+void radio_mux_set_jumper(bool now, bool after_restart)
+{
+    atomic_store(&g_mux.jumper, (now ? MUX_JUMPER_NOW : 0u) | (after_restart ? MUX_JUMPER_AFTER : 0u));
 }
 
 bool radio_mux_started(void)

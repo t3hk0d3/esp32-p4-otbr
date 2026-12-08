@@ -162,8 +162,11 @@ static bool not_usable(const board_header_t *h, int gpio)
     return p == NULL || p->use != BOARD_HEADER_USABLE;
 }
 
-/** The GPIO of every `#define P4_PIN_<name> <number>` line of the firmware's board.h. */
-static size_t board_h_pins(int *out, size_t max)
+/**
+ * The GPIO of every `#define P4_PIN_<name> <number>` line of the firmware's board.h; jumper[i] whether it is one of the
+ * maintenance jumper's (`P4_PIN_JUMPER_*`).
+ */
+static size_t board_h_pins(int *out, bool *jumper, size_t max)
 {
     FILE *f = fopen(BOARD_H_PATH, "r");
     char line[160];
@@ -175,6 +178,7 @@ static size_t board_h_pins(int *out, size_t max)
         int gpio;
 
         if (sscanf(line, "#define P4_PIN_%63s %d", name, &gpio) == 2) {
+            jumper[n] = strncmp(name, "JUMPER_", strlen("JUMPER_")) == 0;
             out[n++] = gpio;
         }
     }
@@ -182,19 +186,33 @@ static size_t board_h_pins(int *out, size_t max)
     return n;
 }
 
-TEST_CASE("Any table: marks every GPIO board.h names as not usable", "[board_header]")
+TEST_CASE("Any table: marks every GPIO board.h names as not usable, the jumper's as BOARD_HEADER_JUMPER",
+          "[board_header]")
 {
     /* The RMII data pins and the console UART0 are named in board.h's comments, not as P4_PIN_* macros. */
     static const int k_extra[] = {28, 29, 30, 34, 35, 49, 37, 38};
     int pins[MAX_PINS];
-    size_t n = board_h_pins(pins, MAX_PINS);
+    bool jumper[MAX_PINS];
+    size_t n = board_h_pins(pins, jumper, MAX_PINS);
+    size_t n_jumper = 0;
 
     TEST_ASSERT_GREATER_OR_EQUAL(20, (int)n);
+    for (size_t i = 0; i < n; i++) {
+        n_jumper += jumper[i];
+    }
+    TEST_ASSERT_EQUAL_UINT32(3, n_jumper); /* RX, TX, BOOT */
     for (size_t b = 0; b < N_BOARDS; b++) {
         const board_header_t *h = board_header_for(k_boards[b]);
 
         for (size_t i = 0; i < n; i++) {
             TEST_ASSERT_TRUE_MESSAGE(not_usable(h, pins[i]), k_boards[b]);
+            if (jumper[i]) {
+                /* Usable while the maintenance jumper is off in settings: radio_mux tells by this use. */
+                const board_header_pin_t *p = board_header_find(h, pins[i]);
+
+                TEST_ASSERT_NOT_NULL_MESSAGE(p, k_boards[b]);
+                TEST_ASSERT_EQUAL_MESSAGE(BOARD_HEADER_JUMPER, p->use, k_boards[b]);
+            }
         }
         for (size_t i = 0; i < sizeof(k_extra) / sizeof(k_extra[0]); i++) {
             TEST_ASSERT_TRUE_MESSAGE(not_usable(h, k_extra[i]), k_boards[b]);

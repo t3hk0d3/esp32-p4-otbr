@@ -56,7 +56,9 @@ _Static_assert(sizeof(RADIO_MUX_UART_NO_ANSWER_REASON) <= RADIO_MUX_REASON_MAX, 
 // At least one tick: at CONFIG_FREERTOS_HZ 100, pdMS_TO_TICKS(10) is 1 and smaller waits would not block.
 #define WAIT_TICKS(ms) (pdMS_TO_TICKS(ms) > 0 ? pdMS_TO_TICKS(ms) : 1)
 
-mux_t g_mux;
+mux_t g_mux = {
+    .jumper = MUX_JUMPER_NOW | MUX_JUMPER_AFTER, // the maintenance jumper setting's default until radio_mux_set_jumper
+};
 
 static void feed(mux_port_t *p, radio_mux_attach_ev_t ev);
 static void c6_apply(bool reattach);
@@ -177,10 +179,14 @@ static bool label_ok(const char *label)
 
 // Checks `pins` for wired radio `index` against this board's header (board_header_for(OTBR_BOARD_ID)) and the other
 // wired radio's stored pins: APPLY, or the refusal (PIN_UNAVAILABLE, PIN_TAKEN, BAD_VALUE) with its reason in `reason`
-// (naming the role and the GPIO).
-static radio_mux_verdict_t uart_pins_verdict(int index, const radio_mux_uart_pins_t *pins, char *reason, size_t cap)
+// (naming the role and the GPIO). The maintenance jumper's pins are refused as radio_mux_uart_jumper_on says: `new_pins`
+// for an add or a rewire (the jumper on now or after the restart), else stored pins (on now only).
+static radio_mux_verdict_t uart_pins_verdict(int index, const radio_mux_uart_pins_t *pins, bool new_pins, char *reason,
+                                             size_t cap)
 {
     const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
+    const unsigned jumper = atomic_load(&g_mux.jumper);
+    const bool jumper_on = radio_mux_uart_jumper_on(jumper & MUX_JUMPER_NOW, jumper & MUX_JUMPER_AFTER, new_pins);
     const struct radio_mux_chan *other = NULL;
     radio_mux_uart_role_t role = RADIO_MUX_UART_ROLE_TX;
 
@@ -190,10 +196,21 @@ static radio_mux_verdict_t uart_pins_verdict(int index, const radio_mux_uart_pin
         other = c->used && c->kind == RADIO_MUX_KIND_UART && c->uart_index != index ? c : NULL;
     }
     const radio_mux_uart_pins_check_t c = radio_mux_uart_pins_check(hdr, pins, other ? &other->uart_pins : NULL,
-                                                                    &role);
+                                                                    jumper_on, &role);
 
     radio_mux_uart_pins_reason(c, role, pins, hdr, other ? other->id : NULL, reason, cap);
     return radio_mux_uart_pins_verdict(c);
+}
+
+// The reason a wired radio is locked (spec 5.12): its first stored pin on the maintenance jumper's, as the pins check
+// words it ("pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)").
+static void uart_lock_reason(const struct radio_mux_chan *ch, char *out, size_t cap)
+{
+    const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
+    const int role = radio_mux_uart_jumper_hit(hdr, &ch->uart_pins);
+
+    radio_mux_uart_pins_reason(RADIO_MUX_UART_PINS_UNAVAILABLE, role < 0 ? RADIO_MUX_UART_ROLE_TX :
+                               (radio_mux_uart_role_t)role, &ch->uart_pins, hdr, NULL, out, cap);
 }
 
 // Why a channel that is not open is unavailable: the USB port's owner for a USB channel while the port is external.
@@ -436,12 +453,17 @@ static void refresh_standby(struct radio_mux_chan *ch)
 /* ---- owner: the device ---- */
 
 // A wired radio's open: its stored pins are checked against this board's header and the other wired radio first, so
-// pins this build refuses (a pin table changed in an update) are never routed; `msg` then names the pin.
+// pins this build refuses (a pin table changed in an update, the maintenance jumper's while it is on now) are never
+// routed; `msg` then names the pin. A locked radio is never opened (the lock's reason).
 static bool uart_open_dev(mux_port_t *p, uint32_t baud, char *msg, size_t cap)
 {
     const struct radio_mux_chan *ch = p->chan;
 
-    if (uart_pins_verdict(ch->uart_index, &ch->uart_pins, msg, cap) != RADIO_MUX_APPLY) {
+    if (ch->uart_locked) {
+        uart_lock_reason(ch, msg, cap);
+        return false;
+    }
+    if (uart_pins_verdict(ch->uart_index, &ch->uart_pins, false, msg, cap) != RADIO_MUX_APPLY) {
         return false;
     }
     return uart_transport_open(p, &ch->uart_pins, baud, ch->flow, msg, cap) == ESP_OK;
@@ -1632,8 +1654,9 @@ static bool rewires(const struct radio_mux_chan *ch, const radio_mux_set_req_t *
 // The request's settings on `ch`, before its mode: BAD_VALUE for a malformed or misplaced one (label and pins on a
 // channel that is not a wired radio). On a wired radio: the label (1..47 characters); new pins (rewires) only while its
 // stored mode is off (IN_USE) and only ones this board and the other wired radio leave free (PIN_UNAVAILABLE,
-// PIN_TAKEN, BAD_VALUE); flow control on its pins as they will be. Pins equal to the stored ones are not checked: no
-// pins change. `reason` (cap bytes) says why for the wired radio's refusals.
+// PIN_TAKEN, BAD_VALUE); while it is locked (spec 5.12), a mode other than off only with such new pins (else
+// PIN_UNAVAILABLE with the lock's reason); flow control on its pins as they will be. Pins equal to the stored ones are
+// not checked: no pins change. `reason` (cap bytes) says why for the wired radio's refusals.
 static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radio_mux_set_req_t *req,
                                      radio_mux_proxy_settings_t *proxy, char *reason, size_t cap)
 {
@@ -1665,11 +1688,16 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
             snprintf(reason, cap, "%s", UART_PINS_IN_USE_REASON);
             return RADIO_MUX_REFUSE_IN_USE;
         }
-        const radio_mux_verdict_t v = uart_pins_verdict(ch->uart_index, &req->pins, reason, cap);
+        const radio_mux_verdict_t v = uart_pins_verdict(ch->uart_index, &req->pins, true, reason, cap);
 
         if (v != RADIO_MUX_APPLY) {
             return v;
         }
+    }
+    // An unlock (a rewire) is applied by handle_set with the new pins.
+    if (radio_mux_uart_lock_verdict(ch->uart_locked, rewire, req->has_mode, req->mode, NULL) != RADIO_MUX_APPLY) {
+        uart_lock_reason(ch, reason, cap);
+        return RADIO_MUX_REFUSE_PIN_UNAVAILABLE;
     }
     if (!radio_mux_uart_flow_ok(req->has_flow ? req->flow : ch->flow, rewire ? &req->pins : &ch->uart_pins)) {
         snprintf(reason, cap, "%s", UART_FLOW_REASON);
@@ -1774,6 +1802,7 @@ static void handle_set(mux_call_t *call)
     }
     if (rewire) {
         ch->uart_pins = req->pins; // identical pins change nothing
+        ch->uart_locked = false;   // the new pins passed the new-pins check (check_req): clear of the jumper's
     }
     ch->proxy = proxy;
     // A dongle given a new mode is the most recently seen: should a cut store leave two USB channels in a mode, the
@@ -1822,7 +1851,7 @@ static void handle_set(mux_call_t *call)
     if (rewire) {
         // An unplug and a plug-in at the new pins (spec 5.2): the old pins are released, the UART opens on the new
         // ones and the detection runs; the line, mode and rcp_proxy settings stored with them apply there.
-        ESP_LOGI(TAG, "%s: rewired", ch->id);
+        ESP_LOGI(TAG, "%s: rewired%s", ch->id, old.uart_locked ? ", unlocked" : "");
         if (p->chan == ch) {
             feed(p, RADIO_MUX_AEV_UNPLUG);
         }
@@ -1912,9 +1941,10 @@ static void handle_forget(mux_call_t *call)
 }
 
 // Owner task start: the stored wired radio of UART port p (if any) is plugged in, as a dongle at boot: its UART opens
-// and the detection runs. One whose stored pins this build refuses (a pin table changed in an update; spec 5.2) is
-// never opened: it is listed in fault with the reason naming the pin (idle, its UART closed), and can still be rewired
-// or deleted; a PUT of its mode checks the pins again (open_dev).
+// and the detection runs. One whose stored pins this build refuses (a pin table changed in an update; spec 5.2) or that
+// the start locked (the maintenance jumper's pins, spec 5.12: uart_lock_at_start) is never opened: it is listed in
+// fault with the reason naming the pin (idle, its UART closed), and can still be rewired or deleted; a PUT of its mode
+// checks the pins again (open_dev; a locked radio stays closed).
 static void uart_boot(mux_port_t *p)
 {
     struct radio_mux_chan *ch = uart_chan_of(p);
@@ -1923,7 +1953,9 @@ static void uart_boot(mux_port_t *p)
     if (!ch) {
         return;
     }
-    if (uart_pins_verdict(ch->uart_index, &ch->uart_pins, why, sizeof(why)) == RADIO_MUX_APPLY) {
+    if (ch->uart_locked) {
+        uart_lock_reason(ch, why, sizeof(why));
+    } else if (uart_pins_verdict(ch->uart_index, &ch->uart_pins, false, why, sizeof(why)) == RADIO_MUX_APPLY) {
         feed(p, RADIO_MUX_AEV_PLUG);
         return;
     }
@@ -1936,7 +1968,7 @@ static void uart_boot(mux_port_t *p)
     p->fault_kind = RADIO_MUX_FAULT_LINK;
     p->att.state = RADIO_MUX_AS_IDLE; // as a dongle whose open failed: a rewire unplugs it, a delete forgets it
     refresh(p);
-    ESP_LOGW(TAG, "%s: stored pins refused, not opened: %s", ch->id, why);
+    ESP_LOGW(TAG, "%s: %s, not opened: %s", ch->id, ch->uart_locked ? "locked" : "stored pins refused", why);
 }
 
 // UART_ADD (radio_mux_uart_add): a new wired radio on the lowest free UART, in a free channel slot (an unplugged USB
@@ -1969,7 +2001,8 @@ static void handle_uart_add(mux_call_t *call)
         v = RADIO_MUX_REFUSE_NO_FREE_CHANNEL;
         snprintf(call->reason, sizeof(call->reason), "all %d channels are used: forget an unplugged USB radio first",
                  RADIO_MUX_CHANNELS_MAX);
-    } else if ((v = uart_pins_verdict((int)index, &req->pins, call->reason, sizeof(call->reason))) != RADIO_MUX_APPLY) {
+    } else if ((v = uart_pins_verdict((int)index, &req->pins, true, call->reason, sizeof(call->reason))) !=
+               RADIO_MUX_APPLY) {
         // the reason names the role and the GPIO
     } else if (!radio_mux_uart_flow_ok(req->has_flow && req->flow, &req->pins)) {
         v = RADIO_MUX_REFUSE_BAD_VALUE;
@@ -2405,6 +2438,36 @@ static esp_err_t port_init(mux_port_t *p, radio_mux_kind_t kind)
     return ESP_OK;
 }
 
+// The start, before the owner task runs, so before any instance is bound and before radio_mux_otbr_channel answers
+// (spec 5.12): with the maintenance jumper on now (radio_mux_set_jumper), a stored wired radio with a pin on the
+// jumper's is locked and its stored mode becomes off (stored; a failed store leaves it off for this boot, as the load's
+// dedupe does), so a mode stored on it does not start and nothing moves it elsewhere. uart_boot lists it in fault.
+static void uart_lock_at_start(void)
+{
+    const board_header_t *hdr = board_header_for(OTBR_BOARD_ID);
+
+    if (!(atomic_load(&g_mux.jumper) & MUX_JUMPER_NOW)) {
+        return;
+    }
+    for (size_t i = 0; i < RADIO_MUX_CHANNELS_MAX; i++) {
+        struct radio_mux_chan *ch = &g_mux.chans[i];
+
+        if (!ch->used || ch->kind != RADIO_MUX_KIND_UART || radio_mux_uart_jumper_hit(hdr, &ch->uart_pins) < 0) {
+            continue;
+        }
+        ch->uart_locked = true; // uart_boot logs it
+        if (ch->mode == RADIO_MUX_MODE_OFF) {
+            continue;
+        }
+        ESP_LOGW(TAG, "%s: a pin on the maintenance jumper's while it is on: %s stored off", ch->id,
+                 radio_mux_mode_name(ch->mode));
+        ch->mode = RADIO_MUX_MODE_OFF;
+        if (mux_store_chan(ch) != ESP_OK) {
+            ESP_LOGW(TAG, "%s: storing off failed: off until the next boot's lock", ch->id);
+        }
+    }
+}
+
 // The built-in RCP's boot steps, on a task of their own (they run even when the network does not come up, and cost no
 // RAM once done): the C6 is in reinit from the start until they end. Deletes itself.
 static void boot_task(void *arg)
@@ -2428,6 +2491,7 @@ esp_err_t radio_mux_start(void)
         g_mux.uart[i].uart_index = (int8_t)i;
     }
     mux_load_chans();
+    uart_lock_at_start(); // before the owner task binds any instance
     ESP_RETURN_ON_ERROR(radio_transport_start(), TAG, "c6 task");
     atomic_store(&g_mux.started, true);
     if (xTaskCreatePinnedToCore(owner_task, "radio_mux", OWNER_STACK, NULL, OWNER_PRIORITY, NULL, MGMT_CORE) !=

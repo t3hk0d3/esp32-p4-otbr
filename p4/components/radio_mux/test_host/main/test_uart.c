@@ -94,14 +94,14 @@ TEST_CASE("TX and RX on usable pins, nothing else: returns OK", "[radio_mux]")
     radio_mux_uart_pins_t p = pins(20, 21, -1, -1, -1);
     radio_mux_uart_role_t bad = R_RESET;
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad));
 }
 
 TEST_CASE("All five roles on usable, distinct pins: returns OK", "[radio_mux]")
 {
     radio_mux_uart_pins_t p = pins(20, 21, 23, 24, 26);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, NULL));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, NULL));
 }
 
 TEST_CASE("TX or RX not given: returns MISSING with that role", "[radio_mux]")
@@ -110,9 +110,9 @@ TEST_CASE("TX or RX not given: returns MISSING with that role", "[radio_mux]")
     radio_mux_uart_pins_t no_tx = pins(-1, 21, -1, -1, -1);
     radio_mux_uart_pins_t no_rx = pins(20, -1, -1, -1, -1);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_MISSING, radio_mux_uart_pins_check(&k_hdr, &no_tx, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_MISSING, radio_mux_uart_pins_check(&k_hdr, &no_tx, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_TX, bad);
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_MISSING, radio_mux_uart_pins_check(&k_hdr, &no_rx, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_MISSING, radio_mux_uart_pins_check(&k_hdr, &no_rx, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RX, bad);
 }
 
@@ -122,9 +122,9 @@ TEST_CASE("RTS without CTS, or CTS without RTS: returns HALF_FLOW with the given
     radio_mux_uart_pins_t rts_only = pins(20, 21, 23, -1, -1);
     radio_mux_uart_pins_t cts_only = pins(20, 21, -1, 24, -1);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_HALF_FLOW, radio_mux_uart_pins_check(&k_hdr, &rts_only, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_HALF_FLOW, radio_mux_uart_pins_check(&k_hdr, &rts_only, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RTS, bad);
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_HALF_FLOW, radio_mux_uart_pins_check(&k_hdr, &cts_only, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_HALF_FLOW, radio_mux_uart_pins_check(&k_hdr, &cts_only, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_CTS, bad);
 }
 
@@ -133,10 +133,10 @@ TEST_CASE("One GPIO in two roles: returns TWICE with the later role", "[radio_mu
     radio_mux_uart_role_t bad;
     radio_mux_uart_pins_t p = pins(20, 21, -1, -1, 20);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TWICE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TWICE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RESET, bad);
     p = pins(20, 20, -1, -1, -1);
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TWICE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TWICE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RX, bad);
 }
 
@@ -146,9 +146,10 @@ TEST_CASE("A GPIO not on the header: returns UNAVAILABLE with its role", "[radio
     radio_mux_uart_pins_t p = pins(20, 21, -1, -1, 40);
     radio_mux_uart_pins_t out_of_range = pins(20, 99, -1, -1, -1);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RESET, bad);
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &out_of_range, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE,
+                      radio_mux_uart_pins_check(&k_hdr, &out_of_range, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RX, bad);
 }
 
@@ -160,7 +161,8 @@ TEST_CASE("A GPIO the board uses: returns UNAVAILABLE with its role", "[radio_mu
         char msg[16];
 
         snprintf(msg, sizeof(msg), "GPIO %d", gpio);
-        TEST_ASSERT_EQUAL_MESSAGE(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, &bad), msg);
+        TEST_ASSERT_EQUAL_MESSAGE(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad),
+                                  msg);
         TEST_ASSERT_EQUAL_MESSAGE(R_RX, bad, msg);
     }
 }
@@ -175,7 +177,7 @@ TEST_CASE("Pin no longer usable: returns UNAVAILABLE with its role", "[radio_mux
     radio_mux_uart_pins_t stored = pins(20, 21, -1, -1, 24);
     radio_mux_uart_role_t bad;
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&hdr, &stored, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&hdr, &stored, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_RESET, bad);
 }
 
@@ -184,10 +186,10 @@ TEST_CASE("Unmapped board: returns UNAVAILABLE for TX", "[radio_mux]")
     radio_mux_uart_pins_t p = pins(20, 21, -1, -1, -1);
     radio_mux_uart_role_t bad = R_RESET;
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_unmapped, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_unmapped, &p, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_TX, bad);
     bad = R_RESET;
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(NULL, &p, NULL, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(NULL, &p, NULL, true, &bad));
     TEST_ASSERT_EQUAL(R_TX, bad);
 }
 
@@ -197,7 +199,7 @@ TEST_CASE("A GPIO the other wired radio uses: returns TAKEN with its role", "[ra
     radio_mux_uart_pins_t other = pins(23, 21, -1, -1, -1);
     radio_mux_uart_role_t bad;
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TAKEN, radio_mux_uart_pins_check(&k_hdr, &p, &other, &bad));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TAKEN, radio_mux_uart_pins_check(&k_hdr, &p, &other, true, &bad));
     TEST_ASSERT_EQUAL(R_RX, bad);
 }
 
@@ -206,8 +208,166 @@ TEST_CASE("No other wired radio (NULL): applies the header rules only", "[radio_
     radio_mux_uart_pins_t p = pins(20, 21, -1, -1, -1);
     radio_mux_uart_pins_t none = pins(-1, -1, -1, -1, -1);
 
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, NULL));
-    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, &none, NULL));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, NULL));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &p, &none, true, NULL));
+}
+
+/* ---- radio_mux_uart_pins_check: the maintenance jumper setting (spec 5.12) ---- */
+
+TEST_CASE("A jumper pin, jumper_on false, everything else usable: returns OK", "[radio_mux]")
+{
+    radio_mux_uart_pins_t rx = pins(20, 33, -1, -1, -1);
+    radio_mux_uart_pins_t reset = pins(20, 21, 23, 24, 33);
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &rx, NULL, false, NULL));
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_OK, radio_mux_uart_pins_check(&k_hdr, &reset, NULL, false, NULL));
+}
+
+TEST_CASE("A jumper pin, jumper_on true: returns UNAVAILABLE with its role", "[radio_mux]")
+{
+    radio_mux_uart_pins_t p = pins(20, 21, -1, -1, 33);
+    radio_mux_uart_role_t bad = R_TX;
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_UNAVAILABLE, radio_mux_uart_pins_check(&k_hdr, &p, NULL, true, &bad));
+    TEST_ASSERT_EQUAL(R_RESET, bad);
+}
+
+TEST_CASE("jumper_on false, any other board use: returns UNAVAILABLE with its role", "[radio_mux]")
+{
+    for (int gpio = 30; gpio <= 37; gpio++) {
+        radio_mux_uart_role_t bad = R_TX;
+        radio_mux_uart_pins_t p = pins(20, gpio, -1, -1, -1);
+        char msg[16];
+
+        if (gpio == 33) { // the fixture's jumper pin
+            continue;
+        }
+        snprintf(msg, sizeof(msg), "GPIO %d", gpio);
+        TEST_ASSERT_EQUAL_MESSAGE(RADIO_MUX_UART_PINS_UNAVAILABLE,
+                                  radio_mux_uart_pins_check(&k_hdr, &p, NULL, false, &bad), msg);
+        TEST_ASSERT_EQUAL_MESSAGE(R_RX, bad, msg);
+    }
+}
+
+TEST_CASE("jumper_on false, a jumper pin the other wired radio uses: returns TAKEN with its role", "[radio_mux]")
+{
+    radio_mux_uart_pins_t p = pins(20, 33, -1, -1, -1);
+    radio_mux_uart_pins_t other = pins(23, 24, -1, -1, 33);
+    radio_mux_uart_role_t bad = R_TX;
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_UART_PINS_TAKEN, radio_mux_uart_pins_check(&k_hdr, &p, &other, false, &bad));
+    TEST_ASSERT_EQUAL(R_RX, bad);
+}
+
+/* ---- radio_mux_uart_jumper_on ---- */
+
+TEST_CASE("New pins (add, rewire): the jumper counts when on now or after the restart", "[radio_mux]")
+{
+    TEST_ASSERT_TRUE(radio_mux_uart_jumper_on(true, true, true));
+    TEST_ASSERT_TRUE(radio_mux_uart_jumper_on(true, false, true));
+    TEST_ASSERT_TRUE(radio_mux_uart_jumper_on(false, true, true));
+    TEST_ASSERT_FALSE(radio_mux_uart_jumper_on(false, false, true));
+}
+
+TEST_CASE("Stored pins (boot, reopen, reset, a mode change): only the running state counts", "[radio_mux]")
+{
+    TEST_ASSERT_TRUE(radio_mux_uart_jumper_on(true, true, false));
+    TEST_ASSERT_TRUE(radio_mux_uart_jumper_on(true, false, false));
+    TEST_ASSERT_FALSE(radio_mux_uart_jumper_on(false, true, false)); // turned on before the restart: keeps running
+    TEST_ASSERT_FALSE(radio_mux_uart_jumper_on(false, false, false));
+}
+
+/* ---- radio_mux_uart_jumper_hit ---- */
+
+// The real boards' jumper pins (4, 5, 22) with two usable ones.
+static const board_header_pin_t k_jumper_pins[] = {
+    {4, "IO4", BOARD_HEADER_JUMPER},    {5, "IO5", BOARD_HEADER_JUMPER},    {20, "IO20", BOARD_HEADER_USABLE},
+    {21, "IO21", BOARD_HEADER_USABLE},  {22, "IO22", BOARD_HEADER_JUMPER},  {34, "IO34", BOARD_HEADER_STRAP},
+};
+static const board_header_t k_jumper_hdr = {
+    .board_id = "fixture-jumper", .mapped = true, .source = "test", .pins = k_jumper_pins,
+    .n = sizeof(k_jumper_pins) / sizeof(k_jumper_pins[0]),
+};
+
+TEST_CASE("Pins using a jumper pin: returns the first such role", "[radio_mux]")
+{
+    radio_mux_uart_pins_t both = pins(5, 4, -1, -1, -1);
+    radio_mux_uart_pins_t rx = pins(20, 4, -1, -1, 22);
+    radio_mux_uart_pins_t reset = pins(20, 21, -1, -1, 22);
+
+    TEST_ASSERT_EQUAL_INT(R_TX, radio_mux_uart_jumper_hit(&k_jumper_hdr, &both));
+    TEST_ASSERT_EQUAL_INT(R_RX, radio_mux_uart_jumper_hit(&k_jumper_hdr, &rx));
+    TEST_ASSERT_EQUAL_INT(R_RESET, radio_mux_uart_jumper_hit(&k_jumper_hdr, &reset));
+}
+
+TEST_CASE("Pins clear of them, NULL or unmapped header: returns -1", "[radio_mux]")
+{
+    const board_header_t unmapped = {
+        .board_id = "fixture-jumper-unmapped", .mapped = false, .source = "test", .pins = k_jumper_pins,
+        .n = sizeof(k_jumper_pins) / sizeof(k_jumper_pins[0]),
+    };
+    radio_mux_uart_pins_t clear = pins(20, 21, -1, -1, -1);
+    radio_mux_uart_pins_t other_uses = pins(20, 34, -1, -1, 40); // a boot strap and a GPIO off the header
+    radio_mux_uart_pins_t on_jumper = pins(20, 4, -1, -1, -1);
+
+    TEST_ASSERT_EQUAL_INT(-1, radio_mux_uart_jumper_hit(&k_jumper_hdr, &clear));
+    TEST_ASSERT_EQUAL_INT(-1, radio_mux_uart_jumper_hit(&k_jumper_hdr, &other_uses));
+    TEST_ASSERT_EQUAL_INT(-1, radio_mux_uart_jumper_hit(NULL, &on_jumper));
+    TEST_ASSERT_EQUAL_INT(-1, radio_mux_uart_jumper_hit(&unmapped, &on_jumper));
+    TEST_ASSERT_EQUAL_INT(-1, radio_mux_uart_jumper_hit(&k_jumper_hdr, NULL));
+}
+
+/* ---- radio_mux_uart_lock_verdict (a locked wired radio in radio_mux_set) ---- */
+
+TEST_CASE("Locked, a mode other than off without a rewire: PIN_UNAVAILABLE, stays locked", "[radio_mux]")
+{
+    static const radio_mux_mode_t modes[] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_ZIGGURAT, RADIO_MUX_MODE_RCP_PROXY};
+
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        bool unlock = true;
+
+        TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
+                          radio_mux_uart_lock_verdict(true, false, true, modes[i], &unlock));
+        TEST_ASSERT_FALSE(unlock);
+    }
+    // No unlock asked for (NULL).
+    TEST_ASSERT_EQUAL(RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
+                      radio_mux_uart_lock_verdict(true, false, true, RADIO_MUX_MODE_OTBR, NULL));
+}
+
+TEST_CASE("Locked, mode off or no mode (a label): APPLY, stays locked", "[radio_mux]")
+{
+    bool unlock = true;
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, true, RADIO_MUX_MODE_OFF, &unlock));
+    TEST_ASSERT_FALSE(unlock);
+    unlock = true;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, false, false, RADIO_MUX_MODE_OTBR, &unlock));
+    TEST_ASSERT_FALSE(unlock);
+}
+
+TEST_CASE("Locked, a rewire onto accepted pins, with or without a mode: APPLY, unlocks", "[radio_mux]")
+{
+    bool unlock = false;
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY,
+                      radio_mux_uart_lock_verdict(true, true, true, RADIO_MUX_MODE_RCP_PROXY, &unlock));
+    TEST_ASSERT_TRUE(unlock);
+    unlock = false;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(true, true, false, RADIO_MUX_MODE_OFF, &unlock));
+    TEST_ASSERT_TRUE(unlock);
+}
+
+TEST_CASE("Not locked: APPLY, nothing to unlock", "[radio_mux]")
+{
+    bool unlock = true;
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY, radio_mux_uart_lock_verdict(false, false, true, RADIO_MUX_MODE_OTBR, &unlock));
+    TEST_ASSERT_FALSE(unlock);
+    unlock = true;
+    TEST_ASSERT_EQUAL(RADIO_MUX_APPLY,
+                      radio_mux_uart_lock_verdict(false, true, true, RADIO_MUX_MODE_RCP_PROXY, &unlock));
+    TEST_ASSERT_FALSE(unlock);
 }
 
 /* ---- radio_mux_uart_pins_reason ---- */
@@ -260,6 +420,19 @@ TEST_CASE("UNAVAILABLE for a board use: writes the role, the GPIO and the use's 
     TEST_ASSERT_NOT_NULL(strstr(out, "pins.rx"));
     TEST_ASSERT_NOT_NULL(strstr(out, "GPIO 34"));
     TEST_ASSERT_NOT_NULL(strstr(out, board_header_use_reason(BOARD_HEADER_STRAP)));
+}
+
+TEST_CASE("UNAVAILABLE on a jumper pin: writes that the maintenance jumper uses it, on in settings", "[radio_mux]")
+{
+    char out[RADIO_MUX_REASON_MAX];
+    radio_mux_uart_pins_t p = pins(20, 21, -1, -1, 33);
+    radio_mux_uart_pins_t rx = pins(20, 33, -1, -1, -1);
+
+    // The longest role name and a two-digit GPIO: the whole text fits RADIO_MUX_REASON_MAX (reason() checks it).
+    reason(RADIO_MUX_UART_PINS_UNAVAILABLE, R_RESET, &p, &k_hdr, NULL, out);
+    TEST_ASSERT_EQUAL_STRING("pins.reset: GPIO 33 is used by the maintenance jumper (on in settings)", out);
+    reason(RADIO_MUX_UART_PINS_UNAVAILABLE, R_RX, &rx, &k_hdr, NULL, out);
+    TEST_ASSERT_EQUAL_STRING("pins.rx: GPIO 33 is used by the maintenance jumper (on in settings)", out);
 }
 
 TEST_CASE("TWICE: writes the role, the GPIO and that it is given twice", "[radio_mux]")

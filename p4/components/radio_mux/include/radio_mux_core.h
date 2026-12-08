@@ -139,7 +139,7 @@ typedef enum {
     RADIO_MUX_UART_PINS_MISSING,     // tx or rx not given
     RADIO_MUX_UART_PINS_HALF_FLOW,   // rts without cts, or cts without rts
     RADIO_MUX_UART_PINS_TWICE,       // one GPIO in two roles
-    RADIO_MUX_UART_PINS_UNAVAILABLE, // not on the header, used by the board, or the header is not mapped
+    RADIO_MUX_UART_PINS_UNAVAILABLE, // not on the header, used by the board (the jumper's while on), header not mapped
     RADIO_MUX_UART_PINS_TAKEN,       // used by the other wired radio
 } radio_mux_uart_pins_check_t;
 
@@ -163,18 +163,36 @@ size_t radio_mux_uart_free_index(const bool used[RADIO_MUX_UART_MAX]);
 
 // Checks `want` against the board's header (NULL counts as not mapped) and the other wired radio's pins (`other` may
 // be NULL). In order: MISSING (tx, then rx), HALF_FLOW (the one given), then each wired role in order: TWICE (the later
-// role), UNAVAILABLE, TAKEN. A board whose header is not mapped gives UNAVAILABLE for the first wired role (tx).
-// `bad_role` (may be NULL) gets the role the result is about.
+// role), UNAVAILABLE, TAKEN. A board whose header is not mapped gives UNAVAILABLE for the first wired role (tx). A
+// maintenance jumper pin (BOARD_HEADER_JUMPER) is UNAVAILABLE while `jumper_on` (radio_mux_uart_jumper_on), usable
+// otherwise (spec 5.12). `bad_role` (may be NULL) gets the role the result is about.
 radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want,
-                                                      const radio_mux_uart_pins_t *other,
+                                                      const radio_mux_uart_pins_t *other, bool jumper_on,
                                                       radio_mux_uart_role_t *bad_role);
 
 // The text of a failed check, at most `cap` bytes with the NUL (RADIO_MUX_REASON_MAX is enough). `role` as the check
 // gave it, `want` the pins checked, `hdr` the header (for the use's reason), `other_id` the other wired radio ("uart-2";
-// NULL gives "another radio"). OK writes "".
+// NULL gives "another radio"). OK writes "". UNAVAILABLE on a jumper pin is the jumper's lock and refusal reason:
+// "pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)".
 void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_role_t role,
                                 const radio_mux_uart_pins_t *want, const board_header_t *hdr, const char *other_id,
                                 char *out, size_t cap);
+
+// Whether the maintenance jumper's pins are refused in a pins check (spec 5.12): for new pins (an add, a rewire) while
+// the jumper is on now or after the restart; for stored pins (the boot's open, a reopen, a reset, a mode change's open)
+// while it is on now only, so a wired radio running on a jumper pin keeps running until the restart.
+bool radio_mux_uart_jumper_on(bool now, bool after_restart, bool new_pins);
+
+// The first role (in role order) whose GPIO is a maintenance jumper pin (BOARD_HEADER_JUMPER) on `hdr`, or -1 (also
+// for a NULL `hdr` or `pins`, and a header that is not mapped).
+int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pins_t *pins);
+
+// A change of a wired radio that may be locked (spec 5.12: the jumper on at the start and a stored pin on it). `rewire`:
+// the change rewires it onto new pins its pins check accepted (so clear of the jumper's pins: the jumper is on while
+// one is locked). While locked, a mode other than off without such a rewire is REFUSE_PIN_UNAVAILABLE; anything else
+// is APPLY. *unlock (may be NULL): the change unlocks it (locked and rewired), false when refused.
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode,
+                                                bool *unlock);
 
 // The verdict of a pins check for an add or a rewire: OK applies; UNAVAILABLE and TAKEN are PIN_UNAVAILABLE and
 // PIN_TAKEN (409); MISSING, HALF_FLOW and TWICE are a malformed definition, BAD_VALUE.

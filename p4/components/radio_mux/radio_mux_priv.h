@@ -210,6 +210,9 @@ struct radio_mux_chan {
     bool present, supported; // a wired radio: always both (it has no presence signal)
     // A wired radio's UART is open: the owner publishes the port's state here (the snapshot never reads the port's).
     bool uart_open;
+    // A wired radio locked by the maintenance jumper (spec 5.12): set at the start only (a stored pin on the jumper's
+    // while it is on), cleared only by a rewire onto pins clear of them. Never opened while set; its stored mode is off.
+    bool uart_locked;
     radio_mux_mode_t eff_mode;
     radio_mux_state_t state;
     char reason[RADIO_MUX_REASON_MAX];
@@ -275,10 +278,15 @@ typedef struct {
     radio_mux_rules_t rules;
     atomic_bool started;
     atomic_bool usb_external;                // radio_mux_set_usb_external: set before the start, never cleared
+    atomic_uint jumper;                      // radio_mux_set_jumper: MUX_JUMPER_NOW, MUX_JUMPER_AFTER (both at first)
     char usb_ext_reason[RADIO_MUX_REASON_MAX]; // its reason: written before the start, read-only after
     esp_err_t (*_Atomic mover)(const char *from, const char *to, char *reason, size_t cap);
     uint32_t gen; // owner: the generation of the last attach or lease (radio_mux_gen_next), on any transport
 } mux_t;
+
+// g_mux.jumper: the maintenance jumper is on now (the running state, read at boot) and after the restart (stored).
+#define MUX_JUMPER_NOW (1u << 0)
+#define MUX_JUMPER_AFTER (1u << 1)
 
 extern mux_t g_mux;
 

@@ -1037,8 +1037,14 @@ static bool uart_wired(const radio_mux_uart_pins_t *p, radio_mux_uart_role_t r)
     return p->pin[r] >= 0;
 }
 
+// The header entry of `gpio`, or NULL when it is not on the header or the header is not mapped (or NULL).
+static const board_header_pin_t *uart_header_pin(const board_header_t *hdr, int gpio)
+{
+    return hdr != NULL && hdr->mapped ? board_header_find(hdr, gpio) : NULL;
+}
+
 radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want,
-                                                      const radio_mux_uart_pins_t *other,
+                                                      const radio_mux_uart_pins_t *other, bool jumper_on,
                                                       radio_mux_uart_role_t *bad_role)
 {
     radio_mux_uart_role_t role = RADIO_MUX_UART_ROLE_TX;
@@ -1068,9 +1074,11 @@ radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr,
             if (res != RADIO_MUX_UART_PINS_OK) {
                 break;
             }
-            const board_header_pin_t *entry = hdr != NULL && hdr->mapped ? board_header_find(hdr, gpio) : NULL;
+            const board_header_pin_t *entry = uart_header_pin(hdr, gpio);
+            const bool usable = entry != NULL && (entry->use == BOARD_HEADER_USABLE ||
+                                                  (entry->use == BOARD_HEADER_JUMPER && !jumper_on));
 
-            if (entry == NULL || entry->use != BOARD_HEADER_USABLE) {
+            if (!usable) {
                 res = RADIO_MUX_UART_PINS_UNAVAILABLE;
                 break;
             }
@@ -1111,12 +1119,14 @@ void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_ro
         snprintf(out, cap, "pins.%s: GPIO %d is used by %s", name, gpio, other_id != NULL ? other_id : "another radio");
         break;
     case RADIO_MUX_UART_PINS_UNAVAILABLE: {
-        const board_header_pin_t *entry = hdr != NULL && hdr->mapped ? board_header_find(hdr, gpio) : NULL;
+        const board_header_pin_t *entry = uart_header_pin(hdr, gpio);
 
         if (hdr == NULL || !hdr->mapped) {
             snprintf(out, cap, "this board's header is not mapped yet");
         } else if (entry == NULL) {
             snprintf(out, cap, "pins.%s: GPIO %d is not on this board's header", name, gpio);
+        } else if (entry->use == BOARD_HEADER_JUMPER) {
+            snprintf(out, cap, "pins.%s: GPIO %d is used by the maintenance jumper (on in settings)", name, gpio);
         } else {
             const char *why = board_header_use_reason(entry->use);
 
@@ -1128,6 +1138,34 @@ void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_ro
         snprintf(out, cap, "%s", "");
         break;
     }
+}
+
+bool radio_mux_uart_jumper_on(bool now, bool after_restart, bool new_pins)
+{
+    return now || (new_pins && after_restart);
+}
+
+int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pins_t *pins)
+{
+    for (int r = 0; pins != NULL && r < RADIO_MUX_UART_ROLES; r++) {
+        const board_header_pin_t *entry = pins->pin[r] >= 0 ? uart_header_pin(hdr, pins->pin[r]) : NULL;
+
+        if (entry != NULL && entry->use == BOARD_HEADER_JUMPER) {
+            return r;
+        }
+    }
+    return -1;
+}
+
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode,
+                                                bool *unlock)
+{
+    const bool refused = locked && !rewire && has_mode && mode != RADIO_MUX_MODE_OFF;
+
+    if (unlock != NULL) {
+        *unlock = locked && rewire;
+    }
+    return refused ? RADIO_MUX_REFUSE_PIN_UNAVAILABLE : RADIO_MUX_APPLY;
 }
 
 radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c)
