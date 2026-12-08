@@ -74,6 +74,13 @@ static const board_header_pin_t *pin_of(const char *board_id, int gpio)
     return p;
 }
 
+TEST_CASE("WIFI6-POE-ETH header: refuses GPIO 0, 1 and 45 as on-board parts", "[board_header]")
+{
+    TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of(POE_ETH, 0)->use);  /* 32.768 kHz crystal */
+    TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of(POE_ETH, 1)->use);
+    TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of(POE_ETH, 45)->use); /* SD card power */
+}
+
 TEST_CASE("WIFI6-DEV-KIT header: refuses GPIO 22, 53 and 0, allows GPIO 20 on pin 13", "[board_header]")
 {
     TEST_ASSERT_EQUAL(BOARD_HEADER_JUMPER, pin_of("ESP32-P4-WIFI6-DEV-KIT", 22)->use);
@@ -83,12 +90,13 @@ TEST_CASE("WIFI6-DEV-KIT header: refuses GPIO 22, 53 and 0, allows GPIO 20 on pi
     TEST_ASSERT_EQUAL_STRING("13", pin_of("ESP32-P4-WIFI6-DEV-KIT", 20)->label);
 }
 
-TEST_CASE("Module-DEV-KIT header: refuses GPIO 6 and 45, allows GPIO 0 on pin 23", "[board_header]")
+TEST_CASE("Module-DEV-KIT header: refuses GPIO 6, 45 and 0, allows GPIO 2 on pin 21", "[board_header]")
 {
     TEST_ASSERT_EQUAL(BOARD_HEADER_BUILTIN_RADIO, pin_of("ESP32-P4-Module-DEV-KIT", 6)->use);
     TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of("ESP32-P4-Module-DEV-KIT", 45)->use); /* SD card power */
-    TEST_ASSERT_EQUAL(BOARD_HEADER_USABLE, pin_of("ESP32-P4-Module-DEV-KIT", 0)->use);       /* no crystal fitted */
-    TEST_ASSERT_EQUAL_STRING("23", pin_of("ESP32-P4-Module-DEV-KIT", 0)->label);
+    TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of("ESP32-P4-Module-DEV-KIT", 0)->use);  /* crystal pins */
+    TEST_ASSERT_EQUAL(BOARD_HEADER_USABLE, pin_of("ESP32-P4-Module-DEV-KIT", 2)->use);
+    TEST_ASSERT_EQUAL_STRING("21", pin_of("ESP32-P4-Module-DEV-KIT", 2)->label);
 }
 
 TEST_CASE("NANO header: refuses GPIO 54 and 53, allows GPIO 32 on P1-23", "[board_header]")
@@ -98,6 +106,15 @@ TEST_CASE("NANO header: refuses GPIO 54 and 53, allows GPIO 32 on P1-23", "[boar
     TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of("ESP32-P4-NANO", 53)->use); /* amplifier enable */
     TEST_ASSERT_EQUAL(BOARD_HEADER_USABLE, pin_of("ESP32-P4-NANO", 32)->use);
     TEST_ASSERT_EQUAL_STRING("P1-23", pin_of("ESP32-P4-NANO", 32)->label);
+}
+
+TEST_CASE("NANO-WIFI6-DB header: refuses GPIO 6 and 0, allows GPIO 21 on P1-15", "[board_header]")
+{
+    TEST_ASSERT_EQUAL(BOARD_HEADER_BUILTIN_RADIO, pin_of("ESP32-P4-NANO-WIFI6-DB", 6)->use);
+    TEST_ASSERT_EQUAL_STRING("P2-12", pin_of("ESP32-P4-NANO-WIFI6-DB", 6)->label);
+    TEST_ASSERT_EQUAL(BOARD_HEADER_ONBOARD_PART, pin_of("ESP32-P4-NANO-WIFI6-DB", 0)->use); /* 32.768 kHz crystal */
+    TEST_ASSERT_EQUAL(BOARD_HEADER_USABLE, pin_of("ESP32-P4-NANO-WIFI6-DB", 21)->use);
+    TEST_ASSERT_EQUAL_STRING("P1-15", pin_of("ESP32-P4-NANO-WIFI6-DB", 21)->label);
 }
 
 /* ---- board_header_use_reason ---- */
@@ -187,18 +204,22 @@ TEST_CASE("Any table: marks every GPIO board.h names as not usable", "[board_hea
 
 TEST_CASE("Unmapped table: has mapped false and no usable pin", "[board_header]")
 {
+    size_t unmapped = 0;
+
     for (size_t b = 0; b < N_BOARDS; b++) {
         const board_header_t *h = board_header_for(k_boards[b]);
 
         if (h->mapped) {
             continue;
         }
+        unmapped++;
         for (size_t i = 0; i < h->n; i++) {
             TEST_ASSERT_NOT_EQUAL(BOARD_HEADER_USABLE, h->pins[i].use);
         }
     }
-    TEST_ASSERT_FALSE(board_header_for("ESP32-P4-NANO-WIFI6-DB")->mapped);
-    TEST_ASSERT_EQUAL(0, (int)board_header_for("ESP32-P4-NANO-WIFI6-DB")->n);
+    if (unmapped == 0) {
+        TEST_IGNORE_MESSAGE("every board's header is mapped; the rule waits for the next new board");
+    }
 }
 
 void app_main(void)

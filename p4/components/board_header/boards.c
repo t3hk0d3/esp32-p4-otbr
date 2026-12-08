@@ -12,10 +12,13 @@
  *  - GPIO 53 enables the speaker amplifier, GPIO 7/8 are the audio codec I2C: on-board part, not usable.
  *  - GPIO 24..27 are the USB PHY pads: not usable.
  *  - GPIO 4/5/22 are the maintenance jumper, GPIO 6/54 the built-in radio, GPIO 37/38 the console: not usable.
- *  - GPIO 45..48 sit on a VDDPST bank fed by ESP_LDO_VO4, a firmware-set rail. Its voltage could not be confirmed from the
- *    schematic text, so these four are marked 1.8 V (conservative) rather than usable.
- *  - GPIO 0..3, 20, 21, 23, 32, 33: banks fed by ESP_3V3 on the schematic, no on-board connection. GPIO 0/1 carry an optional
- *    32.768 kHz crystal footprint (Y2); the firmware uses the internal slow clock. */
+ *  - GPIO 45 switches the SD card's power (gate of Q1, AO3401, R27 10 k pull-down): on-board part. It also sits on the
+ *    ESP_LDO_VO4 bank below.
+ *  - GPIO 46..48 sit on a VDDPST bank fed by ESP_LDO_VO4, a firmware-set rail, 1.8 V by default (Waveshare's
+ *    ESP32-P4-Module page): marked 1.8 V rather than usable.
+ *  - GPIO 0/1 carry the 32.768 kHz crystal Y2 (R34 10 M, C16/C22 22 pF). The schematic marks unfitted parts "NC"; these
+ *    are not marked: on-board part.
+ *  - GPIO 2, 3, 20, 21, 23, 32, 33: banks fed by ESP_3V3 on the schematic, no on-board connection: usable. */
 static const board_header_pin_t k_poe_eth_pins[] = {
     {7, "3", BOARD_HEADER_ONBOARD_PART},
     {8, "5", BOARD_HEADER_ONBOARD_PART},
@@ -30,8 +33,8 @@ static const board_header_pin_t k_poe_eth_pins[] = {
     {4, "18", BOARD_HEADER_JUMPER},
     {3, "19", BOARD_HEADER_USABLE},
     {2, "21", BOARD_HEADER_USABLE},
-    {1, "22", BOARD_HEADER_USABLE},
-    {0, "23", BOARD_HEADER_USABLE},
+    {1, "22", BOARD_HEADER_ONBOARD_PART},
+    {0, "23", BOARD_HEADER_ONBOARD_PART},
     {36, "24", BOARD_HEADER_STRAP},
     {32, "26", BOARD_HEADER_USABLE},
     {24, "27", BOARD_HEADER_USB},
@@ -44,7 +47,7 @@ static const board_header_pin_t k_poe_eth_pins[] = {
     {46, "36", BOARD_HEADER_LOW_VOLTAGE},
     {47, "37", BOARD_HEADER_LOW_VOLTAGE},
     {27, "38", BOARD_HEADER_USB},
-    {45, "40", BOARD_HEADER_LOW_VOLTAGE},
+    {45, "40", BOARD_HEADER_ONBOARD_PART},
 };
 
 /* ESP32-P4-WIFI6-DEV-KIT. Labels are the 40-pin header's pin numbers in Waveshare's pinout (1..40; pin 1 = 3V3,
@@ -114,10 +117,12 @@ static const board_header_pin_t k_dev_kit_pins[] = {
  * Not usable:
  *  - GPIO 7/8 (ESP_I2C_SDA/SCL: audio codec, camera and display connectors, J10), GPIO 53 (amplifier enable PA_CTRL
  *    through R52), GPIO 45 (SD card power switch Q1): on-board part.
+ *  - GPIO 0/1: no crystal on this carrier, but they are the P4's 32.768 kHz crystal pins, which every other board fills
+ *    with Y2; refused the same way on every board (decided 2026-12-08): on-board part.
  *  - GPIO 36 (strapping pin), GPIO 24..27 (USB PHY pads), GPIO 46..48 (ESP_LDO_VO4, marked 1.8 V), GPIO 4/5/22
  *    (maintenance jumper), GPIO 6/54 (built-in radio), GPIO 37/38 (console): not usable.
- * Usable: GPIO 0, 1, 2, 3, 20, 21, 23, 32, 33, which reach no on-board part. GPIO 32/33 also go to the I3C connector J9
- * with 2.2 k pull-ups to 3V3, which a UART line tolerates. */
+ * Usable: GPIO 2, 3, 20, 21, 23, 32, 33, which reach no on-board part. GPIO 32/33 also go to the I3C connector J9 with
+ * 2.2 k pull-ups to 3V3, which a UART line tolerates. */
 static const board_header_pin_t k_module_pins[] = {
     {7, "3", BOARD_HEADER_ONBOARD_PART},
     {8, "5", BOARD_HEADER_ONBOARD_PART},
@@ -132,8 +137,8 @@ static const board_header_pin_t k_module_pins[] = {
     {4, "18", BOARD_HEADER_JUMPER},
     {3, "19", BOARD_HEADER_USABLE},
     {2, "21", BOARD_HEADER_USABLE},
-    {1, "22", BOARD_HEADER_USABLE},
-    {0, "23", BOARD_HEADER_USABLE},
+    {1, "22", BOARD_HEADER_ONBOARD_PART},
+    {0, "23", BOARD_HEADER_ONBOARD_PART},
     {36, "24", BOARD_HEADER_STRAP},
     {32, "26", BOARD_HEADER_USABLE},
     {24, "27", BOARD_HEADER_USB},
@@ -201,16 +206,67 @@ static const board_header_pin_t k_nano_pins[] = {
     {45, "P2-19", BOARD_HEADER_ONBOARD_PART},
 };
 
-/* ESP32-P4-NANO-WIFI6-DB: not mapped, no pins, nothing usable. Waveshare's docs page
- * (docs.waveshare.com/ESP32-P4-NANO-WIFI6-DB/Resources-And-Documents) links its schematic only on GitHub
- * (github.com/waveshareteam/ESP32-P4-NANO-WIFI6-DB, hardware/schematics/) and Gitee, not on a Waveshare domain, the
- * only source the 2026-12-08 schematic downloads were approved for. The NANO's table may carry over; unchecked. */
+/* ESP32-P4-NANO-WIFI6-DB, the board with the ESP32-C5 radio. The same P1/P2 headers as the NANO, with the same P4
+ * GPIOs on the same pins; labels as there. Only P2's radio side differs: P2-20/22/24 are the C5's U0RXD, U0TXD and
+ * C5_BOOT (IO28), P2-21/23 the P4's USB data lines USBD_P/N; none of them is a P4 GPIO.
+ * Source: docs/hardware/ESP32-P4-NANO-WIFI6-DB-Schematic.pdf, downloaded 2026-12-08 from Waveshare's GitHub
+ * organisation:
+ * https://raw.githubusercontent.com/waveshareteam/ESP32-P4-NANO-WIFI6-DB/main/hardware/schematics/ESP32-P4-NANO-WIFI6-DB.pdf
+ * (linked as github.com/waveshareteam/ESP32-P4-NANO-WIFI6-DB/blob/main/hardware/schematics/ESP32-P4-NANO-WIFI6-DB.pdf
+ * from docs.waveshare.com/ESP32-P4-NANO-WIFI6-DB/Resources-And-Documents). Page 3: "Interface" (P1, P2), the P4 (U7)
+ * and its supplies, Y2, MicroSD, PA; pages 1 and 2 are board drawings.
+ *
+ * Not usable:
+ *  - GPIO 7/8 (P1-3/5) are ESP_I2C_SDA/SCL (audio codec, camera and display connectors): on-board part.
+ *  - GPIO 53 (P2-14) is the speaker amplifier's enable (PA_CTRL through R71 into U12, NS4150B): on-board part.
+ *  - GPIO 45 (P2-19) switches the SD card's power (gate of Q1, AO3401, R27 10 k pull-down): on-board part.
+ *  - GPIO 0/1 (P2-6/8) carry the 32.768 kHz crystal Y2 through R32/R36 (0R). The schematic marks unfitted parts "NC";
+ *    these are not marked: on-board part.
+ *  - GPIO 36 (P1-26) is a strapping pin (R41 10 k pull-up): not usable.
+ *  - GPIO 24..27 (P1-18/19/21/22) are the USB PHY pads: not usable.
+ *  - GPIO 46..48 (P2-17/15/16): their supply VDDPST_5 is ESP_LDO_VO4, a firmware-set rail, 1.8 V by default (it is also
+ *    on P2-2): marked 1.8 V.
+ *  - GPIO 4/5/22 are the maintenance jumper (P1-12/11/16), GPIO 6/54 the built-in radio (P2-12/13), GPIO 37/38 the
+ *    console: not usable.
+ * Usable: GPIO 2, 3, 20, 21, 23, 32, 33. VDDPST_1, _2 and _4 are on ESP_3V3, and none of these GPIOs reaches an
+ * on-board part. */
+static const board_header_pin_t k_nano_db_pins[] = {
+    {7, "P1-3", BOARD_HEADER_ONBOARD_PART},
+    {8, "P1-5", BOARD_HEADER_ONBOARD_PART},
+    {23, "P1-7", BOARD_HEADER_USABLE},
+    {37, "P1-8", BOARD_HEADER_CONSOLE},
+    {38, "P1-10", BOARD_HEADER_CONSOLE},
+    {5, "P1-11", BOARD_HEADER_JUMPER},
+    {4, "P1-12", BOARD_HEADER_JUMPER},
+    {20, "P1-13", BOARD_HEADER_USABLE},
+    {21, "P1-15", BOARD_HEADER_USABLE},
+    {22, "P1-16", BOARD_HEADER_JUMPER},
+    {24, "P1-18", BOARD_HEADER_USB},
+    {25, "P1-19", BOARD_HEADER_USB},
+    {26, "P1-21", BOARD_HEADER_USB},
+    {27, "P1-22", BOARD_HEADER_USB},
+    {32, "P1-23", BOARD_HEADER_USABLE},
+    {33, "P1-24", BOARD_HEADER_USABLE},
+    {36, "P1-26", BOARD_HEADER_STRAP},
+    {0, "P2-6", BOARD_HEADER_ONBOARD_PART},
+    {1, "P2-8", BOARD_HEADER_ONBOARD_PART},
+    {3, "P2-9", BOARD_HEADER_USABLE},
+    {2, "P2-11", BOARD_HEADER_USABLE},
+    {6, "P2-12", BOARD_HEADER_BUILTIN_RADIO},
+    {54, "P2-13", BOARD_HEADER_BUILTIN_RADIO},
+    {53, "P2-14", BOARD_HEADER_ONBOARD_PART},
+    {47, "P2-15", BOARD_HEADER_LOW_VOLTAGE},
+    {48, "P2-16", BOARD_HEADER_LOW_VOLTAGE},
+    {46, "P2-17", BOARD_HEADER_LOW_VOLTAGE},
+    {45, "P2-19", BOARD_HEADER_ONBOARD_PART},
+};
+
 const board_header_t board_header_tables[] = {
     {"ESP32-P4-WIFI6-POE-ETH", true, "Waveshare schematic and header map, 2026-12-08", k_poe_eth_pins, N(k_poe_eth_pins)},
     {"ESP32-P4-WIFI6-DEV-KIT", true, "Waveshare schematic (Rev1.2), 2026-12-08", k_dev_kit_pins, N(k_dev_kit_pins)},
     {"ESP32-P4-Module-DEV-KIT", true, "Waveshare schematic, module page, 2026-12-08", k_module_pins, N(k_module_pins)},
     {"ESP32-P4-NANO", true, "Waveshare schematic, 2026-12-08", k_nano_pins, N(k_nano_pins)},
-    {"ESP32-P4-NANO-WIFI6-DB", false, "not mapped yet", NULL, 0},
+    {"ESP32-P4-NANO-WIFI6-DB", true, "Waveshare schematic, 2026-12-08", k_nano_db_pins, N(k_nano_db_pins)},
 };
 
 const size_t board_header_table_count = N(board_header_tables);
