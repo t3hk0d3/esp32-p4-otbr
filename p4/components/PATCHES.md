@@ -769,7 +769,7 @@ the sequence above.
      themselves are not built on the host (they call OpenThread): their use of the helper is covered by the target
      build only.
 
-54. Applied (wired UART radios, Task 6, 2026-12-08). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 45 -> 47, for the two
+56. Applied (wired UART radios, Task 6, 2026-12-08; numbered 56 because master took 54 and 55 first). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 45 -> 47, for the two
    `device_api` routes `POST /device/channels` and `GET /device/pins` (42 registrations, the catch-all, `/zigbee` and three
    slots of headroom). Reason: without them the slack of `max_uri_handlers` (+30) would hide a shortfall as before
    (running out silently drops the later registrations). Host test: none (a constant); `device_api_register` logs a

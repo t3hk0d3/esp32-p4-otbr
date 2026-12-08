@@ -427,7 +427,7 @@ Constraints, the styleguide and the review rules above still bind.
 - 412 detail with the jumper off: `the maintenance jumper is off in settings`.
 - `PUT /device/radio/jumper`: body at most 512 bytes; errors as `PUT /device/console` (400 `invalid_request`,
   `length_required`; 413 `payload_too_large`; 500 `storage_failed`); one new URI registration (`EXTRA_HANDLER_SLOTS`
-  47 → 48, PATCHES.md item 54 updated).
+  47 → 48, PATCHES.md item 56, numbered 54 before the rebase, updated).
 - Docs wording for the jumper pins in the pin tables: `GPIO <n>, usable when the maintenance jumper is off` (not bold).
 
 ### Review Focus (addendum)
@@ -606,7 +606,7 @@ device_api
 **Files:**
 - Modify: `p4/components/device_api/device_api.c`, `device_api_priv.h`, `status_json.c`, `channels_json.c`, `pins_json.c`, `pins_json.h`, `include/device_api.h`, `json_err.c` (the 412 detail)
 - Modify: `p4/main/app_main.c` (`radio_mux_set_jumper(rcp_sync_jumper_enabled(), rcp_sync_jumper_stored())` before `radio_mux_start`)
-- Modify: `p4/components/esp_ot_br_server/src/esp_br_web.c` (`EXTRA_HANDLER_SLOTS` 48), `PATCHES.md` item 54
+- Modify: `p4/components/esp_ot_br_server/src/esp_br_web.c` (`EXTRA_HANDLER_SLOTS` 48), `PATCHES.md` item 56 (54 before the rebase)
 - Test: `p4/components/device_api/test_host/main/` (parse, disables, pins, channels, status), `p4/pytest/test_wired_radios.py` (marker `jumper_setting`, registered in the pytest config)
 
 **Interfaces:**
