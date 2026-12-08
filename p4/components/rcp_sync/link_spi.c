@@ -64,7 +64,7 @@ static void pulse_reset(void)
 esp_err_t rcp_sync_boot_rcp(void)
 {
     ESP_RETURN_ON_ERROR(ctl_init(), TAG, "ctl init");
-    jumper_start(); // capture the C6 console from its first boot line on (best effort)
+    jumper_start(); // capture the C6 console from its first boot line on (best effort; latches the jumper setting for this boot)
     gpio_set_level(P4_PIN_C6_UPDATE, 1);
     pulse_reset();
     return ESP_OK;
@@ -133,7 +133,7 @@ static esp_err_t link_enter_updater(void)
     link_release();
     ESP_RETURN_ON_ERROR(ctl_init(), TAG, "ctl init");
     // The jumper receiver listens during the reset below: the C6 ROM banner it sees shows that the wire is fitted.
-    if (jumper_start() != ESP_OK) {
+    if (jumper_start() != ESP_OK) { // ESP_OK without a start when the jumper is off in settings
         ESP_LOGW(TAG, "jumper receiver not available, detection skipped");
     }
     gpio_set_level(P4_PIN_C6_UPDATE, 0);

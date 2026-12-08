@@ -7,6 +7,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -33,6 +34,9 @@ static const char *TAG = "rcp_sync";
  * below the HTTP server. The forwarding is rate limited (log_limiter.h); the UART driver buffers while this task waits. */
 #define LOG_TASK_PRIORITY 2
 #define LOG_PREFIX        "c6: "
+#define SETTING_NAMESPACE "rcp_sync"
+#define SETTING_KEY       "jumper_on" /* u8: 0 off, anything else on; absent = on */
+#define RUNNING_UNKNOWN   (-1)
 
 static struct {
     SemaphoreHandle_t lock;     // guards the ring and the handoff state
@@ -44,6 +48,8 @@ static struct {
     uint8_t *storage;
     bool started;
 } s;
+
+static atomic_int s_running = RUNNING_UNKNOWN; // the setting as latched at boot: RUNNING_UNKNOWN, 0 or 1
 
 static uint32_t now_ms(void)
 {
@@ -142,10 +148,60 @@ static void log_task(void *arg)
     }
 }
 
+bool rcp_sync_jumper_stored(void)
+{
+    nvs_handle_t handle;
+    uint8_t raw = 0;
+    bool found = false;
+
+    if (nvs_open(SETTING_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
+        found = nvs_get_u8(handle, SETTING_KEY, &raw) == ESP_OK;
+        nvs_close(handle);
+    }
+    return rcp_sync_jumper_setting_decode(found, raw);
+}
+
+esp_err_t rcp_sync_jumper_set_enabled(bool enabled)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(SETTING_NAMESPACE, NVS_READWRITE, &handle);
+
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_u8(handle, SETTING_KEY, enabled ? 1 : 0);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err;
+}
+
+bool rcp_sync_jumper_enabled(void)
+{
+    int running = atomic_load(&s_running);
+
+    if (running == RUNNING_UNKNOWN) {
+        const int stored = rcp_sync_jumper_stored() ? 1 : 0;
+
+        // Two tasks may race here, with a set_enabled between their reads: the first latch wins for both.
+        if (atomic_compare_exchange_strong(&s_running, &running, stored)) {
+            running = stored;
+            if (!stored) {
+                ESP_LOGI(TAG, "maintenance jumper is off in settings: GPIO 4, 5 and 22 are left alone, no radio log, no ROM recovery");
+            }
+        }
+    }
+    return running != 0;
+}
+
 esp_err_t jumper_start(void)
 {
     if (s.started) {
         return ESP_OK;
+    }
+    if (!rcp_sync_jumper_enabled()) {
+        return ESP_OK; // off in settings: no UART1 driver, no pin touched, nothing to warn about
     }
     // Allocated once, whatever a failed start left behind: a retry reuses them.
     if (!s.storage) {
