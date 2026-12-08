@@ -399,10 +399,12 @@ static void refresh(mux_port_t *p)
         snprintf(ch->reason, sizeof(ch->reason), "%s", absent_reason(ch));
         break;
     }
-    if (ch->det_failed && ch->reason[0] == '\0' && ch->state != RADIO_MUX_STATE_STARTING) {
-        // A wired radio that does not answer is most often wired wrong: the reason says what to check.
-        snprintf(ch->reason, sizeof(ch->reason), "%s", ch->kind == RADIO_MUX_KIND_UART ?
-                 RADIO_MUX_UART_NO_ANSWER_REASON : RADIO_MUX_DETECT_FAILED_REASON);
+    // A failed detection, when nothing else says why: on a wired radio that does not run, what to check in its wiring.
+    const char *failed = ch->reason[0] == '\0' ? radio_mux_detect_failed_reason(ch->kind, ch->det_failed, ch->state) :
+                         NULL;
+
+    if (failed) {
+        snprintf(ch->reason, sizeof(ch->reason), "%s", failed);
     }
     mux_unlock();
 }
@@ -782,7 +784,8 @@ static void detect_done(mux_port_t *p, const radio_mux_fw_record_t *rec)
     struct radio_mux_chan *ch = p->chan;
 
     if (ch->kind == RADIO_MUX_KIND_UART && rec->type == RADIO_MUX_FW_UNKNOWN) {
-        // Nothing answered: shown as RADIO_MUX_UART_NO_ANSWER_REASON (refresh), with or without an earlier record.
+        // Nothing answered: shown as RADIO_MUX_UART_NO_ANSWER_REASON while it does not run (refresh,
+        // radio_mux_detect_failed_reason), with or without an earlier record.
         ESP_LOGW(TAG, "%s: no firmware answered: %s", ch->id, RADIO_MUX_UART_NO_ANSWER_REASON);
     }
 

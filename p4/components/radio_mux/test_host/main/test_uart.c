@@ -34,7 +34,9 @@ static const board_header_t k_unmapped = {
 
 static radio_mux_uart_pins_t pins(int tx, int rx, int rts, int cts, int reset)
 {
-    return (radio_mux_uart_pins_t) {.pin = {tx, rx, rts, cts, reset}};
+    return (radio_mux_uart_pins_t) {
+        .pin = {tx, rx, rts, cts, reset}
+    };
 }
 
 /* ---- radio_mux_uart_id / radio_mux_uart_index ---- */
@@ -302,6 +304,44 @@ TEST_CASE("Detection found nothing on a wired radio: the reason names the crossi
     TEST_ASSERT_NOT_NULL(strstr(RADIO_MUX_UART_NO_ANSWER_REASON, "TX"));
     TEST_ASSERT_NOT_NULL(strstr(RADIO_MUX_UART_NO_ANSWER_REASON, "RX"));
     TEST_ASSERT_NOT_NULL(strstr(RADIO_MUX_UART_NO_ANSWER_REASON, "baud"));
+}
+
+/* ---- radio_mux_detect_failed_reason ---- */
+
+TEST_CASE("Detection found nothing on a wired radio that does not run: the no-answer reason", "[radio_mux]")
+{
+    static const radio_mux_state_t states[] = {RADIO_MUX_STATE_IDLE, RADIO_MUX_STATE_FAULT, RADIO_MUX_STATE_BUSY};
+
+    for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        TEST_ASSERT_EQUAL_STRING(RADIO_MUX_UART_NO_ANSWER_REASON,
+                                 radio_mux_detect_failed_reason(RADIO_MUX_KIND_UART, true, states[i]));
+    }
+}
+
+TEST_CASE("Detection found nothing on a wired radio that runs (rcp-proxy needs no firmware): no reason",
+          "[radio_mux]")
+{
+    TEST_ASSERT_NULL(radio_mux_detect_failed_reason(RADIO_MUX_KIND_UART, true, RADIO_MUX_STATE_RUNNING));
+}
+
+TEST_CASE("Detection found nothing on a dongle with an earlier record: the record-kept reason, running or not",
+          "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL_STRING(RADIO_MUX_DETECT_FAILED_REASON,
+                             radio_mux_detect_failed_reason(RADIO_MUX_KIND_USB, true, RADIO_MUX_STATE_IDLE));
+    TEST_ASSERT_EQUAL_STRING(RADIO_MUX_DETECT_FAILED_REASON,
+                             radio_mux_detect_failed_reason(RADIO_MUX_KIND_USB, true, RADIO_MUX_STATE_RUNNING));
+}
+
+TEST_CASE("Detection running (starting), or the last one did not fail: no reason, any kind", "[radio_mux]")
+{
+    static const radio_mux_kind_t kinds[] = {RADIO_MUX_KIND_UART, RADIO_MUX_KIND_USB};
+
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        TEST_ASSERT_NULL(radio_mux_detect_failed_reason(kinds[i], true, RADIO_MUX_STATE_STARTING));
+        TEST_ASSERT_NULL(radio_mux_detect_failed_reason(kinds[i], false, RADIO_MUX_STATE_IDLE));
+        TEST_ASSERT_NULL(radio_mux_detect_failed_reason(kinds[i], false, RADIO_MUX_STATE_RUNNING));
+    }
 }
 
 /* ---- radio_mux_uart_flow_ok ---- */

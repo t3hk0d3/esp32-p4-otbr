@@ -493,6 +493,12 @@ size_t radio_mux_evict_pick(const radio_mux_slot_view_t *slots, size_t n, bool f
 bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detected);
 #define RADIO_MUX_DETECT_FAILED_REASON "the last firmware detection found nothing: the earlier record is kept"
 
+// The reason a channel of `kind` in `state` shows for a failed last detection (`det_failed`) when nothing else gives
+// one; NULL for none (also while it is starting). A wired radio: RADIO_MUX_UART_NO_ANSWER_REASON while it does not
+// run; none while a consumer runs on it (rcp-proxy needs no detected firmware, and the proxy's own error then shows).
+// Other kinds (a dongle whose earlier record was kept): RADIO_MUX_DETECT_FAILED_REASON, running or not.
+const char *radio_mux_detect_failed_reason(radio_mux_kind_t kind, bool det_failed, radio_mux_state_t state);
+
 /* ---- several USB radios (spec 3.11): which USB channels are open ---- */
 
 // A USB channel as the open-slot decisions see it, in slot order (the lower index is the lower slot).

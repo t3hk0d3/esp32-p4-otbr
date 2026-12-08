@@ -216,7 +216,8 @@ struct radio_mux_chan {
     radio_mux_counters_t ctr; // while not on its port
     radio_mux_mode_t leave_mode; // owner: the mode a stop of OpenThread on it stores at its commit (radio_mux_set)
     // runtime: its last detection found nothing and the earlier record was kept (shown as the reason); a wired radio:
-    // also when there was no earlier record (RADIO_MUX_UART_NO_ANSWER_REASON)
+    // also when there was no earlier record (RADIO_MUX_UART_NO_ANSWER_REASON). When it shows:
+    // radio_mux_detect_failed_reason.
     bool det_failed;
     // Runtime, the orchestrator's view (radio_mux_chan_info_t): set by refresh, mode_* also by radio_mux_report.
     radio_mux_chan_state_t chan_state;

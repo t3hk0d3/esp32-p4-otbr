@@ -842,6 +842,17 @@ bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detecte
     return detected == RADIO_MUX_FW_UNKNOWN && stored != RADIO_MUX_FW_UNKNOWN;
 }
 
+const char *radio_mux_detect_failed_reason(radio_mux_kind_t kind, bool det_failed, radio_mux_state_t state)
+{
+    if (!det_failed || state == RADIO_MUX_STATE_STARTING) {
+        return NULL;
+    }
+    if (kind == RADIO_MUX_KIND_UART) {
+        return state == RADIO_MUX_STATE_RUNNING ? NULL : RADIO_MUX_UART_NO_ANSWER_REASON;
+    }
+    return RADIO_MUX_DETECT_FAILED_REASON;
+}
+
 /* ---- several USB radios: which USB channels are open ---- */
 
 static bool usb_eligible(const radio_mux_usb_cand_t *c)
