@@ -1,20 +1,20 @@
 :root {
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
+  --space-1: 6px;
+  --space-2: 10px;
+  --space-3: 16px;
+  --space-4: 20px;
+  --space-5: 28px;
+  --space-6: 40px;
   --radius-sm: 5px;
   --radius-md: 6px;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
-  --line: 1.4;
+  --text-xs: 12.5px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --line: 1.5;
 }
 
 :root,
