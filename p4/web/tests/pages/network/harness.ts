@@ -1,6 +1,7 @@
 import { act } from '@testing-library/preact';
 import { vi } from 'vitest';
 import type { DeviceThread, NodeInfo } from '../../../src/api/types';
+import { resetChange } from '../../../src/pages/network/change_state';
 import { resetLeader } from '../../../src/pages/network/leader_state';
 import { resetNetwork } from '../../../src/pages/network/network_state';
 import { network, status } from '../../../src/state/board';
@@ -9,6 +10,12 @@ import { stubDialog } from '../../ui/dialog_stub';
 import { NAMES, NETWORK } from '../overview/fixtures';
 import { ADDRESSES, gui, json, NODE, PROPS, STATUS, THREAD } from './fixtures';
 
+export const SCAN = [
+  { id: 0, nn: 'Other', ch: 20, pi: '0xbeef', ep: 'dead00beef00cafe', ri: -61 },
+  { id: 1, nn: 'Third', ch: 25, pi: '0x0001', ep: '0011223344556677', ri: -80 },
+];
+export const OWN_DATASET = '0E080000000000010000AABB';
+
 type Route = (init?: RequestInit) => Response | Promise<Response>;
 
 /** The fake board of the Thread network page tests: one answer per path, changeable per test. */
@@ -16,6 +23,8 @@ export const board = {
   routes: {} as Record<string, Route>,
   thread: THREAD as DeviceThread,
   node: NODE as NodeInfo,
+  /** GET /node/state. */
+  role: 'router',
   fetchMock: vi.fn(),
 };
 
@@ -45,6 +54,8 @@ export function setUp(): void {
   stubDialog();
   resetNetwork();
   resetLeader();
+  resetChange();
+  board.role = 'router';
   resetOperation();
   status.value = STATUS;
   network.value = NETWORK;
@@ -70,6 +81,13 @@ export function setUp(): void {
       });
     },
     '/node': () => json(board.node),
+    '/node/state': (init) => (init?.method === 'PUT' ? json(null) : json(board.role)),
+    '/device/status': () => json(status.value),
+    '/available_network': () => json(gui(SCAN)),
+    '/join_network': () => json(gui('successful')),
+    '/form_network': () => json(gui('successful')),
+    '/node/dataset/active': (init) =>
+      init?.method === 'PUT' ? json(null) : new Response(OWN_DATASET, { status: 200 }),
   };
   board.fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     const route = board.routes[path];

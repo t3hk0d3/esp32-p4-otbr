@@ -14,10 +14,12 @@ export interface RequestOptions {
   body?: unknown;
   /** Sent as it is, as application/octet-stream (a file upload). */
   raw?: Blob;
+  /** Sent as it is, as text/plain (Thread REST takes a dataset as hex text). */
+  text?: string;
   /** 0: no timeout (install POSTs the board holds until the job ends). */
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** 'text': the answer body as text (GET /device/radio/log). */
+  /** 'text': asks for text/plain and gives the answer body as text (GET /device/radio/log, a dataset as hex). */
   as?: 'json' | 'text';
 }
 
@@ -65,10 +67,14 @@ export async function request<T>(
   if (opts.raw !== undefined) {
     init.headers = { 'Content-Type': 'application/octet-stream' };
     init.body = opts.raw;
+  } else if (opts.text !== undefined) {
+    init.headers = { 'Content-Type': 'text/plain' };
+    init.body = opts.text;
   } else if (opts.body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(opts.body);
   }
+  if (opts.as === 'text') init.headers = { ...init.headers, Accept: 'text/plain' };
   try {
     const response = await fetch(path, init);
     if (opts.as === 'text' && response.ok)
