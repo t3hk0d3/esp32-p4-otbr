@@ -123,7 +123,7 @@ export const ZIGBEE: DeviceZigbee = {
     extended_address: '00124b0001020304',
     tx_power_dbm: 10,
   },
-  counters: {},
+  counters: {} as DeviceZigbee['counters'],
   heap: { current: 0, peak: 0 },
   started: 0,
 };

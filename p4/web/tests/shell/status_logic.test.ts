@@ -53,7 +53,7 @@ function zb(patch: Partial<DeviceZigbee> = {}): DeviceZigbee {
       extended_address: 'd885acfffef9cb4c',
       tx_power_dbm: 10,
     },
-    counters: {},
+    counters: {} as DeviceZigbee['counters'],
     heap: { current: 1000, peak: 2000 },
     started: 1700000000,
     ...patch,

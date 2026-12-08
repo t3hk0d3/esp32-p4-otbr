@@ -2,11 +2,14 @@ import { effect, signal } from '@preact/signals';
 import { request } from '../api/client';
 import type { DeviceNetwork, DeviceStatus, DeviceUpdate, DeviceZigbee } from '../api/types';
 import { monotonicMs } from '../lib/clock';
+import { errorMessage } from '../lib/errors';
 import { createPoller, type Poller } from './poller';
 
 const STATUS_PERIOD_MS = 5000;
 const NETWORK_PERIOD_MS = 10000;
 const ZIGBEE_PERIOD_MS = 5000;
+/** While the coordinator starts, its state is read faster. */
+const ZIGBEE_STARTING_MS = 2000;
 const UPDATE_PERIOD_MS = 600000;
 /**
  * Status polls in a row without an answer before the board counts as unreachable. The status poller keeps its 5 s
@@ -18,6 +21,8 @@ const UNREACHABLE_AFTER = 3;
 export const status = signal<DeviceStatus | null>(null);
 export const network = signal<DeviceNetwork | null>(null);
 export const zigbee = signal<DeviceZigbee | null>(null);
+/** Why the last /device/zigbee read failed; '' after a good one (and while no radio runs Zigbee). */
+export const zigbeeError = signal('');
 export const update = signal<DeviceUpdate | null>(null);
 export const reachable = signal(true);
 export const lastAnswerAt = signal<number | null>(null);
@@ -89,15 +94,39 @@ export function startBoardStore(): () => void {
   for (const p of pollers) p.start();
 
   let zigbeePoller: Poller | null = null;
+  // Counts the times Zigbee went away: an answer that was asked for before is dropped.
+  let zigbeeEpoch = 0;
+  const zigbeeTask = async (): Promise<boolean> => {
+    const epoch = zigbeeEpoch;
+    const r = await request<DeviceZigbee>('GET', '/device/zigbee');
+    if (epoch !== zigbeeEpoch) return true;
+    if (r.ok && r.data !== null && typeof r.data === 'object') {
+      zigbee.value = r.data;
+      zigbeeError.value = '';
+      return true;
+    }
+    // 409 not_zigbee: no channel is in Zigbee mode after all, which is an answer, not a failure.
+    if (!r.ok && r.status === 409) {
+      zigbee.value = null;
+      zigbeeError.value = '';
+      return true;
+    }
+    zigbeeError.value = r.ok ? 'The board sent no Zigbee state.' : errorMessage(r);
+    return false;
+  };
   const stopZigbeeEffect = effect(() => {
     const active = status.value?.zigbee_channel != null;
     if (active && !zigbeePoller) {
-      zigbeePoller = createPoller(fetchInto('/device/zigbee', zigbee), ZIGBEE_PERIOD_MS);
+      zigbeePoller = createPoller(zigbeeTask, ZIGBEE_PERIOD_MS, {
+        fastMs: () => (zigbee.peek()?.state === 'starting' ? ZIGBEE_STARTING_MS : null),
+      });
       zigbeePoller.start();
     } else if (!active && zigbeePoller) {
       zigbeePoller.stop();
       zigbeePoller = null;
+      zigbeeEpoch += 1;
       zigbee.value = null;
+      zigbeeError.value = '';
     }
   });
 

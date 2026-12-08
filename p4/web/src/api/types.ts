@@ -138,23 +138,42 @@ export interface DeviceNetwork {
   [key: string]: unknown;
 }
 
+/** `counters` of /device/zigbee: all since boot. */
+export interface ZigbeeCounters {
+  rx: number;
+  rx_dropped: number;
+  tx: number;
+  tx_no_ack: number;
+  tx_cca: number;
+  tx_failed: number;
+  energy_scans: number;
+  rcp_resets: number;
+  frames_in: number;
+  frames_out: number;
+}
+
+/** GET /device/zigbee, as the board writes it (zigbee_json.c). Times are epoch seconds, 0 while the clock is not set. */
 export interface DeviceZigbee {
+  /** The mux channel id of the radio in Zigbee mode: `builtin-c6`, `usb-<vid>-<pid>`. */
   channel: string;
   firmware: string;
   state: 'idle' | 'starting' | 'running' | 'no_radio' | 'incompatible';
+  /** Free text from the radio side; '' when there is none. */
   reason: string;
   client: { address: string; since: number } | null;
-  last_client: { address: string; since: number; left: number } | null;
-  radio?: {
+  last_client: { address: string; left: number } | null;
+  /** null while the stack has no radio configuration (ZHA formed no network yet). */
+  radio: {
     channel: number;
     pan_id: number;
     short_address: number;
     extended_address: string;
     tx_power_dbm: number;
-  };
-  counters: Record<string, number>;
+  } | null;
+  counters: ZigbeeCounters;
   heap: { current: number; peak: number };
-  started: number;
+  /** null until the stack started in this boot. */
+  started: number | null;
 }
 
 export type UpdateState = 'never' | 'checking' | 'done' | 'failed';
