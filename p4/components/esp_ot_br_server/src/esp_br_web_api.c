@@ -101,18 +101,11 @@ static const char s_ot_state[5][10] = {"disabled", "detached", "child", "router"
 /*----------------------------------------------------------------------
                             tools
 ----------------------------------------------------------------------*/
-static void add_prefix_field(char *prefix)
-{
-    if (prefix == NULL || strstr(prefix, "/"))
-        return;
-    strcat(prefix, "/64");
-    return;
-}
-
+/* Patch 54: add_prefix_field() (an unbounded strcat of "/64") is gone. Every caller passes a prefix that already has
+ * its length: esp_br_web_prefix_normalize() adds "/64" within the buffer, as does the join request parser. */
 static esp_err_t parse_ipv6_prefix_from_string(char *string, otIp6Prefix *prefix)
 {
     ESP_RETURN_ON_FALSE(string, ESP_ERR_INVALID_ARG, API_TAG, "Invalid string [NULL]");
-    add_prefix_field(string);
     char *pos = strstr(string, "/");
     ESP_RETURN_ON_FALSE(pos, ESP_FAIL, API_TAG, "Failed to convert string[%s] to prefix", string);
     prefix->mLength = atoi(pos + 1);
@@ -633,7 +626,6 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
 
     otInstance *ins = esp_openthread_get_instance();
     otOperationalDataset dataset;
-    add_prefix_field(param.on_mesh_prefix);
 
     esp_openthread_lock_acquire(portMAX_DELAY);
     ret = OT_ERROR_FAILED;
@@ -832,9 +824,9 @@ otError handle_openthread_add_network_prefix_request(const cJSON *request)
     ESP_RETURN_ON_FALSE(request, OT_ERROR_INVALID_ARGS, API_TAG, "Failed to parse the json type of prefix");
     char *str = cJSON_GetStringValue(cJSON_GetObjectItem(request, "prefix"));
     ESP_RETURN_ON_FALSE(str, OT_ERROR_INVALID_ARGS, API_TAG, "Failed to get prefix");
-    ESP_RETURN_ON_FALSE(strlen(str) + 1 < OT_IP6_PREFIX_STRING_SIZE, OT_ERROR_INVALID_ARGS, API_TAG, "Prefix too long");
-    memset(str_prefix, 0x00, OT_IP6_PREFIX_STRING_SIZE);
-    memcpy(str_prefix, str, strlen(str) + 1);
+    /* Patch 54: the copy and the "/64" suffix are bounded by the buffer (a 42 or 43 character prefix overflowed it). */
+    ESP_RETURN_ON_FALSE(esp_br_web_prefix_normalize(str, str_prefix, sizeof(str_prefix)) == ESP_OK,
+                        OT_ERROR_INVALID_ARGS, API_TAG, "Prefix too long");
     cJSON *default_route_item = cJSON_GetObjectItem(request, "defaultRoute");
     ESP_RETURN_ON_FALSE(default_route_item, OT_ERROR_INVALID_ARGS, API_TAG,
                         "Failed to get prefix or parameter from root");
@@ -869,9 +861,9 @@ otError handle_openthread_delete_network_prefix_request(const cJSON *request)
     ESP_RETURN_ON_FALSE(request, OT_ERROR_INVALID_ARGS, API_TAG, "Failed to parse the json type of prefix");
     char *str = cJSON_GetStringValue(cJSON_GetObjectItem(request, "prefix"));
     ESP_RETURN_ON_FALSE(str, OT_ERROR_INVALID_ARGS, API_TAG, "Failed to get prefix");
-    ESP_RETURN_ON_FALSE(strlen(str) + 1 < OT_IP6_PREFIX_STRING_SIZE, OT_ERROR_INVALID_ARGS, API_TAG, "Prefix too long");
-    memset(str_prefix, 0x00, OT_IP6_PREFIX_STRING_SIZE);
-    memcpy(str_prefix, str, strlen(str) + 1);
+    /* Patch 54: the copy and the "/64" suffix are bounded by the buffer (a 42 or 43 character prefix overflowed it). */
+    ESP_RETURN_ON_FALSE(esp_br_web_prefix_normalize(str, str_prefix, sizeof(str_prefix)) == ESP_OK,
+                        OT_ERROR_INVALID_ARGS, API_TAG, "Prefix too long");
     ESP_RETURN_ON_FALSE(!parse_ipv6_prefix_from_string(str_prefix, &ip6_prefix), OT_ERROR_FAILED, API_TAG,
                         "Failed to parse prefix");
 
