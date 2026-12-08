@@ -1,11 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { requests, stubMissingAnswers } from './board';
+import { requests } from './board';
 
 test.use({ viewport: { width: 1280, height: 800 } });
-
-test.beforeEach(async ({ page }) => {
-  await stubMissingAnswers(page);
-});
 
 const isUpdate = (url: URL) => url.pathname === '/device/update';
 

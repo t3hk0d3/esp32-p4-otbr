@@ -1,11 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { stubMissingAnswers } from './board';
 
 test.use({ viewport: { width: 1280, height: 800 } });
-
-test.beforeEach(async ({ page }) => {
-  await stubMissingAnswers(page);
-});
 
 test.describe('Logs live view', () => {
   test('On Connect with the fake socket sending 300 frames: the view shows them and the count', async ({
