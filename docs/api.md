@@ -503,7 +503,9 @@ detection, no radio log, no ROM recovery, no automatic recovery, and `POST /devi
 While the jumper is on now or will be after the restart, a new wired radio or a rewire onto GPIO 4, 5 or 22 is refused
 (409 `pin_unavailable`, `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`). On a locked wired
 radio a mode other than `off` is refused the same way; `label`, `off` and `DELETE` work, and `pins` clear of 4, 5 and 22
-unlock it (its mode stays `off` after a rewire alone; a rewire with a `mode` in the same PUT applies that mode).
+unlock it (its mode stays `off` after a rewire alone; a rewire with a `mode` in the same PUT applies that mode,
+except `otbr`: that starts or moves Thread, which takes no new pins in the same PUT (400 `bad_value`), so rewire
+first, then set `otbr` in a second PUT).
 
 ### USB/IP
 

@@ -187,8 +187,9 @@ restart. At the restart the board **locks** it:
 - it is listed in `fault` with the reason above, its UART is not opened, and `uart.locked` is true in
   `GET /device/channels`;
 - a mode other than `off` is refused (409 `pin_unavailable`); renaming, deleting and setting it `off` work;
-- rewiring it onto pins clear of 4, 5 and 22 unlocks it (it stays `off`, unless the same PUT sets a mode: that mode applies; after a rewire alone, set the mode again); turning the jumper off
-  unlocks it at the next restart (it stays `off` too).
+- rewiring it onto pins clear of 4, 5 and 22 unlocks it (it stays `off`, unless the same PUT sets a mode: that mode
+  applies, except `otbr`, which is refused with new pins: rewire first, then set `otbr` in a second PUT; after a
+  rewire alone, set the mode again); turning the jumper off unlocks it at the next restart (it stays `off` too).
 
 Nothing switches the radio back on by itself.
 
