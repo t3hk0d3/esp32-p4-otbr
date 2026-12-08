@@ -1,0 +1,841 @@
+"""Wired UART radios: POST /device/channels, GET /device/pins, PUT and DELETE of a `uart-N` channel. Hardware-gated:
+written with Task 7 of the wired UART radios plan as the contract (its BDD skeleton, `radio_mux (owner task; target
+tests)` and `HTTP (target)`), run in the batched on-board pass, never inside a task.
+
+Rig: the board alone, nothing wired to the header pins the tests pick. They are read from GET /device/pins (usable
+and not used), never hard-coded. Every test deletes the wired radios it added (mode off, then DELETE), also when it
+fails. A board that already has a wired radio makes these tests skip: they must not touch it.
+
+Tests that need a real radio module are marked `wired_module` and skip unless WIRED_RADIO_TX and WIRED_RADIO_RX (GPIO
+numbers of the board's header pins the module is wired to; WIRED_RADIO_RESET optional) are set.
+"""
+
+import os
+import socket
+import threading
+import time
+
+import pytest
+import requests
+from conftest import BOOT_TIMEOUT_S, GOT_IP, wait_reachable
+from test_channels import (
+    MAX_BODY,
+    STATUS_TIMEOUT_S,
+    get_channel,
+    get_channels,
+    get_status,
+    put_channel,
+    set_mode,
+    wait_mode,
+)
+
+# RADIO_MUX_UART_NO_ANSWER_REASON (radio_mux_core.h): what a wired radio that never answered shows.
+NO_ANSWER_REASON = (
+    "no answer: check board TX goes to radio RX and RX to TX, and the baud"
+)
+LABEL_MAX = 47  # RADIO_MUX_LABEL_MAX - 1
+DETECT_TIMEOUT_S = 60
+SETTLE_S = 60
+QUIET_WINDOW_S = 12
+STATUS_ANSWER_MAX_S = 3
+PROXY_TEST_PORT = 6711  # away from the C6's default 6638
+PARALLEL_TIMEOUT_S = 30
+GPIO_MAX = 54
+NEEDED_PINS = 6  # two radios (tx, rx each) and two more for RTS/CTS or reset
+
+
+# --- helpers -----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def base_url(board_ip):
+    return f"http://{board_ip}"
+
+
+def post_channel(base_url, body):
+    return requests.post(f"{base_url}/device/channels", json=body, timeout=30)
+
+
+def delete_channel(base_url, channel_id):
+    return requests.delete(f"{base_url}/device/channels/{channel_id}", timeout=30)
+
+
+def get_pins(base_url):
+    reply = requests.get(f"{base_url}/device/pins", timeout=10)
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def pin_entry(base_url, gpio):
+    for entry in get_pins(base_url)["pins"]:
+        if entry["gpio"] == gpio:
+            return entry
+    pytest.fail(f"GPIO {gpio} is not in the pins table")
+
+
+def wired_channels(base_url):
+    return [c for c in get_channels(base_url)["channels"] if c["kind"] == "uart"]
+
+
+def pins_body(tx, rx, **extra):
+    return {"tx": tx, "rx": rx, **extra}
+
+
+def wait_detected(base_url, channel_id, timeout=DETECT_TIMEOUT_S):
+    """Poll until the wired radio left `starting` (the firmware detection ended); return the channel."""
+    deadline = time.monotonic() + timeout
+    channel = get_channel(base_url, channel_id)
+    while channel["state"] == "starting" and time.monotonic() < deadline:
+        time.sleep(1)
+        channel = get_channel(base_url, channel_id)
+    assert channel["state"] != "starting", f"{channel_id} never finished detection"
+    return channel
+
+
+def assert_refused(reply, status, code, detail_part=None):
+    assert reply.status_code == status, reply.text
+    body = reply.json()
+    assert body["error"] == code, body
+    if detail_part is not None:
+        assert detail_part in body["detail"], body
+
+
+def set_off_and_delete(base_url, channel_id):
+    """Best-effort cleanup of one wired radio: mode off, wait until it is stored, DELETE (retried while 409)."""
+    try:
+        if get_channel_or_none(base_url, channel_id) is None:
+            return
+        put_channel(base_url, {"mode": "off"}, channel_id)
+        deadline = time.monotonic() + SETTLE_S
+        while time.monotonic() < deadline:
+            channel = get_channel_or_none(base_url, channel_id)
+            if channel is None or channel["stored_mode"] == "off":
+                break
+            time.sleep(1)
+        deadline = time.monotonic() + SETTLE_S
+        while time.monotonic() < deadline:
+            reply = delete_channel(base_url, channel_id)
+            if reply.status_code in (204, 404):
+                return
+            time.sleep(1)
+    except requests.RequestException:
+        pass
+
+
+def get_channel_or_none(base_url, channel_id):
+    for channel in get_channels(base_url)["channels"]:
+        if channel["id"] == channel_id:
+            return channel
+    return None
+
+
+# --- fixtures ----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def gpios(base_url):
+    """Header GPIOs of this board that are usable and not used by any radio (read from GET /device/pins)."""
+    table = get_pins(base_url)
+    if not table["mapped"]:
+        pytest.skip("this board has no mapped header")
+    free = [p["gpio"] for p in table["pins"] if p["usable"] and p["used_by"] is None]
+    if len(free) < NEEDED_PINS:
+        pytest.skip(f"fewer than {NEEDED_PINS} free usable header pins: {free}")
+    return free
+
+
+@pytest.fixture
+def wired(base_url, gpios):
+    """add(label, tx, rx, **extra): POST a wired radio; return the reply. Every radio a test added is switched off and
+    deleted afterwards, also when the test failed. Skips when the board already has a wired radio."""
+    if wired_channels(base_url):
+        pytest.skip("the board already has a wired radio; these tests do not touch it")
+    added = []
+
+    def add(label, tx, rx, **extra):
+        body = {"kind": "uart", "label": label, "pins": pins_body(tx, rx), **extra}
+        reply = post_channel(base_url, body)
+        if reply.status_code == 201:
+            added.append(reply.json()["id"])
+        return reply
+
+    yield add
+    for channel_id in added:
+        set_off_and_delete(base_url, channel_id)
+    for channel in wired_channels(base_url):  # a radio whose reply was lost
+        set_off_and_delete(base_url, channel["id"])
+
+
+@pytest.fixture
+def module_pins():
+    """(tx, rx, reset or None) of the real radio module; skips unless WIRED_RADIO_TX and WIRED_RADIO_RX are set."""
+    tx, rx = os.environ.get("WIRED_RADIO_TX"), os.environ.get("WIRED_RADIO_RX")
+    if not tx or not rx:
+        pytest.skip("no radio module wired: set WIRED_RADIO_TX and WIRED_RADIO_RX")
+    reset = os.environ.get("WIRED_RADIO_RESET")
+    return int(tx), int(rx), int(reset) if reset else None
+
+
+@pytest.fixture
+def c6_back(base_url):
+    """After a test that moved Thread onto a wired radio: Thread runs on the built-in C6 again."""
+    yield
+    if get_channel(base_url)["stored_mode"] != "otbr":
+        set_mode(base_url, "otbr")
+    wait_mode(base_url, "BR_RUNNING")
+
+
+# --- radio_mux_uart_add --------------------------------------------------------------------------------------------
+
+
+def test_add_valid_creates_the_radio_stored_off(base_url, wired, gpios):
+    # Valid label and pins: 201, uart-1 on UART 2, stored in mode off, starting; pins echoed; not a USB channel.
+    reply = wired("t7 one", gpios[0], gpios[1])
+    assert reply.status_code == 201, reply.text
+    channel = reply.json()
+    assert channel["id"] == "uart-1"
+    assert channel["kind"] == "uart"
+    assert channel["usb"] is None
+    assert channel["label"] == "t7 one"
+    assert channel["uart"]["port"] == 2
+    pins = channel["uart"]["pins"]
+    assert (pins["tx"], pins["rx"]) == (gpios[0], gpios[1])
+    assert (pins["rts"], pins["cts"], pins["reset"]) == (None, None, None)
+    assert channel["state"] == "starting"
+    assert channel["stored_mode"] == "off"
+    assert get_channel(base_url, "uart-1")["stored_mode"] == "off"
+
+
+def test_add_lowest_free_index_is_reused(base_url, wired, gpios):
+    # Two radios, the first deleted, a new one: it takes the freed uart-1 (lowest free index), port 2.
+    assert wired("a", gpios[0], gpios[1]).status_code == 201
+    assert wired("b", gpios[2], gpios[3]).json()["id"] == "uart-2"
+    wait_detected(base_url, "uart-1")
+    assert delete_channel(base_url, "uart-1").status_code == 204
+    again = wired("c", gpios[0], gpios[1])
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == "uart-1"
+    assert again.json()["uart"]["port"] == 2
+
+
+def test_add_runs_detection_and_leaves_starting(base_url, wired, gpios):
+    # Valid label and pins: the UART opens and firmware detection runs; the radio leaves `starting` by itself.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    channel = wait_detected(base_url, "uart-1")
+    assert channel["state"] != "starting"
+
+
+def test_add_pin_unavailable_stores_nothing(base_url, wired, gpios):
+    # A pin the board's header does not offer: 409 pin_unavailable, nothing stored.
+    table = get_pins(base_url)["pins"]
+    listed = {p["gpio"] for p in table}
+    unusable = [p["gpio"] for p in table if not p["usable"]]
+    outside = [g for g in range(GPIO_MAX + 1) if g not in listed]
+    bad = (unusable or outside or [None])[0]
+    if bad is None:
+        pytest.skip("every GPIO is a usable header pin on this board")
+    reply = wired("t7 bad", bad, gpios[1])
+    assert_refused(reply, 409, "pin_unavailable")
+    assert wired_channels(base_url) == []
+
+
+def test_add_pin_taken_stores_nothing(base_url, wired, gpios):
+    # A pin the other wired radio uses: 409 pin_taken; the second radio is not stored.
+    assert wired("a", gpios[0], gpios[1]).status_code == 201
+    reply = wired("b", gpios[0], gpios[2])
+    assert_refused(reply, 409, "pin_taken")
+    assert [c["id"] for c in wired_channels(base_url)] == ["uart-1"]
+
+
+def test_add_both_indexes_used_refuses_a_third(base_url, wired, gpios):
+    # Both wired indexes used: 409 no_free_port; the two radios stay.
+    assert wired("a", gpios[0], gpios[1]).status_code == 201
+    assert wired("b", gpios[2], gpios[3]).status_code == 201
+    reply = wired("c", gpios[4], gpios[5])
+    assert_refused(reply, 409, "no_free_port")
+    assert len(wired_channels(base_url)) == 2
+
+
+@pytest.mark.skip(
+    reason="no_free_channel needs all 8 channel slots used with no USB radio evictable: not reachable with two wired radios"
+)
+def test_add_no_free_channel_is_refused():
+    # No channel slot free and no USB channel evictable: 409 no_free_channel.
+    pass
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"label": ""}, "label"),
+        ({"label": "x" * (LABEL_MAX + 1)}, "label"),
+        ({"baud": 9600}, "baud"),
+        ({"flow_control": True}, None),
+    ],
+    ids=["empty_label", "long_label", "bad_baud", "flow_without_rts_cts"],
+)
+def test_add_bad_values_are_refused(base_url, wired, gpios, changes, field):
+    # Empty or too long label, bad baud, flow on without RTS/CTS: 400 bad_value, nothing stored.
+    body = {
+        "kind": "uart",
+        "label": "t7 bad",
+        "pins": pins_body(gpios[0], gpios[1]),
+        **changes,
+    }
+    reply = post_channel(base_url, body)
+    assert_refused(reply, 400, "bad_value", field)
+    assert wired_channels(base_url) == []
+
+
+@pytest.mark.parametrize(
+    ("pins", "name"),
+    [
+        ({"rx": 0}, "missing_tx"),
+        ({"tx": 0}, "missing_rx"),
+        ({"tx": 0, "rx": 0}, "same_gpio_twice"),
+        ({"tx": 0, "rx": 1, "rts": 2}, "half_rts_cts"),
+    ],
+)
+def test_add_mux_bad_values_are_refused(base_url, wired, gpios, pins, name):
+    # A missing tx/rx, a GPIO used twice, half of RTS/CTS (the mux refuses): 400 bad_value, nothing stored.
+    real = {
+        key: gpios[value] for key, value in pins.items()
+    }  # the small numbers index the free pins
+    reply = post_channel(base_url, {"kind": "uart", "label": "t7 bad", "pins": real})
+    assert_refused(reply, 400, "bad_value")
+    assert wired_channels(base_url) == []
+
+
+# --- HTTP: POST /device/channels -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"label": "t7", "pins": {"tx": 1, "rx": 2}}, "kind"),
+        ({"kind": "usb", "label": "t7", "pins": {"tx": 1, "rx": 2}}, "kind"),
+        ({"kind": "uart", "pins": {"tx": 1, "rx": 2}}, "label"),
+        ({"kind": "uart", "label": "t7"}, "pins"),
+        ({"kind": "uart", "label": "t7", "pins": 5}, "pins"),
+        ({"kind": "uart", "label": "t7", "pins": {"tx": 4.5, "rx": 2}}, "pins.tx"),
+        ({"kind": "uart", "label": "t7", "pins": {"tx": 1, "rx": 55}}, "pins.rx"),
+        ({"kind": "uart", "label": "t7", "pins": {"tx": 1, "rx": "2"}}, "pins.rx"),
+        (
+            {"kind": "uart", "label": "t7", "pins": {"tx": 1, "rx": 2, "rtss": 3}},
+            "pins.rtss",
+        ),
+        (
+            {"kind": "uart", "label": "t7", "pins": {"tx": 1, "rx": 2}, "baud": "fast"},
+            "baud",
+        ),
+        (
+            {
+                "kind": "uart",
+                "label": "t7",
+                "pins": {"tx": 1, "rx": 2},
+                "flow_control": "yes",
+            },
+            "flow_control",
+        ),
+    ],
+)
+def test_post_bad_body_names_the_field(base_url, wired, body, field):
+    # A body the parser refuses: 400 bad_value with the field in the detail (an unknown key inside pins: "pins.<key>").
+    reply = post_channel(base_url, body)
+    assert_refused(reply, 400, "bad_value", field)
+    assert wired_channels(base_url) == []
+
+
+def test_post_unknown_top_level_keys_are_ignored(base_url, wired, gpios):
+    # An unknown key next to the known ones: ignored, the radio is added.
+    body = {
+        "kind": "uart",
+        "label": "t7 extra",
+        "pins": pins_body(gpios[0], gpios[1]),
+        "colour": "red",
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    assert reply.json()["id"] == "uart-1"
+
+
+def test_post_not_json_is_a_bad_body(base_url, wired):
+    # A body that is not a JSON object: 400 bad_value naming the body.
+    reply = requests.post(
+        f"{base_url}/device/channels",
+        data=b"[1, 2]",
+        headers={"Content-Type": "application/json"},
+        timeout=10,
+    )
+    assert_refused(reply, 400, "bad_value", "body")
+
+
+def test_post_without_content_length_is_refused(board_ip, wired):
+    # No Content-Length: 400 length_required (not 411), nothing stored.
+    request = (
+        f"POST /device/channels HTTP/1.1\r\nHost: {board_ip}\r\nConnection: close\r\n\r\n"
+    ).encode()
+    with socket.create_connection((board_ip, 80), timeout=10) as sock:
+        sock.sendall(request)
+        sock.settimeout(10)
+        raw = b""
+        while chunk := sock.recv(4096):
+            raw += chunk
+    head, _, body = raw.partition(b"\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 400"), raw
+    assert b"length_required" in body, raw
+
+
+def test_post_body_over_the_limit_is_refused(base_url, wired, gpios):
+    # A body over 512 bytes: 413 payload_too_large, nothing stored.
+    body = {
+        "kind": "uart",
+        "label": "t7",
+        "pins": pins_body(gpios[0], gpios[1]),
+        "pad": "x" * MAX_BODY,
+    }
+    reply = post_channel(base_url, body)
+    assert_refused(reply, 413, "payload_too_large")
+    assert wired_channels(base_url) == []
+
+
+@pytest.mark.skip(
+    reason="503 not_started needs a board whose radio mux did not start: not reachable on a running test build"
+)
+def test_post_before_the_mux_started_is_503():
+    # The mux is not running: 503 not_started, checked before the length.
+    pass
+
+
+@pytest.mark.skip(
+    reason="503 mux_busy ('may still be added') needs a mux that is stuck: not forced on the target"
+)
+def test_post_mux_busy_says_the_radio_may_still_be_added():
+    pass
+
+
+def test_parallel_adds_get_distinct_ids(base_url, wired, gpios):
+    # Two POSTs at once: both 201, ids uart-1 and uart-2 on UART 2 and 3, never the same id or UART twice.
+    barrier = threading.Barrier(2)
+    replies = {}
+
+    def run(name, tx, rx):
+        barrier.wait(timeout=PARALLEL_TIMEOUT_S)
+        replies[name] = post_channel(
+            base_url, {"kind": "uart", "label": name, "pins": pins_body(tx, rx)}
+        )
+
+    threads = [
+        threading.Thread(target=run, args=("p1", gpios[0], gpios[1])),
+        threading.Thread(target=run, args=("p2", gpios[2], gpios[3])),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=PARALLEL_TIMEOUT_S * 2)
+    assert {r.status_code for r in replies.values()} == {201}, [
+        r.text for r in replies.values()
+    ]
+    channels = [r.json() for r in replies.values()]
+    assert {c["id"] for c in channels} == {"uart-1", "uart-2"}
+    assert {c["uart"]["port"] for c in channels} == {2, 3}
+
+
+# --- radio_mux_get_snapshot ----------------------------------------------------------------------------------------
+
+
+def test_snapshot_of_a_wired_radio_without_flow_or_reset(base_url, wired, gpios):
+    # A wired radio with only TX/RX: kind uart, uart pins, no hw_reset, no flow_control, no firmware_update; usb null;
+    # the top-level uart_max is 2.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    listing = get_channels(base_url)
+    channel = get_channel(base_url, "uart-1")
+    assert channel["kind"] == "uart"
+    assert channel["uart"]["pins"] == {
+        "tx": gpios[0],
+        "rx": gpios[1],
+        "rts": None,
+        "cts": None,
+        "reset": None,
+    }
+    assert channel["caps"] == {
+        "firmware_update": False,
+        "hw_reset": False,
+        "flow_control": False,
+    }
+    assert channel["usb"] is None
+    assert listing["uart_max"] == 2
+    assert get_channel(base_url)["uart"] is None  # the built-in C6 has no uart object
+
+
+def test_snapshot_flow_control_follows_rts_cts(base_url, wired, gpios):
+    # RTS and CTS wired: caps.flow_control true; the pins are listed.
+    body = {
+        "kind": "uart",
+        "label": "t7 flow",
+        "pins": pins_body(gpios[0], gpios[1], rts=gpios[4], cts=gpios[5]),
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    channel = reply.json()
+    try:
+        assert channel["caps"]["flow_control"] is True
+        assert channel["caps"]["hw_reset"] is False
+        assert channel["uart"]["pins"]["rts"] == gpios[4]
+        assert channel["uart"]["pins"]["cts"] == gpios[5]
+    finally:
+        set_off_and_delete(base_url, channel["id"])
+
+
+def test_snapshot_hw_reset_follows_the_reset_pin(base_url, wired, gpios):
+    # A reset pin wired: caps.hw_reset true; flow_control stays false.
+    body = {
+        "kind": "uart",
+        "label": "t7 reset",
+        "pins": pins_body(gpios[0], gpios[1], reset=gpios[4]),
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    channel = reply.json()
+    try:
+        assert channel["caps"]["hw_reset"] is True
+        assert channel["caps"]["flow_control"] is False
+        assert channel["uart"]["pins"]["reset"] == gpios[4]
+    finally:
+        set_off_and_delete(base_url, channel["id"])
+
+
+# --- nothing wired -------------------------------------------------------------------------------------------------
+
+
+def test_unwired_radio_stays_idle(base_url, wired, gpios):
+    # Nothing wired (or TX/RX swapped): firmware unknown, the reason hints at the TX/RX crossing, the counters' resets
+    # do not grow, the board does not fault the radio, and /device/status keeps answering at its usual time.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    channel = wait_detected(base_url, "uart-1")
+    assert channel["state"] != "fault"
+    assert channel["error"] == NO_ANSWER_REASON
+    assert "TX goes to radio RX" in channel["error"]
+    assert channel["firmware"] is None or channel["firmware"]["type"] == "unknown"
+    resets_before = channel["counters"]["resets"]
+    time.sleep(QUIET_WINDOW_S)
+    started = time.monotonic()
+    status = get_status(base_url)
+    assert time.monotonic() - started < STATUS_ANSWER_MAX_S
+    assert status["mode"] == "BR_RUNNING"
+    later = get_channel(base_url, "uart-1")
+    assert later["counters"]["resets"] == resets_before
+    assert later["state"] != "fault"
+    assert later["error"] == NO_ANSWER_REASON
+
+
+# --- radio_mux_set (wired radio) -----------------------------------------------------------------------------------
+
+
+def test_set_pins_while_off_rewires_and_detects_again(base_url, wired, gpios):
+    # Pins while the stored mode is off: 200 with the channel on the new pins, the old pins free, the new ones used,
+    # detection runs again (starting).
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    reply = put_channel(base_url, {"pins": pins_body(gpios[2], gpios[3])}, "uart-1")
+    assert reply.status_code == 200, reply.text
+    channel = reply.json()
+    assert (channel["uart"]["pins"]["tx"], channel["uart"]["pins"]["rx"]) == (
+        gpios[2],
+        gpios[3],
+    )
+    assert channel["state"] == "starting"
+    assert pin_entry(base_url, gpios[0])["used_by"] is None
+    assert pin_entry(base_url, gpios[2])["used_by"] == "uart-1"
+    wait_detected(base_url, "uart-1")
+
+
+def test_set_identical_pins_is_no_change(base_url, wired, gpios):
+    # The same pins again: 200 with the channel, no detection run again (it stays out of `starting`).
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    before = wait_detected(base_url, "uart-1")
+    reply = put_channel(base_url, {"pins": pins_body(gpios[0], gpios[1])}, "uart-1")
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["state"] != "starting"
+    assert reply.json()["uart"] == before["uart"]
+    time.sleep(2)
+    assert get_channel(base_url, "uart-1")["state"] != "starting"
+
+
+def test_set_pins_while_not_off_is_in_use(base_url, wired, gpios):
+    # Pins while the stored mode is not off: 409 in_use, nothing changes. (rcp-proxy on its own port is the mode.)
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    assert (
+        put_channel(
+            base_url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1"
+        ).status_code
+        == 200
+    )
+    set_mode(base_url, "rcp-proxy", "uart-1")
+    reply = put_channel(base_url, {"pins": pins_body(gpios[2], gpios[3])}, "uart-1")
+    assert_refused(reply, 409, "in_use")
+    channel = get_channel(base_url, "uart-1")
+    assert channel["uart"]["pins"]["tx"] == gpios[0]
+    assert channel["stored_mode"] == "rcp-proxy"
+    assert pin_entry(base_url, gpios[2])["used_by"] is None
+
+
+def test_set_pins_refused_by_the_header_is_unchanged(base_url, wired, gpios):
+    # New pins that another wired radio uses: 409 pin_taken, the radio stays on its pins.
+    assert wired("a", gpios[0], gpios[1]).status_code == 201
+    assert wired("b", gpios[2], gpios[3]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    reply = put_channel(base_url, {"pins": pins_body(gpios[2], gpios[4])}, "uart-1")
+    assert_refused(reply, 409, "pin_taken")
+    assert get_channel(base_url, "uart-1")["uart"]["pins"]["tx"] == gpios[0]
+
+
+def test_set_label_is_stored_and_shown(base_url, wired, gpios):
+    # A label alone: 200 with the new label; GET shows it; the pins stay.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    reply = put_channel(base_url, {"label": "t7 renamed"}, "uart-1")
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["label"] == "t7 renamed"
+    channel = get_channel(base_url, "uart-1")
+    assert channel["label"] == "t7 renamed"
+    assert channel["uart"]["pins"]["tx"] == gpios[0]
+
+
+def test_set_label_with_a_thread_move_goes_alone(base_url, wired, gpios):
+    # A label together with an otbr change: 400 bad_value (a Thread move goes alone); nothing changes.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    reply = put_channel(base_url, {"label": "t7 renamed", "mode": "otbr"}, "uart-1")
+    assert_refused(reply, 400, "bad_value")
+    channel = get_channel(base_url, "uart-1")
+    assert channel["label"] == "t7 one"
+    assert channel["stored_mode"] == "off"
+
+
+@pytest.mark.parametrize("mode", ["otbr", "ziggurat"])
+def test_set_thread_or_zigbee_on_an_undetected_radio_is_incompatible(
+    base_url, wired, gpios, mode
+):
+    # otbr or ziggurat on a wired radio whose firmware was not detected: 409 incompatible; it stays off.
+    available = get_channels(base_url).get("available_modes")
+    if available is not None and mode not in available:
+        pytest.skip(f"{mode} is not offered by this build")
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    reply = put_channel(base_url, {"mode": mode}, "uart-1")
+    assert_refused(reply, 409, "incompatible")
+    assert get_channel(base_url, "uart-1")["stored_mode"] == "off"
+
+
+def test_set_rcp_proxy_attaches_the_radio(base_url, wired, gpios):
+    # rcp-proxy on a wired radio (raw bytes, no detection needed): 200, stored, running.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    put_channel(base_url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1")
+    set_mode(base_url, "rcp-proxy", "uart-1")
+    channel = get_channel(base_url, "uart-1")
+    assert channel["stored_mode"] == "rcp-proxy"
+    assert channel["mode"] == "rcp-proxy"
+    assert channel["state"] == "running"
+
+
+def test_set_label_on_a_non_wired_channel_is_bad_value(base_url):
+    # label on the built-in C6 (a USB channel is refused the same way): 400 bad_value, the label is unchanged.
+    before = get_channel(base_url)["label"]
+    reply = put_channel(base_url, {"label": "t7 renamed"})
+    assert_refused(reply, 400, "bad_value")
+    assert get_channel(base_url)["label"] == before
+
+
+def test_set_pins_on_a_non_wired_channel_is_bad_value(base_url):
+    # pins on the built-in C6: 400 bad_value.
+    reply = put_channel(base_url, {"pins": {"tx": 1, "rx": 2}})
+    assert_refused(reply, 400, "bad_value")
+
+
+def test_set_unknown_pins_key_is_bad_value(base_url, wired, gpios):
+    # An unknown key inside pins: 400 bad_value "pins.<key>"; the radio stays on its pins.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    reply = put_channel(
+        base_url, {"pins": {"tx": gpios[2], "rx": gpios[3], "rtss": 1}}, "uart-1"
+    )
+    assert_refused(reply, 400, "bad_value", "pins.rtss")
+    assert get_channel(base_url, "uart-1")["uart"]["pins"]["tx"] == gpios[0]
+
+
+def test_set_mode_change_applies_while_usbip_owns_the_usb_port(base_url, wired, gpios):
+    # Any mode change while USB/IP owns the USB port applies on a wired radio (never usb_external).
+    reply = requests.get(f"{base_url}/device/usbip", timeout=10)
+    if reply.status_code != 200 or not reply.json().get("enabled"):
+        pytest.skip(
+            "USB/IP is off: switching it on takes a reboot, left to the usbip tests"
+        )
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    put_channel(base_url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1")
+    reply = put_channel(base_url, {"mode": "rcp-proxy"}, "uart-1")
+    assert reply.status_code in (200, 202), reply.text
+    assert "usb_external" not in reply.text
+
+
+# --- radio_mux_forget (wired radio) / DELETE -----------------------------------------------------------------------
+
+
+def test_forget_while_off_deletes_and_releases_the_pins(base_url, wired, gpios):
+    # DELETE of a wired radio stored off: 204, gone from the list, its pins free again.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    assert delete_channel(base_url, "uart-1").status_code == 204
+    assert get_channel_or_none(base_url, "uart-1") is None
+    assert pin_entry(base_url, gpios[0])["used_by"] is None
+    assert pin_entry(base_url, gpios[1])["used_by"] is None
+
+
+def test_forget_while_not_off_is_in_use(base_url, wired, gpios):
+    # DELETE while the stored mode is not off: 409 in_use; the radio stays.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    put_channel(base_url, {"rcp_proxy": {"port": PROXY_TEST_PORT}}, "uart-1")
+    set_mode(base_url, "rcp-proxy", "uart-1")
+    assert_refused(delete_channel(base_url, "uart-1"), 409, "in_use")
+    assert get_channel(base_url, "uart-1")["stored_mode"] == "rcp-proxy"
+
+
+def test_forget_unknown_id_is_404(base_url):
+    # DELETE of an id that does not exist: 404 unknown_channel.
+    assert_refused(delete_channel(base_url, "uart-2"), 404, "unknown_channel")
+
+
+@pytest.mark.skip(
+    reason="holding a lease long enough needs a module: a Thread move onto a radio without spinel fails its probe at "
+    "once, so the 409 in_use/busy for a leased wired radio cannot be observed without hardware"
+)
+def test_forget_refused_while_leased():
+    # DELETE while a Thread move holds the radio: 409 in_use (and PUT pins: 409 busy).
+    pass
+
+
+@pytest.mark.wired_module
+def test_forget_refused_while_leased_on_a_module(base_url, wired, module_pins, c6_back):
+    # With a module: start a Thread move onto the wired radio and DELETE during it. 409 in_use (or already settled).
+    tx, rx, reset = module_pins
+    body = {
+        "kind": "uart",
+        "label": "t7 module",
+        "pins": pins_body(tx, rx, reset=reset),
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    channel_id = reply.json()["id"]
+    try:
+        wait_detected(base_url, channel_id)
+        moved = put_channel(base_url, {"mode": "otbr"}, channel_id)
+        assert moved.status_code in (200, 202), moved.text
+        refused = delete_channel(base_url, channel_id)
+        assert_refused(refused, 409, "in_use")
+        wait_mode(base_url, "BR_RUNNING")
+    finally:
+        set_mode(base_url, "otbr")
+        set_off_and_delete(base_url, channel_id)
+
+
+# --- GET /device/pins ------------------------------------------------------------------------------------------------
+
+
+def test_pins_table_of_this_board(base_url):
+    # GET /device/pins: 200 with this board's table: board id, mapped true, every entry with its keys.
+    table = get_pins(base_url)
+    assert table["board"]
+    assert table["mapped"] is True
+    assert table["pins"]
+    for entry in table["pins"]:
+        assert {"gpio", "header", "usable", "reason", "used_by"} <= set(entry)
+
+
+def test_pins_used_by_follows_the_radio(base_url, wired, gpios):
+    # A pin a wired radio uses names it in used_by; DELETE clears it again.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    assert pin_entry(base_url, gpios[0])["used_by"] == "uart-1"
+    assert pin_entry(base_url, gpios[1])["used_by"] == "uart-1"
+    wait_detected(base_url, "uart-1")
+    assert delete_channel(base_url, "uart-1").status_code == 204
+    assert pin_entry(base_url, gpios[0])["used_by"] is None
+
+
+# --- radio_mux_start --------------------------------------------------------------------------------------------------
+
+
+def test_wired_radio_survives_reboot(base_url, wired, gpios, reboot, dut):
+    # Stored wired radios are listed right after the built-in, opened and detected: after a reboot uart-1 is back with
+    # its label and pins, stored off, listed right after builtin-c6, and finishes detection.
+    assert wired("t7 one", gpios[0], gpios[1]).status_code == 201
+    wait_detected(base_url, "uart-1")
+    reboot()
+    address = dut.expect(GOT_IP, timeout=BOOT_TIMEOUT_S).group(1).decode()
+    wait_reachable(address)
+    after = get_channels(f"http://{address}")["channels"]
+    ids = [c["id"] for c in after]
+    assert ids.index("uart-1") == ids.index("builtin-c6") + 1
+    channel = next(c for c in after if c["id"] == "uart-1")
+    assert channel["label"] == "t7 one"
+    assert channel["stored_mode"] == "off"
+    assert (channel["uart"]["pins"]["tx"], channel["uart"]["pins"]["rx"]) == (
+        gpios[0],
+        gpios[1],
+    )
+    wait_detected(f"http://{address}", "uart-1")
+
+
+# --- with a real module (WIRED_RADIO_TX, WIRED_RADIO_RX, optional WIRED_RADIO_RESET) ------------------------------------
+
+
+@pytest.mark.wired_module
+def test_module_detection_finds_firmware(base_url, wired, module_pins):
+    # A module wired to the pins: detection ends with a known firmware type and no error reason.
+    tx, rx, reset = module_pins
+    body = {
+        "kind": "uart",
+        "label": "t7 module",
+        "pins": pins_body(tx, rx, reset=reset),
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    try:
+        channel = wait_detected(base_url, reply.json()["id"])
+        assert channel["firmware"] is not None
+        assert channel["firmware"]["type"] != "unknown"
+        assert channel["error"] is None
+    finally:
+        set_off_and_delete(base_url, reply.json()["id"])
+
+
+@pytest.mark.wired_module
+def test_module_thread_moves_onto_the_radio_and_back(
+    base_url, wired, module_pins, c6_back
+):
+    # With a spinel module (and its reset pin, when wired: the start pulses it): Thread moves onto the wired radio
+    # (otbr_channel is its id, BR_RUNNING) and back onto the built-in C6.
+    tx, rx, reset = module_pins
+    body = {
+        "kind": "uart",
+        "label": "t7 module",
+        "pins": pins_body(tx, rx, reset=reset),
+    }
+    reply = post_channel(base_url, body)
+    assert reply.status_code == 201, reply.text
+    channel_id = reply.json()["id"]
+    try:
+        channel = wait_detected(base_url, channel_id)
+        if channel["firmware"] is None or channel["firmware"]["type"] != "spinel":
+            pytest.skip(
+                "the wired module does not run OpenThread RCP (spinel) firmware"
+            )
+        set_mode(base_url, "otbr", channel_id, timeout=STATUS_TIMEOUT_S * 2)
+        status = wait_mode(base_url, "BR_RUNNING")
+        assert status["otbr_channel"] == channel_id
+        if reset is not None:
+            assert get_channel(base_url, channel_id)["caps"]["hw_reset"] is True
+        set_mode(base_url, "otbr", "builtin-c6", timeout=STATUS_TIMEOUT_S * 2)
+        assert get_status(base_url)["otbr_channel"] == "builtin-c6"
+    finally:
+        set_off_and_delete(base_url, channel_id)
