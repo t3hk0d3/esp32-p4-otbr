@@ -21,6 +21,8 @@ let routes: Record<string, Route>;
 let role: string;
 let fetchMock: ReturnType<typeof vi.fn>;
 
+/** The options of the first call to `path` with `method`. */
+const init = (path: string, method: string) => sent(path, method)[0]?.[1] as RequestInit;
 const sent = (path: string, method: string) =>
   fetchMock.mock.calls.filter(
     (c) => c[0] === path && ((c[1] as RequestInit | undefined)?.method ?? 'GET') === method,
@@ -350,7 +352,7 @@ describe('change_state', () => {
         shown: false,
         line: 'Copy this into "Join with dataset" on the other board.',
       });
-      expect((sent('/node/dataset/active', 'GET')[0]?.[1] as RequestInit).headers).toEqual({
+      expect(init('/node/dataset/active', 'GET').headers).toEqual({
         Accept: 'text/plain',
       });
     });

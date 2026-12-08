@@ -213,14 +213,13 @@ describe('client', () => {
       });
     });
 
-    describe('on as "text"', () => {
+    describe('on as "text" for a dataset', () => {
       it('asks for text/plain', async () => {
         const fetchMock = vi.fn().mockResolvedValue(new Response('0E08', { status: 200 }));
         vi.stubGlobal('fetch', fetchMock);
         const r = await request<string>('GET', '/node/dataset/active', { as: 'text' });
-        expect((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).toEqual({
-          Accept: 'text/plain',
-        });
+        const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+        expect(init.headers).toEqual({ Accept: 'text/plain' });
         expect(r).toEqual({ ok: true, status: 200, data: '0E08' });
       });
 

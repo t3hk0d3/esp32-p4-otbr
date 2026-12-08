@@ -18,13 +18,18 @@ export async function guiRequest<T>(
   const body = r.data;
   if (body === null || typeof body !== 'object' || typeof body.error !== 'number')
     return { ok: false, status: r.status, error: 'bad_json', detail: null };
-  if (body.error !== 0)
+  if (body.error !== 0) {
+    const message = typeof body.message === 'string' ? body.message : null;
+    // Some calls put OpenThread's own reason in the result: {status: "error", message: "InvalidArgs"}.
+    const inner = (body.result as { message?: unknown } | null)?.message;
+    const reason = typeof inner === 'string' && inner !== '' ? inner : null;
     return {
       ok: false,
       status: r.status,
       error: `ot_${body.error}`,
-      detail: typeof body.message === 'string' ? body.message : null,
+      detail: message && reason ? `${message}: ${reason}` : (message ?? reason),
     };
+  }
   return { ok: true, status: r.status, data: body.result as T };
 }
 
