@@ -159,11 +159,35 @@ def wired(base_url, gpios):
             added.append(reply.json()["id"])
         return reply
 
+    add.target = {
+        "url": base_url
+    }  # a test that reboots the board points this at its new address
     yield add
-    for channel_id in added:
-        set_off_and_delete(base_url, channel_id)
-    for channel in wired_channels(base_url):  # a radio whose reply was lost
-        set_off_and_delete(base_url, channel["id"])
+    sweep_wired_radios(add.target, added)
+
+
+def sweep_wired_radios(target, added):
+    """Teardown: switch off and delete every wired radio, reaching the board at its current address. A connection
+    error (the board may be rebooting) is retried for SETTLE_S; a radio still stored then fails the test loudly."""
+    deadline = time.monotonic() + SETTLE_S
+    left = list(added)
+    while True:
+        try:
+            for channel_id in added:
+                set_off_and_delete(target["url"], channel_id)
+            left = [
+                c["id"] for c in wired_channels(target["url"])
+            ]  # also a radio whose reply was lost
+            for channel_id in left:
+                set_off_and_delete(target["url"], channel_id)
+            left = [c["id"] for c in wired_channels(target["url"])]
+            if not left:
+                return
+        except requests.RequestException:
+            pass
+        if time.monotonic() > deadline:
+            pytest.fail(f"wired radio(s) left stored on the board: {left or added}")
+        time.sleep(2)
 
 
 @pytest.fixture
@@ -254,14 +278,6 @@ def test_add_both_indexes_used_refuses_a_third(base_url, wired, gpios):
     reply = wired("c", gpios[4], gpios[5])
     assert_refused(reply, 409, "no_free_port")
     assert len(wired_channels(base_url)) == 2
-
-
-@pytest.mark.skip(
-    reason="no_free_channel needs all 8 channel slots used with no USB radio evictable: not reachable with two wired radios"
-)
-def test_add_no_free_channel_is_refused():
-    # No channel slot free and no USB channel evictable: 409 no_free_channel.
-    pass
 
 
 @pytest.mark.parametrize(
@@ -397,21 +413,6 @@ def test_post_body_over_the_limit_is_refused(base_url, wired, gpios):
     reply = post_channel(base_url, body)
     assert_refused(reply, 413, "payload_too_large")
     assert wired_channels(base_url) == []
-
-
-@pytest.mark.skip(
-    reason="503 not_started needs a board whose radio mux did not start: not reachable on a running test build"
-)
-def test_post_before_the_mux_started_is_503():
-    # The mux is not running: 503 not_started, checked before the length.
-    pass
-
-
-@pytest.mark.skip(
-    reason="503 mux_busy ('may still be added') needs a mux that is stuck: not forced on the target"
-)
-def test_post_mux_busy_says_the_radio_may_still_be_added():
-    pass
 
 
 def test_parallel_adds_get_distinct_ids(base_url, wired, gpios):
@@ -703,21 +704,15 @@ def test_forget_while_not_off_is_in_use(base_url, wired, gpios):
 
 def test_forget_unknown_id_is_404(base_url):
     # DELETE of an id that does not exist: 404 unknown_channel.
-    assert_refused(delete_channel(base_url, "uart-2"), 404, "unknown_channel")
-
-
-@pytest.mark.skip(
-    reason="holding a lease long enough needs a module: a Thread move onto a radio without spinel fails its probe at "
-    "once, so the 409 in_use/busy for a leased wired radio cannot be observed without hardware"
-)
-def test_forget_refused_while_leased():
-    # DELETE while a Thread move holds the radio: 409 in_use (and PUT pins: 409 busy).
-    pass
+    assert_refused(delete_channel(base_url, "uart-9"), 404, "unknown_channel")
 
 
 @pytest.mark.wired_module
-def test_forget_refused_while_leased_on_a_module(base_url, wired, module_pins, c6_back):
-    # With a module: start a Thread move onto the wired radio and DELETE during it. 409 in_use (or already settled).
+def test_leased_wired_radio_refuses_delete_and_rewire(
+    base_url, wired, gpios, module_pins, c6_back
+):
+    # A Thread move onto a spinel module holds the radio (lease) while its stored mode is still off: DELETE is 409
+    # in_use and PUT pins (other pins) is 409 busy. Skips when the move committed before the checks ran.
     tx, rx, reset = module_pins
     body = {
         "kind": "uart",
@@ -728,14 +723,23 @@ def test_forget_refused_while_leased_on_a_module(base_url, wired, module_pins, c
     assert reply.status_code == 201, reply.text
     channel_id = reply.json()["id"]
     try:
-        wait_detected(base_url, channel_id)
+        channel = wait_detected(base_url, channel_id)
+        if channel["firmware"] is None or channel["firmware"]["type"] != "spinel":
+            pytest.skip(
+                "the wired module does not run OpenThread RCP (spinel) firmware"
+            )
+        others = [g for g in gpios if g not in (tx, rx, reset)]
         moved = put_channel(base_url, {"mode": "otbr"}, channel_id)
         assert moved.status_code in (200, 202), moved.text
-        refused = delete_channel(base_url, channel_id)
-        assert_refused(refused, 409, "in_use")
+        if get_channel(base_url, channel_id)["stored_mode"] != "off":
+            pytest.skip("the Thread move committed before the lease could be checked")
+        assert_refused(delete_channel(base_url, channel_id), 409, "in_use")
+        busy = put_channel(
+            base_url, {"pins": pins_body(others[0], others[1])}, channel_id
+        )
+        assert_refused(busy, 409, "busy")
         wait_mode(base_url, "BR_RUNNING")
     finally:
-        set_mode(base_url, "otbr")
         set_off_and_delete(base_url, channel_id)
 
 
@@ -745,7 +749,11 @@ def test_forget_refused_while_leased_on_a_module(base_url, wired, module_pins, c
 def test_pins_table_of_this_board(base_url):
     # GET /device/pins: 200 with this board's table: board id, mapped true, every entry with its keys.
     table = get_pins(base_url)
-    assert table["board"]
+    update = requests.get(f"{base_url}/device/update", timeout=10)
+    assert update.status_code == 200, update.text
+    assert (
+        table["board"] == update.json()["board_id"]
+    )  # the id GET /device/update reports
     assert table["mapped"] is True
     assert table["pins"]
     for entry in table["pins"]:
@@ -773,6 +781,9 @@ def test_wired_radio_survives_reboot(base_url, wired, gpios, reboot, dut):
     reboot()
     address = dut.expect(GOT_IP, timeout=BOOT_TIMEOUT_S).group(1).decode()
     wait_reachable(address)
+    wired.target["url"] = (
+        f"http://{address}"  # teardown reaches the board at its new address
+    )
     after = get_channels(f"http://{address}")["channels"]
     ids = [c["id"] for c in after]
     assert ids.index("uart-1") == ids.index("builtin-c6") + 1
