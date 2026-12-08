@@ -16,12 +16,12 @@ export function HaSection({ names }: { names: DeviceNames | null }) {
   const facts = haFacts(net, names);
   return (
     <>
-      {view.url ? (
-        <CopyField label="URL to enter" value={view.url} />
-      ) : (
-        <Row label="URL to enter" value="-" />
-      )}
       <div class={styles.facts}>
+        {view.url ? (
+          <CopyField label="URL to enter" value={view.url} />
+        ) : (
+          <Row label="URL to enter" value="-" />
+        )}
         <Row label="mDNS name" value={facts.mdns} />
         <Row label="Shown in Home Assistant as" value={view.shownAs ?? '-'} />
         <Row label="Announced on" value={facts.iface} />

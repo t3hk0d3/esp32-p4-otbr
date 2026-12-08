@@ -171,3 +171,70 @@ test.describe('Routing', () => {
     await expect(main.getByRole('region', { name: 'OMR prefix' })).toBeVisible();
   });
 });
+
+test.describe('Sections on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, colorScheme: 'light' });
+
+  for (const route of ['/ui/thread/network', '/ui/ethernet']) {
+    test(`On ${route}: a rule lies midway between section titles, and the open section ends as far from the next rule as a title starts after one`, async ({
+      page,
+    }) => {
+      await page.goto(route);
+      await expect(page.getByRole('main').getByRole('button', { expanded: true })).toHaveCount(1);
+      const rows = await page.evaluate(() =>
+        // A page section's row is a div with the section's id; a fold inside a section sits in another fold's body.
+        [...document.querySelectorAll<HTMLElement>('main div[id] > section > h2 > button')]
+          .filter((button) => button.closest('div[id]')?.parentElement?.tagName !== 'SECTION')
+          .map((button) => {
+            const row = button.closest('div[id]') as HTMLElement;
+            const next = row.nextElementSibling as HTMLElement | null;
+            const title = (button.firstElementChild as HTMLElement).getBoundingClientRect();
+            const body = button.parentElement?.nextElementSibling?.lastElementChild;
+            return {
+              open: button.getAttribute('aria-expanded') === 'true',
+              above: title.top - row.getBoundingClientRect().top,
+              below: (next ?? row).getBoundingClientRect()[next ? 'top' : 'bottom'] - title.bottom,
+              contentToRule: body
+                ? (next ?? row).getBoundingClientRect()[next ? 'top' : 'bottom'] -
+                  body.getBoundingClientRect().bottom
+                : null,
+            };
+          }),
+      );
+      expect(rows.length).toBeGreaterThan(2);
+      const above = rows[1]?.above ?? 0;
+      for (const row of rows) {
+        expect(Math.abs(row.above - above)).toBeLessThanOrEqual(1);
+        if (row.open) expect(Math.abs((row.contentToRule ?? 0) - above)).toBeLessThanOrEqual(2);
+        else expect(Math.abs(row.below - row.above)).toBeLessThanOrEqual(2);
+      }
+    });
+  }
+
+  for (const route of [
+    '/ui/thread/network',
+    '/ui/thread/routing',
+    '/ui/thread/tools',
+    '/ui/ethernet',
+    '/ui/firmware',
+  ]) {
+    test(`On ${route} with every section open: no section is wider than the screen`, async ({
+      page,
+    }) => {
+      await page.goto(route);
+      const closed = page.locator('main div[id] > section > h2 > button[aria-expanded="false"]');
+      await expect(page.getByRole('main').getByRole('button', { expanded: true })).toHaveCount(1);
+      while (await closed.count()) await closed.first().click();
+      // The page clips what sticks out instead of scrolling, so the document's own width says nothing.
+      const [widest, screen] = await page.evaluate(() => [
+        Math.max(
+          ...[...document.querySelectorAll('main div[id] > section')].map(
+            (section) => section.getBoundingClientRect().right,
+          ),
+        ),
+        window.innerWidth,
+      ]);
+      expect(widest).toBeLessThanOrEqual(screen);
+    });
+  }
+});

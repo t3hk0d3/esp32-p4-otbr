@@ -46,6 +46,14 @@ describe('NetworkPage', () => {
       expect(ha.getByRole('link', { name: 'Names' }).getAttribute('href')).toBe('/ui/ethernet');
     });
 
+    it('the URL field sits in the same panel as the facts under it', async () => {
+      await open();
+      const ha = section('Home Assistant');
+      const field = ha.getByText('URL to enter').parentElement;
+      const fact = ha.getByText('mDNS name').parentElement;
+      expect(field?.parentElement).toBe(fact?.parentElement);
+    });
+
     it('in split mode uses the Thread backbone address and names its VLAN', async () => {
       network.value = SPLIT;
       await open();
