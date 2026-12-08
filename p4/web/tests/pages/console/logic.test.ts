@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  atEnd,
   backoff,
   CHIPS,
   historyStep,
@@ -199,6 +200,21 @@ describe('console.logic', () => {
         'in-use': 'In use',
         disconnected: 'Disconnected',
       });
+    });
+  });
+
+  describe('atEnd', () => {
+    it('is true at the end and within a line of it', () => {
+      expect(atEnd({ scrollTop: 800, clientHeight: 200, scrollHeight: 1000 })).toBe(true);
+      expect(atEnd({ scrollTop: 780, clientHeight: 200, scrollHeight: 1000 })).toBe(true);
+    });
+
+    it('is false when scrolled up', () => {
+      expect(atEnd({ scrollTop: 100, clientHeight: 200, scrollHeight: 1000 })).toBe(false);
+    });
+
+    it('is true for a box that does not scroll', () => {
+      expect(atEnd({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 })).toBe(true);
     });
   });
 });

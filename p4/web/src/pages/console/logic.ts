@@ -120,3 +120,15 @@ export function rowKind(line: string): 'done' | 'err' | 'line' {
 export function ownSession(sinceS: number, openedAgoS: number): boolean {
   return sinceS >= openedAgoS - 2;
 }
+
+/** How close to the end still counts as "at the end", in px (about one line and a half). */
+const END_SLACK_PX = 24;
+
+/** Whether a scrolling box shows its end: only then does the output follow new lines. */
+export function atEnd(box: {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}): boolean {
+  return box.scrollHeight - box.scrollTop - box.clientHeight <= END_SLACK_PX;
+}
