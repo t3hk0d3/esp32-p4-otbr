@@ -6,6 +6,7 @@ import {
   currentNetwork,
   formActionText,
   formBody,
+  haFacts,
   identifierRows,
   joinActionText,
   joinBody,
@@ -391,6 +392,29 @@ describe('network.logic', () => {
     it('names only the role while the network name is not known', () => {
       expect(joinedLine('Other', onThread(null), 'child')).toBe('Joined as child.');
       expect(joinedLine(null, STATUS, 'child')).toBe('Joined MyHome as child.');
+    });
+  });
+
+  describe('haFacts', () => {
+    const names = { hostname_live: 'esp-otbr-d2cafc' } as never;
+
+    it('names the mDNS host and the Ethernet port in single mode', () => {
+      expect(haFacts({ mode: 'single' } as never, names)).toEqual({
+        mdns: 'esp-otbr-d2cafc.local',
+        iface: 'Ethernet port',
+      });
+    });
+
+    it('names the Thread backbone and its VLAN in split mode', () => {
+      const split = { mode: 'split', interfaces: [{ name: 'thread_bb', vlan: 20 }] } as never;
+      expect(haFacts(split, names).iface).toBe('Thread backbone (VLAN 20)');
+      expect(haFacts({ mode: 'split', interfaces: [] } as never, names).iface).toBe(
+        'Thread backbone (VLAN ?)',
+      );
+    });
+
+    it('shows a dash and the Ethernet port while nothing was read', () => {
+      expect(haFacts(null, null)).toEqual({ mdns: '-', iface: 'Ethernet port' });
     });
   });
 });
