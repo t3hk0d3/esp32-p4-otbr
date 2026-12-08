@@ -491,6 +491,53 @@ export interface DeviceLogging {
 }
 
 /** GET /get_properties of the Thread web GUI (only while the border router runs). */
+/** GET /device/thread: only the adjustment while OpenThread does not run; `partial` when its lock was not free. */
+export interface DeviceThread {
+  /** -16 to 16, stored on the board. */
+  leader_weight_adjustment?: number;
+  leader_weight?: number;
+  leader_weight_base?: number;
+  partial?: true;
+  /** In a PUT reply: false when the change is stored but not applied yet, with the reason in `detail`. */
+  applied?: boolean;
+  detail?: string;
+  /** In the reply to {become_leader: true}: "started". */
+  become_leader?: string;
+}
+
+/** GET /node (Thread REST), as far as the UI reads it. */
+export interface NodeInfo {
+  state?: string;
+  networkName?: string;
+  leaderData?: { weighting?: number; leaderRouterId?: number; partitionId?: number };
+}
+
+/** One entry of GET /ipaddr. */
+export interface IpAddr {
+  address: string;
+  prefixLength: number;
+  /** `thread`, `slaac`, `dhcpv6`, `manual` or `unknown`. */
+  origin: string;
+  preferred: boolean;
+}
+
+/** One network of GET /available_network (the scan). */
+export interface ScannedNetwork {
+  /** The index POST /join_network takes; valid for the board's latest scan only. */
+  id: number;
+  /** Network name, from a beacon: any text. */
+  nn: string;
+  ch: number;
+  /** PAN ID as `0x` and four hex digits. */
+  pi: string;
+  /** Extended PAN ID, 16 hex digits. */
+  ep: string;
+  /** RSSI in dBm. */
+  ri: number;
+  ha?: string;
+  li?: number;
+}
+
 export interface GetProperties {
   result?: Record<string, string>;
 }
