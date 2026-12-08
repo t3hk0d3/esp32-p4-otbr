@@ -4,6 +4,10 @@ import { threadGate } from '../../state/thread_gate';
 import { usePagePoller } from '../../state/use_page_poller';
 import { type PageSection, PageSections } from '../../ui/page_sections';
 import { ThreadGate } from '../../ui/thread_gate';
+import { changeState } from './change_state';
+import { DatasetSection } from './dataset_section';
+import { DiscoverSection } from './discover_section';
+import { FormSection } from './form_section';
 import { HaSection } from './ha_section';
 import { AddressesSection, IdentifiersSection, ThreadNetworkSection } from './identity_section';
 import { LeaderSection } from './leader_section';
@@ -41,6 +45,24 @@ export function NetworkPage() {
         leader,
         { id: 'identifiers', title: 'Identifiers', content: <IdentifiersSection /> },
         { id: 'addresses', title: 'Thread addresses', content: <AddressesSection /> },
+        {
+          id: 'join',
+          title: 'Join another network',
+          content: (
+            <>
+              <DiscoverSection />
+              <DatasetSection />
+            </>
+          ),
+          attention:
+            changeState.joinLine.value.text !== '' || changeState.datasetLine.value.text !== '',
+        },
+        {
+          id: 'form',
+          title: 'Form a new network',
+          content: <FormSection />,
+          attention: changeState.formLine.value.text !== '',
+        },
       ];
 
   return (

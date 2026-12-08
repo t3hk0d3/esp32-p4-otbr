@@ -12,7 +12,10 @@ export function ThreadNetworkSection() {
   return (
     <>
       {props && !joined(props) && (
-        <p class={styles.note}>This border router is not part of a Thread network yet.</p>
+        <p class={styles.note}>
+          This border router is not part of a Thread network yet.{' '}
+          <a href="#join">Form or join one</a>
+        </p>
       )}
       <div class={styles.facts}>
         {networkRows(props).map((r) => (

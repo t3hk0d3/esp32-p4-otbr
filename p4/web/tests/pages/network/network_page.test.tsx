@@ -87,6 +87,11 @@ describe('NetworkPage', () => {
           'This border router is not part of a Thread network yet.',
         ),
       ).toBeTruthy();
+      expect(
+        section('Thread network')
+          .getByRole('link', { name: 'Form or join one' })
+          .getAttribute('href'),
+      ).toBe('#join');
       expect(row('Thread network', 'Role')).toBe('detached');
       expect(section('Thread addresses').queryAllByRole('row').slice(1)).toEqual([]);
     });
