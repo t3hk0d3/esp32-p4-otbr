@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Patch 54: the Web GUI's request parameter parsing. string_to_hex and the form and join request parsers are moved
+/* Patch 55: the Web GUI's request parameter parsing. string_to_hex and the form and join request parsers are moved
  * out of esp_br_web_base.c so that the linux host build compiles them (test_host/); what changed in them is marked
- * "patch 54". esp_br_web_prefix_normalize is new. Nothing here calls OpenThread. */
+ * "patch 55". esp_br_web_prefix_normalize is new. Nothing here calls OpenThread. */
 
 #include "esp_br_web_params.h"
 #include "esp_check.h"
@@ -107,7 +107,7 @@ esp_err_t network_formation_param_json_convert2_struct(const cJSON *root, cJSON 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!cJSON_IsString(temp = cJSON_GetObjectItem(root, "extPanId")) || /* patch 54: a string, not just present */
+    if (!cJSON_IsString(temp = cJSON_GetObjectItem(root, "extPanId")) || /* patch 55: a string, not just present */
         strlen(temp->valuestring) != OT_EXT_PAN_ID_SIZE * 2 ||
         string_to_hex(temp->valuestring, param->extended_panid.m8, OT_EXT_PAN_ID_SIZE)) {
         ESP_LOGW(BASE_TAG, "Error: Extended PanId requires 16 bytes");
@@ -115,12 +115,12 @@ esp_err_t network_formation_param_json_convert2_struct(const cJSON *root, cJSON 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "prefix")) && /* patch 54 */
+    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "prefix")) && /* patch 55 */
         strlen(temp->valuestring) + 1 < OT_IP6_PREFIX_STRING_SIZE) {
         memcpy(param->on_mesh_prefix, temp->valuestring, strlen(temp->valuestring) + 1);
     }
 
-    if (!cJSON_IsString(temp = cJSON_GetObjectItem(root, "networkKey")) || /* patch 54 */
+    if (!cJSON_IsString(temp = cJSON_GetObjectItem(root, "networkKey")) || /* patch 55 */
         strlen(temp->valuestring) != OT_NETWORK_KEY_SIZE * 2 ||
         string_to_hex(temp->valuestring, param->network_key.m8, OT_NETWORK_KEY_SIZE)) {
         ESP_LOGW(BASE_TAG, "Error: Network Key requires 32 bytes");
@@ -128,7 +128,7 @@ esp_err_t network_formation_param_json_convert2_struct(const cJSON *root, cJSON 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "passphrase")) && /* patch 54 */
+    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "passphrase")) && /* patch 55 */
         strlen(temp->valuestring) + 1 < NETWORK_PASSPHRASE_MAX_SIZE) {
         memcpy(param->passphrase, temp->valuestring, strlen(temp->valuestring) + 1);
     }

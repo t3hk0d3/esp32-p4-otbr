@@ -1,5 +1,5 @@
 if(IDF_TARGET STREQUAL "linux")
-    # Host tests (test_host/) cover the REST guard decision logic and, patch 54, the Web GUI's request parameter
+    # Host tests (test_host/) cover the REST guard decision logic and, patch 55, the Web GUI's request parameter
     # parsing. br_core_mode.h is a plain enum header. The openthread component is not built for linux; its public
     # headers are plain C and give the types.
     idf_build_get_property(idf_path IDF_PATH)
