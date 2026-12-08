@@ -138,7 +138,13 @@ def gpios(base_url):
     table = get_pins(base_url)
     if not table["mapped"]:
         pytest.skip("this board has no mapped header")
-    free = [p["gpio"] for p in table["pins"] if p["usable"] and p["used_by"] is None]
+    # Never 4, 5 or 22 (the maintenance jumper's pins, ruling R21): the board may have the jumper wires fitted, and with
+    # the setting off at the start they would otherwise be free. The jumper tests pick 4 as rx and 5 as tx themselves.
+    free = [
+        p["gpio"]
+        for p in table["pins"]
+        if p["usable"] and p["used_by"] is None and p["gpio"] not in JUMPER_GPIOS
+    ]
     if len(free) < NEEDED_PINS:
         pytest.skip(f"fewer than {NEEDED_PINS} free usable header pins: {free}")
     return free
@@ -154,7 +160,7 @@ def wired(base_url, gpios):
 
     def add(label, tx, rx, **extra):
         body = {"kind": "uart", "label": label, "pins": pins_body(tx, rx), **extra}
-        reply = post_channel(base_url, body)
+        reply = post_channel(add.target["url"], body)
         if reply.status_code == 201:
             added.append(reply.json()["id"])
         return reply
@@ -1152,6 +1158,7 @@ def test_jumper_on_locks_radio_after_restart(base_url, jumper_rig, gpios):
     locked = get_channel(url, "uart-1")
     assert (locked["mode"], locked["stored_mode"]) == ("off", "off")
     assert locked["uart"]["locked"] is True
+    assert locked["open"] is False, "the locked radio's UART was opened"
     assert locked["state"] == "fault"
     assert JUMPER_REASON in channel_reason(locked)
     assert get_channel(url, "uart-2")["uart"]["locked"] is False
@@ -1201,8 +1208,14 @@ def test_locked_radio_rewire_and_mode(base_url, jumper_rig, gpios):
         "uart-1",
     )
     assert reply.status_code in (200, 202), reply.text
-    set_mode(url, "rcp-proxy", "uart-1")  # waits until settled
+    # The combined PUT itself applies the mode: no second PUT, just wait for it to settle.
+    deadline = time.monotonic() + SETTLE_S
+    while (
+        get_channel(url, "uart-1")["state"] != "running" and time.monotonic() < deadline
+    ):
+        time.sleep(1)
     after = get_channel(url, "uart-1")
+    assert after["stored_mode"] == "rcp-proxy"
     assert after["uart"]["locked"] is False
     assert (after["uart"]["pins"]["tx"], after["uart"]["pins"]["rx"]) == (
         gpios[4],
