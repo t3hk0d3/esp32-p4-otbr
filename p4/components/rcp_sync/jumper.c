@@ -50,6 +50,9 @@ static struct {
 } s;
 
 static atomic_int s_running = RUNNING_UNKNOWN; // the setting as latched at boot: RUNNING_UNKNOWN, 0 or 1
+// The value rcp_sync_jumper_set_enabled stored, RUNNING_UNKNOWN before it ran: after an update whose old value NVS could
+// not erase, NVS may still read the old one until its next init, while the new one is what applies at the restart.
+static atomic_int s_stored = RUNNING_UNKNOWN;
 
 static uint32_t now_ms(void)
 {
@@ -153,7 +156,11 @@ bool rcp_sync_jumper_stored(void)
     nvs_handle_t handle;
     uint8_t raw = 0;
     bool found = false;
+    const int set = atomic_load(&s_stored);
 
+    if (set != RUNNING_UNKNOWN) {
+        return set != 0;
+    }
     if (nvs_open(SETTING_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
         found = nvs_get_u8(handle, SETTING_KEY, &raw) == ESP_OK;
         nvs_close(handle);
@@ -170,10 +177,20 @@ esp_err_t rcp_sync_jumper_set_enabled(bool enabled)
         return err;
     }
     err = nvs_set_u8(handle, SETTING_KEY, enabled ? 1 : 0);
+    if (err == ESP_ERR_NVS_REMOVE_FAILED) {
+        // The new value is written; only erasing the old one failed, and NVS keeps the new one at its next init (nvs.h):
+        // stored.
+        ESP_LOGW(TAG, "maintenance jumper setting: the old value was not erased (%s); the new one applies at the restart",
+                 esp_err_to_name(err));
+        err = ESP_OK;
+    }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
     }
     nvs_close(handle);
+    if (err == ESP_OK) {
+        atomic_store(&s_stored, enabled ? 1 : 0);
+    }
     return err;
 }
 

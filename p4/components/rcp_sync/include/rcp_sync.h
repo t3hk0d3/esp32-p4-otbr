@@ -157,7 +157,11 @@ bool rcp_sync_jumper_enabled(void);
 /** The stored setting (on when never stored); after rcp_sync_jumper_set_enabled it is the new value, applied at the next restart. */
 bool rcp_sync_jumper_stored(void);
 
-/** Store the setting (NVS). On an NVS error returns it and rcp_sync_jumper_stored is unchanged. rcp_sync_jumper_enabled never changes. */
+/**
+ * Store the setting (NVS). ESP_ERR_NVS_REMOVE_FAILED counts as stored (the new value is written, only the old one's erase
+ * failed; NVS keeps the new one at its next init): logged, and ESP_OK. On another NVS error returns it and
+ * rcp_sync_jumper_stored is unchanged. rcp_sync_jumper_enabled never changes.
+ */
 esp_err_t rcp_sync_jumper_set_enabled(bool enabled);
 
 /**
