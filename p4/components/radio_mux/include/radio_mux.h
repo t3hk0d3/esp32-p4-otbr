@@ -331,11 +331,13 @@ void radio_mux_get_snapshot(radio_mux_snapshot_t *out);
 // called). Waits for the owner task (up to 5 s to post, 5 s for the answer): REFUSE_FAILED when it could not post
 // (nothing changes), REFUSE_PENDING when the answer did not come in time (the owner still applies the change when it
 // gets to it; a start, move or stop does not run then).
-// A wired radio: `label` and `pins` (BAD_VALUE on any other channel, and with a start, move or stop). Pins only while
-// its stored mode is off (REFUSE_IN_USE otherwise; REFUSE_BUSY while leased, as every change), checked as an add's
-// (REFUSE_PIN_UNAVAILABLE, REFUSE_PIN_TAKEN, BAD_VALUE for a malformed set) and applied as an unplug and a plug-in at
-// the new pins (the old ones released, the detection run again; settings in the same request are stored with them).
-// Flow control needs RTS and CTS among its pins as they will be (BAD_VALUE). Mode changes are never REFUSE_USB_EXTERNAL
+// A wired radio: `label` and `pins` (BAD_VALUE on any other channel; label, and pins that change, also with a start,
+// move or stop). Pins equal to the stored ones are no pins change: the request is handled as one without `pins`
+// (radio_mux_uart_is_rewire). New pins only while its stored mode is off (REFUSE_IN_USE otherwise; REFUSE_BUSY while
+// leased, as every change), checked as an add's (REFUSE_PIN_UNAVAILABLE, REFUSE_PIN_TAKEN, BAD_VALUE for a malformed
+// set) and applied as an unplug and a plug-in at the new pins (the old ones released, the detection run again;
+// settings in the same request are stored with them). Flow control needs RTS and CTS among its pins as they will be
+// (BAD_VALUE). Mode changes are never REFUSE_USB_EXTERNAL
 // and never turn another channel off (the one-USB-mode rule is for USB channels). Its refusals put their text in
 // `reason`.
 radio_mux_verdict_t radio_mux_set(const char *id, const radio_mux_set_req_t *req, char *moved_from, size_t cap,

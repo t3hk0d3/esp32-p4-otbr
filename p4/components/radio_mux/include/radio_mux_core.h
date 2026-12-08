@@ -183,6 +183,11 @@ radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c);
 // Flow control needs both RTS and CTS wired; off always fits.
 bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins);
 
+// Whether a change's pins rewire a wired radio stored with `stored`: pins given (`has_pins`) and different from the
+// stored ones in some role (any negative value counts as not wired, -1). Identical pins are no pins change: no IN_USE,
+// no unplug and plug-in, nothing stored for them. `want` is not read when `has_pins` is false.
+bool radio_mux_uart_is_rewire(const radio_mux_uart_pins_t *stored, bool has_pins, const radio_mux_uart_pins_t *want);
+
 // The NVS index key a channel of `kind` is listed under: RADIO_MUX_NVS_INDEX_WIRED for UART, else "chans".
 const char *radio_mux_nvs_index_of(radio_mux_kind_t kind);
 

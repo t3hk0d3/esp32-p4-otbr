@@ -1619,10 +1619,18 @@ static void check_presence(void)
     }
 }
 
+// Whether `req` rewires wired radio `ch` (radio_mux_uart_is_rewire): pins given and not the stored ones. Identical pins
+// are no pins change, as if none were given (the Configure dialog sends the whole form).
+static bool rewires(const struct radio_mux_chan *ch, const radio_mux_set_req_t *req)
+{
+    return ch->kind == RADIO_MUX_KIND_UART && radio_mux_uart_is_rewire(&ch->uart_pins, req->has_pins, &req->pins);
+}
+
 // The request's settings on `ch`, before its mode: BAD_VALUE for a malformed or misplaced one (label and pins on a
-// channel that is not a wired radio). On a wired radio: the label (1..47 characters); pins only while its stored mode
-// is off (IN_USE) and only ones this board and the other wired radio leave free (PIN_UNAVAILABLE, PIN_TAKEN,
-// BAD_VALUE); flow control on its pins as they will be. `reason` (cap bytes) says why for the wired radio's refusals.
+// channel that is not a wired radio). On a wired radio: the label (1..47 characters); new pins (rewires) only while its
+// stored mode is off (IN_USE) and only ones this board and the other wired radio leave free (PIN_UNAVAILABLE,
+// PIN_TAKEN, BAD_VALUE); flow control on its pins as they will be. Pins equal to the stored ones are not checked: no
+// pins change. `reason` (cap bytes) says why for the wired radio's refusals.
 static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radio_mux_set_req_t *req,
                                      radio_mux_proxy_settings_t *proxy, char *reason, size_t cap)
 {
@@ -1647,7 +1655,9 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
         snprintf(reason, cap, "%s", UART_LABEL_REASON);
         return RADIO_MUX_REFUSE_BAD_VALUE;
     }
-    if (req->has_pins) {
+    const bool rewire = rewires(ch, req);
+
+    if (rewire) {
         if (ch->mode != RADIO_MUX_MODE_OFF) { // no surprise move of Thread or Zigbee (spec 5.2)
             snprintf(reason, cap, "%s", UART_PINS_IN_USE_REASON);
             return RADIO_MUX_REFUSE_IN_USE;
@@ -1658,7 +1668,7 @@ static radio_mux_verdict_t check_req(const struct radio_mux_chan *ch, const radi
             return v;
         }
     }
-    if (!radio_mux_uart_flow_ok(req->has_flow ? req->flow : ch->flow, req->has_pins ? &req->pins : &ch->uart_pins)) {
+    if (!radio_mux_uart_flow_ok(req->has_flow ? req->flow : ch->flow, rewire ? &req->pins : &ch->uart_pins)) {
         snprintf(reason, cap, "%s", UART_FLOW_REASON);
         return RADIO_MUX_REFUSE_BAD_VALUE;
     }
@@ -1724,7 +1734,7 @@ static void handle_set(mux_call_t *call)
             v = RADIO_MUX_REFUSE_NOT_AVAILABLE; // nothing runs a move yet (Task 7)
         }
         if (v == RADIO_MUX_MOVE && (req->has_baud || req->has_flow || req->has_proxy || req->has_label ||
-                                    req->has_pins)) {
+                                    rewires(ch, req))) {
             v = RADIO_MUX_REFUSE_BAD_VALUE; // a start, move or stop goes alone: its settings would never be stored
         }
         if (v == RADIO_MUX_MOVE && call->stop) {
@@ -1741,7 +1751,7 @@ static void handle_set(mux_call_t *call)
         return; // refused, or a MOVE: the caller runs the mover; nothing stored here
     }
     const struct radio_mux_chan old = *ch;
-    const bool rewire = req->has_pins; // a wired radio's (check_req refuses pins on any other)
+    const bool rewire = rewires(ch, req); // before the record takes the request's pins
     const bool mode_changed = req->has_mode && req->mode != ch->mode;
     const bool proxy_changed = req->has_proxy && memcmp(&proxy, &ch->proxy, sizeof(proxy)) != 0;
     const bool line_changed = (req->has_baud && req->baud != mux_eff_baud(ch)) || (req->has_flow && req->flow != ch->flow);
@@ -1759,8 +1769,8 @@ static void handle_set(mux_call_t *call)
     if (req->has_label) {
         snprintf(ch->label, sizeof(ch->label), "%s", req->label);
     }
-    if (req->has_pins) {
-        ch->uart_pins = req->pins;
+    if (rewire) {
+        ch->uart_pins = req->pins; // identical pins change nothing
     }
     ch->proxy = proxy;
     // A dongle given a new mode is the most recently seen: should a cut store leave two USB channels in a mode, the

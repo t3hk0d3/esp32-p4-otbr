@@ -1133,6 +1133,22 @@ radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c)
     }
 }
 
+bool radio_mux_uart_is_rewire(const radio_mux_uart_pins_t *stored, bool has_pins, const radio_mux_uart_pins_t *want)
+{
+    if (!has_pins) {
+        return false;
+    }
+    for (int r = 0; r < RADIO_MUX_UART_ROLES; r++) {
+        const int a = stored->pin[r] < 0 ? -1 : stored->pin[r];
+        const int b = want->pin[r] < 0 ? -1 : want->pin[r];
+
+        if (a != b) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins)
 {
     return !flow || (uart_wired(pins, RADIO_MUX_UART_ROLE_RTS) && uart_wired(pins, RADIO_MUX_UART_ROLE_CTS));

@@ -460,3 +460,53 @@ TEST_CASE("USB channel given a mode: another USB channel in a mode is still turn
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, out[2]);       // the rule still holds between the dongles
     TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, out[3]);
 }
+
+/* ---- radio_mux_uart_is_rewire ---- */
+
+TEST_CASE("Identical pins: no rewire", "[radio_mux]")
+{
+    const radio_mux_uart_pins_t stored = pins(20, 21, 23, 24, 26);
+    const radio_mux_uart_pins_t same = pins(20, 21, 23, 24, 26);
+    const radio_mux_uart_pins_t bare = pins(20, 21, -1, -1, -1);
+
+    TEST_ASSERT_FALSE(radio_mux_uart_is_rewire(&stored, true, &same));
+    TEST_ASSERT_FALSE(radio_mux_uart_is_rewire(&bare, true, &bare));
+}
+
+TEST_CASE("One role differs: rewire", "[radio_mux]")
+{
+    const radio_mux_uart_pins_t stored = pins(20, 21, 23, 24, 26);
+    const radio_mux_uart_pins_t moved[] = {
+        pins(27, 21, 23, 24, 26), pins(20, 27, 23, 24, 26), pins(20, 21, 27, 24, 26), pins(20, 21, 23, 27, 26),
+        pins(20, 21, 23, 24, 27), pins(21, 20, 23, 24, 26), // TX and RX swapped
+    };
+
+    for (size_t i = 0; i < sizeof(moved) / sizeof(moved[0]); i++) {
+        TEST_ASSERT_TRUE(radio_mux_uart_is_rewire(&stored, true, &moved[i]));
+    }
+}
+
+TEST_CASE("-1 vs a pin: rewire", "[radio_mux]")
+{
+    const radio_mux_uart_pins_t no_reset = pins(20, 21, -1, -1, -1);
+    const radio_mux_uart_pins_t with_reset = pins(20, 21, -1, -1, 26);
+
+    TEST_ASSERT_TRUE(radio_mux_uart_is_rewire(&no_reset, true, &with_reset));
+    TEST_ASSERT_TRUE(radio_mux_uart_is_rewire(&with_reset, true, &no_reset));
+}
+
+TEST_CASE("Any negative pin: counts as not wired, no rewire against -1", "[radio_mux]")
+{
+    const radio_mux_uart_pins_t stored = pins(20, 21, -1, -1, -1);
+    const radio_mux_uart_pins_t odd = pins(20, 21, -5, -128, -2);
+
+    TEST_ASSERT_FALSE(radio_mux_uart_is_rewire(&stored, true, &odd));
+}
+
+TEST_CASE("No pins given: no rewire", "[radio_mux]")
+{
+    const radio_mux_uart_pins_t stored = pins(20, 21, -1, -1, -1);
+    const radio_mux_uart_pins_t other = pins(23, 24, -1, -1, -1);
+
+    TEST_ASSERT_FALSE(radio_mux_uart_is_rewire(&stored, false, &other));
+}
