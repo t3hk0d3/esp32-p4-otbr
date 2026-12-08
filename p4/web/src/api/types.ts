@@ -384,9 +384,32 @@ export interface DeviceRouting {
     own_omr_prefix: string | null;
     ula_prefix: string | null;
     announced: string[];
-    bgp: unknown;
-    ripng: unknown;
+    /** null unless the stored method is bgp. */
+    bgp: RoutingBgpStatus | null;
+    /** null unless the stored method is ripng. */
+    ripng: RoutingRipngStatus | null;
   };
+}
+
+export interface RoutingBgpStatus {
+  router_id: string | null;
+  /** Why no session runs: `no router id` or `no link-local address`. */
+  blocked: string | null;
+  peers: {
+    address: string;
+    /** `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. */
+    state: string;
+    uptime_s: number;
+    last_error: string | null;
+    received_dropped: number;
+  }[];
+}
+
+export interface RoutingRipngStatus {
+  last_update_s_ago: number | null;
+  updates_sent: number;
+  requests_answered: number;
+  responses_dropped: number;
 }
 
 export type UsbipState =
