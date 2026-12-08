@@ -457,6 +457,12 @@ reason, spec reference.
    with their own text instead of "The device is busy"; the restart confirm says "about 20 s" like the rest of the page.
    Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
    docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.3)
+46. Applied (project icon). `esp_ot_br_server`: `favicon.ico` is the project's icon instead of the Espressif logo: a real
+   ICO with 16, 32, 48 and 64 px PNG images (upstream's file is a 46x46 PNG under that name). It is written by
+   `tools/icons.py` (`make icons`) from `docs/images/icon.svg`, never edited by hand; the same file is the documentation
+   site's favicon (`docs/images/favicon.ico`). File name, `EMBED_FILES`, handler and `image/x-icon` type are unchanged.
+   Reason: the web UI is this project's, not Espressif's. Host tests: `tools/tests/test_icons.py`. (plan
+   docs/superpowers/plans/2026-12-08-project-icon.md)
 
 ### REST guard classification (patches 2 and 9)
 
