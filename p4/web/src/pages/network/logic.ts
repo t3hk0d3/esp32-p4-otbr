@@ -1,4 +1,10 @@
-import type { DeviceStatus, IpAddr, ScannedNetwork } from '../../api/types';
+import type {
+  DeviceNames,
+  DeviceNetwork,
+  DeviceStatus,
+  IpAddr,
+  ScannedNetwork,
+} from '../../api/types';
 import { describeNetwork } from './dataset_logic';
 
 // What the Thread network page shows and sends, apart from the Leader section and the dataset parser. Ported from
@@ -216,4 +222,20 @@ export function joinedLine(
   if (!name) return `Joined as ${role}.`;
   if (asked && asked !== name) return `The board is ${role} on ${name}, not on ${asked}.`;
   return `Joined ${name} as ${role}.`;
+}
+
+/** The Home Assistant section's rows beside the URL: the mDNS name and the interface the board is announced on. */
+export function haFacts(
+  network: DeviceNetwork | null,
+  names: DeviceNames | null,
+): { mdns: string; iface: string } {
+  const host = names?.hostname_live;
+  if (network?.mode !== 'split')
+    return { mdns: host ? `${host}.local` : '-', iface: 'Ethernet port' };
+  const ifaces = Array.isArray(network.interfaces) ? network.interfaces : [];
+  const vlan = ifaces.find((i) => i?.name === 'thread_bb')?.vlan;
+  return {
+    mdns: host ? `${host}.local` : '-',
+    iface: `Thread backbone (VLAN ${typeof vlan === 'number' ? vlan : '?'})`,
+  };
 }

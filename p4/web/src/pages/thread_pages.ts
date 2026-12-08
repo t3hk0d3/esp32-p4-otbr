@@ -1,4 +1,5 @@
 import type { ComponentType } from 'preact';
+import { NetworkPage } from './network/network_page';
 import { RoutingPage } from './routing/routing_page';
 import { ZigbeePage } from './zigbee/zigbee_page';
 
@@ -7,5 +8,6 @@ import { ZigbeePage } from './zigbee/zigbee_page';
 
 export const pages: Partial<Record<string, ComponentType>> = {
   routing: RoutingPage,
+  'thread-network': NetworkPage,
   zigbee: ZigbeePage,
 };
