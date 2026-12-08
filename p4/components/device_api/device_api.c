@@ -2463,10 +2463,11 @@ static bool channel_id_from_uri(httpd_req_t *req, char id[RADIO_MUX_ID_MAX])
 }
 
 // The reply with `status` (200, or 201 for an add): the channel as it is after the change (proxy and board state filled
-// in), "reboot" when it reboots.
-static esp_err_t send_channel_status(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot, int status)
+// in), "reboot" when it reboots. `body` is the caller's DEVICE_API_CHANNEL_BODY_MAX buffer, NULL when it could not get
+// one.
+static esp_err_t send_channel_status(httpd_req_t *req, radio_mux_snapshot_t *s, char *body, const char *id, bool reboot,
+                                     int status)
 {
-    char *body = malloc(DEVICE_API_CHANNEL_BODY_MAX);
     esp_err_t err;
 
     radio_mux_get_snapshot(s);
@@ -2485,13 +2486,16 @@ static esp_err_t send_channel_status(httpd_req_t *req, radio_mux_snapshot_t *s, 
         }
         err = send_json(req, body);
     }
-    free(body);
     return err;
 }
 
 static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot)
 {
-    return send_channel_status(req, s, id, reboot, 200);
+    char *body = malloc(DEVICE_API_CHANNEL_BODY_MAX);
+    const esp_err_t err = send_channel_status(req, s, body, id, reboot, 200);
+
+    free(body);
+    return err;
 }
 
 // Validates against the stored settings, takes the long-operation slot for a move, applies through the mux, kicks the
@@ -2676,25 +2680,30 @@ static esp_err_t channels_post_handler(httpd_req_t *req)
     if (parse_err != ESP_OK) {
         return send_error(req, 400, "bad_value", bad, false);
     }
+    // Everything that can fail for lack of memory comes before the radio is stored: a 500 means nothing was added.
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char *reply = malloc(DEVICE_API_CHANNEL_BODY_MAX);
     char id[RADIO_MUX_ID_MAX];
     char reason[RADIO_MUX_REASON_MAX] = "";
-    const radio_mux_verdict_t v = radio_mux_uart_add(label, &pins, &line, id, sizeof(id), reason, sizeof(reason));
+    esp_err_t err;
 
-    if (v != RADIO_MUX_APPLY) {
-        int status;
-        const char *code;
+    if (!s || !reply) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else {
+        const radio_mux_verdict_t v = radio_mux_uart_add(label, &pins, &line, id, sizeof(id), reason, sizeof(reason));
 
-        device_api_channel_refusal(v, &status, &code);
-        return send_error(req, status, code ? code : "failed", device_api_channel_add_detail(v, reason), false);
+        if (v != RADIO_MUX_APPLY) {
+            int status;
+            const char *code;
+
+            device_api_channel_refusal(v, &status, &code);
+            err = send_error(req, status, code ? code : "failed", device_api_channel_add_detail(v, reason), false);
+        } else {
+            err = send_channel_status(req, s, reply, id, false, 201);
+        }
     }
-    radio_mux_snapshot_t *s = malloc(sizeof(*s));
-
-    if (!s) {
-        return send_error(req, 500, "no_memory", "out of memory", false);
-    }
-    const esp_err_t err = send_channel_status(req, s, id, false, 201);
-
     free(s);
+    free(reply);
     return err;
 }
 
