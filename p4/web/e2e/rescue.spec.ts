@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { requests, routeStatus, stubMissingAnswers } from './board';
+import { requests, routeStatus } from './board';
 
 /** The old Thread GUI's and the Thread REST API's paths (esp_ot_br_server), besides everything under /node. */
 const THREAD_GUI = [
@@ -19,10 +19,6 @@ const isThreadGui = (url: URL) =>
   THREAD_GUI.includes(url.pathname);
 
 test.use({ viewport: { width: 1280, height: 800 } });
-
-test.beforeEach(async ({ page }) => {
-  await stubMissingAnswers(page);
-});
 
 test.describe('rescue', () => {
   test.describe('On /device/status in RADIO_FAULT and every /node/ and Thread GUI request failing', () => {
