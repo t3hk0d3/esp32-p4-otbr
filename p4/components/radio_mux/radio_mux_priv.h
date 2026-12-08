@@ -1,5 +1,6 @@
-// Shared between the owner task and registry (mux.c), the USB transport (usb_transport.c) and the C6 transport
-// (radio_transport.c). Unless a function says otherwise, only the owner task calls it.
+// Shared between the owner task and registry (mux.c), the USB transport (usb_transport.c), the C6 transport
+// (radio_transport.c) and the wired radios' UART transport (uart_transport.c). Unless a function says otherwise, only
+// the owner task calls it.
 #pragma once
 
 #include <stdatomic.h>
@@ -11,6 +12,7 @@
 #include "freertos/queue.h"
 #include "freertos/ringbuf.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "radio_mux.h"
 #include "radio_mux_detect.h"
 #include "radio_mux_hdlc.h"
@@ -58,8 +60,8 @@ typedef struct orch_inst {
     bool held[RADIO_MUX_CHANNELS_MAX];    // BIND sent on that slot and no UNBIND since (a LOST keeps it)
 } orch_inst_t;
 
-// One transport: the C6, or one of the USB open slots (g_mux.usb[], one device open in each; spec 3.11). Runtime
-// state only; the stored settings live in the channel records.
+// One transport: the C6, one of the USB open slots (g_mux.usb[], one device open in each; spec 3.11), or a wired
+// radio's UART. Runtime state only; the stored settings live in the channel records.
 typedef struct mux_port {
     radio_mux_kind_t kind;
     radio_mux_attach_t att;                // owner
@@ -94,6 +96,15 @@ typedef struct mux_port {
     atomic_bool usb_error;
     int64_t usb_error_us;
 
+    // UART (a wired radio, uart_transport.c). uart_index: 0 or 1, the UART is RADIO_MUX_UART_FIRST_NUM + uart_index;
+    // -1 for other kinds (owner, set once). uart_pins: the pins the open routed, every role -1 while closed (owner).
+    // uart_rx_task: the RX task while open, NULL otherwise (owner). uart_open: the driver is installed and the RX task
+    // runs; written by the owner under tx_lock, read by senders under it (the owner reads it without).
+    int8_t uart_index;
+    radio_mux_uart_pins_t uart_pins;
+    TaskHandle_t uart_rx_task;
+    bool uart_open;
+
     // Delivery. Changed by the owner with rx_lock held, read by the transport with rx_lock held.
     QueueHandle_t evq;   // the channel's own queue (consumers without a bound queue)
     QueueHandle_t bound; // the consumer's queue, NULL = evq + eventfd
@@ -115,7 +126,8 @@ typedef struct mux_port {
     portMUX_TYPE lock;
     radio_mux_pool_t pool;
     radio_mux_counters_t ctr;
-    int64_t uart_err_log_us; // USB, the CDC driver task only: when the last UART error warning was logged (0: never)
+    // When the last UART error warning was logged (0: never). USB: the CDC driver task only; UART: its RX task only.
+    int64_t uart_err_log_us;
 
     // Transmit: tx_lock serialises senders and the owner's close (on the C6 also the INT-driven receive transactions:
     // one SPI transaction at a time); tx_ok is false whenever a sender must fail at once.
@@ -316,7 +328,8 @@ bool mux_take_reply(mux_reply_t *out);
 
 /* ---- mux_deliver.c ---- */
 
-// Transport callback context, rx_lock held: bytes received from a byte-stream transport (USB), handled per rx_mode.
+// Transport callback context, rx_lock held: bytes received from a byte-stream transport (USB, UART), handled per
+// rx_mode.
 void mux_rx_bytes(mux_port_t *p, const uint8_t *data, size_t len);
 // Any task: takes up to cap bytes from the port's ring without waiting.
 size_t mux_ring_take(mux_port_t *p, uint8_t *out, size_t cap);
@@ -417,3 +430,39 @@ esp_err_t radio_transport_tx(const uint8_t *frame, size_t n);
 // first valid header after it (or, when none comes within C6_RESET_WAIT_MS, posts it anyway). ESP_ERR_INVALID_STATE
 // when closed.
 esp_err_t radio_transport_reset(void);
+
+/* ---- uart_transport.c ---- */
+
+// Every call names a wired radio's port `p` (kind UART, uart_index 0 or 1; any other port is refused or ignored). Owner
+// task only unless a call says otherwise, and never with the port's rx_lock or tx_lock held: open and close wait for
+// the RX task, which takes rx_lock to deliver; close, line and free take tx_lock.
+
+// Opens UART RADIO_MUX_UART_FIRST_NUM + uart_index at baud 8N1 on `pins`, with hardware RTS/CTS when `flow`. The RX
+// task (NET_CORE) installs the driver, so the UART interrupt lands on NET_CORE, and routes the pins: RX and CTS pulled
+// up (an unwired RX idles high; no break interrupt), RTS asserted while flow control is off. The reset pin, when wired,
+// becomes an open-drain output, released. The first open allocates the port's buffers (frame pool, discard, TX, ring),
+// kept until uart_transport_free. ESP_ERR_INVALID_ARG without TX and RX or for flow without RTS and CTS (nothing
+// touched), ESP_ERR_INVALID_STATE when already open. On any error nothing stays installed or routed and `err` says why.
+esp_err_t uart_transport_open(mux_port_t *p, const radio_mux_uart_pins_t *pins, uint32_t baud, bool flow, char *err,
+                              size_t cap);
+// New baud and flow control on the open UART without reinstalling the driver (under tx_lock, after what was written
+// left at the old baud). Any failure (a baud the UART refuses or reads back far off, flow without RTS and CTS:
+// ESP_ERR_INVALID_ARG) closes the UART, as usb_transport_line closes its device. ESP_ERR_INVALID_STATE when not open.
+esp_err_t uart_transport_line(mux_port_t *p, uint32_t baud, bool flow, char *err, size_t cap);
+// The single closer: senders are shut out under tx_lock, the RX task leaves its loop and deletes itself, the driver is
+// deleted, and every pin the open routed (the reset pin included) goes back to its reset state (gpio_reset_pin), so a
+// rewire never leaves the old pins driven. No-op on a port that is not open (or never was).
+void uart_transport_close(mux_port_t *p);
+bool uart_transport_is_open(const mux_port_t *p);
+// Any task, with p->tx_lock held. Fills the TX FIFO and waits for it to drain between fills, for at most
+// radio_mux_tx_timeout_ms(n, baud): ESP_ERR_TIMEOUT when the radio holds CTS (flow control) past it, part may be sent.
+// ESP_ERR_INVALID_STATE when not open.
+esp_err_t uart_transport_write(mux_port_t *p, const uint8_t *data, size_t n);
+// Drives the reset pin low for the pulse (uart_transport.c) and releases it; returns after the release. Nothing else:
+// what senders and consumers see meanwhile, RESET and its deadline, and the dead-radio count are the owner's.
+// ESP_ERR_INVALID_STATE when not open, ESP_ERR_NOT_SUPPORTED without a reset pin.
+esp_err_t uart_transport_reset_pulse(mux_port_t *p);
+// After a delete, on a closed port: frees its TX buffer, ring and discard buffer, and its frame pool once every slot is
+// back (a consumer may still hold some, or the channel's own queue: then the pool stays and the next open on this
+// index reuses it). No-op while open.
+void uart_transport_free(mux_port_t *p);

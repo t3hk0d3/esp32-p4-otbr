@@ -10,7 +10,9 @@
 //                  and the GPIO ISR service with the C6's INT pin (installed from radio_mux_c6); the mux's USB
 //                  transport: usb_lib (USB host daemon, which calls usb_host_install, so the USB interrupt lands on
 //                  core 0) and USB-CDC (CDC driver task, cdc_acm_host_driver_config_t.xCoreID); with USB/IP on instead
-//                  of the mux's USB: usb_lib and usbip_usb (the usbip client's events). Radio transports stay
+//                  of the mux's USB: usb_lib and usbip_usb (the usbip client's events); the mux's wired radios:
+//                  radio_mux_uart1 and radio_mux_uart2 (one RX task per open UART, at radio_mux_c6's priority), each
+//                  installing its UART driver, so the UART interrupt lands on core 0. Radio transports stay
 //                  off MGMT_CORE: its management code may mask interrupts for hundreds of microseconds (the chip
 //                  temperature read), which overran a USB dongle's UART.
 //   MGMT_CORE (1)  management: HTTP server (httpd_config_t.core_id, patch 1), thread_rest worker (patch 11),
