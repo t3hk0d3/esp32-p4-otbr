@@ -26,9 +26,8 @@ OUTPUTS = (
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ICO_HEADER = struct.Struct("<HHH")  # reserved, type (1: icon), number of images
-ICO_ENTRY = struct.Struct(
-    "<BBBBHHII"
-)  # width, height, palette size, reserved, planes, bits per pixel, length, offset
+# width, height, palette size, reserved, planes, bits per pixel, length, offset
+ICO_ENTRY = struct.Struct("<BBBBHHII")
 
 
 def png_width(png: bytes) -> int:

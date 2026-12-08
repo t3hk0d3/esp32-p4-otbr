@@ -68,7 +68,7 @@ def png(width, height=None):
 class TestPackIcoWithFourSquarePngs:
     """icons.pack_ico: square PNGs of 16, 32, 48 and 64 px"""
 
-    PNGS = [png(16), png(32), png(48), png(64)]
+    PNGS = (png(16), png(32), png(48), png(64))
 
     def test_returns_an_ico_whose_header_counts_four_images(self):
         assert struct.unpack_from("<HHH", icons.pack_ico(self.PNGS)) == (0, 1, 4)
