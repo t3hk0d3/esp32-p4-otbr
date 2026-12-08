@@ -14,6 +14,7 @@ ARRAY = re.compile(r"static const board_header_pin_t (\w+)\[\] = \{(.*?)\n\};", 
 PIN_ROW = re.compile(r'\{(\d+), "([^"]+)", BOARD_HEADER_(\w+)\}')
 TABLE_ROW = re.compile(r'\{"([^"]+)", (true|false), "[^"]*", (\w+), N\(\w+\)\}')
 REASON = re.compile(r'case BOARD_HEADER_(\w+):\s*return "([^"]+)";')
+JUMPER_CELL = "usable when the maintenance jumper is off"  # the docs word the jumper's pins as a setting, not a bare reason
 CELL = re.compile(r"^(\*\*)?([\w-]+): GPIO (\d+), (.+?)(\*\*)?$")
 
 
@@ -78,6 +79,7 @@ def test_mapped_board_table_gives_the_reason_of_each_other_gpio(board_id):
     if not mapped:
         pytest.skip("unmapped board")
     reasons = dict(REASON.findall(HEADER_C))
+    reasons["JUMPER"] = JUMPER_CELL
     doc = {gpio: reason for _, gpio, usable, reason in doc_cells(sections()[board_id]) if not usable}
     assert doc == {gpio: reasons[use] for _, gpio, use in pins if use != "USABLE"}
 

@@ -97,6 +97,8 @@ add one.
   RCP proxy; EZSP or ZNP coordinator firmware only the RCP proxy.
 - Unlike a dongle, it has no plug: it stays listed until you delete it. Its wiring changes (and it is deleted) only while its mode is
   **Off**. The "one USB radio keeps a mode" rule does not apply to it.
+- A wired radio on GPIO 4, 5 or 22 is locked (off, in fault) after a restart with the maintenance jumper on in the
+  settings; see [Wired radios](wired-radios.md#the-maintenance-jumpers-pins).
 - [USB/IP](usbip.md) leaves a wired radio alone.
 - The list order is: the built-in radio, the wired radios, the USB dongles.
 - Add one over the API for now; the Radios page gets the dialog with the new web UI.

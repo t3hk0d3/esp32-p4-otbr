@@ -10,7 +10,7 @@ below, any of them can answer 500 `internal` or `no_memory`.
 
 | Method and path | Purpose | Notable errors |
 | --- | --- | --- |
-| `GET /device/status` | mode, app version and slot, `zigbee_channel` (id of the channel in Zigbee mode, `null` when none), `rcp`, `jumper`, `eth` addresses, `pd`, `routing`, `sniffer` stats, `fault_reason`, `storage_ok`, `radio_chip` (this firmware's radio chip, `esp32c6` or `esp32c5`), `radio_wrong_chip` (only present when the board's built-in radio turned out to be the other chip family, ESP-Hosted or the ROM loader named it: its chip id, e.g. `esp32c5` on a build for an ESP32-C6 board; `fault_reason` is then `wrong radio chip`, and the status page says to install the right board's firmware from the Flash page), `trel` (`enabled`, `active`, `peers` (this Thread network), `peers_other` (other networks), `tx_packets`, `tx_failures`, `rx_packets`, `peer_list`: at most 8, this network's first, each `ext_address`, `ext_pan_id`, `same_network`, `preference` (`{"ieee802154": 0..255\|null, "trel": 0..255\|null}`, OpenThread's per-radio preference; `null` when the peer is not a Thread neighbour), `address`; `trel` is `null` in a build without TREL; `active`, both counts and the counters `null` when OpenThread's state could not be read) | |
+| `GET /device/status` | mode, app version and slot, `zigbee_channel` (id of the channel in Zigbee mode, `null` when none), `rcp`, `jumper` (the detection, plus `enabled`, the stored [maintenance jumper setting](#maintenance-jumper-setting), and `restart_required`), `eth` addresses, `pd`, `routing`, `sniffer` stats, `fault_reason`, `storage_ok`, `radio_chip` (this firmware's radio chip, `esp32c6` or `esp32c5`), `radio_wrong_chip` (only present when the board's built-in radio turned out to be the other chip family, ESP-Hosted or the ROM loader named it: its chip id, e.g. `esp32c5` on a build for an ESP32-C6 board; `fault_reason` is then `wrong radio chip`, and the status page says to install the right board's firmware from the Flash page), `trel` (`enabled`, `active`, `peers` (this Thread network), `peers_other` (other networks), `tx_packets`, `tx_failures`, `rx_packets`, `peer_list`: at most 8, this network's first, each `ext_address`, `ext_pan_id`, `same_network`, `preference` (`{"ieee802154": 0..255\|null, "trel": 0..255\|null}`, OpenThread's per-radio preference; `null` when the peer is not a Thread neighbour), `address`; `trel` is `null` in a build without TREL; `active`, both counts and the counters `null` when OpenThread's state could not be read) | |
 | `GET /device/sniffer.pcap?channel=&duration=` | stream a pcap capture | 400 `invalid_channel`, `invalid_duration`, `no_channel`; 409 `busy` (not `BR_RUNNING`); 503 `busy` (no channel given and OpenThread's state could not be read within 100 ms: retry); 500 `sniffer_failed` |
 | `DELETE /device/sniffer` | stop the running capture | 404 `not_found` |
 | `GET /device/update[?check=true\|false]` | the cached state of the update check against the latest GitHub release; never waits for the network. `check=true` starts a check on a worker (the reply shows `state: "checking"`; a running check is joined) and the caller polls the plain `GET`. Fields: `state` (`never`, `checking`, `done`, `failed`), `checked_age_s` (seconds since the last finished check, `null` before the first), `error` (detail of the last failed check, else `null`), `release` (`null` until a check succeeded, then kept: `{"tag": <string>\|null, "app", "rcp": <string>\|null, "url": <release page>}`; `tag` and `rcp` are `null` when `versions.txt` has no such line; `installer_url` is the release's installer for the board's radio (`c6_installer.bin` on an ESP32-C6 board, `c5_installer.bin` on an ESP32-C5 one), which the Firmware page installs through `POST /device/radio/firmware?from_url=` before `POST /device/update` while `fault_reason` is `esp-hosted firmware`), `repo_url`, `board_id` and `chip_id` (the firmware target of this build, e.g. `ESP32-P4-WIFI6-POE-ETH` and `ESP32-P4-rev3.0`), `radio_chip` (the board's radio chip, `esp32c6` or `esp32c5`; its short name `c6` or `c5` gives the radio file names `<short>_rcp.bin` and `<short>_installer.bin`, and the `<short>_rcp` line of the release's `versions.txt` is the one `release.rcp` and `rcp_differs` read: a release without that line, e.g. an older one on an ESP32-C5 board, gives `rcp` `null` and `rcp_differs` `false`), `bundle` (the release file the board downloads, `<board_id>_<chip_id>.ota`), `running` (`{"app", "rcp"}`; `rcp` `null` when unknown), `app` (`newer`, `same`, `older`, `unknown`; `null` without a release), `rcp_differs`, `available` (`app` is `newer` or `unknown`, or `rcp_differs`). See [Updates](updates.md) | 400 `invalid_request` (`check` is not `true` or `false`); 409 `busy` (`check=true` while OTA, a radio push or ROM recovery runs) |
@@ -18,8 +18,9 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `POST /device/ota` | upload an `otbr.bundle`, then reboot | 400 `length_required`, `invalid_bundle` (detail `the web image does not fit; is the bundle for another board?` when the web image is larger than this board's web slot); 413 `payload_too_large`; 409 `busy`, `wrong_board` (detail `the bundle is for another board`: the app image's board descriptor names another board, or it has none and this is not the ESP32-P4-WIFI6-POE-ETH; nothing is committed, see [Updates](updates.md)) |
 | `POST /device/ota/url` | body `{"url": "http(s)://..."}`, same via download (https is checked against the built-in certificate bundle; only 301, 302 and 307 redirects are followed) | 400 `invalid_request`, `invalid_bundle`; 409 `busy`, `wrong_board`; 502 `transfer_failed` |
 | `POST /device/radio/firmware[?from_url=]` | (`from_url` is an `http://` or `https://` address; redirects are followed) push the radio firmware (`c6_rcp.bin` on a board with an ESP32-C6, `c5_rcp.bin` on one with an ESP32-C5) to the built-in radio, then wait (up to 180 s) until the mode on it runs again (Thread, Zigbee or the RCP proxy); on a factory radio (`fault_reason` `esp-hosted firmware`) only the installer (`c6_installer.bin` or `c5_installer.bin`) with this firmware's base version for the radio chip, sent through ESP-Hosted, then `{"installed":null}` and `no rcp firmware` | 400 `length_required`, `invalid_image` (also the installer to our updater, anything else to ESP-Hosted, an installer with another base version), `image_too_large`, `wrong_radio_chip` (the image is for another radio chip: its header names the C5 on a C6 board or the reverse, an RCP image or an installer; refused before the radio erases anything); 413 `payload_too_large`; 409 `busy` (sniffing, starting, OpenThread being moved, update running), `c6_busy` (`rcp-proxy` on the built-in radio has a connected peer; the code keeps this name on a board with an ESP32-C5); 502 `fetch_failed`, `push_failed`, `install_failed` (ESP-Hosted transfer of the installer), `restart_failed` (the image is installed, but the mode on the built-in radio did not start on it, whatever the mode; the detail names it and why: "the image is installed, but OpenThread did not start on it: <reason>", or "...: still starting after 180 s") |
-| `POST /device/radio/recover` | maintenance jumper: rewrite the built-in radio's base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the radio has no RCP firmware afterwards); 412 `no_jumper`; 409 `busy`, `c6_busy`; 502 `recovery_failed` (only when the recovery itself failed) |
-| `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` |
+| `POST /device/radio/recover` | maintenance jumper: rewrite the built-in radio's base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the radio has no RCP firmware afterwards); 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off); 409 `busy`, `c6_busy`; 502 `recovery_failed` (only when the recovery itself failed) |
+| `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off) |
+| `PUT /device/radio/jumper` | body `{"enabled": bool}` (required, no other keys): the [maintenance jumper setting](#maintenance-jumper-setting); applies at the next restart; replies `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` | 400 `invalid_request` (`enabled` missing or not a boolean, other keys), `length_required`; 413 `payload_too_large` (over 512 bytes); 500 `storage_failed`, `no_memory` (nothing changed) |
 | `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
 | `GET /device/network` | active config (with `trel`), pending trial with remaining time, interface state | |
 | `PUT /device/network` | store a trial network config and reboot into it; a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, `trel` when not a boolean), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
@@ -330,7 +331,7 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
    "usb_owner": "mux"},
   {"id": "uart-1", "kind": "uart", "label": "ESP32-H2 RCP", "mode": "off", "stored_mode": "off",
    "state": "idle", "error": null, "line": {"baud": 460800, "flow_control": false}, "usb": null,
-   "uart": {"port": 2, "pins": {"tx": 23, "rx": 21, "rts": null, "cts": null, "reset": 20}},
+   "uart": {"port": 2, "pins": {"tx": 23, "rx": 21, "rts": null, "cts": null, "reset": 20}, "locked": false},
    "caps": {"firmware_update": false, "hw_reset": true, "flow_control": false},
    "rcp_proxy": {"direction": "listen", "adapter": "tcp", "port": 6638, "host": "", "framing": "hdlc",
                  "state": null, "peer": null, "last_error": null},
@@ -353,7 +354,10 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
   holds `port` (the P4's UART number: 2 for `uart-1`, 3 for `uart-2`) and `pins` (`tx`, `rx`, `rts`, `cts`, `reset` as
   P4 GPIO numbers, `null` for a role not wired). Channels are listed in this order: the built-in radio, the wired
   radios, the USB dongles. A wired radio's `caps` are `hw_reset` true with a reset pin, `flow_control` true with RTS and
-  CTS, `firmware_update` false. Wired radios count toward the 8 channels the board remembers.
+  CTS, `firmware_update` false. On a wired radio `uart` also has `locked`: true when the board locked it at boot because
+  it uses a pin of the [maintenance jumper](#maintenance-jumper-setting) (`false` on the other wired radios). A locked
+  radio is in `fault` with the reason `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`, its
+  UART is not opened and its stored mode is `off`. Wired radios count toward the 8 channels the board remembers.
 - `usb_open_max` is how many USB dongles the board keeps open at once (1). Every supported dongle that is plugged in is
   listed; the others are in `standby`. Which one is open: a dongle stored in a mode other than `off` first, else the
   one already open, else the lowest in the list; unplugging the open one opens a standby one. At most one USB channel
@@ -471,7 +475,7 @@ again; after a wiring fix with the same pins it does so at its next boot. `DELET
 ```
 
 `header` is the pin's label in the board's pinout (`3`, or `P1-12` on the NANO boards), `usable` whether the table allows
-it for a wired radio, `reason` why not (`null` when usable), and `used_by` the id of the wired radio that has it in any
+it for a wired radio, `reason` why not (`null` when usable; "maintenance jumper" on GPIO 4, 5 and 22 while the jumper is on now or will be after the restart, and usable when it is off both now and after the restart), and `used_by` the id of the wired radio that has it in any
 role (`null` when free). A board whose header is not mapped yet answers `"mapped": false` and no pins. The tables are
 in [Wired radios](wired-radios.md#header-pins-per-board).
 
@@ -484,6 +488,22 @@ switch back, a PUT of `otbr` on the target retries and one on another channel mo
 the board reboots. A refused stop leaves the
 channel `running` in `otbr` with `error` `drain_timeout`. Poll
 `GET /device/channels` after a 202. While OpenThread starts on its channel, that channel shows `starting`.
+
+### Maintenance jumper setting
+
+`PUT /device/radio/jumper` with `{"enabled": true|false}` stores whether the board listens on the maintenance jumper's
+pins (GPIO 4, 5 and 22). It is on by default, also after an update from an older release, and applies at the next
+restart: `restart_required` is true while the stored value differs from the one running since boot. `disables` lists,
+only when turning it on, the wired radios that use GPIO 4, 5 or 22 (they are locked at the restart; see
+[Wired radios](wired-radios.md#the-maintenance-jumpers-pins)). With the jumper off the board treats it as absent: no
+detection, no radio log, no ROM recovery, no automatic recovery, and `POST /device/radio/recover` and
+`GET /device/radio/log` answer 412 `no_jumper`. Remove the jumper wires before turning it off
+([Maintenance jumper](maintenance-jumper.md#the-setting)). There is no web page switch yet.
+
+While the jumper is on now or will be after the restart, a new wired radio or a rewire onto GPIO 4, 5 or 22 is refused
+(409 `pin_unavailable`, `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`). On a locked wired
+radio a mode other than `off` is refused the same way; `label`, `off` and `DELETE` work, and `pins` clear of 4, 5 and 22
+unlock it (its mode stays `off`).
 
 ### USB/IP
 

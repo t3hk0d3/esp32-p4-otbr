@@ -168,14 +168,44 @@ Set the wired radios **off** first. An older build does not know them and never 
 back when you update again. But a mode a wired radio held does not run on the older build: Thread, if it ran on a wired
 radio, is off there until you set it on another radio.
 
+## The maintenance jumper's pins
+
+GPIO 4, 5 and 22 are where the optional [maintenance jumper](maintenance-jumper.md) goes. The jumper is **on** in the
+settings by default (also after an update from an older release), and then a wired radio cannot use those pins: adding
+one or rewiring one onto them is refused (409 `pin_unavailable`, `pins.tx: GPIO 4 is used by the maintenance jumper (on in
+settings)`). With the jumper off the board never listens on or drives them, and a wired radio may use them.
+
+The setting is changed with `PUT /device/radio/jumper` (API only for now) and applies at the next restart; the answer
+says `restart_required` and lists, when you turn it on, the wired radios in `disables`. `GET /device/pins` shows the
+three pins as not usable while the jumper is on now or will be after the restart.
+
+Turning the jumper **on** while a wired radio uses one of these pins is accepted, and the radio keeps running until the
+restart. At the restart the board **locks** it:
+
+- its mode is stored `off`, so Thread, Zigbee or the RCP proxy on it does not start, and nothing moves them to another
+  radio;
+- it is listed in `fault` with the reason above, its UART is not opened, and `uart.locked` is true in
+  `GET /device/channels`;
+- a mode other than `off` is refused (409 `pin_unavailable`); renaming, deleting and setting it `off` work;
+- rewiring it onto pins clear of 4, 5 and 22 unlocks it (it stays `off`: set the mode again); turning the jumper off
+  unlocks it at the next restart (it stays `off` too).
+
+Nothing switches the radio back on by itself.
+
+!!! warning "Remove the jumper wires before you turn the setting off"
+    With the wires still fitted, a wired radio on GPIO 4 drives against the C6's TX, and one on GPIO 22 can hold the
+    C6's BOOT low at its next reset, which leaves the built-in radio in download mode until the board restarts. The
+    board cannot see the wires once it stops listening.
+
 ## Header pins per board
 
 The tables list every GPIO that reaches a header, in header order: the odd pins in the left column and the even pins in
 the right one, one row for each pair of pins. A pin you may use is marked in **bold**. The others say why not.
 
-- Every board also refuses GPIO 0 and 1 (the 32.768 kHz crystal's pins), the console, the maintenance jumper (GPIO 4, 5
-  and 22), the built-in radio's lines, Ethernet, the USB data pads, the strapping pin GPIO 36 and, because they run at
-  1.8 V, GPIO 46 to 48.
+- Every board also refuses GPIO 0 and 1 (the 32.768 kHz crystal's pins), the console, the built-in radio's lines,
+  Ethernet, the USB data pads, the strapping pin GPIO 36 and, because they run at 1.8 V, GPIO 46 to 48.
+- GPIO 4, 5 and 22 are the maintenance jumper's pins. They are refused while the jumper is on in the settings (the
+  default), and usable when it is off: see [The maintenance jumper's pins](#the-maintenance-jumpers-pins).
 - The tables come from Waveshare's schematics; the source of each is noted in
   `p4/components/board_header/boards.c`. They were read, **not checked on a board**.
 - A board whose header is not mapped yet allows no wired radio (409 `pin_unavailable`, "this board's header is not
@@ -193,10 +223,10 @@ The 40-pin header; pin 1 is 3V3 and pin 2 is 5V. Pinout: [Waveshare's page for t
 | 5: GPIO 8, on-board part |  |
 | **7: GPIO 23, usable** | 8: GPIO 37, console |
 |  | 10: GPIO 38, console |
-| **11: GPIO 21, usable** | 12: GPIO 22, maintenance jumper |
+| **11: GPIO 21, usable** | 12: GPIO 22, usable when the maintenance jumper is off |
 | **13: GPIO 20, usable** |  |
-| 15: GPIO 6, built-in radio | 16: GPIO 5, maintenance jumper |
-|  | 18: GPIO 4, maintenance jumper |
+| 15: GPIO 6, built-in radio | 16: GPIO 5, usable when the maintenance jumper is off |
+|  | 18: GPIO 4, usable when the maintenance jumper is off |
 | **19: GPIO 3, usable** |  |
 | **21: GPIO 2, usable** | 22: GPIO 1, on-board part |
 | 23: GPIO 0, on-board part | 24: GPIO 36, boot strap |
@@ -219,10 +249,10 @@ The 40-pin header, the same as the POE-ETH's; pin 1 is 3V3 and pin 2 is 5V. GPIO
 | 5: GPIO 8, on-board part |  |
 | **7: GPIO 23, usable** | 8: GPIO 37, console |
 |  | 10: GPIO 38, console |
-| **11: GPIO 21, usable** | 12: GPIO 22, maintenance jumper |
+| **11: GPIO 21, usable** | 12: GPIO 22, usable when the maintenance jumper is off |
 | **13: GPIO 20, usable** |  |
-| 15: GPIO 6, built-in radio | 16: GPIO 5, maintenance jumper |
-|  | 18: GPIO 4, maintenance jumper |
+| 15: GPIO 6, built-in radio | 16: GPIO 5, usable when the maintenance jumper is off |
+|  | 18: GPIO 4, usable when the maintenance jumper is off |
 | **19: GPIO 3, usable** |  |
 | **21: GPIO 2, usable** | 22: GPIO 1, on-board part |
 | 23: GPIO 0, on-board part | 24: GPIO 36, boot strap |
@@ -245,10 +275,10 @@ The 40-pin header, the same as the WIFI6-DEV-KIT's; pin 1 is 3V3 and pin 2 is 5V
 | 5: GPIO 8, on-board part |  |
 | **7: GPIO 23, usable** | 8: GPIO 37, console |
 |  | 10: GPIO 38, console |
-| **11: GPIO 21, usable** | 12: GPIO 22, maintenance jumper |
+| **11: GPIO 21, usable** | 12: GPIO 22, usable when the maintenance jumper is off |
 | **13: GPIO 20, usable** |  |
-| 15: GPIO 6, built-in radio | 16: GPIO 5, maintenance jumper |
-|  | 18: GPIO 4, maintenance jumper |
+| 15: GPIO 6, built-in radio | 16: GPIO 5, usable when the maintenance jumper is off |
+|  | 18: GPIO 4, usable when the maintenance jumper is off |
 | **19: GPIO 3, usable** |  |
 | **21: GPIO 2, usable** | 22: GPIO 1, on-board part |
 | 23: GPIO 0, on-board part | 24: GPIO 36, boot strap |
@@ -282,9 +312,9 @@ P1 header (odd pins | even pins)
 | P1-5: GPIO 8, on-board part |  |
 | **P1-7: GPIO 23, usable** | P1-8: GPIO 37, console |
 |  | P1-10: GPIO 38, console |
-| P1-11: GPIO 5, maintenance jumper | P1-12: GPIO 4, maintenance jumper |
+| P1-11: GPIO 5, usable when the maintenance jumper is off | P1-12: GPIO 4, usable when the maintenance jumper is off |
 | **P1-13: GPIO 20, usable** |  |
-| **P1-15: GPIO 21, usable** | P1-16: GPIO 22, maintenance jumper |
+| **P1-15: GPIO 21, usable** | P1-16: GPIO 22, usable when the maintenance jumper is off |
 |  | P1-18: GPIO 24, USB |
 | P1-19: GPIO 25, USB |  |
 | P1-21: GPIO 26, USB | P1-22: GPIO 27, USB |
@@ -325,9 +355,9 @@ P1 header (odd pins | even pins)
 | P1-5: GPIO 8, on-board part |  |
 | **P1-7: GPIO 23, usable** | P1-8: GPIO 37, console |
 |  | P1-10: GPIO 38, console |
-| P1-11: GPIO 5, maintenance jumper | P1-12: GPIO 4, maintenance jumper |
+| P1-11: GPIO 5, usable when the maintenance jumper is off | P1-12: GPIO 4, usable when the maintenance jumper is off |
 | **P1-13: GPIO 20, usable** |  |
-| **P1-15: GPIO 21, usable** | P1-16: GPIO 22, maintenance jumper |
+| **P1-15: GPIO 21, usable** | P1-16: GPIO 22, usable when the maintenance jumper is off |
 |  | P1-18: GPIO 24, USB |
 | P1-19: GPIO 25, USB |  |
 | P1-21: GPIO 26, USB | P1-22: GPIO 27, USB |
