@@ -726,6 +726,42 @@ the sequence above.
    board (`cdc_acm_start`, `cdc_acm_submit_in_polls` -> ESP_ERR_INVALID_STATE). Host test: none (no USB host mocks,
    see patch 30); checked in the plan's on-board pass. (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md
    section 3.3, plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md)
+54. Applied (2026-12-08, found by code reading; not reproduced on a board). `esp_ot_br_server`: stack buffer overflow
+   in the Web GUI's prefix handlers and NULL dereferences in its form request parser. Before:
+   `handle_openthread_add_network_prefix_request` and `handle_openthread_delete_network_prefix_request`
+   (`POST /add_prefix`, `POST /delete_prefix`) copied a `prefix` of up to 43 characters into
+   `char str_prefix[OT_IP6_PREFIX_STRING_SIZE]` (45 bytes) and `add_prefix_field` then appended `"/64"` with `strcat`
+   when it had no `/`: 42 or 43 characters without `/` wrote 1 or 2 bytes past the buffer.
+   `network_formation_param_json_convert2_struct` called `strlen(temp->valuestring)` on `extPanId`, `prefix`,
+   `networkKey` and `passphrase` after checking only that the item exists: a number, boolean, array or object there
+   has a NULL `valuestring`. The HTTP server has no login, so any LAN client could send either request.
+   - New files `src/esp_br_web_params.c` and `private_include/esp_br_web_params.h`. Moved into them, unchanged, so
+     that the linux host build compiles them: `string_to_hex`, `network_formation_param_reset`,
+     `network_formation_param_json_convert2_struct`, `network_join_param_reset` and
+     `network_join_param_json_convert2_struct` (from `src/esp_br_web_base.c`), and `thread_network_formation_param_t`,
+     `thread_network_join_param_t`, `NETWORK_PASSPHRASE_MAX_SIZE`, `NETWORK_PSKD_MAX_SIZE` and those functions'
+     declarations (from `private_include/esp_br_web_base.h`, which now includes the new header).
+   - New `esp_err_t esp_br_web_prefix_normalize(const char *prefix, char *out, size_t out_size)` in the same files:
+     copies the prefix and appends `"/64"` when it has no `/`, `ESP_ERR_INVALID_SIZE` when the result with its
+     terminator does not fit `out_size`, `ESP_ERR_INVALID_ARG` without a prefix or a buffer.
+   - `src/esp_br_web_api.c`: both prefix handlers call it instead of the length check, `memset` and `memcpy`, and
+     answer `OT_ERROR_INVALID_ARGS` when it fails. So a prefix that does not fit with its `/64` is refused; one that
+     already has a `/` may now be 44 characters (was 43), which still fits. `add_prefix_field` is removed, with its
+     calls in `parse_ipv6_prefix_from_string` (every caller now passes a prefix that has its length) and in
+     `handle_openthread_form_network_request` (on a field nothing reads afterwards).
+   - `src/esp_br_web_params.c`, form request parser: the four fields are checked with `cJSON_IsString`. A non-string
+     `extPanId` or `networkKey` is refused with the field's existing error; a non-string `prefix` or `passphrase` is
+     ignored like a missing or too long one (both are optional and nothing reads them after the parser).
+   - Not changed, checked: the join request parser's own `strcat(param->prefix, "/64")` is bounded
+     (`param->prefix` is `OT_IP6_PREFIX_STRING_SIZE + 3` = 48 bytes, at most 43 + 3 characters are stored), and it
+     already tests `valuestring` for NULL.
+   - `CMakeLists.txt`: the `linux` branch also builds `src/esp_br_web_params.c` and adds OpenThread's public include
+     directory (types only; the openthread component is not built for linux).
+   - Host tests: `test_host/main/test_web_params.c` (`[web_params]`; `test_host/main/CMakeLists.txt` gets
+     `WHOLE_ARCHIVE` and `espressif__cjson`). The 42 and 43 character cases and the four non-string cases failed
+     on the old code (guard bytes behind the buffer overwritten; segmentation fault in `strlen`). The two handlers
+     themselves are not built on the host (they call OpenThread): their use of the helper is covered by the target
+     build only.
 
 ## Known upstream behaviour (not patches)
 
