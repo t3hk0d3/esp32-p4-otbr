@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Theme } from '../lib/theme';
+import { BrandMark } from '../ui/brand_mark';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';
 import { ThemeButton } from '../ui/theme_button';
@@ -50,6 +51,7 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
     <header class={styles.bar}>
       {pageTitle === null ? (
         <a class={styles.brand} href="/ui/">
+          <BrandMark />
           OTBR
         </a>
       ) : (

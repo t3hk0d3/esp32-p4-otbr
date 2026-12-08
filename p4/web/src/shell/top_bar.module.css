@@ -9,6 +9,9 @@
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--bar-ink);
   font-weight: 600;
   text-decoration: none;
