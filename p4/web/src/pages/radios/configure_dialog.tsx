@@ -331,6 +331,7 @@ export function ConfigureDialog({
             ownId={ch.id}
             disabled={!storedOff}
             invalid={invalid}
+            inPanel={true}
             onChange={setWiring}
           />
           <p class={styles.hint}>

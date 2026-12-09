@@ -74,6 +74,19 @@ describe('WiringFields', () => {
     });
   });
 
+  describe('On inPanel (under a panel titled "Wiring")', () => {
+    it('the first group keeps its name, shown to screen readers only', () => {
+      show({ inPanel: true });
+      const group = screen.getByRole('group', { name: 'Wiring' });
+      expect(group.querySelector('legend')?.className).toBe('visually-hidden');
+      cleanup();
+      show();
+      expect(
+        screen.getByRole('group', { name: 'Wiring' }).querySelector('legend')?.className,
+      ).not.toBe('visually-hidden');
+    });
+  });
+
   describe('On a pick', () => {
     it('calls onChange with the draft changed in that role only', () => {
       const onChange = show();
