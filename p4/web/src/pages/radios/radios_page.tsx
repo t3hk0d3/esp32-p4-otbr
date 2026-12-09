@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
-import type { ChannelInfo, DeviceChannels } from '../../api/types';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ChannelInfo, DeviceChannels, DevicePins } from '../../api/types';
 import { hrefFor } from '../../shell/nav';
 import { status } from '../../state/board';
 import { operation } from '../../state/operation';
@@ -8,12 +8,15 @@ import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { Icon, type IconName } from '../../ui/icons';
 import { MessageLine } from '../../ui/message_line';
+import { AddWiredDialog } from './add_wired_dialog';
 import { ConfigureDialog } from './configure_dialog';
 import { findChannel, labelOf, type RowView, rowView, threadChip } from './logic';
 import { anyStarting } from './move_tracker';
 import styles from './radios_page.module.css';
 import { forgetChannel, loadRadios, radios, saveChannel } from './radios_state';
 import { UsbSpeedCard } from './usb_speed_card';
+import { addButton } from './wired_logic';
+import { loadPins, wired } from './wired_state';
 
 const POLL_MS = 5000;
 const STARTING_POLL_MS = 2000;
@@ -28,18 +31,20 @@ const ICONS: Record<RowView['icon'], IconName> = {
 function Row({
   ch,
   snap,
+  table,
   onOpen,
 }: {
   ch: ChannelInfo;
   snap: DeviceChannels | null;
+  table: DevicePins | null;
   onOpen: () => void;
 }) {
-  const v = rowView(ch, snap);
+  const v = rowView(ch, snap, table);
   return (
     <tr class={styles.row} data-gone={v.gone ? 'true' : undefined} onClick={onOpen}>
       <th scope="row">
         <strong class={styles.label}>{ch.label}</strong>
-        <span class={styles.id}>{ch.id}</span>
+        <span class={styles.id}>{v.idSub || ch.id}</span>
       </th>
       <td>
         {v.fwText}
@@ -79,14 +84,19 @@ function Row({
 
 /**
  * Radios: every radio the board knows, its mode and settings, and the USB port speed. Reads /device/channels and
- * /device/usb every 5 s (2 s while a radio starts); status comes from the board store. Calls only /device/....
+ * /device/usb every 5 s (2 s while a radio starts); status comes from the board store. On firmware with wired radios
+ * it reads /device/pins once per visit (the dialogs and the actions read it again). Calls only /device/....
  */
 export function RadiosPage() {
   usePagePoller(loadRadios, POLL_MS, {
     fastMs: () => (anyStarting(radios.snap.value) ? STARTING_POLL_MS : null),
   });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const pinsRead = useRef(false);
   const snap = radios.snap.value;
+  const table = wired.pins.value;
+  const add = addButton(snap, table);
   const s = status.value;
   const busy = operation.value !== null;
   const ch = openId ? findChannel(snap, openId) : null;
@@ -95,6 +105,13 @@ export function RadiosPage() {
   useEffect(() => {
     if (openId && snap && !ch) setOpenId(null);
   }, [openId, snap, ch]);
+
+  // The header's pins, for the rows' pin labels and the Add button: once per visit, never on the poll.
+  useEffect(() => {
+    if (!add.show || pinsRead.current) return;
+    pinsRead.current = true;
+    void loadPins();
+  }, [add.show]);
 
   const chip = threadChip(
     s,
@@ -111,6 +128,18 @@ export function RadiosPage() {
           <span role="status" data-testid="radios-chip">
             <Chip tone={chip.tone}>{chip.text}</Chip>
           </span>
+        )}
+        {add.show && (
+          <div class={styles.add}>
+            <Button disabled={add.disabled || busy} onClick={() => setAdding(true)}>
+              Add a wired radio
+            </Button>
+            {add.hint && (
+              <span class={styles.addHint} data-testid="add-hint">
+                {add.hint}
+              </span>
+            )}
+          </div>
         )}
       </div>
       <p class={styles.lead}>
@@ -135,7 +164,7 @@ export function RadiosPage() {
             </thead>
             <tbody>
               {(snap?.channels ?? []).map((c) => (
-                <Row key={c.id} ch={c} snap={snap} onOpen={() => setOpenId(c.id)} />
+                <Row key={c.id} ch={c} snap={snap} table={table} onOpen={() => setOpenId(c.id)} />
               ))}
             </tbody>
           </table>
@@ -143,13 +172,14 @@ export function RadiosPage() {
         <p class={styles.hint}>
           Unplugged radios stay listed with their settings and get them back when plugged in again.
           Every plugged-in stick is checked first (about 3 s); a mode its firmware can't run stays
-          off.
+          off.{add.show && ' A wired radio is checked when it is added and at every start.'}
         </p>
       </section>
       <div data-testid="radios-message">
         <MessageLine text={line.text} tone={line.tone} />
       </div>
       <UsbSpeedCard />
+      {adding && <AddWiredDialog onClose={() => setAdding(false)} />}
       {ch && (
         <ConfigureDialog
           key={ch.id}
