@@ -101,7 +101,8 @@ add one.
   settings; see [Wired radios](wired-radios.md#the-maintenance-jumpers-pins).
 - [USB/IP](usbip.md) leaves a wired radio alone.
 - The list order is: the built-in radio, the wired radios, the USB dongles.
-- Add one over the API for now; the Radios page gets the dialog with the new web UI.
+- Add one on the Radios page of the new web UI (`http://<board>/ui/radios`, **Add a wired radio**) or over the API:
+  see [Wired radios](wired-radios.md#add-a-wired-radio).
 - Before you go back to an older release, set the wired radios off ([Wired radios](wired-radios.md#going-back-to-an-older-release)).
 
 ## USB port speed
