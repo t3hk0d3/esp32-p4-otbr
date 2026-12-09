@@ -25,6 +25,7 @@ import {
   threadElsewhere,
   USBIP_REASON,
 } from './logic';
+import { draftOf, isWired } from './wired_logic';
 
 type Props = {
   ch: ChannelInfo;
@@ -51,6 +52,7 @@ function initialDraft(ch: ChannelInfo): Draft {
     port: String(p.port),
     baud: String(ch.line?.baud ?? BAUDS[0]),
     flow: !!ch.caps?.flow_control && !!ch.line?.flow_control,
+    wiring: isWired(ch) ? draftOf(ch) : null,
   };
 }
 
