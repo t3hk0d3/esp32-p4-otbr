@@ -96,6 +96,10 @@ see `.pre-commit-config.yaml`).
   variables `camelCase`, constants `UPPER_SNAKE`. API field names stay `snake_case` as the board sends them.
 - **Logic and views:** every decision (texts, states, which row shows) is a pure function in a `logic.ts` or `lib/`
   module and unit tested; components only render and wire events.
+- **Shared words:** mode, stack and radio names come from `lib/words.ts`; links to pages from `hrefFor()` in
+  `shell/nav.ts`; percentages, byte sizes and grouped numbers from `lib/format.ts`. Intervals and waits use
+  `monotonicMs()` from `lib/clock.ts`; the wall clock only for what shows a date or time.
+- **Server text:** rendered as text only; `dangerouslySetInnerHTML` is a lint error.
 - **Errors:** the API client never throws for HTTP or network failures and returns `ApiResult<T>`. Messages for people
   come from `errorMessage()`.
 - **CSS:**

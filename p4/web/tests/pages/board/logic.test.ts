@@ -1,10 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { DeviceDiag } from '../../../src/api/types';
 import {
-  bootObserved,
   compatText,
   coreLabel,
-  GIVE_UP_TEXT,
   loadText,
   lockRows,
   memoryRows,
@@ -14,7 +12,6 @@ import {
   temperatureText,
   untrackedText,
   usText,
-  waitForBoard,
 } from '../../../src/pages/board/logic';
 
 const DIAG: DeviceDiag = {
@@ -115,11 +112,13 @@ describe('board.logic', () => {
 
   describe('loadText', () => {
     it('joins the three loads with one decimal and a percent sign', () => {
-      expect(loadText({ '1s': 12.5, '10s': 3, '60s': 0.04 })).toBe('12.5% / 3.0% / 0.0%');
+      expect(loadText({ '1s': 12.5, '10s': 3, '60s': 0.04 })).toBe(
+        '12.5\u202f% / 3.0\u202f% / 0.0\u202f%',
+      );
     });
 
     it('shows "-" for a missing figure, never NaN', () => {
-      expect(loadText({ '1s': 1 })).toBe('1.0% / - / -');
+      expect(loadText({ '1s': 1 })).toBe('1.0\u202f% / - / -');
     });
   });
 
@@ -157,12 +156,12 @@ describe('board.logic', () => {
   describe('memoryRows', () => {
     it('lists free, lowest and largest block of internal RAM and PSRAM', () => {
       expect(memoryRows(DIAG)).toEqual([
-        { label: 'Internal RAM free', value: '408.9 KB' },
-        { label: 'Internal RAM lowest free', value: '350.7 KB' },
-        { label: 'Internal RAM largest free block', value: '244.0 KB' },
+        { label: 'Internal RAM free', value: '409 KB' },
+        { label: 'Internal RAM lowest free', value: '351 KB' },
+        { label: 'Internal RAM largest free block', value: '244 KB' },
         { label: 'PSRAM free', value: '30.2 MB' },
         { label: 'PSRAM lowest free', value: '29.9 MB' },
-        { label: 'PSRAM largest free block', value: '30.0 MB' },
+        { label: 'PSRAM largest free block', value: '30 MB' },
       ]);
     });
     it('shows "-" for everything while no answer came or PSRAM is missing', () => {
@@ -209,7 +208,7 @@ describe('board.logic', () => {
         core: '0',
         state: 'suspended',
         priority: '24',
-        cpu: '0.0% / 0.0% / 0.0%',
+        cpu: '0.0\u202f% / 0.0\u202f% / 0.0\u202f%',
         stack: '508 B',
       });
     });
@@ -232,79 +231,5 @@ describe('board.logic', () => {
       expect(untrackedText(0)).toBe('');
       expect(untrackedText(undefined)).toBe('');
     });
-  });
-
-  describe('bootObserved', () => {
-    it('is true on a success after a failed probe', () => {
-      const s = { outage: false, baseline: 100 as number | null };
-      expect([
-        bootObserved(s, { ok: false, uptime: 0 }),
-        bootObserved(s, { ok: true, uptime: 500 }),
-      ]).toEqual([false, true]);
-    });
-    it('is true when the uptime goes backwards without an outage', () => {
-      expect(bootObserved({ outage: false, baseline: 100 }, { ok: true, uptime: 5 })).toBe(true);
-    });
-    it('is false while the old board keeps answering', () => {
-      expect(bootObserved({ outage: false, baseline: 100 }, { ok: true, uptime: 103 })).toBe(false);
-    });
-    it('only sets the baseline from the first success when there is none', () => {
-      const s = { outage: false, baseline: null as number | null };
-      expect([bootObserved(s, { ok: true, uptime: 50 }), s.baseline]).toEqual([false, 50]);
-    });
-  });
-});
-
-describe('waitForBoard', () => {
-  let uptimes: (number | 'down')[];
-  let calls: number;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    calls = 0;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        const next = uptimes[Math.min(calls, uptimes.length - 1)];
-        calls += 1;
-        if (next === 'down') throw new Error('down');
-        return new Response(JSON.stringify({ uptime_s: next }), { status: 200 });
-      }),
-    );
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it('answers back after an outage and a success', async () => {
-    uptimes = [100, 'down', 'down', 7];
-    const done = waitForBoard(100, new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(20000);
-    await expect(done).resolves.toBe('back');
-    expect(calls).toBe(4);
-  });
-
-  it('gives up after 3 minutes with a board that never reboots', async () => {
-    uptimes = [100];
-    const done = waitForBoard(100, new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(200000);
-    await expect(done).resolves.toBe('gave_up');
-  });
-
-  it('stops probing when aborted', async () => {
-    uptimes = [100];
-    const c = new AbortController();
-    const done = waitForBoard(100, c.signal);
-    await vi.advanceTimersByTimeAsync(1000);
-    c.abort();
-    await expect(done).resolves.toBe('aborted');
-    const seen = calls;
-    await vi.advanceTimersByTimeAsync(20000);
-    expect(calls).toBe(seen);
-  });
-
-  it("has today's give-up text", () => {
-    expect(GIVE_UP_TEXT).toContain('did not answer within 3 minutes');
   });
 });

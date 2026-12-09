@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { request } from '../api/client';
 import type { DeviceNetwork } from '../api/types';
+import { monotonicMs } from '../lib/clock';
 import { errorMessage } from '../lib/errors';
 import { network, refreshNetwork } from '../state/board';
 import { Button } from '../ui/button';
+import { hrefFor } from './nav';
 import { trialView } from './status_logic';
 import styles from './trial_banner.module.css';
 
@@ -12,8 +14,8 @@ export function TrialBanner() {
   const n = network.value;
   // The board's remaining_s is the truth when its answer arrives: every answer re-syncs the countdown.
   const answer = useRef<{ n: DeviceNetwork | null; at: number }>({ n: null, at: 0 });
-  if (answer.current.n !== n) answer.current = { n, at: Date.now() };
-  const [now, setNow] = useState(() => Date.now());
+  if (answer.current.n !== n) answer.current = { n, at: monotonicMs() };
+  const [now, setNow] = useState(() => monotonicMs());
   const [kept, setKept] = useState<DeviceNetwork | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -22,7 +24,7 @@ export function TrialBanner() {
   useEffect(() => {
     if (!running) return;
     setMessage('');
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(monotonicMs()), 1000);
     return () => clearInterval(timer);
   }, [running]);
 
@@ -57,7 +59,7 @@ export function TrialBanner() {
               <strong>New network settings are on trial</strong>
               <p>
                 The board goes back to the previous settings unless you keep them from the
-                management interface. <a href="/ui/ethernet">See the settings</a>
+                management interface. <a href={hrefFor('ethernet')}>See the settings</a>
               </p>
             </div>
             <Button variant="primary" onClick={keep} disabled={busy}>

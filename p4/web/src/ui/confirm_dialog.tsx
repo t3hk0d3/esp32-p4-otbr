@@ -1,7 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
 import { Button } from './button';
-import styles from './confirm_dialog.module.css';
+import { Modal } from './modal';
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -14,7 +13,7 @@ type ConfirmDialogProps = {
 };
 
 /**
- * A modal question on the native <dialog>: Escape and Cancel close it without doing anything, and keyboard focus goes
+ * A modal question (Modal): Escape, the backdrop and Cancel close it without doing anything, and keyboard focus goes
  * back to the element that had it when it opened (the button that asked).
  */
 export function ConfirmDialog({
@@ -25,49 +24,21 @@ export function ConfirmDialog({
   onCancel,
   children,
 }: ConfirmDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.hasAttribute('open')) {
-      opener.current = document.activeElement as HTMLElement | null;
-      dialog.showModal();
-    } else if (!open && dialog.hasAttribute('open')) {
-      dialog.close();
-    }
-    if (!open && opener.current) {
-      const target = opener.current;
-      opener.current = null;
-      if (target.isConnected) target.focus();
-    }
-  }, [open]);
-
   return (
-    <dialog
-      ref={ref}
-      class={styles.dialog}
-      aria-labelledby="confirm-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
-      }}
-    >
-      {open && (
+    <Modal
+      open={open}
+      title={title}
+      onClose={onCancel}
+      footer={
         <>
-          <h2 id="confirm-title" class={styles.title}>
-            {title}
-          </h2>
-          <div class={styles.body}>{children}</div>
-          <div class={styles.actions}>
-            <Button onClick={onCancel}>Cancel</Button>
-            <Button variant="primary" onClick={onConfirm}>
-              {confirmLabel}
-            </Button>
-          </div>
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
         </>
-      )}
-    </dialog>
+      }
+    >
+      {children}
+    </Modal>
   );
 }

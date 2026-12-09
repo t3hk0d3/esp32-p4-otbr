@@ -17,13 +17,34 @@ export function durationText(seconds: number): string {
   return `${s} s`;
 }
 
-/** Bytes as KB, or MB from 1 MiB, with one decimal. */
+/** The narrow no-break space (U+202F) between a figure and its unit sign, and between groups of thousands. */
+const NNBSP = '\u202f';
+
+/**
+ * Bytes in the largest 1024-based unit that fits: "500 B", "1.5 KB", "64 KB", "408 KB", "30.2 MB". One decimal under
+ * 100 (dropped when it is 0); whole numbers from 100 and for bytes.
+ */
 export function bytesText(bytes: number): string {
-  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
-  return `${(bytes / 1024).toFixed(1)} KB`;
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const figure =
+    unit > 0 && value < 100 ? String(Number(value.toFixed(1))) : String(Math.round(value));
+  return `${figure} ${units[unit]}`;
 }
 
-/** A load figure with one decimal and a percent sign. */
-export function pct(value: number): string {
-  return `${Number(value).toFixed(1)}%`;
+/** A percentage with `digits` decimals and a narrow no-break space before the sign: "12.3 %". */
+export function pct(value: number, digits = 1): string {
+  return `${Number(value).toFixed(digits)}${NNBSP}%`;
+}
+
+/** A whole number with its thousands grouped by narrow no-break spaces ("11 950"); "-" for no number. */
+export function groupNumber(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '-';
+  const sign = n < 0 ? '-' : '';
+  return sign + String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, NNBSP);
 }

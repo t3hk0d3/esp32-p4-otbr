@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the web UI for the SPIFFS image: every .html, .css, .js and .svg file is stored gzipped as <name>.gz.
+"""Stage the web UI for the SPIFFS image: every .html, .css, .js, .svg and .txt file is stored gzipped as <name>.gz.
 
 The web server sends <path>.gz with Content-Encoding: gzip when it exists, so the image holds about a third of the
 source bytes. Other files are copied as they are. The output is deterministic (no timestamps or names in the gzip
@@ -16,7 +16,7 @@ import shutil
 import sys
 from pathlib import Path
 
-COMPRESSED = {".html", ".css", ".js", ".svg"}
+COMPRESSED = {".html", ".css", ".js", ".svg", ".txt"}
 # CONFIG_SPIFFS_OBJ_NAME_LEN (ESP-IDF default 32) counts the leading "/" and the terminating NUL.
 SPIFFS_OBJ_NAME_LEN = 32
 

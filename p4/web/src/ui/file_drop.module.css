@@ -1,0 +1,30 @@
+.zone {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius-md);
+}
+
+.zone[data-over] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.zone[data-disabled] {
+  opacity: 0.6;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.input {
+  max-width: 100%;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

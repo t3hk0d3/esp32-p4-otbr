@@ -1,0 +1,30 @@
+.chip {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.warn {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.bad {
+  border-color: var(--fault);
+  background: var(--fault-bg);
+  color: var(--fault);
+}
+
+.plain {
+  color: var(--muted);
+}

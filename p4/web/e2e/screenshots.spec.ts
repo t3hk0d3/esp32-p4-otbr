@@ -2,7 +2,6 @@
 // in `make web-e2e`:  OTBR_SHOTS_DIR=/tmp/shots npx playwright test screenshots
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { stubMissingAnswers } from './board';
 
 const DIR = process.env.OTBR_SHOTS_DIR ?? '';
 const SIZES = [
@@ -13,11 +12,14 @@ const SIZES = [
 const PAGES = [
   ['overview', '/ui/', 'Overview'],
   ['board', '/ui/board', 'Board'],
+  ['radios', '/ui/radios', 'Radios'],
+  ['ethernet', '/ui/ethernet', 'Ethernet'],
+  ['usbip', '/ui/usbip', 'USB/IP'],
+  ['firmware', '/ui/firmware', 'Firmware'],
+  ['logs', '/ui/logs', 'Logs'],
+  ['capture', '/ui/capture', 'Packet capture'],
+  ['about', '/ui/about', 'About'],
 ] as const;
-
-test.beforeEach(async ({ page }) => {
-  await stubMissingAnswers(page);
-});
 
 for (const [width, height] of SIZES) {
   for (const scheme of ['light', 'dark'] as const) {

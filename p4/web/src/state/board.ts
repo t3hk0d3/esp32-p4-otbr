@@ -1,6 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import { request } from '../api/client';
 import type { DeviceNetwork, DeviceStatus, DeviceUpdate, DeviceZigbee } from '../api/types';
+import { monotonicMs } from '../lib/clock';
 import { createPoller, type Poller } from './poller';
 
 const STATUS_PERIOD_MS = 5000;
@@ -46,7 +47,7 @@ export async function refreshStatus(): Promise<boolean> {
   const r = await request<DeviceStatus>('GET', '/device/status');
   if (!r.ok || r.data === null || typeof r.data !== 'object') return false;
   status.value = { ...r.data, thread: r.data.thread ?? null };
-  lastAnswerAt.value = Date.now();
+  lastAnswerAt.value = monotonicMs();
   missed = 0;
   reachable.value = true;
   return true;
@@ -62,7 +63,7 @@ export function startBoardStore(): () => void {
       if (r.ok && r.data !== null && typeof r.data === 'object') {
         // Older firmware sends no thread key.
         status.value = { ...r.data, thread: r.data.thread ?? null };
-        lastAnswerAt.value = Date.now();
+        lastAnswerAt.value = monotonicMs();
         answered = true;
       }
     } catch {

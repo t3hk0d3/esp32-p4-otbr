@@ -40,6 +40,27 @@ describe('client', () => {
       });
     });
 
+    describe('on a 400 that names the refused field', () => {
+      it('carries the field', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockResolvedValue(
+              jsonResponse(400, { error: 'invalid_config', field: 'hostname', detail: 'too long' }),
+            ),
+        );
+        const r = await request('PUT', '/device/names', { body: {} });
+        expect(r).toEqual({
+          ok: false,
+          status: 400,
+          error: 'invalid_config',
+          detail: 'too long',
+          field: 'hostname',
+        });
+      });
+    });
+
     describe('on a 4xx/5xx answer without a JSON body', () => {
       it('returns ok false with error "http_<status>" and detail null', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 502 })));
@@ -130,6 +151,61 @@ describe('client', () => {
         expect(init.method).toBe('PUT');
         expect(init.body).toBe('{"enabled":true}');
         expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
+      });
+    });
+
+    describe('on a raw body (an upload)', () => {
+      it('sends the file itself as application/octet-stream', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, {}));
+        vi.stubGlobal('fetch', fetchMock);
+        const file = new File(['abc'], 'otbr.bundle');
+        await request('POST', '/device/ota', { raw: file, timeoutMs: 0 });
+        const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+        expect(init.body).toBe(file);
+        expect(init.headers).toEqual({ 'Content-Type': 'application/octet-stream' });
+      });
+    });
+
+    describe('on timeoutMs 0', () => {
+      it('waits as long as the board holds the request', async () => {
+        vi.useFakeTimers();
+        let answer: (r: Response) => void = () => {};
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(
+            (_path: string, init: RequestInit) =>
+              new Promise<Response>((r, reject) => {
+                answer = r;
+                init.signal?.addEventListener('abort', () =>
+                  reject(new DOMException('aborted', 'AbortError')),
+                );
+              }),
+          ),
+        );
+        let done = false;
+        const pending = request('POST', '/device/update', { timeoutMs: 0 }).then((r) => {
+          done = true;
+          return r;
+        });
+        await vi.advanceTimersByTimeAsync(600000);
+        expect(done).toBe(false);
+        answer(jsonResponse(200, { rebooting: true }));
+        expect(await pending).toEqual({ ok: true, status: 200, data: { rebooting: true } });
+        vi.useRealTimers();
+      });
+    });
+
+    describe('on as "text"', () => {
+      it('returns the body as text', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue(new Response('I (1) boot', { status: 200 })),
+        );
+        expect(await request<string>('GET', '/device/radio/log', { as: 'text' })).toEqual({
+          ok: true,
+          status: 200,
+          data: 'I (1) boot',
+        });
       });
     });
   });
