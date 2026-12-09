@@ -374,7 +374,7 @@ radio_mux_post_t radio_mux_post_rx(bool queue_full, size_t len, radio_mux_counte
 
 bool radio_mux_usb_external_refuses(bool external, radio_mux_kind_t kind, bool mode_change)
 {
-    return external && kind == RADIO_MUX_KIND_USB && mode_change;
+    return external && kind == RADIO_MUX_KIND_USB && mode_change; // never UART: it owns no USB port
 }
 
 bool radio_mux_is_builtin_id(const char *id)
@@ -842,6 +842,17 @@ bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detecte
     return detected == RADIO_MUX_FW_UNKNOWN && stored != RADIO_MUX_FW_UNKNOWN;
 }
 
+const char *radio_mux_detect_failed_reason(radio_mux_kind_t kind, bool det_failed, radio_mux_state_t state)
+{
+    if (!det_failed || state == RADIO_MUX_STATE_STARTING) {
+        return NULL;
+    }
+    if (kind == RADIO_MUX_KIND_UART) {
+        return state == RADIO_MUX_STATE_RUNNING ? NULL : RADIO_MUX_UART_NO_ANSWER_REASON;
+    }
+    return RADIO_MUX_DETECT_FAILED_REASON;
+}
+
 /* ---- several USB radios: which USB channels are open ---- */
 
 static bool usb_eligible(const radio_mux_usb_cand_t *c)
@@ -979,4 +990,227 @@ size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, cons
         }
     }
     return count;
+}
+
+size_t radio_mux_chans_listed(const radio_mux_chans_rec_t *recs, size_t n, size_t room, bool *listed)
+{
+    size_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        listed[i] = recs[i] == RADIO_MUX_CHANS_REC_USB && count < room;
+        count += listed[i] ? 1 : 0;
+    }
+    return count;
+}
+
+/* ---- Wired UART radios ---- */
+
+static const char *const uart_role_names[RADIO_MUX_UART_ROLES] = {"tx", "rx", "rts", "cts", "reset"};
+
+const char *radio_mux_uart_role_name(radio_mux_uart_role_t r)
+{
+    return (unsigned)r < RADIO_MUX_UART_ROLES ? uart_role_names[r] : "?";
+}
+
+void radio_mux_uart_id(size_t index, char out[RADIO_MUX_ID_MAX])
+{
+    snprintf(out, RADIO_MUX_ID_MAX, "uart-%u", (unsigned)(index + 1));
+}
+
+int radio_mux_uart_index(const char *id)
+{
+    char want[RADIO_MUX_ID_MAX];
+
+    if (id == NULL) {
+        return -1;
+    }
+    for (size_t i = 0; i < RADIO_MUX_UART_MAX; i++) {
+        radio_mux_uart_id(i, want);
+        if (strcmp(id, want) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+size_t radio_mux_uart_free_index(const bool used[RADIO_MUX_UART_MAX])
+{
+    for (size_t i = 0; i < RADIO_MUX_UART_MAX; i++) {
+        if (!used[i]) {
+            return i;
+        }
+    }
+    return RADIO_MUX_UART_MAX;
+}
+
+static bool uart_wired(const radio_mux_uart_pins_t *p, radio_mux_uart_role_t r)
+{
+    return p->pin[r] >= 0;
+}
+
+// The header entry of `gpio`, or NULL when it is not on the header or the header is not mapped (or NULL).
+static const board_header_pin_t *uart_header_pin(const board_header_t *hdr, int gpio)
+{
+    return hdr != NULL && hdr->mapped ? board_header_find(hdr, gpio) : NULL;
+}
+
+radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want,
+                                                      const radio_mux_uart_pins_t *other, bool jumper_on,
+                                                      radio_mux_uart_role_t *bad_role)
+{
+    radio_mux_uart_role_t role = RADIO_MUX_UART_ROLE_TX;
+    radio_mux_uart_pins_check_t res = RADIO_MUX_UART_PINS_OK;
+
+    if (!uart_wired(want, RADIO_MUX_UART_ROLE_TX)) {
+        res = RADIO_MUX_UART_PINS_MISSING;
+    } else if (!uart_wired(want, RADIO_MUX_UART_ROLE_RX)) {
+        res = RADIO_MUX_UART_PINS_MISSING;
+        role = RADIO_MUX_UART_ROLE_RX;
+    } else if (uart_wired(want, RADIO_MUX_UART_ROLE_RTS) != uart_wired(want, RADIO_MUX_UART_ROLE_CTS)) {
+        res = RADIO_MUX_UART_PINS_HALF_FLOW;
+        role = uart_wired(want, RADIO_MUX_UART_ROLE_RTS) ? RADIO_MUX_UART_ROLE_RTS : RADIO_MUX_UART_ROLE_CTS;
+    } else {
+        for (int r = 0; r < RADIO_MUX_UART_ROLES && res == RADIO_MUX_UART_PINS_OK; r++) {
+            const int gpio = want->pin[r];
+
+            if (gpio < 0) {
+                continue;
+            }
+            role = (radio_mux_uart_role_t)r;
+            for (int e = 0; e < r; e++) {
+                if (want->pin[e] == gpio) {
+                    res = RADIO_MUX_UART_PINS_TWICE;
+                }
+            }
+            if (res != RADIO_MUX_UART_PINS_OK) {
+                break;
+            }
+            const board_header_pin_t *entry = uart_header_pin(hdr, gpio);
+            const bool usable = entry != NULL && (entry->use == BOARD_HEADER_USABLE ||
+                                                  (entry->use == BOARD_HEADER_JUMPER && !jumper_on));
+
+            if (!usable) {
+                res = RADIO_MUX_UART_PINS_UNAVAILABLE;
+                break;
+            }
+            for (int o = 0; other != NULL && o < RADIO_MUX_UART_ROLES; o++) {
+                if (other->pin[o] == gpio) {
+                    res = RADIO_MUX_UART_PINS_TAKEN;
+                }
+            }
+        }
+    }
+    if (bad_role != NULL && res != RADIO_MUX_UART_PINS_OK) {
+        *bad_role = role;
+    }
+    return res;
+}
+
+void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_role_t role,
+                                const radio_mux_uart_pins_t *want, const board_header_t *hdr, const char *other_id,
+                                char *out, size_t cap)
+{
+    const char *name = radio_mux_uart_role_name(role);
+    const int gpio = (unsigned)role < RADIO_MUX_UART_ROLES ? want->pin[role] : -1;
+
+    switch (c) {
+    case RADIO_MUX_UART_PINS_OK:
+        snprintf(out, cap, "%s", "");
+        break;
+    case RADIO_MUX_UART_PINS_MISSING:
+        snprintf(out, cap, "pins.tx and pins.rx are required");
+        break;
+    case RADIO_MUX_UART_PINS_HALF_FLOW:
+        snprintf(out, cap, "pins.rts and pins.cts go together");
+        break;
+    case RADIO_MUX_UART_PINS_TWICE:
+        snprintf(out, cap, "pins.%s: GPIO %d is given twice", name, gpio);
+        break;
+    case RADIO_MUX_UART_PINS_TAKEN:
+        snprintf(out, cap, "pins.%s: GPIO %d is used by %s", name, gpio, other_id != NULL ? other_id : "another radio");
+        break;
+    case RADIO_MUX_UART_PINS_UNAVAILABLE: {
+        const board_header_pin_t *entry = uart_header_pin(hdr, gpio);
+
+        if (hdr == NULL || !hdr->mapped) {
+            snprintf(out, cap, "this board's header is not mapped yet");
+        } else if (entry == NULL) {
+            snprintf(out, cap, "pins.%s: GPIO %d is not on this board's header", name, gpio);
+        } else if (entry->use == BOARD_HEADER_JUMPER) {
+            snprintf(out, cap, "pins.%s: GPIO %d is used by the maintenance jumper (on in settings)", name, gpio);
+        } else {
+            const char *why = board_header_use_reason(entry->use);
+
+            snprintf(out, cap, "pins.%s: GPIO %d is used for %s", name, gpio, why != NULL ? why : "something else");
+        }
+        break;
+    }
+    default:
+        snprintf(out, cap, "%s", "");
+        break;
+    }
+}
+
+bool radio_mux_uart_jumper_on(bool now, bool after_restart, bool new_pins)
+{
+    return now || (new_pins && after_restart);
+}
+
+int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pins_t *pins)
+{
+    for (int r = 0; pins != NULL && r < RADIO_MUX_UART_ROLES; r++) {
+        const board_header_pin_t *entry = pins->pin[r] >= 0 ? uart_header_pin(hdr, pins->pin[r]) : NULL;
+
+        if (entry != NULL && entry->use == BOARD_HEADER_JUMPER) {
+            return r;
+        }
+    }
+    return -1;
+}
+
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode)
+{
+    const bool refused = locked && !rewire && has_mode && mode != RADIO_MUX_MODE_OFF;
+
+    return refused ? RADIO_MUX_REFUSE_PIN_UNAVAILABLE : RADIO_MUX_APPLY;
+}
+
+radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c)
+{
+    switch (c) {
+    case RADIO_MUX_UART_PINS_OK:
+        return RADIO_MUX_APPLY;
+    case RADIO_MUX_UART_PINS_UNAVAILABLE:
+        return RADIO_MUX_REFUSE_PIN_UNAVAILABLE;
+    case RADIO_MUX_UART_PINS_TAKEN:
+        return RADIO_MUX_REFUSE_PIN_TAKEN;
+    default:
+        return RADIO_MUX_REFUSE_BAD_VALUE;
+    }
+}
+
+bool radio_mux_uart_is_rewire(const radio_mux_uart_pins_t *stored, bool has_pins, const radio_mux_uart_pins_t *want)
+{
+    if (!has_pins) {
+        return false;
+    }
+    for (int r = 0; r < RADIO_MUX_UART_ROLES; r++) {
+        const int a = stored->pin[r] < 0 ? -1 : stored->pin[r];
+        const int b = want->pin[r] < 0 ? -1 : want->pin[r];
+
+        if (a != b) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins)
+{
+    return !flow || (uart_wired(pins, RADIO_MUX_UART_ROLE_RTS) && uart_wired(pins, RADIO_MUX_UART_ROLE_CTS));
+}
+
+const char *radio_mux_nvs_index_of(radio_mux_kind_t kind)
+{
+    return kind == RADIO_MUX_KIND_UART ? RADIO_MUX_NVS_INDEX_WIRED : RADIO_MUX_NVS_INDEX_CHANS;
 }

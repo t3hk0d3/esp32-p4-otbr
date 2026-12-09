@@ -76,7 +76,7 @@ const char *radio_mux_busy_reason(radio_mux_work_t w);
 // channel (a switch never stops Thread or Zigbee live), or a mode entered or left (on the evicted channel) whose rule
 // has reboot_on_change: APPLY_REBOOT (live moves of Thread and Zigbee between dongles are deferred), with *move_from
 // the evicted channel when no holder is named. Anything else (rcp-proxy): APPLY_SWITCH, *move_from the evicted
-// channel.
+// channel. A wired radio (chans[].wired) is never a standby target and never the evicted channel: it has no USB slot.
 radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, const radio_mux_chan_view_t *chans,
                                               size_t n, size_t target, radio_mux_mode_t want, bool in_reinit,
                                               size_t *move_from);
@@ -87,7 +87,9 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
 // mode other than off: a standby target's evicted channel (as radio_mux_orch_check_bind picks it) is off, and the
 // one-USB-mode rule holds: with the target counted first, other USB channels (present or only remembered) keep a mode
 // other than off, in slot order, while fewer than usb_open_max do; the rest are off. Off on a target, and the built-in
-// channel, change no other channel by that rule. Others as stored.
+// channel, change no other channel by that rule. Wired radios (chans[].wired) are not USB channels here: no standby
+// eviction, and the one-USB-mode rule neither counts them nor turns them off; a wired target changes no other channel
+// by it. Others as stored.
 void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, size_t target, radio_mux_mode_t want,
                                 size_t move_from, size_t usb_open_max, radio_mux_mode_t *out);
 

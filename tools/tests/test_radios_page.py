@@ -139,6 +139,34 @@ EZSP = {
     },
     "counters": ZERO,
 }
+WIRED = {
+    "id": "uart-1",
+    "kind": "uart",
+    "label": "Wired SLZB",
+    "mode": "off",
+    "stored_mode": "off",
+    "state": "idle",
+    "error": "no answer: check board TX goes to radio RX and RX to TX, and the baud",
+    "line": {"baud": 115200, "flow_control": False},
+    "usb": None,
+    "uart": {
+        "port": 2,
+        "pins": {"tx": 21, "rx": 22, "rts": None, "cts": None, "reset": None},
+    },
+    "caps": {"firmware_update": False, "hw_reset": False, "flow_control": False},
+    "rcp_proxy": {
+        "direction": "listen",
+        "adapter": "tcp",
+        "port": 6640,
+        "host": "",
+        "framing": "hdlc",
+        "state": None,
+        "peer": None,
+        "last_error": None,
+    },
+    "firmware": None,
+    "counters": ZERO,
+}
 SNAP = {"channels": [C6, OLLY, SLZB, EZSP]}
 SNAP_ZIG = {**SNAP, "available_modes": ["off", "otbr", "rcp-proxy", "ziggurat"]}
 SNAP_NOZIG = {**SNAP, "available_modes": ["off", "otbr", "rcp-proxy"]}
@@ -2240,3 +2268,30 @@ class TestUnpluggedThreadHolder:
             + f"{card('rcp-proxy')}.click(); await t.flush(); return {close_note()};"
         )
         assert r[0] is True
+
+
+@needs_node
+class TestWiredRadio:
+    """radios.js with a wired UART channel (kind uart, usb null): the old page lists it and opens its dialog"""
+
+    def test_wired_radio_is_listed_with_label_and_mode(self):
+        # On a snapshot with a uart channel: its row shows the label and the mode (Off).
+        r = scenario(
+            setup({"channels": [C6, WIRED]})
+            + f"return {rows_js()}.map((tr) => tr.allText());"
+        )
+        assert len(r) == 2
+        assert "Wired SLZB" in r[1]
+        assert "Off" in r[1]
+
+    def test_wired_radio_dialog_opens_without_forget(self):
+        # On a click on the wired row: the dialog opens with its label and id, no script error, no Forget button.
+        r = scenario(
+            setup({"channels": [C6, WIRED]})
+            + open_row(1)
+            + "return [t.el('dlg').open, t.el('mTitle').textContent, t.el('mSub').textContent, t.el('mForget').hidden()];"
+        )
+        assert r[0] is True
+        assert r[1] == "Wired SLZB"
+        assert "uart-1" in r[2]
+        assert r[3] is True

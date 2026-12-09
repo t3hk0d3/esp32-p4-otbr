@@ -152,6 +152,10 @@ int device_api_status_json(char *buf, size_t cap, const device_api_status_t *s)
     }
     json_out_raw(&w, "},\"jumper\":{\"present\":");
     json_out_bool(&w, s->jumper_present);
+    json_out_raw(&w, ",\"enabled\":");
+    json_out_bool(&w, s->jumper_enabled);
+    json_out_raw(&w, ",\"restart_required\":");
+    json_out_bool(&w, s->jumper_restart_required);
     json_out_raw(&w, ",\"base_expected\":");
     json_out_str(&w, s->base_expected);
     json_out_raw(&w, ",\"base_installed\":");

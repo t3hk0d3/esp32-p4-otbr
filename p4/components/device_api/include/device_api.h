@@ -22,7 +22,11 @@ extern "C" {
  *   once the base image was rewritten (also when the restart then finds no RCP firmware: RADIO_FAULT is the state, not an error);
  *   502 "recovery_failed" only when the recovery failed; 412 "no_jumper"
  *   without the maintenance jumper; 409 in SNIFFER/STARTING or while an OTA, push or recovery runs. GET /device/radio/log
- *   is text/plain (the newest 16 KB of C6 console), 412 without the jumper.
+ *   is text/plain (the newest 16 KB of C6 console), 412 without the jumper (detail "the maintenance jumper is off in
+ *   settings" when the setting is off for this boot).
+ * - PUT /device/radio/jumper {"enabled": bool} (spec 5.12): stores the maintenance jumper setting (on by default), which applies
+ *   at the next restart. Replies {"enabled","restart_required","disables":["uart-N",...]}: the wired radios on a jumper pin that
+ *   the restart switches off and locks (only when turning it on). 400 "invalid_request", "length_required", 413, 500 "storage_failed".
  * - GET /device/diag (spec 5.12) serves diag's precomputed snapshot in every mode; see diag_handler.h. Its `ot_lock` figures cover the
  *   wrapped esp_openthread_lock_* callers (libopenthread, br_core, Thread REST), not the border router internals that use only the
  *   task-switching lock (see diag.h). 503 "not_started" when diag_start failed at boot.

@@ -58,13 +58,14 @@ static bool mode_used_by_other(const radio_mux_chan_view_t *chans, size_t n, siz
 }
 
 // The open USB channel a standby target takes the slot from: the open one stored off with the lowest index, else the
-// lowest open one; never the built-in channel. n when no USB channel is open (the target is not in standby).
+// lowest open one; never the built-in channel or a wired radio. n when no USB channel is open (the target is not in
+// standby).
 static size_t standby_evict(const radio_mux_chan_view_t *chans, size_t n, size_t target)
 {
     size_t pick = n;
 
     for (size_t i = 0; i < n; i++) {
-        if (i == target || !chans[i].open || radio_mux_is_builtin_id(chans[i].id)) {
+        if (i == target || !chans[i].open || chans[i].wired || radio_mux_is_builtin_id(chans[i].id)) {
             continue;
         }
         if (pick == n || (chans[i].mode == RADIO_MUX_MODE_OFF && chans[pick].mode != RADIO_MUX_MODE_OFF)) {
@@ -143,7 +144,7 @@ radio_mux_verdict_t radio_mux_orch_check_bind(const radio_mux_rules_t *rules, co
     if (want != RADIO_MUX_MODE_OFF && want != RADIO_MUX_MODE_RCP_PROXY && rule == NULL) {
         return RADIO_MUX_REFUSE_NOT_AVAILABLE;
     }
-    if (!chans[target].open) {
+    if (!chans[target].open && !chans[target].wired) { // a wired radio is never in standby: it has no USB slot
         const size_t evict = standby_evict(chans, n, target);
 
         if (evict < n) {
@@ -207,7 +208,7 @@ void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, si
     if (move_from < n && move_from != target) {
         out[move_from] = RADIO_MUX_MODE_OFF;
     }
-    if (want != RADIO_MUX_MODE_OFF && !radio_mux_is_builtin_id(chans[target].id)) {
+    if (want != RADIO_MUX_MODE_OFF && !radio_mux_is_builtin_id(chans[target].id) && !chans[target].wired) {
         const size_t evict = chans[target].present && chans[target].supported && !chans[target].open ?
                              standby_evict(chans, n, target) : n;
         size_t kept = 1; // the target
@@ -216,7 +217,7 @@ void radio_mux_orch_modes_after(const radio_mux_chan_view_t *chans, size_t n, si
             out[evict] = RADIO_MUX_MODE_OFF; // a switch: the channel whose slot the target takes
         }
         for (size_t i = 0; i < n; i++) { // the one-USB-mode rule: lower slots keep theirs while room is left
-            if (i == target || radio_mux_is_builtin_id(chans[i].id) || out[i] == RADIO_MUX_MODE_OFF) {
+            if (i == target || radio_mux_is_builtin_id(chans[i].id) || chans[i].wired || out[i] == RADIO_MUX_MODE_OFF) {
                 continue;
             }
             if (kept < usb_open_max) {

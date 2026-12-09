@@ -1,5 +1,7 @@
 // Several USB radios (spec 3.11): which USB channels are open (radio_mux_usb_open_set), what a mode change on one
-// does (radio_mux_usb_admit) and what a device announced for a channel is (radio_mux_usb_plug_kind).
+// does (radio_mux_usb_admit), what a device announced for a channel is (radio_mux_usb_plug_kind) and which stored USB
+// channels the load lists (radio_mux_chans_listed).
+#include <string.h>
 #include "radio_mux_core.h"
 #include "unity.h"
 
@@ -196,4 +198,72 @@ TEST_CASE("plug_kind: its slot closed (the open failed), the same address: SAME"
 TEST_CASE("plug_kind: its slot closed (the open failed), a replug at another address: REPLACE", "[radio_mux]")
 {
     TEST_ASSERT_EQUAL(RADIO_MUX_USB_PLUG_REPLACE, radio_mux_usb_plug_kind(true, false, 3, 4));
+}
+
+/* ---- radio_mux_chans_listed ---- */
+
+#define REC_USB RADIO_MUX_CHANS_REC_USB
+#define REC_C6 RADIO_MUX_CHANS_REC_BUILTIN
+#define REC_BAD RADIO_MUX_CHANS_REC_UNREADABLE
+
+TEST_CASE("chans_listed: room for every USB record: lists them all", "[radio_mux]")
+{
+    const radio_mux_chans_rec_t recs[3] = {REC_USB, REC_USB, REC_USB};
+    bool listed[3] = {false, false, false};
+
+    TEST_ASSERT_EQUAL_UINT32(3, radio_mux_chans_listed(recs, 3, 7, listed));
+    TEST_ASSERT_TRUE(listed[0]);
+    TEST_ASSERT_TRUE(listed[1]);
+    TEST_ASSERT_TRUE(listed[2]);
+}
+
+TEST_CASE("chans_listed: two wired radios (room 5), seven USB records (an older build's): lists the first five in "
+          "index order, not the last two", "[radio_mux]")
+{
+    const radio_mux_chans_rec_t recs[7] = {REC_USB, REC_USB, REC_USB, REC_USB, REC_USB, REC_USB, REC_USB};
+    bool listed[7];
+
+    memset(listed, 1, sizeof(listed));
+    TEST_ASSERT_EQUAL_UINT32(5, radio_mux_chans_listed(recs, 7, 5, listed));
+    for (size_t i = 0; i < 5; i++) {
+        TEST_ASSERT_TRUE(listed[i]);
+    }
+    TEST_ASSERT_FALSE(listed[5]);
+    TEST_ASSERT_FALSE(listed[6]);
+}
+
+TEST_CASE("chans_listed: the built-in's record: is not listed and takes no room", "[radio_mux]")
+{
+    const radio_mux_chans_rec_t recs[3] = {REC_USB, REC_C6, REC_USB};
+    bool listed[3];
+
+    memset(listed, 1, sizeof(listed));
+    TEST_ASSERT_EQUAL_UINT32(2, radio_mux_chans_listed(recs, 3, 2, listed));
+    TEST_ASSERT_TRUE(listed[0]);
+    TEST_ASSERT_FALSE(listed[1]);
+    TEST_ASSERT_TRUE(listed[2]);
+}
+
+TEST_CASE("chans_listed: an unreadable record: is not listed and takes no room (the next record gets the slot)",
+          "[radio_mux]")
+{
+    const radio_mux_chans_rec_t recs[3] = {REC_BAD, REC_USB, REC_USB};
+    bool listed[3];
+
+    memset(listed, 1, sizeof(listed));
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_chans_listed(recs, 3, 1, listed));
+    TEST_ASSERT_FALSE(listed[0]);
+    TEST_ASSERT_TRUE(listed[1]);
+    TEST_ASSERT_FALSE(listed[2]);
+}
+
+TEST_CASE("chans_listed: no room: lists none", "[radio_mux]")
+{
+    const radio_mux_chans_rec_t recs[2] = {REC_USB, REC_C6};
+    bool listed[2];
+
+    memset(listed, 1, sizeof(listed));
+    TEST_ASSERT_EQUAL_UINT32(0, radio_mux_chans_listed(recs, 2, 0, listed));
+    TEST_ASSERT_FALSE(listed[0]);
+    TEST_ASSERT_FALSE(listed[1]);
 }

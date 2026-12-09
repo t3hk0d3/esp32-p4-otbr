@@ -70,6 +70,12 @@ device_api_error_t device_api_map_push_error(esp_err_t err);
 device_api_error_t device_api_map_recover_error(esp_err_t err);
 
 /**
+ * The 412 "no_jumper" of POST /device/radio/recover and GET /device/radio/log. `jumper_on` is the running state of the
+ * maintenance jumper setting: on, the detail says the jumper is not detected; off, that it is off in settings.
+ */
+device_api_error_t device_api_no_jumper_error(bool jumper_on);
+
+/**
  * Whole reply of POST /device/radio/recover from the result of builtin_rcp_rom_recover and the state after the restart.
  * `err` ESP_OK: *http_status 200 and `{"recovered":true,"rcp":<installed version | "no rcp firmware" | "unknown">,"mode":<mode name>,
  * "detail":<text>}` (BR_RUNNING: the RCP in its slot runs; otherwise `fault_reason` and, without RCP firmware, the upload hint; the restart finding no RCP firmware is not a failure of the recovery); otherwise the mapped error and its
@@ -202,6 +208,8 @@ typedef struct {
     bool rcp_compatible;
     bool rcp_compatible_known;  /**< false: OpenThread never ran on the C6 this boot, rcp.compatible is null */
     bool jumper_present;
+    bool jumper_enabled;        /**< the stored maintenance jumper setting (applies at the next restart) */
+    bool jumper_restart_required; /**< the stored setting differs from the running one */
     const char *radio_chip;     /**< RADIO_CHIP_ID of this build ("esp32c6"/"esp32c5") */
     const char *radio_wrong_chip; /**< the chip found when the radio is another family; NULL or "" = none (field absent) */
     bool jumper_recovery_failed; /**< a ROM recovery failed and none worked since */

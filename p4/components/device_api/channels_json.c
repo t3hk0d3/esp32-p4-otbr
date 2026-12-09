@@ -46,6 +46,49 @@ static void usb_json(json_out_t *w, const radio_mux_chan_info_t *c)
     json_out_raw(w, "}");
 }
 
+// A wired radio's pin: the GPIO number, null for a role not wired.
+static void pin_json(json_out_t *w, int8_t gpio)
+{
+    if (gpio < 0) {
+        json_out_raw(w, "null");
+    } else {
+        json_out_uint(w, (uint32_t)gpio);
+    }
+}
+
+static void uart_json(json_out_t *w, const radio_mux_chan_info_t *c)
+{
+    if (c->kind != RADIO_MUX_KIND_UART) {
+        json_out_raw(w, "null");
+        return;
+    }
+    json_out_raw(w, "{\"port\":");
+    json_out_uint(w, (uint32_t)(RADIO_MUX_UART_FIRST_NUM + (c->uart.index > 0 ? c->uart.index : 0)));
+    json_out_raw(w, ",\"pins\":{");
+    for (int role = 0; role < RADIO_MUX_UART_ROLES; role++) {
+        json_out_raw(w, role > 0 ? ",\"" : "\"");
+        json_out_raw(w, radio_mux_uart_role_name((radio_mux_uart_role_t)role));
+        json_out_raw(w, "\":");
+        pin_json(w, c->uart.pins.pin[role]);
+    }
+    json_out_raw(w, "},\"locked\":");
+    json_out_bool(w, c->uart.locked);
+    json_out_raw(w, "}");
+}
+
+static const char *kind_name(radio_mux_kind_t kind)
+{
+    switch (kind) {
+    case RADIO_MUX_KIND_BUILTIN:
+        return "builtin";
+    case RADIO_MUX_KIND_UART:
+        return "uart";
+    case RADIO_MUX_KIND_USB:
+    default:
+        return "usb";
+    }
+}
+
 static void proxy_json(json_out_t *w, const radio_mux_chan_info_t *c)
 {
     const radio_mux_proxy_settings_t *p = &c->proxy;
@@ -138,7 +181,7 @@ static void channel_fields(json_out_t *w, const radio_mux_chan_info_t *c)
     json_out_raw(w, "{\"id\":");
     json_out_str(w, c->id);
     json_out_raw(w, ",\"kind\":");
-    json_out_str(w, c->kind == RADIO_MUX_KIND_BUILTIN ? "builtin" : "usb");
+    json_out_str(w, kind_name(c->kind));
     json_out_raw(w, ",\"label\":");
     json_out_str(w, c->label);
     json_out_raw(w, ",\"mode\":");
@@ -155,6 +198,8 @@ static void channel_fields(json_out_t *w, const radio_mux_chan_info_t *c)
     json_out_bool(w, c->line.flow_control);
     json_out_raw(w, "},\"usb\":");
     usb_json(w, c);
+    json_out_raw(w, ",\"uart\":");
+    uart_json(w, c);
     json_out_raw(w, ",\"caps\":{\"firmware_update\":");
     json_out_bool(w, c->caps.firmware_update);
     json_out_raw(w, ",\"hw_reset\":");
@@ -243,6 +288,8 @@ int device_api_channels_json(char *buf, size_t cap, const radio_mux_snapshot_t *
     json_out_bool(&w, s->usb_external);
     json_out_raw(&w, ",\"usb_open_max\":");
     json_out_uint(&w, RADIO_MUX_USB_OPEN_MAX);
+    json_out_raw(&w, ",\"uart_max\":");
+    json_out_uint(&w, RADIO_MUX_UART_MAX);
     json_out_raw(&w, ",\"modes\":[");
     for (size_t i = 0; i < s->n_modes && i < RADIO_MUX_RULES_MAX + RADIO_MUX_CHANNELS_MAX; i++) {
         json_out_raw(&w, i > 0 ? "," : "");
@@ -288,6 +335,56 @@ static bool whole_in(const cJSON *item, double min, double max, uint32_t *out)
     }
     *out = (uint32_t)v;
     return true;
+}
+
+#define GPIO_MAX 54 // the P4's highest GPIO number
+
+// The label: a string of 1 to RADIO_MUX_LABEL_MAX - 1 bytes.
+static bool parse_label(const cJSON *item, char out[RADIO_MUX_LABEL_MAX])
+{
+    const char *v = cJSON_GetStringValue(item);
+
+    if (!v || v[0] == '\0' || strlen(v) >= RADIO_MUX_LABEL_MAX) {
+        return false;
+    }
+    strlcpy(out, v, RADIO_MUX_LABEL_MAX);
+    return true;
+}
+
+// The pins object: each role an integer 0..GPIO_MAX or null, checked before it is stored in an int8_t; a role not given
+// is -1. NULL on success, else the field ("pins", "pins.<role>").
+static const char *parse_pins(const cJSON *obj, radio_mux_uart_pins_t *out)
+{
+    static const char *const fields[RADIO_MUX_UART_ROLES] = {"pins.tx", "pins.rx", "pins.rts", "pins.cts", "pins.reset"};
+    const cJSON *item;
+
+    if (!cJSON_IsObject(obj)) {
+        return "pins";
+    }
+    memset(out->pin, -1, sizeof(out->pin));
+    cJSON_ArrayForEach(item, obj) {
+        int role = 0;
+
+        while (role < RADIO_MUX_UART_ROLES && strcmp(item->string, radio_mux_uart_role_name((radio_mux_uart_role_t)role)) != 0) {
+            role++;
+        }
+        if (role == RADIO_MUX_UART_ROLES) {
+            static char unknown[48]; // valid until the next call (the HTTP server task only)
+
+            snprintf(unknown, sizeof(unknown), "pins.%s", item->string);
+            return unknown;
+        }
+        if (cJSON_IsNull(item)) {
+            continue;
+        }
+        const double v = item->valuedouble;
+
+        if (!cJSON_IsNumber(item) || !(v >= 0 && v <= GPIO_MAX) || v != (double)(int)v) {
+            return fields[role];
+        }
+        out->pin[role] = (int8_t)(int)v;
+    }
+    return NULL;
 }
 
 // The rcp_proxy object; NULL on success, else the field.
@@ -399,6 +496,18 @@ static const char *parse_fields(const cJSON *json, radio_mux_set_req_t *r)
             if (bad) {
                 return bad;
             }
+        } else if (strcmp(key, "label") == 0) {
+            if (!parse_label(item, r->label)) {
+                return "label";
+            }
+            r->has_label = true;
+        } else if (strcmp(key, "pins") == 0) {
+            const char *bad = parse_pins(item, &r->pins);
+
+            if (bad) {
+                return bad;
+            }
+            r->has_pins = true;
         } else {
             return key;
         }
@@ -429,6 +538,70 @@ esp_err_t device_api_channel_put_parse(const char *body, radio_mux_set_req_t *ou
         return ESP_ERR_INVALID_ARG;
     }
     *out = r;
+    return ESP_OK;
+}
+
+// The POST fields; NULL on success, else the field. Other keys are ignored.
+static const char *parse_post_fields(const cJSON *json, char label[RADIO_MUX_LABEL_MAX], radio_mux_uart_pins_t *pins,
+                                     radio_mux_set_req_t *line)
+{
+    const char *kind = cJSON_GetStringValue(cJSON_GetObjectItem(json, "kind"));
+    const cJSON *item;
+
+    if (!kind || strcmp(kind, "uart") != 0) {
+        return "kind";
+    }
+    if (!parse_label(cJSON_GetObjectItem(json, "label"), label)) {
+        return "label";
+    }
+    const char *bad = parse_pins(cJSON_GetObjectItem(json, "pins"), pins);
+
+    if (bad) {
+        return bad;
+    }
+    if ((item = cJSON_GetObjectItem(json, "baud")) != NULL) {
+        if (!whole_in(item, 1, UINT32_MAX, &line->baud) || !radio_mux_baud_ok(line->baud)) {
+            return "baud";
+        }
+        line->has_baud = true;
+    }
+    if ((item = cJSON_GetObjectItem(json, "flow_control")) != NULL) {
+        if (!cJSON_IsBool(item)) {
+            return "flow_control";
+        }
+        line->has_flow = true;
+        line->flow = cJSON_IsTrue(item);
+    }
+    return NULL;
+}
+
+esp_err_t device_api_channel_post_parse(const char *body, char label[RADIO_MUX_LABEL_MAX], radio_mux_uart_pins_t *pins,
+                                        radio_mux_set_req_t *line, const char **bad_field)
+{
+    cJSON *json = cJSON_Parse(body);
+    char new_label[RADIO_MUX_LABEL_MAX] = "";
+    radio_mux_uart_pins_t new_pins;
+    radio_mux_set_req_t new_line = {0};
+    const char *bad = "body";
+
+    memset(new_pins.pin, -1, sizeof(new_pins.pin));
+    if (cJSON_IsObject(json)) {
+        bad = parse_post_fields(json, new_label, &new_pins, &new_line);
+    }
+    if (bad) {
+        static char bad_copy[48]; // the field outlives the parsed body
+
+        strlcpy(bad_copy, bad, sizeof(bad_copy));
+        bad = bad_copy;
+    }
+    cJSON_Delete(json);
+    *bad_field = bad;
+    if (bad) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memcpy(label, new_label, RADIO_MUX_LABEL_MAX);
+    *pins = new_pins;
+    *line = new_line;
     return ESP_OK;
 }
 
@@ -559,6 +732,26 @@ static verdict_reply_t verdict_reply(radio_mux_verdict_t v)
         return (verdict_reply_t) {
             409, "undetected", "detect it first: set rcp-proxy, then otbr"
         };
+    case RADIO_MUX_REFUSE_PIN_UNAVAILABLE:
+        return (verdict_reply_t) {
+            409, "pin_unavailable", "a pin is not usable on this board's header"
+        };
+    case RADIO_MUX_REFUSE_PIN_TAKEN:
+        return (verdict_reply_t) {
+            409, "pin_taken", "a pin is used by the other wired radio"
+        };
+    case RADIO_MUX_REFUSE_IN_USE:
+        return (verdict_reply_t) {
+            409, "in_use", "pins change only while the mode is off: set it off first"
+        };
+    case RADIO_MUX_REFUSE_NO_FREE_PORT:
+        return (verdict_reply_t) {
+            409, "no_free_port", "both wired radios exist: delete one first"
+        };
+    case RADIO_MUX_REFUSE_NO_FREE_CHANNEL:
+        return (verdict_reply_t) {
+            409, "no_free_channel", "all channels are used: forget an unplugged USB radio first"
+        };
     case RADIO_MUX_REFUSE_FAILED:
     default:
         return (verdict_reply_t) {
@@ -580,6 +773,15 @@ const char *device_api_channel_refusal_detail(radio_mux_verdict_t v)
     return verdict_reply(v).detail;
 }
 
+const char *device_api_channel_add_detail(radio_mux_verdict_t v, const char *reason)
+{
+    if (reason && reason[0]) {
+        return reason;
+    }
+    return v == RADIO_MUX_REFUSE_PENDING ? "the radio mux is busy; the radio may still be added"
+           : device_api_channel_refusal_detail(v);
+}
+
 device_api_error_t device_api_channel_forget_error(esp_err_t err, bool mux_started)
 {
     if (err == ESP_ERR_INVALID_STATE && !mux_started) {
@@ -598,7 +800,7 @@ device_api_error_t device_api_channel_forget_error(esp_err_t err, bool mux_start
         };
     case ESP_ERR_INVALID_STATE:
         return (device_api_error_t) {
-            409, "in_use", "only an unplugged USB radio can be forgotten"
+            409, "in_use", "only an unplugged USB radio or a wired radio whose mode is off can be deleted"
         };
     case ESP_ERR_NOT_FINISHED:
         return (device_api_error_t) {
@@ -645,12 +847,19 @@ bool device_api_channel_proxy_off_first(const radio_mux_set_req_t *req, const ch
 }
 
 const char *device_api_channel_move_refusal(const radio_mux_set_req_t *req, const char *id, const char *otbr_id,
-                                            uint32_t reboot_modes, radio_mux_mode_t current)
+                                            uint32_t reboot_modes, radio_mux_mode_t current,
+                                            const radio_mux_uart_pins_t *wired_pins)
 {
-    const bool more = req->has_baud || req->has_flow || req->has_proxy || req->kick;
+    const bool line = req->has_baud || req->has_flow || req->has_proxy || req->kick;
+    // Identical pins are no pins change (R12): they go with a move as if not given.
+    const bool wiring = wired_pins && (req->has_label || radio_mux_uart_is_rewire(wired_pins, req->has_pins,
+                                                                                  &req->pins));
 
-    return more && device_api_channel_is_move(req, id, otbr_id, reboot_modes, current)
-           ? "send line or proxy settings in a separate request from starting, moving or stopping Thread" : NULL;
+    if ((!line && !wiring) || !device_api_channel_is_move(req, id, otbr_id, reboot_modes, current)) {
+        return NULL;
+    }
+    return line ? "send line or proxy settings in a separate request from starting, moving or stopping Thread" :
+           "send the label or new pins in a separate request from starting, moving or stopping Thread";
 }
 
 const char *device_api_channel_move_busy(const radio_mux_set_req_t *req, bool move_running)

@@ -202,6 +202,8 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "usbip_boot: %s, USB/IP is off", esp_err_to_name(err));
     }
+    // The maintenance jumper setting (running state, stored one): decides which wired radios start locked.
+    radio_mux_set_jumper(rcp_sync_jumper_enabled(), rcp_sync_jumper_stored());
     // The radio channel mux: the only USB host (unless USB/IP owns the port) and C6 SPI owner. Instances register before it starts.
     err = radio_mux_start();
     if (err != ESP_OK) {

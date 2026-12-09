@@ -147,6 +147,8 @@ installer finished, so continue with [Upload the radio firmware](#upload-the-rad
 Three wires between the radio and the P4 let the board rewrite the radio by itself, now and whenever it breaks later. See
 [Maintenance jumper wiring](#maintenance-jumper-wiring) below.
 
+This needs the jumper on in the settings, which is the default ([Maintenance jumper](maintenance-jumper.md#the-setting)).
+
 1. Fit the wires, then power the board (or press RESET).
 2. The board finds the radio not answering and rewrites it by itself. This takes a few seconds, about 20 s after power-on
    in all (on the C5 about a minute: its ROM loader stays at 115200 baud).
@@ -301,8 +303,9 @@ See [Troubleshooting](troubleshooting.md). The common first-install problems:
   [Flash in the browser](flash.md). The Status page names both chips.
 - **The radio is dead after wiring the jumper** on a NANO or a kit: a wire sits on a pin carrying GPIO 6 or 54. Check
   [the pins](#maintenance-jumper-wiring) again.
-- **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 (IO28) wire is loose, or TXD and RXD
-  are swapped.
+- **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 (IO28) wire is loose, TXD and RXD
+  are swapped, or the jumper is off in the settings (`GET /device/status` `jumper.enabled`; see
+  [The setting](maintenance-jumper.md#the-setting)).
 - **No address:** check the Ethernet cable and DHCP. The board's console (USB-C, 115200 baud) prints its state with
   `net show`.
 - **The P4 won't flash:** hold BOOT, press and release RESET, release BOOT, and flash again.

@@ -642,6 +642,11 @@ TEST_CASE("On a USB channel with the port external and only line or proxy settin
     TEST_ASSERT_FALSE(radio_mux_usb_external_refuses(true, RADIO_MUX_KIND_USB, false));
 }
 
+TEST_CASE("Kind UART, mode change, USB/IP on: not refused (wired radios never use the USB port)", "[radio_mux]")
+{
+    TEST_ASSERT_FALSE(radio_mux_usb_external_refuses(true, RADIO_MUX_KIND_UART, true));
+}
+
 TEST_CASE("On the built-in channel with the port external: not refused", "[radio_mux]")
 {
     TEST_ASSERT_FALSE(radio_mux_usb_external_refuses(true, RADIO_MUX_KIND_BUILTIN, true));

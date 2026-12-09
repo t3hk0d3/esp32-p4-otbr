@@ -33,3 +33,26 @@ answer 412 `no_jumper`.
     From a checkout: `make recover BOARD=<board>`.
 
 How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-recovery).
+
+## The setting
+
+The jumper is **on** in the settings by default, also after an update from an older release. Turn it off to use GPIO 4,
+5 and 22 for a [wired radio](wired-radios.md#the-maintenance-jumpers-pins). There is no switch on the web page yet:
+
+```
+curl -X PUT http://<board>/device/radio/jumper -d '{"enabled": false}'
+```
+
+The answer is `{"enabled": false, "restart_required": true, "disables": []}`. The change applies at the next restart.
+With the jumper off, the board treats it as absent: it never listens on or drives GPIO 4, 5 and 22, and there is no
+detection, no radio console, no ROM recovery and no automatic recovery. **Recover radio** and `GET /device/radio/log`
+answer 412 `no_jumper` ("the maintenance jumper is off in settings"). `GET /device/status` shows `jumper.enabled` (the
+stored setting) and `jumper.restart_required`.
+
+Turning it back on while a wired radio uses one of these pins locks that radio at the restart; `disables` in the answer
+lists the wired radios the next restart will switch off ([details](wired-radios.md#the-maintenance-jumpers-pins)).
+
+!!! warning "Remove the wires before you turn the setting off"
+    With the wires still fitted, a wired radio on GPIO 4 drives against the C6's TX, and one on GPIO 22 can hold the
+    C6's BOOT low at its next reset, which leaves the built-in radio in download mode until the board restarts. The
+    board cannot see the wires once it stops listening.

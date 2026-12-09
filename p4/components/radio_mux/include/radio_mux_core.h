@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "board_header.h"
 #include "esp_err.h"
 #include "radio_board.h"
 
@@ -68,11 +69,15 @@ typedef struct {
     // USB channel in standby: plugged in while other dongles take every open slot (spec 3.11).
     bool open;
     radio_mux_fw_t fw;
+    // A wired radio (kind UART): never a USB channel to the orchestrator: no open slot, no standby switch, and the
+    // one-USB-mode rule neither counts it nor turns it off (spec 5.3). false: the built-in channel or a USB one.
+    bool wired;
 } radio_mux_chan_view_t;
 
 typedef enum {
     RADIO_MUX_KIND_BUILTIN,
     RADIO_MUX_KIND_USB,
+    RADIO_MUX_KIND_UART, // a radio wired to the board header (spec 5.1); wire name "uart"
 } radio_mux_kind_t;
 
 typedef enum {
@@ -97,11 +102,111 @@ typedef enum {
     // otbr on a standby USB channel whose firmware was never detected (409 undetected): it would move Thread with a
     // reboot onto a radio that may not be an OpenThread RCP. Set rcp-proxy first (it opens and detects it), then otbr.
     RADIO_MUX_REFUSE_UNDETECTED,
+    // Wired radios (409): a pin this board refuses (not on the header, used by the board, header not mapped), a pin the
+    // other wired radio uses, a delete or rewire while the stored mode is not off, both UARTs used, no channel slot.
+    RADIO_MUX_REFUSE_PIN_UNAVAILABLE,
+    RADIO_MUX_REFUSE_PIN_TAKEN,
+    RADIO_MUX_REFUSE_IN_USE,
+    RADIO_MUX_REFUSE_NO_FREE_PORT,
+    RADIO_MUX_REFUSE_NO_FREE_CHANNEL,
 } radio_mux_verdict_t;
 
 // Whether a change is refused because the USB port is owned outside the mux (USB/IP): a mode change on a USB channel.
-// Line and proxy settings (mode_change false) and the built-in channel are never refused.
+// Line and proxy settings (mode_change false), the built-in channel and wired radios are never refused.
 bool radio_mux_usb_external_refuses(bool external, radio_mux_kind_t kind, bool mode_change);
+
+/* ---- Wired UART radios (spec 5.1-5.6) ---- */
+
+#define RADIO_MUX_UART_MAX 2       // wired radios at most: uart-1 on UART_NUM_2, uart-2 on UART_NUM_3
+#define RADIO_MUX_UART_FIRST_NUM 2 // the UART number of index 0
+
+typedef enum {
+    RADIO_MUX_UART_ROLE_TX,
+    RADIO_MUX_UART_ROLE_RX,
+    RADIO_MUX_UART_ROLE_RTS,
+    RADIO_MUX_UART_ROLE_CTS,
+    RADIO_MUX_UART_ROLE_RESET,
+    RADIO_MUX_UART_ROLES,
+} radio_mux_uart_role_t;
+
+// P4 GPIO numbers per role, -1 = not wired.
+typedef struct {
+    int8_t pin[RADIO_MUX_UART_ROLES];
+} radio_mux_uart_pins_t;
+
+typedef enum {
+    RADIO_MUX_UART_PINS_OK,
+    RADIO_MUX_UART_PINS_MISSING,     // tx or rx not given
+    RADIO_MUX_UART_PINS_HALF_FLOW,   // rts without cts, or cts without rts
+    RADIO_MUX_UART_PINS_TWICE,       // one GPIO in two roles
+    RADIO_MUX_UART_PINS_UNAVAILABLE, // not on the header, used by the board (the jumper's while on), header not mapped
+    RADIO_MUX_UART_PINS_TAKEN,       // used by the other wired radio
+} radio_mux_uart_pins_check_t;
+
+// The detection-found-nothing reason of a wired radio: nothing wired, or TX and RX not crossed.
+#define RADIO_MUX_UART_NO_ANSWER_REASON "no answer: check board TX goes to radio RX and RX to TX, and the baud"
+
+// The NVS index keys: the built-in and USB channels, and the wired radios (never in "chans", so a build without wired
+// radios never reads a uart id from its index).
+#define RADIO_MUX_NVS_INDEX_CHANS "chans"
+#define RADIO_MUX_NVS_INDEX_WIRED "wired"
+
+// "tx", "rx", "rts", "cts", "reset".
+const char *radio_mux_uart_role_name(radio_mux_uart_role_t r);
+
+// Index 0 or 1 -> "uart-1" or "uart-2"; the id back to its index, -1 for any other id (NULL included).
+void radio_mux_uart_id(size_t index, char out[RADIO_MUX_ID_MAX]);
+int radio_mux_uart_index(const char *id);
+
+// The lowest index not used, RADIO_MUX_UART_MAX when both are.
+size_t radio_mux_uart_free_index(const bool used[RADIO_MUX_UART_MAX]);
+
+// Checks `want` against the board's header (NULL counts as not mapped) and the other wired radio's pins (`other` may
+// be NULL). In order: MISSING (tx, then rx), HALF_FLOW (the one given), then each wired role in order: TWICE (the later
+// role), UNAVAILABLE, TAKEN. A board whose header is not mapped gives UNAVAILABLE for the first wired role (tx). A
+// maintenance jumper pin (BOARD_HEADER_JUMPER) is UNAVAILABLE while `jumper_on` (radio_mux_uart_jumper_on), usable
+// otherwise (spec 5.12). `bad_role` (may be NULL) gets the role the result is about.
+radio_mux_uart_pins_check_t radio_mux_uart_pins_check(const board_header_t *hdr, const radio_mux_uart_pins_t *want,
+                                                      const radio_mux_uart_pins_t *other, bool jumper_on,
+                                                      radio_mux_uart_role_t *bad_role);
+
+// The text of a failed check, at most `cap` bytes with the NUL (RADIO_MUX_REASON_MAX is enough). `role` as the check
+// gave it, `want` the pins checked, `hdr` the header (for the use's reason), `other_id` the other wired radio ("uart-2";
+// NULL gives "another radio"). OK writes "". UNAVAILABLE on a jumper pin is the jumper's lock and refusal reason:
+// "pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)".
+void radio_mux_uart_pins_reason(radio_mux_uart_pins_check_t c, radio_mux_uart_role_t role,
+                                const radio_mux_uart_pins_t *want, const board_header_t *hdr, const char *other_id,
+                                char *out, size_t cap);
+
+// Whether the maintenance jumper's pins are refused in a pins check (spec 5.12): for new pins (an add, a rewire) while
+// the jumper is on now or after the restart; for stored pins (the boot's open, a reopen, a reset, a mode change's open)
+// while it is on now only, so a wired radio running on a jumper pin keeps running until the restart.
+bool radio_mux_uart_jumper_on(bool now, bool after_restart, bool new_pins);
+
+// The first role (in role order) whose GPIO is a maintenance jumper pin (BOARD_HEADER_JUMPER) on `hdr`, or -1 (also
+// for a NULL `hdr` or `pins`, and a header that is not mapped).
+int radio_mux_uart_jumper_hit(const board_header_t *hdr, const radio_mux_uart_pins_t *pins);
+
+// A change of a wired radio that may be locked (spec 5.12: the jumper on at the start and a stored pin on it). `rewire`:
+// the change rewires it onto new pins its pins check accepted (so clear of the jumper's pins: the jumper is on while
+// one is locked). While locked, a mode other than off without such a rewire is REFUSE_PIN_UNAVAILABLE; anything else
+// is APPLY (radio_mux_set unlocks it with the rewire's new pins).
+radio_mux_verdict_t radio_mux_uart_lock_verdict(bool locked, bool rewire, bool has_mode, radio_mux_mode_t mode);
+
+// The verdict of a pins check for an add or a rewire: OK applies; UNAVAILABLE and TAKEN are PIN_UNAVAILABLE and
+// PIN_TAKEN (409); MISSING, HALF_FLOW and TWICE are a malformed definition, BAD_VALUE.
+radio_mux_verdict_t radio_mux_uart_pins_verdict(radio_mux_uart_pins_check_t c);
+
+// Flow control needs both RTS and CTS wired; off always fits.
+bool radio_mux_uart_flow_ok(bool flow, const radio_mux_uart_pins_t *pins);
+
+// Whether a change's pins rewire a wired radio stored with `stored`: pins given (`has_pins`) and different from the
+// stored ones in some role (any negative value counts as not wired, -1). Identical pins are no pins change: no IN_USE,
+// no unplug and plug-in, nothing stored for them. `want` is not read when `has_pins` is false.
+bool radio_mux_uart_is_rewire(const radio_mux_uart_pins_t *stored, bool has_pins, const radio_mux_uart_pins_t *want);
+
+// The NVS index key a channel of `kind` is listed under: RADIO_MUX_NVS_INDEX_WIRED for UART, else "chans".
+const char *radio_mux_nvs_index_of(radio_mux_kind_t kind);
 
 typedef enum {
     RADIO_MUX_PROXY_LISTEN,
@@ -151,7 +256,10 @@ typedef enum {
 
 // Per-channel counters. drops: frames (raw: chunks) lost because the pool, the event queue or the raw ring was full;
 // rx_errors: HDLC frames with a bad CRC or too long for a slot; uart_errors: receive errors the USB bridge itself
-// reported (CH34x status packets with an overrun, parity, framing or receive error bit, radio_mux_ch34x_uart_error).
+// reported (CH34x status packets with an overrun, parity, framing or receive error bit, radio_mux_ch34x_uart_error),
+// and on a wired radio its UART's RX FIFO overflows only (bytes lost: the board fell behind). A wired radio's framing
+// errors are not counted (the UART driver leaves their interrupt off; on, a line held low would raise one per
+// character) and 8N1 has no parity: a wrong speed shows as rx_errors or as no answer.
 typedef struct {
     uint32_t frames_in, frames_out;
     uint64_t bytes_in, bytes_out;
@@ -325,6 +433,9 @@ bool radio_mux_ch34x_uart_error(const uint8_t *pkt, size_t len);
 // replug, or a PUT of its mode, opens it again.
 #define RADIO_MUX_USB_DEAD_RESETS 3
 #define RADIO_MUX_USB_DEAD_REASON "no answer after 3 resets"
+// The same rule on a wired radio (with or without a reset pin, spec 5.4), with the wiring hint of
+// RADIO_MUX_UART_NO_ANSWER_REASON; rewiring it, a PUT of its mode or a restart opens it again.
+#define RADIO_MUX_UART_DEAD_REASON "no answer after 3 resets: check board TX goes to radio RX and RX to TX, and the baud"
 
 typedef struct {
     uint8_t unanswered; // reset requests since the last thing received
@@ -402,6 +513,12 @@ size_t radio_mux_evict_pick(const radio_mux_slot_view_t *slots, size_t n, bool f
 bool radio_mux_detect_keeps_record(radio_mux_fw_t stored, radio_mux_fw_t detected);
 #define RADIO_MUX_DETECT_FAILED_REASON "the last firmware detection found nothing: the earlier record is kept"
 
+// The reason a channel of `kind` in `state` shows for a failed last detection (`det_failed`) when nothing else gives
+// one; NULL for none (also while it is starting). A wired radio: RADIO_MUX_UART_NO_ANSWER_REASON while it does not
+// run; none while a consumer runs on it (rcp-proxy needs no detected firmware, and the proxy's own error then shows).
+// Other kinds (a dongle whose earlier record was kept): RADIO_MUX_DETECT_FAILED_REASON, running or not.
+const char *radio_mux_detect_failed_reason(radio_mux_kind_t kind, bool det_failed, radio_mux_state_t state);
+
 /* ---- several USB radios (spec 3.11): which USB channels are open ---- */
 
 // A USB channel as the open-slot decisions see it, in slot order (the lower index is the lower slot).
@@ -453,6 +570,20 @@ radio_mux_usb_plug_t radio_mux_usb_plug_kind(bool in_slot, bool slot_busy, uint8
 // many changed.
 size_t radio_mux_usb_stored_limit(radio_mux_mode_t *modes, const bool *usb, const int64_t *last_seen, bool *changed,
                                   size_t n, size_t open_max);
+
+// A record of the USB channels' NVS index ("chans") as the load reads it.
+typedef enum {
+    RADIO_MUX_CHANS_REC_UNREADABLE, // its blob is missing, of another version or for another id: skipped
+    RADIO_MUX_CHANS_REC_BUILTIN,    // the built-in channel's settings: its slot is 0, it takes none of the room
+    RADIO_MUX_CHANS_REC_USB,        // a USB channel's
+} radio_mux_chans_rec_t;
+
+// Which records of the "chans" index (recs[0..n), in index order) become USB channels at load: listed[i] for a USB
+// record while any of `room` slots is left (the channel slots after the built-in's and the wired radios'), in index
+// order; one that finds no slot left is skipped for this boot (still stored). The built-in's record and an unreadable
+// one are never listed and take no room. Returns how many are listed. The load and the USB/IP preflight
+// (radio_mux_stored_usb_stack) both decide by it, so the preflight sees only the channels the load lists.
+size_t radio_mux_chans_listed(const radio_mux_chans_rec_t *recs, size_t n, size_t room, bool *listed);
 
 // "idle", "starting", "running", "fault", "busy"; NULL for anything else.
 const char *radio_mux_state_name(radio_mux_state_t state);

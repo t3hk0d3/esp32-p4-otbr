@@ -30,6 +30,19 @@ release's `versions.txt`.
   that stops answering by switching the port off and on.
 - Several USB radios at once: one is open, the others wait in standby and take over when it is unplugged; switching
   between them in `rcp-proxy` takes no restart. Hubs (also two levels) are supported.
+- Wired radios: a radio module connected to the board's header over a serial line (UART) is a radio channel of kind
+  `uart` (`uart-1`, `uart-2`; at most 2, counted in the 8 remembered channels). Firmware is detected as on a USB
+  dongle; a spinel RCP runs Thread, Zigbee or the RCP proxy, EZSP or ZNP firmware the RCP proxy. Optional RTS/CTS flow
+  control and an open-drain active-low reset pin. Added over the API for now (`POST /device/channels`, `label` and
+  `pins` on `PUT`, `GET /device/pins`, `uart` and `uart_max` in `GET /device/channels`); every pin is checked against a
+  per-board table of the header, read from the schematics and not yet checked on a board. `uart_errors` also counts a
+  wired radio's receive FIFO overflows. See `docs/wired-radios.md`. Before going back to an older release, set wired
+  radios off: an older build never sees them, and they come back after updating again.
+- Maintenance jumper setting (`PUT /device/radio/jumper`, API only for now; `jumper.enabled` and `restart_required` in
+  `GET /device/status`): on by default, also after updating; it applies at the next restart. Off, the board never uses
+  GPIO 4, 5 and 22 for the jumper (no detection, radio log or recovery: 412 `no_jumper`), and a wired radio may use
+  them. On, those pins are refused for wired radios; one already on them is locked (mode off, in fault, `uart.locked`)
+  at the restart. Remove the jumper wires before turning it off. Not checked on a board.
 - 3D-printable case for the board (`case/`, `make case`): a one-piece base with keyholes for two wall screws and a
   honeycomb lid on snap-in corner tabs, checked against the vendor 3D model for fit and printability. See
   `docs/case.md`.

@@ -141,6 +141,30 @@ esp_err_t rcp_sync_set_base_image(const rcp_sync_base_image_t *image);
 bool rcp_sync_jumper_present(void);
 
 /**
+ * Decode the stored maintenance jumper setting (spec 5.12): on when the key is absent, off only for a stored 0, on for
+ * any other value. Pure.
+ */
+bool rcp_sync_jumper_setting_decode(bool found, uint8_t raw);
+
+/**
+ * The running jumper state: the setting as stored the first time it is needed, which is during boot; it never changes
+ * afterwards, whatever rcp_sync_jumper_set_enabled stores. Off behaves exactly like no jumper fitted: UART1 is never
+ * installed, GPIO 4, 5 and 22 are never configured, rcp_sync_jumper_present stays false, rcp_sync_log_read returns 0 and
+ * rcp_sync_rom_recover refuses. Safe from any task.
+ */
+bool rcp_sync_jumper_enabled(void);
+
+/** The stored setting (on when never stored); after rcp_sync_jumper_set_enabled it is the new value, applied at the next restart. */
+bool rcp_sync_jumper_stored(void);
+
+/**
+ * Store the setting (NVS). ESP_ERR_NVS_REMOVE_FAILED counts as stored (the new value is written, only the old one's erase
+ * failed; NVS keeps the new one at its next init): logged, and ESP_OK. On another NVS error returns it and
+ * rcp_sync_jumper_stored is unchanged. rcp_sync_jumper_enabled never changes.
+ */
+esp_err_t rcp_sync_jumper_set_enabled(bool enabled);
+
+/**
  * ROM recovery of the C6 base image over the jumper (spec 5.10): ESP_ERR_NOT_SUPPORTED without the jumper (no pin is
  * touched then). Otherwise: the ROM loader must report the radio's chip (RADIO_LOADER_TARGET, else ESP_ERR_NOT_SUPPORTED), the
  * embedded bootloader (at RADIO_FLASH_BOOTLOADER_OFFSET) and partition table are written, otadata

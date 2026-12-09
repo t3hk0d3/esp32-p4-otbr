@@ -28,6 +28,8 @@ const char *device_api_status_line(int http_status)
     switch (http_status) {
     case 200:
         return "200 OK";
+    case 201:
+        return "201 Created";
     case 202:
         return "202 Accepted";
     case 204:
@@ -185,12 +187,17 @@ device_api_error_t device_api_map_push_error(esp_err_t err)
     };
 }
 
+device_api_error_t device_api_no_jumper_error(bool jumper_on)
+{
+    return (device_api_error_t) {
+        412, "no_jumper", jumper_on ? "the maintenance jumper is not detected" : "the maintenance jumper is off in settings"
+    };
+}
+
 device_api_error_t device_api_map_recover_error(esp_err_t err)
 {
     if (err == ESP_ERR_NOT_SUPPORTED) {
-        return (device_api_error_t) {
-            412, "no_jumper", "the maintenance jumper is not detected"
-        };
+        return device_api_no_jumper_error(true);
     }
     if (err == RADIO_MUX_ERR_PEER_CONNECTED) {
         return C6_BUSY;

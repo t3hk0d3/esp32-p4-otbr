@@ -218,6 +218,24 @@ TEST_CASE("On a recovery without the jumper: 412 no_jumper", "[device_api]")
     TEST_ASSERT_EQUAL_STRING("412 Precondition Failed", device_api_status_line(412));
 }
 
+TEST_CASE("No jumper detected, the setting on: 412 no_jumper, \"not detected\"", "[device_api]")
+{
+    const device_api_error_t e = device_api_no_jumper_error(true);
+
+    TEST_ASSERT_EQUAL(412, e.http_status);
+    TEST_ASSERT_EQUAL_STRING("no_jumper", e.code);
+    TEST_ASSERT_EQUAL_STRING("the maintenance jumper is not detected", e.detail);
+}
+
+TEST_CASE("The jumper off in settings (running state): 412 no_jumper, \"off in settings\"", "[device_api]")
+{
+    const device_api_error_t e = device_api_no_jumper_error(false);
+
+    TEST_ASSERT_EQUAL(412, e.http_status);
+    TEST_ASSERT_EQUAL_STRING("no_jumper", e.code);
+    TEST_ASSERT_EQUAL_STRING("the maintenance jumper is off in settings", e.detail);
+}
+
 TEST_CASE("On a recovery refused in SNIFFER or during another operation: 409 busy", "[device_api]")
 {
     TEST_ASSERT_EQUAL(409, device_api_map_recover_error(ESP_ERR_INVALID_STATE).http_status);
