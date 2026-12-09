@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { bytesText, durationText, formatRemaining, groupNumber, pct } from '../../src/lib/format';
+import {
+  bytesText,
+  durationText,
+  epochText,
+  extendedText,
+  formatRemaining,
+  groupNumber,
+  hex16,
+  pct,
+} from '../../src/lib/format';
 
 const NNBSP = ' ';
 
@@ -77,6 +86,52 @@ describe('format', () => {
     ])('on %i bytes', (bytes, text) => {
       it(`is "${text}"`, () => {
         expect(bytesText(bytes)).toBe(text);
+      });
+    });
+  });
+
+  describe('epochText', () => {
+    describe('on null or undefined', () => {
+      it('is a dash', () => {
+        expect(epochText(null)).toBe('-');
+        expect(epochText(undefined)).toBe('-');
+      });
+    });
+
+    describe('on 0 (the board clock is not set)', () => {
+      it('is "clock not set"', () => {
+        expect(epochText(0)).toBe('clock not set');
+      });
+    });
+
+    describe('on a time', () => {
+      it("is the browser's local date and time", () => {
+        expect(epochText(1790000000)).toBe(new Date(1790000000 * 1000).toLocaleString());
+        expect(epochText(1790000000)).toContain('2026');
+      });
+    });
+  });
+
+  describe('hex16', () => {
+    describe('on a 16-bit number', () => {
+      it('is 0x and four lower-case hex digits', () => {
+        expect(hex16(10484)).toBe('0x28f4');
+        expect(hex16(0)).toBe('0x0000');
+        expect(hex16(0xbbc1)).toBe('0xbbc1');
+      });
+    });
+  });
+
+  describe('extendedText', () => {
+    describe('on 16 hex digits', () => {
+      it('puts a colon between the bytes', () => {
+        expect(extendedText('d885acfffef9cb4c')).toBe('d8:85:ac:ff:fe:f9:cb:4c');
+      });
+    });
+
+    describe('on an odd length', () => {
+      it('leaves the last digit alone', () => {
+        expect(extendedText('abc')).toBe('ab:c');
       });
     });
   });

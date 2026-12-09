@@ -126,6 +126,54 @@ describe('client', () => {
       });
     });
 
+    describe('on a failure body with ErrorMessage and no detail (Thread REST)', () => {
+      it('detail is the ErrorMessage', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockResolvedValue(jsonResponse(409, { ErrorCode: 409, ErrorMessage: 'Conflict' })),
+        );
+        const r = await request('PUT', '/node/state');
+        expect(r).toEqual({ ok: false, status: 409, error: 'http_409', detail: 'Conflict' });
+      });
+    });
+
+    describe('on a failure body with message and no detail (Thread web GUI)', () => {
+      it('detail is the message', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockResolvedValue(
+              jsonResponse(503, { error: 13, result: 'failed', message: 'radio not available' }),
+            ),
+        );
+        const r = await request('POST', '/ping');
+        expect(r).toEqual({
+          ok: false,
+          status: 503,
+          error: 'http_503',
+          detail: 'radio not available',
+        });
+      });
+    });
+
+    describe('on a failure body with detail and message', () => {
+      it('detail is unchanged', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockResolvedValue(
+              jsonResponse(400, { error: 'bad', detail: 'field x', message: 'other' }),
+            ),
+        );
+        const r = await request('PUT', '/device/usb');
+        expect(r).toEqual({ ok: false, status: 400, error: 'bad', detail: 'field x' });
+      });
+    });
+
     describe('on a 2xx answer with no body', () => {
       it('returns ok true with null data', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
@@ -151,6 +199,34 @@ describe('client', () => {
         expect(init.method).toBe('PUT');
         expect(init.body).toBe('{"enabled":true}');
         expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
+      });
+    });
+
+    describe('on a text body (a dataset as hex)', () => {
+      it('sends it as text/plain', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, {}));
+        vi.stubGlobal('fetch', fetchMock);
+        await request('PUT', '/node/dataset/active', { text: '0e08' });
+        const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+        expect(init.body).toBe('0e08');
+        expect(init.headers).toEqual({ 'Content-Type': 'text/plain' });
+      });
+    });
+
+    describe('on as "text" for a dataset', () => {
+      it('asks for text/plain', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response('0E08', { status: 200 }));
+        vi.stubGlobal('fetch', fetchMock);
+        const r = await request<string>('GET', '/node/dataset/active', { as: 'text' });
+        const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+        expect(init.headers).toEqual({ Accept: 'text/plain' });
+        expect(r).toEqual({ ok: true, status: 200, data: '0E08' });
+      });
+
+      it('gives an empty text for 204', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+        const r = await request<string>('GET', '/node/dataset/active', { as: 'text' });
+        expect(r).toEqual({ ok: true, status: 204, data: '' });
       });
     });
 

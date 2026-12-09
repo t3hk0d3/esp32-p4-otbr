@@ -70,7 +70,12 @@ function checkSize(dist) {
   const fonts = fontsOf(dist, assets);
   const requests = 1 + assets.length + fonts.length;
 
-  const figures = { packed, firstScreen, requests, fonts: fonts.length, files: files.length };
+  // The page chunks loaded on demand: every script that is not part of the first screen. No limit of their own.
+  const lazy = files
+    .filter((rel) => rel.endsWith('.js') && !assets.includes(rel))
+    .reduce((sum, rel) => sum + gzipped(readFileSync(join(dist, rel))), 0);
+
+  const figures = { packed, firstScreen, lazy, requests, fonts: fonts.length, files: files.length };
   const failures = [];
   if (packed > PACKED_MAX) failures.push(`packed UI ${packed} B is over ${PACKED_MAX} B`);
   if (firstScreen > FIRST_SCREEN_MAX)
@@ -93,6 +98,9 @@ function main(argv) {
   console.log(`first screen:     ${kb(f.firstScreen)} of ${kb(FIRST_SCREEN_MAX)} gzipped JS + CSS`);
   console.log(
     `first load:       ${f.requests} of ${FIRST_LOAD_REQUESTS_MAX} requests (${f.fonts} of ${FONTS_MAX} fonts)`,
+  );
+  console.log(
+    `lazy page chunks: ${kb(f.lazy)} gzipped JS (loaded on the first visit to one of their pages)`,
   );
   for (const failure of failures) console.error(`over budget: ${failure}`);
   return failures.length === 0 ? 0 : 1;

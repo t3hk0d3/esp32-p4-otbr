@@ -138,23 +138,42 @@ export interface DeviceNetwork {
   [key: string]: unknown;
 }
 
+/** `counters` of /device/zigbee: all since boot. */
+export interface ZigbeeCounters {
+  rx: number;
+  rx_dropped: number;
+  tx: number;
+  tx_no_ack: number;
+  tx_cca: number;
+  tx_failed: number;
+  energy_scans: number;
+  rcp_resets: number;
+  frames_in: number;
+  frames_out: number;
+}
+
+/** GET /device/zigbee, as the board writes it (zigbee_json.c). Times are epoch seconds, 0 while the clock is not set. */
 export interface DeviceZigbee {
+  /** The mux channel id of the radio in Zigbee mode: `builtin-c6`, `usb-<vid>-<pid>`. */
   channel: string;
   firmware: string;
   state: 'idle' | 'starting' | 'running' | 'no_radio' | 'incompatible';
+  /** Free text from the radio side; '' when there is none. */
   reason: string;
   client: { address: string; since: number } | null;
-  last_client: { address: string; since: number; left: number } | null;
-  radio?: {
+  last_client: { address: string; left: number } | null;
+  /** null while the stack has no radio configuration (ZHA formed no network yet). */
+  radio: {
     channel: number;
     pan_id: number;
     short_address: number;
     extended_address: string;
     tx_power_dbm: number;
-  };
-  counters: Record<string, number>;
+  } | null;
+  counters: ZigbeeCounters;
   heap: { current: number; peak: number };
-  started: number;
+  /** null until the stack started in this boot. */
+  started: number | null;
 }
 
 export type UpdateState = 'never' | 'checking' | 'done' | 'failed';
@@ -365,9 +384,32 @@ export interface DeviceRouting {
     own_omr_prefix: string | null;
     ula_prefix: string | null;
     announced: string[];
-    bgp: unknown;
-    ripng: unknown;
+    /** null unless the stored method is bgp. */
+    bgp: RoutingBgpStatus | null;
+    /** null unless the stored method is ripng. */
+    ripng: RoutingRipngStatus | null;
   };
+}
+
+export interface RoutingBgpStatus {
+  router_id: string | null;
+  /** Why no session runs: `no router id` or `no link-local address`. */
+  blocked: string | null;
+  peers: {
+    address: string;
+    /** `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. */
+    state: string;
+    uptime_s: number;
+    last_error: string | null;
+    received_dropped: number;
+  }[];
+}
+
+export interface RoutingRipngStatus {
+  last_update_s_ago: number | null;
+  updates_sent: number;
+  requests_answered: number;
+  responses_dropped: number;
 }
 
 export type UsbipState =
@@ -449,6 +491,76 @@ export interface DeviceLogging {
 }
 
 /** GET /get_properties of the Thread web GUI (only while the border router runs). */
+/** GET /device/thread: only the adjustment while OpenThread does not run; `partial` when its lock was not free. */
+export interface DeviceThread {
+  /** -16 to 16, stored on the board. */
+  leader_weight_adjustment?: number;
+  leader_weight?: number;
+  leader_weight_base?: number;
+  partial?: true;
+  /** In a PUT reply: false when the change is stored but not applied yet, with the reason in `detail`. */
+  applied?: boolean;
+  detail?: string;
+  /** In the reply to {become_leader: true}: "started". */
+  become_leader?: string;
+}
+
+/** GET /node (Thread REST), as far as the UI reads it. */
+export interface NodeInfo {
+  state?: string;
+  networkName?: string;
+  leaderData?: { weighting?: number; leaderRouterId?: number; partitionId?: number };
+}
+
+/** One entry of GET /ipaddr. */
+export interface IpAddr {
+  address: string;
+  prefixLength: number;
+  /** `thread`, `slaac`, `dhcpv6`, `manual` or `unknown`. */
+  origin: string;
+  preferred: boolean;
+}
+
+/** One network of GET /available_network (the scan). */
+export interface ScannedNetwork {
+  /** The index POST /join_network takes; valid for the board's latest scan only. */
+  id: number;
+  /** Network name, from a beacon: any text. */
+  nn: string;
+  ch: number;
+  /** PAN ID as `0x` and four hex digits. */
+  pi: string;
+  /** Extended PAN ID, 16 hex digits. */
+  ep: string;
+  /** RSSI in dBm. */
+  ri: number;
+  ha?: string;
+  li?: number;
+}
+
+/** GET and PUT /device/console: the setting, and who holds the one session. */
+export interface DeviceConsole {
+  enabled: boolean;
+  session: { peer: string; since_s: number } | null;
+}
+
+/** GET /node/commissioner/state (Thread REST). */
+export type CommissionerState = 'disabled' | 'petitioning' | 'active';
+
+/** `result` of POST /ping: the replies (at most 10) and the statistics. */
+export interface PingResult {
+  replies?: { from: string; seq: number; size: number; rtt: number; hlim: number }[];
+  statistics?: {
+    sent?: number;
+    received?: number;
+    loss_percent?: number;
+    /** Only with replies, in ms. */
+    rtt_min?: number;
+    rtt_avg?: number;
+    rtt_max?: number;
+  };
+}
+
 export interface GetProperties {
   result?: Record<string, string>;
 }

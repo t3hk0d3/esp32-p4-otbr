@@ -9,6 +9,7 @@ import {
   status,
   update,
   zigbee,
+  zigbeeError,
 } from '../../src/state/board';
 
 type Routes = Record<string, () => Response>;
@@ -43,6 +44,7 @@ describe('board store', () => {
     status.value = null;
     network.value = null;
     zigbee.value = null;
+    zigbeeError.value = '';
     update.value = null;
     reachable.value = true;
     lastAnswerAt.value = null;
@@ -108,6 +110,76 @@ describe('board store', () => {
       const before = count('/device/zigbee');
       await vi.advanceTimersByTimeAsync(20000);
       expect(count('/device/zigbee')).toBe(before);
+    });
+  });
+
+  describe('on /device/zigbee answering state starting', () => {
+    it('polls again after 2 s, and every 5 s once it runs', async () => {
+      routes['/device/status'] = () => json({ ...baseStatus, zigbee_channel: 'builtin-c6' });
+      routes['/device/zigbee'] = () => json({ state: 'starting' });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(count('/device/zigbee')).toBe(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(count('/device/zigbee')).toBe(2);
+      routes['/device/zigbee'] = () => json({ state: 'running' });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(count('/device/zigbee')).toBe(3);
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(count('/device/zigbee')).toBe(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(count('/device/zigbee')).toBe(4);
+    });
+  });
+
+  describe('on /device/zigbee answering 409', () => {
+    it('sets zigbee to null and leaves no error', async () => {
+      routes['/device/status'] = () => json({ ...baseStatus, zigbee_channel: 'builtin-c6' });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(zigbee.value).not.toBeNull();
+      routes['/device/zigbee'] = () =>
+        json({ error: 'not_zigbee', detail: 'no channel is in mode ziggurat' }, 409);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(zigbee.value).toBeNull();
+      expect(zigbeeError.value).toBe('');
+    });
+  });
+
+  describe('on a failed /device/zigbee read', () => {
+    it('keeps the last answer and sets zigbeeError; a good read clears it', async () => {
+      routes['/device/status'] = () => json({ ...baseStatus, zigbee_channel: 'builtin-c6' });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/zigbee'] = () => json({ error: 'no_memory', detail: 'out of memory' }, 500);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(zigbee.value).toEqual({ state: 'running' });
+      expect(zigbeeError.value).toBe('Request failed (HTTP 500): out of memory');
+      routes['/device/zigbee'] = () => json({ state: 'running' });
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(zigbeeError.value).toBe('');
+    });
+  });
+
+  describe('on a /device/zigbee answer arriving after zigbee_channel became null', () => {
+    it('leaves zigbee null', async () => {
+      let release: (r: Response) => void = () => {};
+      routes['/device/status'] = () => json({ ...baseStatus, zigbee_channel: 'builtin-c6' });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      fetchMock.mockImplementation(async (path: string) => {
+        if (path === '/device/zigbee')
+          return new Promise<Response>((resolve) => (release = resolve));
+        const route = routes[path];
+        return route ? route() : json({ error: 'not_found' }, 404);
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      routes['/device/status'] = () => json(baseStatus);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(zigbee.value).toBeNull();
+      release(json({ state: 'running' }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(zigbee.value).toBeNull();
     });
   });
 

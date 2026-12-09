@@ -91,7 +91,7 @@ function plural(n: number, word: string): string {
  * interface refuses Thread changes and is never announced over mDNS. Without a network answer there is no address
  * rather than a stale or wrong one; the mDNS name stands in.
  */
-export function haView(d: OverviewData): HaView {
+export function haView(d: Pick<OverviewData, 'status' | 'network' | 'names'>): HaView {
   const net = d.network;
   const split = net?.mode === 'split';
   const name = split ? 'thread_bb' : 'eth';

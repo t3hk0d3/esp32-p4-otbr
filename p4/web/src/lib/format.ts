@@ -48,3 +48,20 @@ export function groupNumber(n: number | null | undefined): string {
   const sign = n < 0 ? '-' : '';
   return sign + String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, NNBSP);
 }
+
+/** A board time (epoch seconds) in the browser's locale: "-" for none, "clock not set" for 0. */
+export function epochText(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '-';
+  if (!seconds) return 'clock not set';
+  return new Date(seconds * 1000).toLocaleString();
+}
+
+/** A 16-bit id (PAN ID, short address) as `0x` and four lower-case hex digits, as Thread's PAN ID is shown. */
+export function hex16(n: number): string {
+  return `0x${n.toString(16).padStart(4, '0')}`;
+}
+
+/** An extended address (hex digits) with a colon between the bytes. */
+export function extendedText(hex: string): string {
+  return hex.match(/.{1,2}/g)?.join(':') ?? '';
+}
