@@ -12,6 +12,7 @@ import {
   installerFailureText,
   installerProgressText,
   installQuestion,
+  jumperOff,
   jumperPresent,
   linkUrl,
   POWER_WARNING,
@@ -141,6 +142,33 @@ describe('firmware.logic', () => {
       const h = faultHint('wrong radio chip', null, null);
       expect(h.highlight).toBe(false);
       expect(h.text).toContain('Flash page');
+    });
+  });
+
+  describe('jumperOff', () => {
+    const j = (jumper: object) => ({ ...STATUS, jumper }) as never;
+    describe('on enabled false and no restart pending', () => {
+      it('is true', () => {
+        expect(jumperOff(j({ present: false, enabled: false, restart_required: false }))).toBe(
+          true,
+        );
+        expect(jumperOff(j({ present: false, enabled: false }))).toBe(true);
+      });
+    });
+    describe('on enabled false with a restart pending (still running on)', () => {
+      it('is false', () => {
+        expect(jumperOff(j({ present: true, enabled: false, restart_required: true }))).toBe(false);
+      });
+    });
+    describe('on enabled true, or a status without the key', () => {
+      it('is false', () => {
+        expect(jumperOff(j({ present: false, enabled: true, restart_required: false }))).toBe(
+          false,
+        );
+        expect(jumperOff(j({ present: false }))).toBe(false);
+        expect(jumperOff(STATUS)).toBe(false);
+        expect(jumperOff(null)).toBe(false);
+      });
     });
   });
 

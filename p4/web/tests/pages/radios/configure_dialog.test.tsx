@@ -4,6 +4,7 @@ import type { ChannelInfo } from '../../../src/api/types';
 import {
   C6,
   EZSP,
+  JUMPER_ON,
   LOCK_REASON,
   NO_RADIO,
   OLLY,
@@ -702,6 +703,30 @@ describe('ConfigureDialog', () => {
         }
         expect(calls('/device/pins')).toHaveLength(0);
         void SNAP_WIRED;
+      });
+    });
+  });
+  describe('The maintenance jumper panel', () => {
+    const panel = () => screen.queryByRole('heading', { name: 'Maintenance jumper' });
+    describe('On the built-in radio', () => {
+      it('holds the jumper panel', async () => {
+        await openRow(0, SNAP, JUMPER_ON);
+        expect(panel()).not.toBeNull();
+        expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+      });
+      it('on firmware without the setting it holds none', async () => {
+        await openRow(0);
+        expect(panel()).toBeNull();
+      });
+    });
+    describe('On a USB dongle or a wired radio', () => {
+      it('holds no jumper panel', async () => {
+        await openRow(1, SNAP, JUMPER_ON);
+        expect(panel()).toBeNull();
+        act(() => cleanup());
+        board.pins = PINS;
+        await openRow(1, snap([C6, WIRED], { uart_max: 2 }), JUMPER_ON);
+        expect(panel()).toBeNull();
       });
     });
   });
