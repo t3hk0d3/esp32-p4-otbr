@@ -70,3 +70,194 @@ export function requests(page: Page): Request[] {
   page.on('request', (r) => seen.push(r));
   return seen;
 }
+
+/* ---- wired radios: the recording has none yet (it is recorded again in the on-board pass) ---- */
+
+/** A wired radio of the stubbed channel list. */
+export type WiredRadio = Record<string, unknown> & {
+  id: string;
+  label: string;
+  uart: { port: number; pins: Record<string, number | null>; locked: boolean };
+};
+
+/** A wired radio as GET /device/channels lists it: off, an OpenThread RCP detected, TX 23, RX 21, reset 20. */
+export const WIRED_RADIO: WiredRadio = {
+  id: 'uart-1',
+  kind: 'uart',
+  label: 'ESP32-H2 RCP',
+  mode: 'off',
+  stored_mode: 'off',
+  state: 'idle',
+  error: null,
+  line: { baud: 460800, flow_control: false },
+  usb: null,
+  uart: { port: 2, pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 }, locked: false },
+  caps: { firmware_update: false, hw_reset: true, flow_control: false },
+  rcp_proxy: {
+    direction: 'listen',
+    adapter: 'tcp',
+    port: 6638,
+    host: '',
+    framing: 'hdlc',
+    state: null,
+    peer: null,
+    last_error: null,
+  },
+  firmware: {
+    type: 'spinel',
+    version: '1.4.0',
+    chip: null,
+    baud: 460800,
+    source: 'probe',
+    at: null,
+  },
+  counters: {
+    frames_in: 0,
+    frames_out: 0,
+    bytes_in: 0,
+    bytes_out: 0,
+    drops: 0,
+    resets: 0,
+    rx_errors: 0,
+    uart_errors: 0,
+  },
+  channel_state: 'ready',
+  channel_reason: null,
+  mode_state: null,
+  mode_reason: null,
+  open: true,
+  usb_owner: null,
+};
+
+const headerPin = (gpio: number, header: string, reason: string | null = null) => ({
+  gpio,
+  header,
+  usable: reason === null,
+  reason,
+  used_by: null as string | null,
+});
+/** GET /device/pins of an ESP32-P4-WIFI6-POE-ETH with the maintenance jumper on and no wired radio. */
+export const HEADER_PINS = {
+  board: 'ESP32-P4-WIFI6-POE-ETH',
+  mapped: true,
+  pins: [
+    headerPin(7, '3', 'on-board part'),
+    headerPin(23, '7'),
+    headerPin(37, '8', 'console'),
+    headerPin(21, '11'),
+    headerPin(22, '12', 'maintenance jumper'),
+    headerPin(20, '13'),
+    headerPin(6, '15', 'built-in radio'),
+    headerPin(5, '16', 'maintenance jumper'),
+    headerPin(4, '18', 'maintenance jumper'),
+    headerPin(3, '19'),
+    headerPin(2, '21'),
+    headerPin(32, '26'),
+    headerPin(33, '29'),
+  ],
+};
+
+export type BoardWrite = { method: string; path: string; body: unknown };
+
+/**
+ * A board with wired radios: GET /device/channels is the recorded list with `uart_max` and the given wired radios
+ * after the built-in one, GET /device/pins answers the header with their pins marked used. POST, PUT and DELETE of
+ * channels are recorded in the returned list and answered as the board would (`refuse`: the answer of the next
+ * write instead).
+ */
+export async function stubWired(
+  page: Page,
+  opts: {
+    radios?: WiredRadio[];
+    refuse?: { status: number; body: unknown };
+    /** Reasons to answer instead of the header's own, by GPIO. */
+    reasons?: Record<number, string>;
+  } = {},
+): Promise<BoardWrite[]> {
+  const writes: BoardWrite[] = [];
+  let radios = [...(opts.radios ?? [])];
+  let refuse = opts.refuse ?? null;
+  const bodyOf = (r: Request): unknown => {
+    const text = r.postData();
+    return text ? JSON.parse(text) : null;
+  };
+  const refused = async (route: Route): Promise<boolean> => {
+    if (!refuse) return false;
+    const answer = refuse;
+    refuse = null;
+    await route.fulfill({ status: answer.status, json: answer.body });
+    return true;
+  };
+
+  await page.route(pathIs('/device/channels'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      const recorded = await route.fetch();
+      const list = (await recorded.json()) as { channels: { kind: string }[] };
+      const builtin = list.channels.filter((c) => c.kind === 'builtin');
+      const others = list.channels.filter((c) => c.kind !== 'builtin');
+      await route.fulfill({
+        response: recorded,
+        json: { ...list, uart_max: 2, channels: [...builtin, ...radios, ...others] },
+      });
+      return;
+    }
+    const body = bodyOf(request) as { label: string; pins: Record<string, number | null> };
+    writes.push({ method: request.method(), path: '/device/channels', body });
+    if (await refused(route)) return;
+    const added: WiredRadio = {
+      ...WIRED_RADIO,
+      id: radios.some((r) => r.id === 'uart-1') ? 'uart-2' : 'uart-1',
+      label: body.label,
+      uart: {
+        port: 2,
+        pins: { ...WIRED_RADIO.uart.pins, reset: null, ...body.pins },
+        locked: false,
+      },
+      firmware: null,
+      state: 'starting',
+      channel_state: 'reinit',
+      channel_reason: 'detecting firmware',
+    };
+    radios = [...radios, added];
+    await route.fulfill({ status: 201, json: added });
+  });
+  await page.route(
+    (url) => url.pathname.startsWith('/device/channels/uart-'),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const id = path.split('/').pop();
+      writes.push({ method: request.method(), path, body: bodyOf(request) });
+      if (await refused(route)) return;
+      if (request.method() === 'DELETE') {
+        radios = radios.filter((r) => r.id !== id);
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      const patch = bodyOf(request) as Record<string, unknown>;
+      radios = radios.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              ...(typeof patch.label === 'string' ? { label: patch.label } : {}),
+              ...(patch.pins
+                ? { uart: { ...r.uart, pins: patch.pins as WiredRadio['uart']['pins'] } }
+                : {}),
+            }
+          : r,
+      );
+      await route.fulfill({ json: radios.find((r) => r.id === id) ?? {} });
+    },
+  );
+  await page.route(pathIs('/device/pins'), (route) => {
+    const pins = HEADER_PINS.pins.map((p) => {
+      const owner = radios.find((r) => Object.values(r.uart.pins).includes(p.gpio));
+      const reason = opts.reasons?.[p.gpio];
+      const pin = reason ? { ...p, usable: false, reason } : p;
+      return owner ? { ...pin, used_by: owner.id } : pin;
+    });
+    return route.fulfill({ json: { ...HEADER_PINS, pins } });
+  });
+  return writes;
+}

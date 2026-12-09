@@ -4,9 +4,12 @@ import type { ChannelInfo } from '../../../src/api/types';
 import {
   C6,
   EZSP,
+  JUMPER_ON,
+  LOCK_REASON,
   NO_RADIO,
   OLLY,
   OLLY_IDLE,
+  PINS,
   SLZB,
   SNAP,
   SNAP_HOLDER,
@@ -14,8 +17,22 @@ import {
   SNAP_ZIG,
   SONOFF_STANDBY,
   snap,
+  WIRED,
+  WIRED_FLOW,
+  WIRED_LOCKED,
 } from './fixtures';
-import { board, card, dialog, open, rows, settle, setup, writes } from './harness';
+import {
+  board,
+  calls,
+  card,
+  dialog,
+  open,
+  resultLine,
+  rows,
+  settle,
+  setup,
+  writes,
+} from './harness';
 
 beforeEach(setup);
 afterEach(() => {
@@ -305,6 +322,459 @@ describe('ConfigureDialog', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(writes()).toEqual([]);
       void SLZB;
+    });
+  });
+  describe('A wired radio', () => {
+    const TX = 'Board TX → radio RX';
+    const RTS = 'Board RTS → radio CTS';
+    const CTS = 'Board CTS ← radio RTS';
+    const PUT = '/device/channels/uart-1';
+    const dlg = (name = 'ESP32-H2 RCP') => screen.getByRole('dialog', { name });
+    const inDlg = () => within(dlg());
+    const sel = (label: string) => inDlg().getByLabelText(label) as HTMLSelectElement;
+    const pickPin = (label: string, value: string) =>
+      fireEvent.change(sel(label), { target: { value } });
+    const nameField = () => inDlg().getByLabelText('Name') as HTMLInputElement;
+    const flow = () => inDlg().getByLabelText('Hardware flow control') as HTMLInputElement;
+    const del = () =>
+      inDlg().queryByRole('button', { name: 'Delete this radio' }) as HTMLButtonElement | null;
+    const saveIt = () => fireEvent.click(inDlg().getByRole('button', { name: 'Save' }));
+    const message = () => inDlg().getByTestId('dialog-message');
+    const running: ChannelInfo = {
+      ...WIRED,
+      mode: 'rcp-proxy',
+      stored_mode: 'rcp-proxy',
+      state: 'running',
+    };
+    const wiredSnap = (ch: ChannelInfo) =>
+      snap([C6, ch, OLLY], {
+        available_modes: ['off', 'otbr', 'rcp-proxy', 'ziggurat'],
+        uart_max: 2,
+      });
+
+    async function openWired(ch: ChannelInfo = WIRED) {
+      board.pins = PINS;
+      board.write = () => ({ status: 200, body: ch });
+      await open(wiredSnap(ch));
+      fireEvent.click(rows()[1] as HTMLElement);
+      await settle();
+    }
+
+    describe('On open', () => {
+      it('reads /device/pins once more than the page did', async () => {
+        await openWired();
+        expect(calls('/device/pins')).toHaveLength(2);
+        await settle(10000);
+        expect(calls('/device/pins')).toHaveLength(2);
+      });
+      it('shows the Name field, the Wiring panel with the stored pins picked, and the Serial line panel', async () => {
+        await openWired();
+        expect(nameField().value).toBe('ESP32-H2 RCP');
+        expect(inDlg().getByRole('heading', { name: 'Wiring' })).toBeTruthy();
+        expect(sel(TX).value).toBe('23');
+        expect(sel('Board RX ← radio TX').value).toBe('21');
+        expect(sel('Reset (active low)').value).toBe('20');
+        expect(sel(RTS).value).toBe('');
+        expect(inDlg().getByRole('heading', { name: 'Serial line' })).toBeTruthy();
+        const bauds = [...(inDlg().getByLabelText('Baud') as HTMLSelectElement).options].map(
+          (o) => o.value,
+        );
+        expect(bauds).toEqual([
+          '38400',
+          '57600',
+          '115200',
+          '230400',
+          '460800',
+          '921600',
+          '1000000',
+          '2000000',
+        ]);
+        expect((inDlg().getByLabelText('Baud') as HTMLSelectElement).value).toBe('460800');
+        expect(dlg().textContent).toContain(
+          'After a wiring fix with the same pins, the board checks the radio again at its next restart.',
+        );
+      });
+    });
+
+    describe('On the stored mode Off', () => {
+      it('the pin dropdowns are enabled; "Delete this radio" is enabled', async () => {
+        await openWired();
+        expect(sel(TX).disabled).toBe(false);
+        expect(del()?.disabled).toBe(false);
+        expect(dlg().textContent).not.toContain('Set the mode to Off');
+      });
+    });
+
+    describe('On another stored mode', () => {
+      it('the dropdowns are disabled, the panel says to set the mode to Off first', async () => {
+        await openWired(running);
+        expect(sel(TX).disabled).toBe(true);
+        expect(sel(RTS).disabled).toBe(true);
+        expect(dlg().textContent).toContain('Set the mode to Off and save to change the wiring.');
+      });
+      it('"Delete this radio" is disabled with its hint', async () => {
+        await openWired(running);
+        expect(del()?.disabled).toBe(true);
+        expect(inDlg().getByText('Set the mode to Off first.')).toBeTruthy();
+      });
+    });
+
+    describe('On a new name and Save', () => {
+      it('PUTs {label} and closes', async () => {
+        await openWired();
+        fireEvent.input(nameField(), { target: { value: ' Hall radio ' } });
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([['PUT', PUT, { label: 'Hall radio' }]]);
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+    });
+
+    describe('On new pins and Save', () => {
+      it('PUTs {pins}; the page line says the radio was saved', async () => {
+        await openWired();
+        pickPin(TX, '3');
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([
+          ['PUT', PUT, { pins: { tx: 3, rx: 21, rts: null, cts: null, reset: 20 } }],
+        ]);
+        expect(resultLine().textContent).toBe('Saved ESP32-H2 RCP.');
+        expect(calls('/device/pins')).toHaveLength(3);
+      });
+    });
+
+    describe('On new pins and a mode picked', () => {
+      it('PUTs the pins first and the mode alone after them', async () => {
+        await openWired();
+        pickPin(TX, '3');
+        fireEvent.click(card(/^RCP proxy/));
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([
+          ['PUT', PUT, { pins: { tx: 3, rx: 21, rts: null, cts: null, reset: 20 } }],
+          ['PUT', PUT, { mode: 'rcp-proxy' }],
+        ]);
+      });
+    });
+
+    describe('On RTS and CTS picked', () => {
+      it('"Hardware flow control" becomes available', async () => {
+        await openWired();
+        expect(flow().disabled).toBe(true);
+        expect(dlg().textContent).toContain('Needs RTS and CTS wired.');
+        pickPin(RTS, '3');
+        expect(flow().disabled).toBe(true);
+        pickPin(CTS, '2');
+        expect(flow().disabled).toBe(false);
+        fireEvent.click(flow());
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([
+          ['PUT', PUT, { pins: { tx: 23, rx: 21, rts: 3, cts: 2, reset: 20 }, flow_control: true }],
+        ]);
+      });
+    });
+
+    describe('On RTS or CTS removed while flow control is ticked', () => {
+      it('the tick is cleared, and Save sends flow control off in the request that holds the pins', async () => {
+        await openWired(WIRED_FLOW);
+        expect(flow().checked).toBe(true);
+        pickPin(CTS, '');
+        expect(flow().checked).toBe(false);
+        expect(flow().disabled).toBe(true);
+        pickPin(RTS, '');
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([
+          [
+            'PUT',
+            PUT,
+            { pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 }, flow_control: false },
+          ],
+        ]);
+      });
+    });
+
+    describe('On the radio unavailable for a moment (a rewire closes it)', () => {
+      it('shows no "Unplugged" warning and no "Forget this radio"', async () => {
+        await openWired({ ...WIRED, mode: 'unavailable' });
+        expect(dlg().textContent).not.toContain('Unplugged');
+        expect(inDlg().queryByRole('button', { name: 'Forget this radio' })).toBeNull();
+        expect(del()).not.toBeNull();
+      });
+    });
+
+    describe('On a wiring problem at Save', () => {
+      it('shows it, marks the field, sends nothing', async () => {
+        await openWired();
+        fireEvent.input(nameField(), { target: { value: '  ' } });
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe('Give the radio a name.');
+        expect(nameField().getAttribute('aria-invalid')).toBe('true');
+        fireEvent.input(nameField(), { target: { value: 'H2' } });
+        expect(nameField().hasAttribute('aria-invalid')).toBe(false);
+        pickPin(RTS, '3');
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe('RTS and CTS go together: pick both or neither.');
+        expect(sel(CTS).getAttribute('aria-invalid')).toBe('true');
+        expect(writes()).toEqual([]);
+      });
+    });
+
+    describe('On a refused rewire (409 pin_taken, pin_unavailable, in_use, busy)', () => {
+      it("stays open, shows the board's text, marks the role it names", async () => {
+        await openWired();
+        board.write = () => ({
+          status: 409,
+          body: { error: 'pin_taken', detail: 'pins.tx: GPIO 3 is used by uart-2' },
+        });
+        pickPin(TX, '3');
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe('Refused: pins.tx: GPIO 3 is used by uart-2.');
+        expect(sel(TX).getAttribute('aria-invalid')).toBe('true');
+        board.write = () => ({
+          status: 409,
+          body: {
+            error: 'in_use',
+            detail: 'pins change only while the mode is off: set it off first',
+          },
+        });
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe(
+          'Refused: pins change only while the mode is off: set it off first.',
+        );
+        expect(sel(TX).hasAttribute('aria-invalid')).toBe(false);
+        board.write = () => ({ status: 409, body: { error: 'busy', detail: 'a move runs' } });
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe(
+          'The board is busy: a move runs. Try again in a moment.',
+        );
+        expect(dlg()).toBeTruthy();
+      });
+    });
+
+    describe('On a rewire accepted and the mode refused', () => {
+      it('says what was saved and what was refused', async () => {
+        await openWired();
+        board.write = (_m, _p, body) =>
+          (body as { mode?: string }).mode
+            ? { status: 409, body: { error: 'incompatible' } }
+            : { status: 200, body: WIRED };
+        pickPin(TX, '3');
+        fireEvent.click(card(/^Zigbee/));
+        saveIt();
+        await settle();
+        expect(message().textContent).toBe(
+          "The settings were saved, but the mode change failed: The radio's firmware does not fit this mode.",
+        );
+        expect(writes()).toHaveLength(2);
+      });
+      it('a second Save sends only what is still open: no request repeats', async () => {
+        const rewired = {
+          ...WIRED,
+          uart: {
+            port: 2,
+            pins: { tx: 3, rx: 21, rts: null, cts: null, reset: 20 },
+            locked: false,
+          },
+        };
+        await openWired();
+        board.write = (_m, _p, body) => {
+          if ((body as { mode?: string }).mode)
+            return { status: 409, body: { error: 'busy', detail: 'not open' } };
+          board.snap = wiredSnap(rewired);
+          return { status: 200, body: rewired };
+        };
+        pickPin(TX, '3');
+        fireEvent.click(card(/^RCP proxy/));
+        saveIt();
+        await settle();
+        expect(writes()).toHaveLength(2);
+        board.write = () => ({ status: 200, body: rewired });
+        saveIt();
+        await settle();
+        expect(writes().slice(2)).toEqual([['PUT', PUT, { mode: 'rcp-proxy' }]]);
+      });
+    });
+
+    describe('On the pin table failing to load', () => {
+      it('says so in the Wiring panel and keeps the earlier table', async () => {
+        board.pins = PINS;
+        board.write = () => ({ status: 200, body: WIRED });
+        await open(wiredSnap(WIRED));
+        board.pins = null;
+        fireEvent.click(rows()[1] as HTMLElement);
+        await settle();
+        expect(dlg().textContent).toContain(
+          "The board's pins could not be read: Request failed (HTTP 404): not_found",
+        );
+        expect(sel(TX).value).toBe('23');
+      });
+      it('with no table at all it says so instead of "Reading…"', async () => {
+        board.pins = null;
+        await open(wiredSnap(WIRED));
+        fireEvent.click(rows()[1] as HTMLElement);
+        await settle();
+        expect(dlg().textContent).toContain("The board's pins could not be read:");
+        expect(dlg().textContent).not.toContain("Reading the board's pins");
+      });
+    });
+
+    describe('On "Delete this radio" and its confirm', () => {
+      it('DELETEs the channel and closes; the page line says it was deleted', async () => {
+        await openWired();
+        board.write = () => {
+          board.snap = snap([C6, OLLY], { uart_max: 2 });
+          return { status: 204 };
+        };
+        fireEvent.click(del() as HTMLElement);
+        const ask = screen.getByRole('dialog', { name: 'Delete ESP32-H2 RCP' });
+        expect(ask.textContent).toContain(
+          'Delete ESP32-H2 RCP? Its wiring and settings are deleted.',
+        );
+        fireEvent.click(within(ask).getByRole('button', { name: 'Delete' }));
+        await settle();
+        expect(writes()).toEqual([['DELETE', PUT, null]]);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(resultLine().textContent).toBe('Deleted ESP32-H2 RCP.');
+      });
+    });
+
+    describe('On Cancel in the confirm', () => {
+      it('sends nothing', async () => {
+        await openWired();
+        fireEvent.click(del() as HTMLElement);
+        const ask = screen.getByRole('dialog', { name: 'Delete ESP32-H2 RCP' });
+        fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+        await settle();
+        expect(writes()).toEqual([]);
+        expect(screen.queryByRole('dialog', { name: 'Delete ESP32-H2 RCP' })).toBeNull();
+        expect(dlg()).toBeTruthy();
+      });
+    });
+
+    describe('On a refused delete', () => {
+      it('stays open and shows the text', async () => {
+        await openWired();
+        board.write = () => ({ status: 409, body: { error: 'in_use' } });
+        fireEvent.click(del() as HTMLElement);
+        fireEvent.click(
+          within(screen.getByRole('dialog', { name: 'Delete ESP32-H2 RCP' })).getByRole('button', {
+            name: 'Delete',
+          }),
+        );
+        await settle();
+        expect(message().textContent).toBe('Set its mode to Off first.');
+      });
+    });
+
+    describe('On a locked radio', () => {
+      it('shows the reason and how to unlock it', async () => {
+        await openWired(WIRED_LOCKED);
+        const warning = inDlg().getByTestId('locked-note');
+        expect(warning.textContent).toContain(LOCK_REASON);
+        expect(warning.textContent).toContain(
+          "Rewire it onto other pins, or turn the maintenance jumper off in the built-in radio's settings and restart.",
+        );
+      });
+      it('only Off can be picked; the name, the wiring and Delete work', async () => {
+        await openWired(WIRED_LOCKED);
+        expect(card(/^Off/).disabled).toBe(false);
+        for (const m of [/^Thread border router/, /^RCP proxy/, /^Zigbee/]) {
+          expect(card(m).disabled).toBe(true);
+          expect(card(m).textContent).toContain('Locked: it uses a pin of the maintenance jumper.');
+        }
+        expect(sel(TX).value).toBe('4');
+        expect(sel(TX).disabled).toBe(false);
+        expect(del()?.disabled).toBe(false);
+        fireEvent.input(nameField(), { target: { value: 'Freed' } });
+        pickPin(TX, '23');
+        saveIt();
+        await settle();
+        expect(writes()).toEqual([
+          [
+            'PUT',
+            PUT,
+            { label: 'Freed', pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 } },
+          ],
+        ]);
+      });
+    });
+
+    describe('On the radio leaving the list while the dialog is open', () => {
+      it('the dialog closes', async () => {
+        await openWired();
+        board.snap = snap([C6, OLLY], { uart_max: 2 });
+        await settle(5000);
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+    });
+
+    describe('On hostile text from the board', () => {
+      it('renders the name and the reason as text', async () => {
+        const evil = {
+          ...WIRED_LOCKED,
+          label: '<b>bold</b>',
+          error: '<img src=x>',
+          channel_reason: '<img src=x>',
+        };
+        await open(wiredSnap(evil));
+        fireEvent.click(rows()[1] as HTMLElement);
+        await settle();
+        const d = screen.getByRole('dialog', { name: '<b>bold</b>' });
+        expect(d.querySelector('b, img')).toBeNull();
+        expect(d.textContent).toContain('<img src=x>');
+      });
+    });
+  });
+
+  describe('The built-in radio, a USB dongle', () => {
+    describe('On open', () => {
+      it('shows no Name field, no Wiring panel and no Delete button, and does not read /device/pins', async () => {
+        await openRow(0);
+        await settle();
+        for (const i of [0, 1]) {
+          if (i === 1) {
+            act(() => cleanup());
+            await openRow(1);
+            await settle();
+          }
+          expect(field('Name')).toBeNull();
+          expect(within(dialog()).queryByRole('heading', { name: 'Wiring' })).toBeNull();
+          expect(within(dialog()).queryByRole('button', { name: 'Delete this radio' })).toBeNull();
+        }
+        expect(calls('/device/pins')).toHaveLength(0);
+      });
+    });
+  });
+  describe('The maintenance jumper panel', () => {
+    const panel = () => screen.queryByRole('heading', { name: 'Maintenance jumper' });
+    describe('On the built-in radio', () => {
+      it('holds the jumper panel', async () => {
+        await openRow(0, SNAP, JUMPER_ON);
+        expect(panel()).not.toBeNull();
+        expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+      });
+      it('on firmware without the setting it holds none', async () => {
+        await openRow(0);
+        expect(panel()).toBeNull();
+      });
+    });
+    describe('On a USB dongle or a wired radio', () => {
+      it('holds no jumper panel', async () => {
+        await openRow(1, SNAP, JUMPER_ON);
+        expect(panel()).toBeNull();
+        act(() => cleanup());
+        board.pins = PINS;
+        await openRow(1, snap([C6, WIRED], { uart_max: 2 }), JUMPER_ON);
+        expect(panel()).toBeNull();
+      });
     });
   });
 });

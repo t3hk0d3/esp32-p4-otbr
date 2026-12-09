@@ -1,4 +1,4 @@
-import type { ChannelInfo, DeviceChannels, DeviceStatus } from '../../../src/api/types';
+import type { ChannelInfo, DeviceChannels, DevicePins, DeviceStatus } from '../../../src/api/types';
 import { STATUS } from '../overview/fixtures';
 
 const ZERO = {
@@ -220,3 +220,106 @@ export const SNAP_ZIG_HOLDER = snap(
 );
 
 export const USB_KIT = { speed: 'full', default: 'full', active: 'full', hub: false } as const;
+
+/* ---- wired radios (docs/api.md "Wired radios"; the firmware facts of plan 3b) ---- */
+
+export const NO_ANSWER = 'no answer: check board TX goes to radio RX and RX to TX, and the baud';
+export const LOCK_REASON = 'pins.tx: GPIO 4 is used by the maintenance jumper (on in settings)';
+
+export const WIRED: ChannelInfo = {
+  ...BASE,
+  id: 'uart-1',
+  kind: 'uart',
+  label: 'ESP32-H2 RCP',
+  mode: 'off',
+  stored_mode: 'off',
+  open: true,
+  state: 'idle',
+  error: null,
+  line: { baud: 460800, flow_control: false },
+  usb: null,
+  uart: { port: 2, pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 }, locked: false },
+  caps: { firmware_update: false, hw_reset: true, flow_control: false },
+  rcp_proxy: { ...PROXY_DEFAULT },
+  firmware: {
+    type: 'spinel',
+    version: '1.4.0',
+    chip: null,
+    baud: 460800,
+    source: 'probe',
+    at: null,
+  },
+  counters: ZERO,
+};
+/** Nothing answers on its pins. */
+export const WIRED_SILENT: ChannelInfo = { ...WIRED, firmware: null, error: NO_ANSWER };
+/** The board checks its firmware (after an add or a rewire). */
+export const WIRED_CHECKING: ChannelInfo = {
+  ...WIRED,
+  firmware: null,
+  state: 'starting',
+  channel_state: 'reinit',
+  channel_reason: 'detecting firmware',
+};
+/** Locked at boot: its TX is a pin of the maintenance jumper. */
+export const WIRED_LOCKED: ChannelInfo = {
+  ...WIRED,
+  open: false,
+  state: 'fault',
+  channel_state: 'fault',
+  error: LOCK_REASON,
+  channel_reason: LOCK_REASON,
+  uart: { port: 2, pins: { tx: 4, rx: 21, rts: null, cts: null, reset: 20 }, locked: true },
+};
+/** With RTS and CTS wired and flow control on. */
+export const WIRED_FLOW: ChannelInfo = {
+  ...WIRED,
+  line: { baud: 460800, flow_control: true },
+  uart: { port: 2, pins: { tx: 23, rx: 21, rts: 3, cts: 2, reset: 20 }, locked: false },
+  caps: { firmware_update: false, hw_reset: true, flow_control: true },
+};
+
+const pin = (gpio: number, header: string, reason: string | null = null) => ({
+  gpio,
+  header,
+  usable: reason === null,
+  reason,
+  used_by: null as string | null,
+});
+const HEADER = [
+  pin(7, '3', 'on-board part'),
+  pin(23, '7'),
+  pin(37, '8', 'console'),
+  pin(21, '11'),
+  pin(22, '12', 'maintenance jumper'),
+  pin(20, '13'),
+  pin(6, '15', 'built-in radio'),
+  pin(5, '16', 'maintenance jumper'),
+  pin(4, '18', 'maintenance jumper'),
+  pin(3, '19'),
+  pin(2, '21'),
+  pin(32, '26'),
+  pin(33, '29'),
+];
+/** The header with no wired radio. */
+export const PINS_FREE: DevicePins = {
+  board: 'ESP32-P4-WIFI6-POE-ETH',
+  mapped: true,
+  pins: HEADER,
+};
+/** The header while WIRED (uart-1) exists. */
+export const PINS: DevicePins = {
+  ...PINS_FREE,
+  pins: HEADER.map((p) => ([23, 21, 20].includes(p.gpio) ? { ...p, used_by: 'uart-1' } : p)),
+};
+export const PINS_UNMAPPED: DevicePins = { board: 'SOME-NEW-BOARD', mapped: false, pins: [] };
+
+const WIRED_MODES = ['off', 'otbr', 'rcp-proxy', 'ziggurat'];
+export const SNAP_WIRED = snap([C6, WIRED, OLLY], { available_modes: WIRED_MODES, uart_max: 2 });
+/** A board with this firmware and no wired radio yet. */
+export const SNAP_UART = snap([C6, OLLY], { available_modes: WIRED_MODES, uart_max: 2 });
+
+export const JUMPER_ON: DeviceStatus = {
+  ...RUNNING,
+  jumper: { present: false, enabled: true, restart_required: false },
+};

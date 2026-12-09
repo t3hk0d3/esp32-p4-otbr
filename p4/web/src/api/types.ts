@@ -70,7 +70,12 @@ export interface DeviceStatus {
   otbr_channel?: string | null;
   rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
   jumper?: {
+    /** The board saw the jumper at this start; always false while the setting runs off. */
     present?: boolean;
+    /** The stored maintenance jumper setting; older firmware omits it. */
+    enabled?: boolean;
+    /** The stored setting differs from the one running since the start. */
+    restart_required?: boolean;
     recovery_failed?: boolean;
     /** The radio base image the board sees, '' or null when it could not be read. */
     base_installed?: string | null;
@@ -280,7 +285,7 @@ export interface DeviceTime {
 
 export interface ChannelInfo {
   id: string;
-  kind: 'builtin' | 'usb';
+  kind: 'builtin' | 'usb' | 'uart';
   label: string;
   mode: string;
   stored_mode: string;
@@ -295,12 +300,45 @@ export interface ChannelInfo {
   line?: { baud: number; flow_control: boolean };
   /** Null for the built-in radio. */
   usb?: { vid: string; pid: string; serial: string | null; driver: string | null } | null;
+  /** Null on every channel but a wired radio. `locked`: it uses a pin of the maintenance jumper. */
+  uart?: { port: number; pins: WiredPins; locked?: boolean } | null;
   caps?: { firmware_update: boolean; hw_reset: boolean; flow_control: boolean };
   /** Null when no proxy driver fits the adapter. */
   rcp_proxy?: RcpProxy | null;
   firmware?: RadioFirmware | null;
   counters?: { frames_in: number; frames_out: number; drops: number; [key: string]: number };
   [key: string]: unknown;
+}
+
+export type PinRole = 'tx' | 'rx' | 'rts' | 'cts' | 'reset';
+/** A wired radio's pins as P4 GPIO numbers, null for a role that is not wired. */
+export type WiredPins = Record<PinRole, number | null>;
+
+/** One pin of the board's header (GET /device/pins). */
+export interface HeaderPin {
+  gpio: number;
+  /** The pin's label in the board's pinout: `7`, or `P1-12` on the NANO boards. */
+  header: string;
+  usable: boolean;
+  /** Why it is not usable; null when it is. */
+  reason: string | null;
+  /** The id of the wired radio that has it in any role. */
+  used_by: string | null;
+}
+
+export interface DevicePins {
+  board: string;
+  /** False on a board whose header is not mapped yet: it takes no wired radio. */
+  mapped: boolean;
+  pins: HeaderPin[];
+}
+
+/** The answer of PUT /device/radio/jumper. */
+export interface JumperReply {
+  enabled: boolean;
+  restart_required: boolean;
+  /** Only when turning it on: the wired radios the next restart switches off and locks. */
+  disables: string[];
 }
 
 export interface RcpProxy {
@@ -336,6 +374,8 @@ export interface DeviceChannels {
   usbip: boolean;
   /** How many USB radios the board keeps open at once (1 when missing). */
   usb_open_max?: number;
+  /** How many wired radios the board takes; firmware without wired radios omits it. */
+  uart_max?: number;
   channels: ChannelInfo[];
   modes: {
     mode: string;

@@ -28,25 +28,35 @@ import {
   usbRestartNeeded,
   usbValid,
 } from '../../../src/pages/radios/logic';
+import { draftOf } from '../../../src/pages/radios/wired_logic';
 import {
   C6,
   EZSP,
+  LOCK_REASON,
+  NO_ANSWER,
   NO_RADIO,
   OLLY,
   OLLY_IDLE,
   OLLY_OPEN,
   OLLY_THREAD,
+  PINS,
   RUNNING,
   SLZB,
   SNAP,
   SNAP_HOLDER,
   SNAP_NOZIG,
   SNAP_STANDBY,
+  SNAP_WIRED,
   SNAP_ZIG,
   SNAP_ZIG_HOLDER,
   SONOFF_STANDBY,
   snap,
   USB_KIT,
+  WIRED,
+  WIRED_CHECKING,
+  WIRED_FLOW,
+  WIRED_LOCKED,
+  WIRED_SILENT,
 } from './fixtures';
 
 const RESTART =
@@ -72,6 +82,7 @@ function draft(ch: ChannelInfo, over: Partial<Draft> = {}): Draft {
     port: String(p.port),
     baud: String(ch.line?.baud ?? ''),
     flow: !!ch.line?.flow_control,
+    wiring: ch.kind === 'uart' ? draftOf(ch) : null,
     ...over,
   };
 }
@@ -130,6 +141,7 @@ describe('radios.logic', () => {
           modeSub: '',
           fwText: 'spinel 1.4.0',
           fwSub: 'esp32c6',
+          idSub: '',
           state: { text: 'Running', tone: 'ok' },
           activity: '10 frames in · 1 drops',
         });
@@ -671,6 +683,310 @@ describe('radios.logic', () => {
     it('the cost line names the board default', () => {
       expect(usbCost(USB_KIT)).toContain('12 Mbit/s');
       expect(usbCost(USB_KIT)).toMatch(/Board default: Full-Speed\.$/);
+    });
+  });
+  describe('errorText (wired radios)', () => {
+    const body = (error: string, detail?: string) => ({ error, detail: detail ?? null });
+    describe('on pin_unavailable or pin_taken with a detail', () => {
+      it('is "Refused: <detail>."', () => {
+        expect(errorText(409, body('pin_unavailable', LOCK_REASON))).toBe(
+          `Refused: ${LOCK_REASON}.`,
+        );
+        expect(errorText(409, body('pin_taken', 'pins.rx: GPIO 21 is used by uart-1'))).toBe(
+          'Refused: pins.rx: GPIO 21 is used by uart-1.',
+        );
+      });
+      it('without a detail says what kind of refusal it is', () => {
+        expect(errorText(409, body('pin_unavailable'))).toBe('A pin is not usable on this board.');
+        expect(errorText(409, body('pin_taken'))).toBe('A pin is used by the other wired radio.');
+      });
+    });
+    describe('on no_free_port', () => {
+      it('says to delete one first', () => {
+        expect(errorText(409, body('no_free_port'))).toBe(
+          'The board takes 2 wired radios. Delete one first.',
+        );
+      });
+    });
+    describe('on no_free_channel', () => {
+      it('says to forget an unplugged USB radio', () => {
+        expect(errorText(409, body('no_free_channel'))).toBe(
+          'The board remembers 8 radios and all are used. Forget an unplugged USB radio first.',
+        );
+      });
+    });
+    describe('on in_use with a detail', () => {
+      it('shows the detail', () => {
+        expect(
+          errorText(
+            409,
+            body('in_use', 'pins change only while the mode is off: set it off first'),
+          ),
+        ).toBe('Refused: pins change only while the mode is off: set it off first.');
+      });
+    });
+    describe('on in_use without one', () => {
+      it("keeps today's text", () => {
+        expect(errorText(409, body('in_use'))).toBe(
+          'This radio is in use. Only an unplugged radio can be forgotten.',
+        );
+      });
+    });
+  });
+
+  describe('rowView (wired radios)', () => {
+    describe('on a wired radio', () => {
+      it('idSub is its pins line', () => {
+        expect(rowView(WIRED, SNAP_WIRED, PINS).idSub).toBe('uart-1 · pins 7 TX, 11 RX, 13 reset');
+        expect(rowView(WIRED, SNAP_WIRED).idSub).toBe(
+          'uart-1 · GPIO 23 TX, GPIO 21 RX, GPIO 20 reset',
+        );
+      });
+      it('in Off with its firmware detected shows the firmware and Idle', () => {
+        const v = rowView(WIRED, SNAP_WIRED, PINS);
+        expect(v.fwText).toBe('spinel 1.4.0');
+        expect(v.state).toEqual({ text: 'Idle', tone: 'plain' });
+        expect(v.gone).toBe(false);
+      });
+    });
+    describe('on a locked radio', () => {
+      it('the state is "Locked" in the bad tone and the activity is the board\'s reason', () => {
+        const v = rowView(WIRED_LOCKED, SNAP_WIRED, PINS);
+        expect(v.state).toEqual({ text: 'Locked', tone: 'bad' });
+        expect(v.activity).toBe(LOCK_REASON);
+      });
+    });
+    describe('on a wired radio in Off with an error (nothing answering)', () => {
+      it('the reason shows under the firmware', () => {
+        const v = rowView(WIRED_SILENT, SNAP_WIRED, PINS);
+        expect(v.fwText).toBe('—');
+        expect(v.fwSub).toBe(NO_ANSWER);
+        expect(v.state).toEqual({ text: 'Idle', tone: 'plain' });
+      });
+      it('also when an earlier firmware record is still there', () => {
+        const v = rowView({ ...WIRED, error: NO_ANSWER }, SNAP_WIRED, PINS);
+        expect(v.fwText).toBe('spinel 1.4.0');
+        expect(v.fwSub).toBe(NO_ANSWER);
+      });
+    });
+    describe('on a wired radio while the board checks its firmware (channel_state reinit)', () => {
+      it('the firmware cell says "Checking…" and the state is "Starting"', () => {
+        const v = rowView(WIRED_CHECKING, SNAP_WIRED, PINS);
+        expect(v.fwText).toBe('Checking…');
+        expect(v.fwSub).toBe('');
+        expect(v.state).toEqual({ text: 'Starting', tone: 'warn' });
+      });
+    });
+    describe('on a wired radio that is unavailable for a moment (a rewire or a delete closes it)', () => {
+      it('the state is "Restarting", not "Unplugged"', () => {
+        const v = rowView({ ...WIRED, mode: 'unavailable' }, SNAP_WIRED, PINS);
+        expect(v.state).toEqual({ text: 'Restarting', tone: 'warn' });
+        expect(v.gone).toBe(false);
+        expect(v.icon).toBe('off');
+        expect(v.modeText).toBe('Off');
+        expect(v.activity).toBe('');
+      });
+    });
+    describe('on the built-in radio or a USB dongle', () => {
+      it("idSub is ''", () => {
+        expect(rowView(C6, SNAP_WIRED, PINS).idSub).toBe('');
+        expect(rowView(OLLY, SNAP_WIRED, PINS).idSub).toBe('');
+        expect(rowView(SLZB, SNAP, PINS).state.text).toBe('Unplugged');
+      });
+    });
+  });
+
+  describe('cardWhy (wired radios)', () => {
+    describe('on a locked radio and a mode other than Off', () => {
+      it('says it is locked', () => {
+        for (const m of ['otbr', 'rcp-proxy', 'ziggurat'])
+          expect(cardWhy(m, WIRED_LOCKED, SNAP_WIRED)).toBe(
+            'Locked: it uses a pin of the maintenance jumper.',
+          );
+      });
+    });
+    describe('on a locked radio and Off', () => {
+      it("is ''", () => {
+        expect(cardWhy('off', WIRED_LOCKED, SNAP_WIRED)).toBe('');
+      });
+    });
+    describe('on a wired radio whose firmware was not detected', () => {
+      it('Thread and Zigbee say so; Off and the proxy can be picked', () => {
+        const why = 'No firmware answered on its pins: check the wiring.';
+        expect(cardWhy('otbr', WIRED_SILENT, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('ziggurat', WIRED_SILENT, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('off', WIRED_SILENT, SNAP_WIRED)).toBe('');
+        expect(cardWhy('rcp-proxy', WIRED_SILENT, SNAP_WIRED)).toBe('');
+      });
+    });
+    describe('on a wired radio with its firmware detected', () => {
+      it('every mode can be picked', () => {
+        for (const m of ['off', 'otbr', 'rcp-proxy', 'ziggurat'])
+          expect(cardWhy(m, WIRED, SNAP_WIRED)).toBe('');
+      });
+    });
+    describe('on a wired radio while the board checks its firmware', () => {
+      it('Thread and Zigbee wait for the check; Off and the proxy can be picked', () => {
+        const why = 'The board is checking its firmware: try again in a moment.';
+        expect(cardWhy('otbr', WIRED_CHECKING, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('ziggurat', WIRED_CHECKING, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('off', WIRED_CHECKING, SNAP_WIRED)).toBe('');
+        expect(cardWhy('rcp-proxy', WIRED_CHECKING, SNAP_WIRED)).toBe('');
+      });
+    });
+    describe('on a wired radio that is unavailable for a moment', () => {
+      it('does not say to plug it in', () => {
+        expect(cardWhy('otbr', { ...WIRED, mode: 'unavailable' }, SNAP_WIRED)).toBe(
+          'The radio is restarting: try again in a moment.',
+        );
+      });
+    });
+  });
+
+  describe('plan (wired radios)', () => {
+    const wiring = draftOf(WIRED);
+    describe('on a wired radio with only the name changed', () => {
+      it('one request: {label}, without the spaces around the name', () => {
+        const d = draft(WIRED, { wiring: { ...wiring, name: '  Hall radio ' } });
+        expect(plan(WIRED, SNAP_WIRED, d, RUNNING)).toEqual({
+          requests: [{ label: 'Hall radio' }],
+          move: false,
+        });
+      });
+    });
+    describe('on nothing changed', () => {
+      it('sends nothing', () => {
+        expect(reqs(WIRED, SNAP_WIRED, draft(WIRED), RUNNING)).toEqual([]);
+      });
+    });
+    describe('on new pins while the mode is Off', () => {
+      it('one request: {pins}, together with any other changed setting', () => {
+        const d = draft(WIRED, { wiring: { ...wiring, name: 'New', tx: '3' }, baud: '115200' });
+        expect(reqs(WIRED, SNAP_WIRED, d, RUNNING)).toEqual([
+          {
+            label: 'New',
+            pins: { tx: 3, rx: 21, rts: null, cts: null, reset: 20 },
+            baud: 115200,
+          },
+        ]);
+      });
+    });
+    describe('on new pins and a mode picked', () => {
+      it('the settings request with the pins, then {mode} alone', () => {
+        const d = draft(WIRED, {
+          wiring: { ...wiring, reset: '' },
+          pick: 'rcp-proxy',
+          touched: true,
+          port: '7000',
+        });
+        expect(reqs(WIRED, SNAP_WIRED, d, RUNNING)).toEqual([
+          {
+            pins: { tx: 23, rx: 21, rts: null, cts: null, reset: null },
+            rcp_proxy: { port: 7000 },
+          },
+          { mode: 'rcp-proxy' },
+        ]);
+      });
+    });
+    describe('on the same pins as stored', () => {
+      it('the request holds no pins', () => {
+        const d = draft(WIRED, { baud: '115200' });
+        expect(reqs(WIRED, SNAP_WIRED, d, RUNNING)).toEqual([{ baud: 115200 }]);
+      });
+    });
+    describe('on RTS or CTS dropped while flow control is stored on', () => {
+      it('the request holds the pins and flow_control false', () => {
+        const d = draft(WIRED_FLOW, { wiring: { ...draftOf(WIRED_FLOW), rts: '', cts: '' } });
+        expect(reqs(WIRED_FLOW, SNAP_WIRED, d, RUNNING)).toEqual([
+          { pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 }, flow_control: false },
+        ]);
+      });
+    });
+    describe('on RTS and CTS added and flow control ticked', () => {
+      it('the request holds the pins and flow_control true', () => {
+        const d = draft(WIRED, { wiring: { ...wiring, rts: '3', cts: '2' }, flow: true });
+        expect(reqs(WIRED, SNAP_WIRED, d, RUNNING)).toEqual([
+          { pins: { tx: 23, rx: 21, rts: 3, cts: 2, reset: 20 }, flow_control: true },
+        ]);
+      });
+    });
+    describe('on flow control ticked without RTS and CTS', () => {
+      it('sends no flow control', () => {
+        expect(reqs(WIRED, SNAP_WIRED, draft(WIRED, { flow: true }), RUNNING)).toEqual([]);
+      });
+    });
+    describe('on a stored mode that is not Off', () => {
+      const run = {
+        ...WIRED,
+        mode: 'rcp-proxy',
+        stored_mode: 'rcp-proxy',
+        state: 'running',
+      } as ChannelInfo;
+      it('the request never holds pins', () => {
+        const d = draft(run, { wiring: { ...wiring, name: 'N' }, baud: '115200' });
+        expect(reqs(run, SNAP_WIRED, d, RUNNING)).toEqual([{ label: 'N', baud: 115200 }]);
+      });
+      it('changed pins (the mode left Off while the dialog was open) are an error, and nothing is sent', () => {
+        const d = draft(run, { wiring: { ...wiring, name: 'N', tx: '3' } });
+        expect(plan(run, SNAP_WIRED, d, RUNNING)).toEqual({
+          error:
+            "The wiring was not changed: the radio's mode is not Off any more. Set the mode to Off and save, then change the wiring.",
+        });
+      });
+    });
+    describe('on a locked radio and a mode other than Off', () => {
+      it('is an error, and nothing is sent', () => {
+        const d = draft(WIRED_LOCKED, { pick: 'rcp-proxy', touched: true });
+        expect(plan(WIRED_LOCKED, SNAP_WIRED, d, RUNNING)).toEqual({
+          error: 'Locked: it uses a pin of the maintenance jumper.',
+        });
+      });
+      it('Off, a rename and a rewire are sent', () => {
+        const d = draft(WIRED_LOCKED, {
+          pick: 'off',
+          touched: true,
+          wiring: { ...draftOf(WIRED_LOCKED), name: 'N' },
+        });
+        expect(reqs(WIRED_LOCKED, SNAP_WIRED, d, RUNNING)).toEqual([{ label: 'N' }]);
+      });
+    });
+    describe('on a speed from the eight of the API', () => {
+      it('{baud} goes with the settings', () => {
+        expect(reqs(WIRED, SNAP_WIRED, draft(WIRED, { baud: '2000000' }), RUNNING)).toEqual([
+          { baud: 2000000 },
+        ]);
+      });
+    });
+    describe('on a wiring problem (checkWiring)', () => {
+      it('is {error} with its text and field, and no request', () => {
+        const d = draft(WIRED, { wiring: { ...wiring, name: ' ' }, baud: '115200' });
+        expect(plan(WIRED, SNAP_WIRED, d, RUNNING)).toEqual({
+          error: 'Give the radio a name.',
+          field: 'name',
+        });
+        const twice = draft(WIRED, { wiring: { ...wiring, rx: '23' } });
+        expect(plan(WIRED, SNAP_WIRED, twice, RUNNING)).toEqual({
+          error: 'GPIO 23 is picked twice: for TX and RX.',
+          field: 'rx',
+        });
+      });
+    });
+    describe('on a locked radio rewired clear of the jumper', () => {
+      it('sends the pins', () => {
+        const d = draft(WIRED_LOCKED, { wiring: { ...draftOf(WIRED_LOCKED), tx: '23' } });
+        expect(reqs(WIRED_LOCKED, SNAP_WIRED, d, RUNNING)).toEqual([
+          { pins: { tx: 23, rx: 21, rts: null, cts: null, reset: 20 } },
+        ]);
+      });
+    });
+    describe('on a radio that is not wired', () => {
+      it('the requests are as today', () => {
+        expect(plan(OLLY, SNAP, draft(OLLY, { baud: '230400', flow: false }), RUNNING)).toEqual({
+          requests: [{ baud: 230400, flow_control: false }],
+          move: false,
+        });
+        expect(reqs(C6, SNAP, draft(C6, { baud: '115200' }), RUNNING)).toEqual([]);
+      });
     });
   });
 });

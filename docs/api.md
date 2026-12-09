@@ -498,7 +498,8 @@ only when turning it on, the wired radios the next restart will switch off (thos
 [Wired radios](wired-radios.md#the-maintenance-jumpers-pins)). With the jumper off the board treats it as absent: no
 detection, no radio log, no ROM recovery, no automatic recovery, and `POST /device/radio/recover` and
 `GET /device/radio/log` answer 412 `no_jumper`. Remove the jumper wires before turning it off
-([Maintenance jumper](maintenance-jumper.md#the-setting)). There is no web page switch yet.
+([Maintenance jumper](maintenance-jumper.md#the-setting)). The new web UI has the switch on the
+Radios page, in the built-in radio's Configure dialog.
 
 While the jumper is on now or will be after the restart, a new wired radio or a rewire onto GPIO 4, 5 or 22 is refused
 (409 `pin_unavailable`, `pins.<role>: GPIO <n> is used by the maintenance jumper (on in settings)`). On a locked wired

@@ -62,4 +62,15 @@ describe('Field', () => {
       expect(screen.getByRole('alert')).not.toBe(first);
     });
   });
+  describe('on invalid without an error text', () => {
+    it('sets aria-invalid and shows no alert', () => {
+      render(
+        <Field label="Pin" invalid={true}>
+          <select />
+        </Field>,
+      );
+      expect(screen.getByLabelText('Pin').getAttribute('aria-invalid')).toBe('true');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
 });

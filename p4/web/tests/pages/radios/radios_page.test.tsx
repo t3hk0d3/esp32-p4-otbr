@@ -2,7 +2,25 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hrefFor } from '../../../src/shell/nav';
 import { holdOperation, operation } from '../../../src/state/operation';
-import { C6, EZSP, NO_RADIO, OLLY, RUNNING, SLZB, SNAP, snap } from './fixtures';
+import {
+  C6,
+  EZSP,
+  LOCK_REASON,
+  NO_RADIO,
+  OLLY,
+  PINS,
+  PINS_FREE,
+  PINS_UNMAPPED,
+  RUNNING,
+  SLZB,
+  SNAP,
+  SNAP_UART,
+  SNAP_WIRED,
+  snap,
+  WIRED,
+  WIRED_CHECKING,
+  WIRED_LOCKED,
+} from './fixtures';
 import {
   board,
   calls,
@@ -466,6 +484,166 @@ describe('RadiosPage', () => {
       await settle(95000);
       expect(operation.value).toBeNull();
       expect(resultLine().textContent).toMatch(/^Thread did not start on OllyZig CC2652P/);
+    });
+  });
+
+  describe('Wired radios', () => {
+    const addButton = () =>
+      screen.queryByRole('button', { name: 'Add a wired radio' }) as HTMLButtonElement | null;
+    const second = {
+      ...WIRED,
+      id: 'uart-2',
+      label: 'Second',
+      uart: { port: 3, pins: { tx: 3, rx: 2, rts: null, cts: null, reset: null }, locked: false },
+    };
+
+    describe('On a channel list with uart_max and a free slot', () => {
+      it('shows "Add a wired radio"; a click opens the dialog', async () => {
+        board.pins = PINS_FREE;
+        await open(SNAP_UART);
+        expect(addButton()?.disabled).toBe(false);
+        expect(screen.queryByTestId('add-hint')).toBeNull();
+        fireEvent.click(addButton() as HTMLElement);
+        await settle();
+        expect(screen.getByRole('dialog', { name: 'Add a wired radio' })).toBeTruthy();
+      });
+      it('the hint under the table says when a wired radio is checked', async () => {
+        board.pins = PINS_FREE;
+        await open(SNAP_UART);
+        expect(
+          screen.getByText(/A wired radio is checked when it is added and at every start\./),
+        ).toBeTruthy();
+      });
+      it('an added radio closes the dialog and shows the page line', async () => {
+        board.pins = PINS_FREE;
+        await open(SNAP_UART);
+        fireEvent.click(addButton() as HTMLElement);
+        await settle();
+        const dlg = within(screen.getByRole('dialog', { name: 'Add a wired radio' }));
+        fireEvent.input(dlg.getByLabelText('Name'), { target: { value: 'H2' } });
+        fireEvent.change(dlg.getByLabelText('Board TX → radio RX'), { target: { value: '23' } });
+        fireEvent.change(dlg.getByLabelText('Board RX ← radio TX'), { target: { value: '21' } });
+        board.write = () => {
+          board.snap = snap([C6, WIRED_CHECKING, OLLY], { uart_max: 2 });
+          return { status: 201, body: WIRED_CHECKING };
+        };
+        fireEvent.click(dlg.getByRole('button', { name: 'Add radio' }));
+        await settle();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(resultLine().textContent).toBe(
+          'Added H2. The board is checking its firmware (about 3 s).',
+        );
+        expect(rows()).toHaveLength(3);
+      });
+    });
+
+    describe('On uart_max wired radios', () => {
+      it('the button is disabled and its hint says why', async () => {
+        board.pins = PINS;
+        await open(snap([C6, WIRED, second], { uart_max: 2 }));
+        expect(addButton()?.disabled).toBe(true);
+        expect(screen.getByTestId('add-hint').textContent).toBe(
+          'The board takes 2 wired radios. Delete one to add another.',
+        );
+      });
+    });
+
+    describe('On a header that is not mapped', () => {
+      it('the button is disabled with the reason', async () => {
+        board.pins = PINS_UNMAPPED;
+        await open(SNAP_UART);
+        expect(addButton()?.disabled).toBe(true);
+        expect(screen.getByTestId('add-hint').textContent).toBe(
+          "This board's header is not mapped yet.",
+        );
+      });
+    });
+
+    describe('On a channel list without uart_max', () => {
+      it('shows no button and does not read /device/pins', async () => {
+        board.pins = PINS_FREE;
+        await open(SNAP);
+        await settle(5000);
+        expect(addButton()).toBeNull();
+        expect(calls('/device/pins')).toHaveLength(0);
+        expect(screen.queryByText(/A wired radio is checked/)).toBeNull();
+      });
+    });
+
+    describe('On the first load with uart_max', () => {
+      it('reads /device/pins once; the 5 s polls do not read it again', async () => {
+        board.pins = PINS;
+        await open(SNAP_WIRED);
+        expect(calls('/device/pins')).toHaveLength(1);
+        await settle(15000);
+        expect(calls('/device/channels').length).toBeGreaterThan(2);
+        expect(calls('/device/pins')).toHaveLength(1);
+      });
+    });
+
+    describe('On another operation running', () => {
+      it('the button is disabled', async () => {
+        board.pins = PINS_FREE;
+        await open(SNAP_UART);
+        act(() => {
+          holdOperation('Firmware install');
+        });
+        expect(addButton()?.disabled).toBe(true);
+      });
+    });
+
+    describe('On a wired radio in the list', () => {
+      it('its row shows the pins line under its id', async () => {
+        board.pins = PINS;
+        await open(SNAP_WIRED);
+        const row = rows()[1] as HTMLElement;
+        expect(row.textContent).toContain('ESP32-H2 RCP');
+        expect(row.textContent).toContain('uart-1 · pins 7 TX, 11 RX, 13 reset');
+        expect((rows()[0] as HTMLElement).textContent).toContain('builtin-c6');
+      });
+      it('without a pin table it shows the GPIO numbers', async () => {
+        board.pins = null;
+        await open(SNAP_WIRED);
+        expect((rows()[1] as HTMLElement).textContent).toContain(
+          'uart-1 · GPIO 23 TX, GPIO 21 RX, GPIO 20 reset',
+        );
+      });
+    });
+
+    describe('On a locked radio', () => {
+      it('the row\'s state is "Locked" and its activity cell holds the reason', async () => {
+        board.pins = PINS;
+        await open(snap([C6, WIRED_LOCKED], { uart_max: 2 }));
+        const row = rows()[1] as HTMLElement;
+        expect(within(row).getByText('Locked')).toBeTruthy();
+        expect(row.textContent).toContain(LOCK_REASON);
+      });
+    });
+
+    describe('On a wired radio whose firmware is being checked', () => {
+      it('its row says "Checking…", and the list is read every 2 s until the check ends', async () => {
+        board.pins = PINS;
+        await open(snap([C6, WIRED_CHECKING], { uart_max: 2 }));
+        expect((rows()[1] as HTMLElement).textContent).toContain('Checking…');
+        await settle(2000);
+        expect(calls('/device/channels')).toHaveLength(2);
+        board.snap = SNAP_WIRED;
+        await settle(2000);
+        expect(calls('/device/channels')).toHaveLength(3);
+        expect((rows()[1] as HTMLElement).textContent).toContain('spinel 1.4.0');
+        await settle(2000);
+        expect(calls('/device/channels')).toHaveLength(3);
+      });
+    });
+
+    describe('On a long name', () => {
+      it('is shown whole, as text', async () => {
+        board.pins = PINS;
+        const long = { ...WIRED, label: '<b>'.padEnd(47, 'x') };
+        await open(snap([C6, long], { uart_max: 2 }));
+        expect((rows()[1] as HTMLElement).textContent).toContain(long.label);
+        expect(table().querySelector('b')).toBeNull();
+      });
     });
   });
 });

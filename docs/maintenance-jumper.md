@@ -37,7 +37,9 @@ How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-r
 ## The setting
 
 The jumper is **on** in the settings by default, also after an update from an older release. Turn it off to use GPIO 4,
-5 and 22 for a [wired radio](wired-radios.md#the-maintenance-jumpers-pins). There is no switch on the web page yet:
+5 and 22 for a [wired radio](wired-radios.md#the-maintenance-jumpers-pins). In the new web UI
+(`http://<board>/ui/radios`) the switch is in the built-in radio's **Configure** dialog, under **Maintenance jumper**.
+Over the API:
 
 ```
 curl -X PUT http://<board>/device/radio/jumper -d '{"enabled": false}'
