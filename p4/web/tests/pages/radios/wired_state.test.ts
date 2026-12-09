@@ -14,12 +14,14 @@ import {
 import { status } from '../../../src/state/board';
 import { holdOperation, operation } from '../../../src/state/operation';
 import {
+  C6,
   JUMPER_ON,
   LOCK_REASON,
   PINS,
   PINS_FREE,
   SNAP_UART,
   SNAP_WIRED,
+  snap,
   WIRED,
   WIRED_CHECKING,
 } from './fixtures';
@@ -347,6 +349,62 @@ describe('radios.wired_state', () => {
           "The settings were saved, but the mode change failed: The radio's firmware does not fit this mode.",
         );
         expect(calls('/device/pins')).toHaveLength(1);
+      });
+    });
+    describe('on new pins and then a mode', () => {
+      const pins = { tx: 3, rx: 21, rts: null, cts: null, reset: 20 };
+      const checking = snap([C6, WIRED_CHECKING], { uart_max: 2 });
+      it('sends the mode only once the board has checked the firmware, holding the lock', async () => {
+        board.write = (_m, _p, body) => {
+          if ((body as { pins?: unknown }).pins) board.snap = checking;
+          return { status: 200, body: WIRED };
+        };
+        const done = saveWired(ch, [{ pins }, { mode: 'ziggurat' }], null);
+        await settle();
+        expect(writes()).toEqual([['PUT', '/device/channels/uart-1', { pins }]]);
+        await settle(3000);
+        expect(writes()).toHaveLength(1);
+        expect(operation.value).not.toBeNull();
+        board.snap = SNAP_WIRED;
+        await settle(1000);
+        expect(writes()).toEqual([
+          ['PUT', '/device/channels/uart-1', { pins }],
+          ['PUT', '/device/channels/uart-1', { mode: 'ziggurat' }],
+        ]);
+        expect(await done).toBeNull();
+        expect(operation.value).toBeNull();
+      });
+      it('sends the mode at once when no check runs', async () => {
+        board.snap = SNAP_WIRED;
+        board.write = () => ({ status: 200, body: WIRED });
+        const done = saveWired(ch, [{ pins }, { mode: 'rcp-proxy' }], null);
+        await settle();
+        expect(writes()).toHaveLength(2);
+        await done;
+      });
+      it('stops waiting after 10 s and lets the board answer', async () => {
+        board.write = (_m, _p, body) => {
+          if ((body as { pins?: unknown }).pins) board.snap = checking;
+          return (body as { mode?: string }).mode
+            ? refuse(409, 'busy', 'not open')()
+            : { status: 200, body: WIRED };
+        };
+        const done = saveWired(ch, [{ pins }, { mode: 'otbr' }], null);
+        await settle(9000);
+        expect(writes()).toHaveLength(1);
+        await settle(2000);
+        expect(writes()).toHaveLength(2);
+        expect(await done).toBe(
+          'The settings were saved, but the mode change failed: The board is busy: not open. Try again in a moment.',
+        );
+      });
+      it('does not wait before a mode that follows settings without pins', async () => {
+        board.snap = checking;
+        board.write = () => ({ status: 200, body: WIRED });
+        const done = saveWired(ch, [{ label: 'N' }, { mode: 'rcp-proxy' }], null);
+        await settle();
+        expect(writes()).toHaveLength(2);
+        await done;
       });
     });
     describe('on a save without pins', () => {

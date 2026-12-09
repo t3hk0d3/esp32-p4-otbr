@@ -136,6 +136,23 @@ describe('RecoveryCard', () => {
       expect(rec().getByText('Jumper fitted')).toBeTruthy();
       expect(rec().getByRole('button', { name: 'Recover radio' })).toBeTruthy();
     });
+    it('turned on but still running off (a restart is pending): says to restart, not to fit the jumper', async () => {
+      await open({
+        ...FW_STATUS,
+        jumper: { present: false, enabled: true, restart_required: true },
+      });
+      expect(rec().getByText('Jumper on after a restart')).toBeTruthy();
+      expect(
+        rec().getByText(
+          /The maintenance jumper is on in settings, but the board has not restarted since\. Restart the board to use the jumper\./,
+        ),
+      ).toBeTruthy();
+      expect(rec().getByRole('link', { name: 'Open Board' }).getAttribute('href')).toBe(
+        '/ui/board',
+      );
+      expect(rec().queryByText('Jumper not fitted')).toBeNull();
+      expect(rec().queryByRole('button', { name: 'Recover radio' })).toBeNull();
+    });
     it('turned off but still running on (a restart is pending): as fitted or not', async () => {
       await open({
         ...FW_STATUS,

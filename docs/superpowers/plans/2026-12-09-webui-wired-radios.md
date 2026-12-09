@@ -766,13 +766,16 @@ on the header (the ESP32-C6 `ot_rcp` module of the PR #81 pass, header pins 7, 1
 2. **Refusals:** a second radio on a taken pin; a third radio (the button is disabled); a rewire while its mode is
    the RCP proxy.
 3. **Rewire, rename, delete:** new pins while Off (the firmware is detected again); a rename; flow control only with
-   RTS and CTS; delete with the confirm.
+   RTS and CTS; delete with the confirm. Added by the final review: new pins and a mode in one Save, once with Thread,
+   once with Zigbee, once with the RCP proxy (the page waits for the firmware check before it sends the mode; the
+   reviewer read in the firmware that a start during the check is refused with 409 `busy`, which was never seen on a
+   board).
 4. **Modes:** Thread moved onto the wired radio and back; the RCP proxy with a remote client.
 5. **Nothing answering:** add a radio on free pins with nothing wired: the row shows the "no answer" reason.
 6. **Jumper:** off, restart: GPIO 4, 5 and 22 become usable; a radio added on one of them; on again: the confirm
    names it; restart: it is locked, the row and dialog say why, only Off, rename, rewire and delete work; a rewire
-   unlocks it. The Firmware page's recovery card says "off in settings" while it is off. Put the setting back as
-   found.
+   unlocks it. The Firmware page's recovery card in all four states of `enabled` and `restart_required`: "off in
+   settings", "on after a restart", and fitted or not as before. Put the setting back as found.
 7. **A phone, or 375 px:** the Add dialog and the Wiring panel.
 8. **Record** `tools/docs_preview/recording.json` again with a wired radio in the list and `/device/pins`; drop the
    stubs the recording covers.

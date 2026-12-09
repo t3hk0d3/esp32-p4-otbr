@@ -14,6 +14,7 @@ import {
   installQuestion,
   jumperOff,
   jumperPresent,
+  jumperWaits,
   linkUrl,
   POWER_WARNING,
   RCP_MAX_BYTES,
@@ -168,6 +169,29 @@ describe('firmware.logic', () => {
         expect(jumperOff(j({ present: false }))).toBe(false);
         expect(jumperOff(STATUS)).toBe(false);
         expect(jumperOff(null)).toBe(false);
+      });
+    });
+  });
+
+  describe('jumperWaits', () => {
+    const j = (jumper: object) => ({ ...STATUS, jumper }) as never;
+    describe('on enabled true with a restart pending (still running off)', () => {
+      it('is true', () => {
+        expect(jumperWaits(j({ present: false, enabled: true, restart_required: true }))).toBe(
+          true,
+        );
+      });
+    });
+    describe('on any other state, or a status without the key', () => {
+      it('is false', () => {
+        expect(jumperWaits(j({ present: false, enabled: true, restart_required: false }))).toBe(
+          false,
+        );
+        expect(jumperWaits(j({ present: true, enabled: false, restart_required: true }))).toBe(
+          false,
+        );
+        expect(jumperWaits(j({ present: true }))).toBe(false);
+        expect(jumperWaits(null)).toBe(false);
       });
     });
   });

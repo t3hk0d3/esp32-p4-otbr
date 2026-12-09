@@ -88,6 +88,7 @@
 
 .label {
   display: block;
+  overflow-wrap: anywhere;
 }
 
 .id,
@@ -100,10 +101,6 @@
 .id {
   font-family: var(--font-mono);
   font-weight: 400;
-  overflow-wrap: anywhere;
-}
-
-.label {
   overflow-wrap: anywhere;
 }
 

@@ -1,10 +1,11 @@
 import { signal } from '@preact/signals';
 import { request } from '../../api/client';
 import type { ChannelInfo, DevicePins, JumperReply, PinRole } from '../../api/types';
+import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { refreshStatus } from '../../state/board';
 import { holdOperation } from '../../state/operation';
-import { errorText } from './logic';
+import { errorText, findChannel } from './logic';
 import {
   type Line,
   loadRadios,
@@ -22,6 +23,8 @@ const PINS_TIMEOUT_MS = 5000;
 const ADD_TIMEOUT_MS = 20000;
 const DELETE_TIMEOUT_MS = 10000;
 const JUMPER_TIMEOUT_MS = 5000;
+const CHECK_POLL_MS = 1000;
+const CHECK_WAIT_MS = 10000;
 const EMPTY: Line = { text: '', tone: 'plain' };
 const LOCKED_OUT = 'Another operation is running. Try again when it ends.';
 
@@ -122,13 +125,34 @@ export async function deleteWired(ch: ChannelInfo): Promise<string | null> {
   return error;
 }
 
-/** Sends a wired radio's Save (saveChannel) and reads the pin table again when a request held pins. */
+/**
+ * After a rewire the board checks the radio's firmware (2 to 3 s) and refuses a mode on it meanwhile. Reads the list
+ * every second until the check is over, for at most 10 s; then the board decides.
+ */
+async function firmwareChecked(id: string): Promise<void> {
+  const started = monotonicMs();
+  for (;;) {
+    await loadRadios();
+    const ch = findChannel(radios.snap.value, id);
+    if (!ch || ch.channel_state !== 'reinit') return;
+    if (monotonicMs() - started >= CHECK_WAIT_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, CHECK_POLL_MS));
+  }
+}
+
+/**
+ * Sends a wired radio's Save (saveChannel) and reads the pin table again when a request held pins. A mode that
+ * follows new pins waits for the board's firmware check first.
+ */
 export async function saveWired(
   ch: ChannelInfo,
   requests: Record<string, unknown>[],
   fromId: string | null,
 ): Promise<string | null> {
-  const error = await saveChannel(ch, requests, fromId);
+  const error = await saveChannel(ch, requests, fromId, async (i, all) => {
+    const rewired = all.slice(0, i).some((r) => r.pins !== undefined);
+    if (rewired && all[i]?.mode !== undefined) await firmwareChecked(ch.id);
+  });
   if (requests.some((r) => r.pins !== undefined)) await loadPins();
   return error;
 }

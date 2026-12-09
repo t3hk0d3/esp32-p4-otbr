@@ -27,6 +27,8 @@ export const USBIP_REASON = 'USB is exported over USB/IP';
 /** otbr on a standby dongle whose firmware was never detected: the board refuses it (409 undetected). */
 export const UNDETECTED_TEXT = 'Detect it first: set rcp-proxy, then otbr.';
 export const LOCKED_TEXT = 'Locked: it uses a pin of the maintenance jumper.';
+const WIRING_NOT_OFF =
+  "The wiring was not changed: the radio's mode is not Off any more. Set the mode to Off and save, then change the wiring.";
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'plain';
 export type ModeId = 'off' | 'otbr' | 'rcp-proxy' | 'ziggurat';
@@ -245,9 +247,13 @@ export function cardWhy(mode: string, ch: ChannelInfo, snapshot: DeviceChannels 
       ? 'The radio is restarting: try again in a moment.'
       : 'Plug it in to change the mode.';
   }
-  // The board refuses Thread and Zigbee on a wired radio whose firmware it did not detect (409 incompatible).
-  if (isWired(ch) && firmwareUnknown(ch) && (mode === 'otbr' || mode === 'ziggurat'))
-    return 'No firmware answered on its pins: check the wiring.';
+  if (isWired(ch) && (mode === 'otbr' || mode === 'ziggurat')) {
+    // While the board checks the firmware (after an add or a rewire) it refuses a start on the radio (409 busy).
+    if (ch.channel_state === 'reinit')
+      return 'The board is checking its firmware: try again in a moment.';
+    // The board refuses Thread and Zigbee on a wired radio whose firmware it did not detect (409 incompatible).
+    if (firmwareUnknown(ch)) return 'No firmware answered on its pins: check the wiring.';
+  }
   if (mode === 'otbr' && standby(ch) && firmwareUnknown(ch)) return UNDETECTED_TEXT;
   const needs = MODES.find((m) => m.id === mode)?.needs;
   const type = ch.firmware?.type;
@@ -442,8 +448,11 @@ export function plan(
     const name = wiring.name.trim();
     if (name !== ch.label) settings.label = name;
     const pins = pinsBody(wiring);
-    if (ch.stored_mode === 'off' && !(ch.uart && samePins(pins, ch.uart.pins)))
+    if (!(ch.uart && samePins(pins, ch.uart.pins))) {
+      // The dialog only lets the pins change while the stored mode is off; it left Off since (another tab).
+      if (ch.stored_mode !== 'off') return { error: WIRING_NOT_OFF };
       settings.pins = pins;
+    }
   }
   if (ch.usb || wiring) {
     const baud = wholeNumber(draft.baud, 1, 4000000);
@@ -474,6 +483,8 @@ export function plan(
   if (Object.keys(settings).length) requests.push(settings);
   let move = false;
   if (present(ch) && draft.touched && draft.pick !== savedMode(ch)) {
+    // The cards of a locked radio are disabled; a pick made before it was locked is not sent either.
+    if (isLocked(ch) && draft.pick !== 'off') return { error: LOCKED_TEXT };
     if (draft.pick === 'otbr' && ch.mode === 'rcp-proxy') requests.push({ mode: 'off' });
     requests.push({ mode: draft.pick });
     move = draft.pick === 'otbr' && !!threadElsewhere(snapshot, ch, status);

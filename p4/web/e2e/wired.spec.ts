@@ -4,6 +4,8 @@ import { consoleErrors, requests, stubWired, WIRED_RADIO } from './board';
 const TX = 'Board TX → radio RX';
 const RX = 'Board RX ← radio TX';
 const LONG_NAME = 'A wired radio with a name of forty-seven chars!';
+const LONG_REASON =
+  'used by an on-board part whose description is far longer than any reason the firmware has today, to see that it cannot widen the page';
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -180,9 +182,14 @@ for (const scheme of ['light', 'dark'] as const) {
   test.describe(`Wired radios on a phone (375 px), ${scheme}`, () => {
     test.use({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
 
-    test('the Add dialog does not scroll sideways', async ({ page }) => {
-      await stubWired(page);
+    test('the Add dialog does not scroll sideways, also with a long reason in a dropdown', async ({
+      page,
+    }) => {
+      await stubWired(page, { reasons: { 6: LONG_REASON } });
       const dialog = await openAdd(page);
+      await expect(dialog.getByLabel(TX).locator('option[value="6"]')).toHaveText(
+        `Pin 15 · GPIO 6 — ${LONG_REASON}`,
+      );
       await dialog.getByLabel('Name').fill(LONG_NAME);
       await dialog.getByLabel(TX).selectOption('23');
       expect(await sideways(page)).toBeLessThanOrEqual(0);
@@ -204,7 +211,10 @@ for (const scheme of ['light', 'dark'] as const) {
       page,
     }) => {
       expect(LONG_NAME).toHaveLength(47);
-      await stubWired(page, { radios: [{ ...WIRED_RADIO, label: LONG_NAME }] });
+      await stubWired(page, {
+        radios: [{ ...WIRED_RADIO, label: LONG_NAME }],
+        reasons: { 6: LONG_REASON },
+      });
       await page.goto('/ui/radios');
       const row = page.getByRole('row', { name: new RegExp(LONG_NAME.slice(0, 20)) });
       await expect(row).toBeVisible();

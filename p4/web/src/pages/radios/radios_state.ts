@@ -93,10 +93,18 @@ function asReply(r: Awaited<ReturnType<typeof request<Record<string, unknown>>>>
   return { status: r.status, body: { error: r.error, detail: r.detail } };
 }
 
+/** Runs before a request of a Save: (index, all the requests). */
+export type BeforeRequest = (index: number, requests: Record<string, unknown>[]) => Promise<void>;
+
 /** PUTs the bodies one after the other; a refusal or a lost connection ends it. */
-async function putAll(id: string, bodies: Record<string, unknown>[]): Promise<Reply[]> {
+async function putAll(
+  id: string,
+  bodies: Record<string, unknown>[],
+  before?: BeforeRequest,
+): Promise<Reply[]> {
   const replies: Reply[] = [];
-  for (const body of bodies) {
+  for (const [i, body] of bodies.entries()) {
+    if (before) await before(i, bodies);
     const r = await request<Record<string, unknown>>(
       'PUT',
       `/device/channels/${encodeURIComponent(id)}`,
@@ -149,18 +157,20 @@ export async function waitThenRelease(
 /**
  * Sends a plan's requests for `ch`. Resolves with the dialog's error text, or null once the dialog can close. A
  * reply asking for a reboot keeps the operation lock through the reboot wait, which goes on after this resolves.
+ * `before` runs ahead of each request, under the lock (a wired radio waits for its firmware check there).
  */
 export async function saveChannel(
   ch: ChannelInfo,
   requests: Record<string, unknown>[],
   fromId: string | null,
+  before?: BeforeRequest,
 ): Promise<string | null> {
   const save = holdOperation('Radios');
   if (!save) return null;
   let hold = save;
   let waiting = false;
   try {
-    const replies = await putAll(ch.id, requests);
+    const replies = await putAll(ch.id, requests, before);
     const last = replies[replies.length - 1] as Reply;
     if (last.status !== 200 && last.status !== 202) {
       hold.release();

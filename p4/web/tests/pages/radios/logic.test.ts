@@ -825,6 +825,15 @@ describe('radios.logic', () => {
           expect(cardWhy(m, WIRED, SNAP_WIRED)).toBe('');
       });
     });
+    describe('on a wired radio while the board checks its firmware', () => {
+      it('Thread and Zigbee wait for the check; Off and the proxy can be picked', () => {
+        const why = 'The board is checking its firmware: try again in a moment.';
+        expect(cardWhy('otbr', WIRED_CHECKING, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('ziggurat', WIRED_CHECKING, SNAP_WIRED)).toBe(why);
+        expect(cardWhy('off', WIRED_CHECKING, SNAP_WIRED)).toBe('');
+        expect(cardWhy('rcp-proxy', WIRED_CHECKING, SNAP_WIRED)).toBe('');
+      });
+    });
     describe('on a wired radio that is unavailable for a moment', () => {
       it('does not say to plug it in', () => {
         expect(cardWhy('otbr', { ...WIRED, mode: 'unavailable' }, SNAP_WIRED)).toBe(
@@ -907,10 +916,38 @@ describe('radios.logic', () => {
       });
     });
     describe('on a stored mode that is not Off', () => {
+      const run = {
+        ...WIRED,
+        mode: 'rcp-proxy',
+        stored_mode: 'rcp-proxy',
+        state: 'running',
+      } as ChannelInfo;
       it('the request never holds pins', () => {
-        const run = { ...WIRED, mode: 'rcp-proxy', stored_mode: 'rcp-proxy', state: 'running' };
-        const d = draft(run as ChannelInfo, { wiring: { ...wiring, name: 'N', tx: '3' } });
-        expect(reqs(run as ChannelInfo, SNAP_WIRED, d, RUNNING)).toEqual([{ label: 'N' }]);
+        const d = draft(run, { wiring: { ...wiring, name: 'N' }, baud: '115200' });
+        expect(reqs(run, SNAP_WIRED, d, RUNNING)).toEqual([{ label: 'N', baud: 115200 }]);
+      });
+      it('changed pins (the mode left Off while the dialog was open) are an error, and nothing is sent', () => {
+        const d = draft(run, { wiring: { ...wiring, name: 'N', tx: '3' } });
+        expect(plan(run, SNAP_WIRED, d, RUNNING)).toEqual({
+          error:
+            "The wiring was not changed: the radio's mode is not Off any more. Set the mode to Off and save, then change the wiring.",
+        });
+      });
+    });
+    describe('on a locked radio and a mode other than Off', () => {
+      it('is an error, and nothing is sent', () => {
+        const d = draft(WIRED_LOCKED, { pick: 'rcp-proxy', touched: true });
+        expect(plan(WIRED_LOCKED, SNAP_WIRED, d, RUNNING)).toEqual({
+          error: 'Locked: it uses a pin of the maintenance jumper.',
+        });
+      });
+      it('Off, a rename and a rewire are sent', () => {
+        const d = draft(WIRED_LOCKED, {
+          pick: 'off',
+          touched: true,
+          wiring: { ...draftOf(WIRED_LOCKED), name: 'N' },
+        });
+        expect(reqs(WIRED_LOCKED, SNAP_WIRED, d, RUNNING)).toEqual([{ label: 'N' }]);
       });
     });
     describe('on a speed from the eight of the API', () => {
