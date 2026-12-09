@@ -14,7 +14,6 @@ import {
   SNAP,
   SNAP_HOLDER,
   SNAP_STANDBY,
-  SNAP_WIRED,
   SNAP_ZIG,
   SONOFF_STANDBY,
   snap,
@@ -576,6 +575,55 @@ describe('ConfigureDialog', () => {
         );
         expect(writes()).toHaveLength(2);
       });
+      it('a second Save sends only what is still open: no request repeats', async () => {
+        const rewired = {
+          ...WIRED,
+          uart: {
+            port: 2,
+            pins: { tx: 3, rx: 21, rts: null, cts: null, reset: 20 },
+            locked: false,
+          },
+        };
+        await openWired();
+        board.write = (_m, _p, body) => {
+          if ((body as { mode?: string }).mode)
+            return { status: 409, body: { error: 'busy', detail: 'not open' } };
+          board.snap = wiredSnap(rewired);
+          return { status: 200, body: rewired };
+        };
+        pickPin(TX, '3');
+        fireEvent.click(card(/^RCP proxy/));
+        saveIt();
+        await settle();
+        expect(writes()).toHaveLength(2);
+        board.write = () => ({ status: 200, body: rewired });
+        saveIt();
+        await settle();
+        expect(writes().slice(2)).toEqual([['PUT', PUT, { mode: 'rcp-proxy' }]]);
+      });
+    });
+
+    describe('On the pin table failing to load', () => {
+      it('says so in the Wiring panel and keeps the earlier table', async () => {
+        board.pins = PINS;
+        board.write = () => ({ status: 200, body: WIRED });
+        await open(wiredSnap(WIRED));
+        board.pins = null;
+        fireEvent.click(rows()[1] as HTMLElement);
+        await settle();
+        expect(dlg().textContent).toContain(
+          "The board's pins could not be read: Request failed (HTTP 404): not_found",
+        );
+        expect(sel(TX).value).toBe('23');
+      });
+      it('with no table at all it says so instead of "Reading…"', async () => {
+        board.pins = null;
+        await open(wiredSnap(WIRED));
+        fireEvent.click(rows()[1] as HTMLElement);
+        await settle();
+        expect(dlg().textContent).toContain("The board's pins could not be read:");
+        expect(dlg().textContent).not.toContain("Reading the board's pins");
+      });
     });
 
     describe('On "Delete this radio" and its confirm', () => {
@@ -702,7 +750,6 @@ describe('ConfigureDialog', () => {
           expect(within(dialog()).queryByRole('button', { name: 'Delete this radio' })).toBeNull();
         }
         expect(calls('/device/pins')).toHaveLength(0);
-        void SNAP_WIRED;
       });
     });
   });

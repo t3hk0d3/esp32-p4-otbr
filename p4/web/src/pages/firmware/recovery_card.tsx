@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { MessageLine } from '../../ui/message_line';
 import styles from './firmware_page.module.css';
 import { fw, recoverRadio, showRadioConsole } from './firmware_state';
-import { jumperOff, jumperPresent } from './logic';
+import { jumperOff, jumperPresent, jumperWaits } from './logic';
 
 const JUMPER_DOC =
   'https://github.com/t3hk0d3/esp32-p4-otbr/blob/master/docs/maintenance-jumper.md';
@@ -17,7 +17,8 @@ const JUMPER_DOC =
 export function RecoveryCard() {
   const s = status.value;
   const off = jumperOff(s);
-  const fitted = !off && jumperPresent(s);
+  const waits = jumperWaits(s);
+  const fitted = !off && !waits && jumperPresent(s);
   const failed = !!s?.jumper?.recovery_failed;
   const busy = operation.value !== null;
   const [asking, setAsking] = useState(false);
@@ -33,7 +34,9 @@ export function RecoveryCard() {
               : 'Jumper fitted'
             : off
               ? 'Jumper off in settings'
-              : 'Jumper not fitted'}
+              : waits
+                ? 'Jumper on after a restart'
+                : 'Jumper not fitted'}
         </Chip>
       </p>
       {fitted ? (
@@ -64,6 +67,11 @@ export function RecoveryCard() {
         <p class={styles.text}>
           The maintenance jumper is off in settings. Turn it on in the built-in radio's settings on
           the Radios page, then restart. <a href={hrefFor('radios')}>Open Radios</a>
+        </p>
+      ) : waits ? (
+        <p class={styles.text}>
+          The maintenance jumper is on in settings, but the board has not restarted since. Restart
+          the board to use the jumper. <a href={hrefFor('board')}>Open Board</a>
         </p>
       ) : (
         <p class={styles.text}>

@@ -40,7 +40,7 @@ import {
   WIRED_BAUDS,
   type WiringDraft,
 } from './wired_logic';
-import { loadPins } from './wired_state';
+import { loadPins, wired } from './wired_state';
 import wiringStyles from './wiring.module.css';
 import { WiringFields } from './wiring_fields';
 
@@ -107,6 +107,7 @@ export function ConfigureDialog({
   const set = (patch: Partial<Draft>) => setD((prev) => ({ ...prev, ...patch }));
 
   const wiredRadio = isWired(ch);
+  const pinsError = wired.pinsError.value;
   const locked = isLocked(ch);
   const storedOff = ch.stored_mode === 'off';
   const wiring = d.wiring;
@@ -325,15 +326,20 @@ export function ConfigureDialog({
           {!storedOff && (
             <p class={styles.hint}>Set the mode to Off and save to change the wiring.</p>
           )}
-          <WiringFields
-            table={table}
-            draft={wiring}
-            ownId={ch.id}
-            disabled={!storedOff}
-            invalid={invalid}
-            inPanel={true}
-            onChange={setWiring}
-          />
+          {pinsError && (
+            <p class={styles.warn}>{`The board's pins could not be read: ${pinsError}`}</p>
+          )}
+          {(table || !pinsError) && (
+            <WiringFields
+              table={table}
+              draft={wiring}
+              ownId={ch.id}
+              disabled={!storedOff}
+              invalid={invalid}
+              inPanel={true}
+              onChange={setWiring}
+            />
+          )}
           <p class={styles.hint}>
             After a wiring fix with the same pins, the board checks the radio again at its next
             restart.

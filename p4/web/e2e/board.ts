@@ -167,7 +167,12 @@ export type BoardWrite = { method: string; path: string; body: unknown };
  */
 export async function stubWired(
   page: Page,
-  opts: { radios?: WiredRadio[]; refuse?: { status: number; body: unknown } } = {},
+  opts: {
+    radios?: WiredRadio[];
+    refuse?: { status: number; body: unknown };
+    /** Reasons to answer instead of the header's own, by GPIO. */
+    reasons?: Record<number, string>;
+  } = {},
 ): Promise<BoardWrite[]> {
   const writes: BoardWrite[] = [];
   let radios = [...(opts.radios ?? [])];
@@ -248,7 +253,9 @@ export async function stubWired(
   await page.route(pathIs('/device/pins'), (route) => {
     const pins = HEADER_PINS.pins.map((p) => {
       const owner = radios.find((r) => Object.values(r.uart.pins).includes(p.gpio));
-      return owner ? { ...p, used_by: owner.id } : p;
+      const reason = opts.reasons?.[p.gpio];
+      const pin = reason ? { ...p, usable: false, reason } : p;
+      return owner ? { ...pin, used_by: owner.id } : pin;
     });
     return route.fulfill({ json: { ...HEADER_PINS, pins } });
   });
