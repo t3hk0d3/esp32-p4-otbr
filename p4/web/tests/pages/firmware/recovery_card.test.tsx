@@ -94,4 +94,54 @@ describe('RecoveryCard', () => {
       );
     });
   });
+
+  describe('On the jumper off in settings', () => {
+    const OFF = {
+      ...FW_STATUS,
+      jumper: { present: false, enabled: false, restart_required: false },
+    };
+    it('shows "Jumper off in settings", the text that says where to turn it on, and a link to Radios', async () => {
+      await open(OFF);
+      expect(rec().getByText('Jumper off in settings')).toBeTruthy();
+      expect(
+        rec().getByText(
+          /The maintenance jumper is off in settings\. Turn it on in the built-in radio's settings on the Radios page, then restart\./,
+        ),
+      ).toBeTruthy();
+      expect(rec().getByRole('link', { name: 'Open Radios' }).getAttribute('href')).toBe(
+        '/ui/radios',
+      );
+      expect(rec().queryByText('Jumper not fitted')).toBeNull();
+      expect(rec().queryByRole('link', { name: 'How to fit the jumper' })).toBeNull();
+    });
+    it('shows no Recover button', async () => {
+      await open(OFF);
+      expect(rec().queryByRole('button', { name: 'Recover radio' })).toBeNull();
+      expect(rec().queryByRole('button', { name: 'Show radio console' })).toBeNull();
+    });
+  });
+
+  describe('On the jumper on in settings and not fitted, or fitted', () => {
+    it('is as on firmware without the setting', async () => {
+      await open({
+        ...FW_STATUS,
+        jumper: { present: false, enabled: true, restart_required: false },
+      });
+      expect(rec().getByText('Jumper not fitted')).toBeTruthy();
+      act(() => cleanup());
+      await open({
+        ...FW_STATUS,
+        jumper: { present: true, enabled: true, restart_required: false },
+      });
+      expect(rec().getByText('Jumper fitted')).toBeTruthy();
+      expect(rec().getByRole('button', { name: 'Recover radio' })).toBeTruthy();
+    });
+    it('turned off but still running on (a restart is pending): as fitted or not', async () => {
+      await open({
+        ...FW_STATUS,
+        jumper: { present: true, enabled: false, restart_required: true },
+      });
+      expect(rec().getByText('Jumper fitted')).toBeTruthy();
+    });
+  });
 });

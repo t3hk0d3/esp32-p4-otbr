@@ -14,6 +14,7 @@ import { MessageLine } from '../../ui/message_line';
 import { Modal } from '../../ui/modal';
 import { Segmented } from '../../ui/segmented';
 import styles from './configure_dialog.module.css';
+import { JumperPanel } from './jumper_panel';
 import {
   BAUDS,
   cardWhy,
@@ -372,6 +373,8 @@ export function ConfigureDialog({
           </p>
         </div>
       )}
+
+      {ch.kind === 'builtin' && <JumperPanel />}
 
       <div data-testid="dialog-message">
         <MessageLine text={line.text} tone={line.tone} />
