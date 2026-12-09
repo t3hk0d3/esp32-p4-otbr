@@ -17,7 +17,7 @@ const DELETE_TIMEOUT_MS = 10000;
 const USB_TIMEOUT_MS = 10000;
 const REBOOTING =
   'Saved. The board is rebooting to apply the change; this page updates when it is back.';
-const RESTARTING = 'Restarting; this page updates when the board is back.';
+export const RESTARTING = 'Restarting; this page updates when the board is back.';
 /** How often a running move reads the channel list (with the page open or not). */
 const MOVE_POLL_MS = 2000;
 
@@ -126,7 +126,7 @@ function followMove(hold: { release(): void }): void {
 }
 
 /** Holds `hold` through the reboot wait, says how it ended, then lets go. */
-async function waitThenRelease(
+export async function waitThenRelease(
   hold: { release(): void },
   target: typeof radios.line,
   after: () => void,
