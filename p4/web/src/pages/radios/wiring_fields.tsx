@@ -12,6 +12,8 @@ type Props = {
   disabled: boolean;
   /** The field to mark invalid. */
   invalid: PinRole | 'name' | null;
+  /** Under a panel that is titled "Wiring" already: the first group's own title is kept for screen readers only. */
+  inPanel?: boolean;
   onChange: (draft: WiringDraft) => void;
 };
 
@@ -24,7 +26,7 @@ const LABELS: Record<PinRole, string> = {
 };
 
 /** The pin dropdowns of a wired radio: TX and RX, and the optional reset line and RTS/CTS pair. */
-export function WiringFields({ table, draft, ownId, disabled, invalid, onChange }: Props) {
+export function WiringFields({ table, draft, ownId, disabled, invalid, inPanel, onChange }: Props) {
   if (!table) return <p class={styles.note}>Reading the board's pins…</p>;
   const pin = (role: PinRole) => (
     <Field label={LABELS[role]} invalid={invalid === role}>
@@ -47,7 +49,7 @@ export function WiringFields({ table, draft, ownId, disabled, invalid, onChange 
   return (
     <>
       <fieldset class={styles.group}>
-        <legend class={styles.legend}>Wiring</legend>
+        <legend class={inPanel ? 'visually-hidden' : styles.legend}>Wiring</legend>
         {pin('tx')}
         {pin('rx')}
       </fieldset>
