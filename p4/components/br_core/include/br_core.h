@@ -36,6 +36,10 @@ typedef struct {
     uint8_t channel;     /**< channel of the active dataset; 0 without one */
     bool ot_state_valid; /**< channel, has_dataset and pd_* were read from OpenThread; false when it is not up or its lock was not free within 100 ms (then they are unknown, not "none") */
     bool has_dataset;    /**< an active dataset is stored; only meaningful with ot_state_valid */
+    int role;            /**< otDeviceRole; read with channel, valid only with ot_state_valid */
+    char network_name[17]; /**< as role */
+    uint16_t pan_id;     /**< as role */
+    uint8_t ext_pan_id[8]; /**< as role */
     int pd_state;        /**< otBorderRoutingDhcp6PdState; -1 while the border router is not initialised */
     char pd_prefix[48];  /**< delegated OMR prefix, "" without one */
     char fault_reason[64]; /**< why the mode is BR_MODE_RADIO_FAULT or BR_MODE_NO_RADIO ("radio unplugged (<id>)", "no channel in otbr", ...), "" otherwise */

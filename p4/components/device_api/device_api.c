@@ -95,7 +95,6 @@ static const char *TAG = "device_api";
 #define URL_BODY_MAX 512
 #define HTTP_CLIENT_TIMEOUT_MS 15000
 #define OTA_URL_TIMEOUT_MS 30000
-#define STATUS_BODY_MAX 3072
 #define BASE_VERSION_MAX 32
 #define ETH_IFKEY "ETH_DEF" // used until netcfg has created the interfaces
 // url_source_open result (private): the response is larger than the C6 slot
@@ -421,6 +420,15 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     fill_routing(s);
     fill_trel(&s->trel);
     s->zigbee_channel = zigbee_channel();
+    s->thread.present = bs.mode == BR_MODE_BR_RUNNING;
+    s->thread.valid = bs.ot_state_valid;
+    s->thread.has_dataset = bs.has_dataset;
+    s->thread.role = bs.role;
+    strlcpy(s->thread.network_name, bs.network_name, sizeof(s->thread.network_name));
+    s->thread.channel = bs.channel;
+    s->thread.pan_id = bs.pan_id;
+    memcpy(s->thread.ext_pan_id, bs.ext_pan_id, sizeof(s->thread.ext_pan_id));
+    s->uptime_s = (uint32_t)(esp_timer_get_time() / 1000000); // as /device/diag
 
     esp_err_t err;
 

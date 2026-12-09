@@ -81,6 +81,36 @@ see `.pre-commit-config.yaml`).
   `OTBR_TEST_BUILD=1` for all components. `tools/build_all.sh` passes `-DOTBR_TEST_BUILD=0|1` on
   every run, so the cached value never sticks. Test-only code is guarded by `#ifdef OTBR_TEST_BUILD`.
 
+## Web UI (`p4/web/`)
+
+- **Location:** `p4/web/`, Node 22. `package-lock.json` is committed and installs use `npm ci` (`make web-install`).
+- **Layout of `p4/web/src/`:**
+    - `api/`: typed client and endpoint types mirroring `docs/api.md`.
+    - `state/`: signal stores and pollers.
+    - `shell/`: layout, navigation, strip, top bar, banners, search.
+    - `pages/<page>/`: the page component plus a `logic.ts` of pure functions.
+    - `ui/`: shared primitives such as Panel, Row, Led, CopyField, Button and the icons.
+    - `lib/`: formatting, theme, time.
+    - `styles/`: `tokens.css` and `base.css`.
+- **Naming:** file names are `snake_case` (repo rule). Components and types are `PascalCase`, functions and
+  variables `camelCase`, constants `UPPER_SNAKE`. API field names stay `snake_case` as the board sends them.
+- **Logic and views:** every decision (texts, states, which row shows) is a pure function in a `logic.ts` or `lib/`
+  module and unit tested; components only render and wire events.
+- **Errors:** the API client never throws for HTTP or network failures and returns `ApiResult<T>`. Messages for people
+  come from `errorMessage()`.
+- **CSS:**
+    - CSS Modules (`*.module.css`) per component.
+    - Colours, spacing and type only through custom properties defined in `styles/tokens.css`; no raw hex elsewhere.
+    - Themes via `:root[data-theme="light|dark"]`.
+- **Dependencies:** only MIT, ISC, BSD, Apache-2.0 or OFL licences; each runtime dependency is added to `NOTICE`. No
+  runtime dependency is added without a task that needs it.
+- **Tests:**
+    - Vitest files are `p4/web/tests/<mirror of src path>/<name>.test.ts(x)`.
+    - Nesting is `describe('<module>')` > `describe('<function>')` > `describe('<scenario>')` > one `it('<effect>')`
+      per effect, mirroring the BDD skeletons of the plans.
+    - End-to-end tests are `p4/web/e2e/<area>.spec.ts`.
+- **Lint and format:** Biome (`p4/web/biome.json`), run by `make lint` (pre-commit) and `make web-lint`; both need `make web-install` first.
+
 ## Case model (`case/`)
 
 - **Layout:** the model is the Python package `case/p4_case/`; its tests are `case/tests/test_<module>.py`.
@@ -120,7 +150,8 @@ see `.pre-commit-config.yaml`).
   drawings come from `tools/flash_outlines.py` (`make flash-outlines`), never edited by hand. The project icon is
   `docs/images/icon.svg`; the two `favicon.ico` files (the web UI's in `p4/components/esp_ot_br_server/`, the site's in
   `docs/images/`) come from it through `tools/icons.py` (`make icons`), never edited by hand; the same run puts the
-  favicon into the preview's recording. Screenshots are PNG, taken from the preview server (`tools/docs_preview.py`) where it
-  can show the page, and carry an `alt` text that says what the reader should notice. Diagrams are standalone SVG in
-  the style of `docs/images/hero.svg`: their own `<style>` with a light and a dark scheme, teal for radio, copper for
-  wire.
+  favicon into the preview's recording. The new web UI draws the same shapes inline in its top bar
+  (`p4/web/src/ui/brand_mark.tsx`, changed by hand with the icon; its test fails when the two differ). Screenshots are
+  PNG, taken from the preview server (`tools/docs_preview.py`) where it can show the page, and carry an `alt` text that
+  says what the reader should notice. Diagrams are standalone SVG in the style of `docs/images/hero.svg`: their own
+  `<style>` with a light and a dark scheme, teal for radio, copper for wire.

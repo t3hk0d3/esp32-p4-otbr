@@ -777,6 +777,20 @@ the sequence above.
    Updated (maintenance jumper setting, Task 12, 2026-12-08): 47 -> 48 for `PUT /device/radio/jumper` (43
    registrations, the catch-all, `/zigbee` and three slots of headroom). (same spec, section 5.12)
 
+57. Applied (new web UI routing, 2026-12-03; numbered 57 because master took 56 first). `src/esp_br_web.c`, `private_include/esp_br_web_route.h` and
+   `src/esp_br_web_route.c` (new files, ours), `CMakeLists.txt`. `default_urls_get_handler`: a uri equal to `/ui` or
+   starting with `/ui/` (or `/ui?`) goes to the new `ui_get_handler` before the url parsing and the extension branches;
+   everything else is routed as before (the old UI at `/` and its `.html` names are unchanged). `esp_br_web_route` is a
+   pure function (no ESP-IDF calls, no allocation) that decides FILE / APP_INDEX / NOT_FOUND from the uri and an
+   `exists` callback (asked for the file and for `file.gz`, as `tools/pack_web.py` stores gzipped files): `/ui/a/...`
+   assets get `public, max-age=31536000, immutable`, everything else under `/ui` gets `no-cache`; an unknown path
+   without an extension in its last segment is an app route and gets `/ui/index.html`; a `..` segment, a path outside
+   `/ui` or one longer than `ESP_BR_WEB_ROUTE_PATH_MAX` (64) is NOT_FOUND (status 404). The handler sets the content type and cache
+   header from the result and sends the file with `httpd_resp_send_spiffs_file` (which already prefers `.gz`).
+   `CMakeLists.txt`: the linux (host test) branch also compiles `src/esp_br_web_route.c`. Spec:
+   `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes". Host test:
+   `test_host/main/test_web_route.c`; the handler itself is checked on a board in a batched pass.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

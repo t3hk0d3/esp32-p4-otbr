@@ -1,0 +1,305 @@
+// Shapes of the /device/* answers, as docs/api.md describes them. Field names stay snake_case as the board sends them.
+// Fields the board may omit (older firmware, a build without the feature) are optional, fields it may null are nullable.
+
+export type ThreadRole = 'disabled' | 'detached' | 'child' | 'router' | 'leader';
+
+/**
+ * `thread` of /device/status: null fields plus `partial` when OpenThread's lock was not free in time; without an active
+ * dataset, the role and null for the rest (no `partial`).
+ */
+export interface ThreadIdentity {
+  role: ThreadRole | null;
+  network_name: string | null;
+  /** null without a dataset; older firmware sent 0 then, and the UI treats 0 as unknown too. */
+  channel: number | null;
+  /** `0x` and 4 lowercase hex digits. */
+  pan_id: string | null;
+  /** 16 lowercase hex digits. */
+  ext_pan_id: string | null;
+  partial?: true;
+}
+
+export interface RadioPreference {
+  ieee802154: number | null;
+  trel: number | null;
+}
+
+export interface TrelPeer {
+  ext_address: string;
+  ext_pan_id: string;
+  same_network: boolean;
+  preference: RadioPreference | null;
+  address: string;
+}
+
+export interface TrelStatus {
+  enabled: boolean;
+  active: boolean | null;
+  peers: number | null;
+  peers_other: number | null;
+  tx_packets: number | null;
+  tx_failures: number | null;
+  rx_packets: number | null;
+  peer_list: TrelPeer[];
+}
+
+export interface RoutingSummary {
+  method: string;
+  omr_mode: string;
+  announced_count: number;
+  peers_established: number | null;
+  peers_configured: number | null;
+}
+
+/** `sniffer` of /device/status: the running capture, or the last one since boot. */
+export interface SnifferStats {
+  active?: boolean;
+  ended_by_fault?: boolean;
+  channel?: number;
+  frames?: number;
+  drops?: number;
+  [key: string]: unknown;
+}
+
+export interface DeviceStatus {
+  mode: string;
+  app: { version: string; slot: string | number };
+  zigbee_channel: string | null;
+  otbr_channel?: string | null;
+  rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
+  jumper?: boolean;
+  eth?: { ipv4?: string | null; ipv6?: string[]; [key: string]: unknown };
+  /** Prefix delegation; with any routing method but `pd` its `state` is `disabled`. */
+  pd?: { state: string | null; prefix: string | null } | null;
+  routing?: RoutingSummary | null;
+  sniffer?: SnifferStats;
+  fault_reason?: string | null;
+  /** The radio chip this firmware is built for, `esp32c6` or `esp32c5`; older firmware omits it (an ESP32-C6). */
+  radio_chip?: string | null;
+  /** Only with fault_reason `wrong radio chip`: the radio chip the board has. */
+  radio_wrong_chip?: string | null;
+  storage_ok?: boolean;
+  trel?: TrelStatus | null;
+  /** Older firmware has no key: the store maps that to null. */
+  thread: ThreadIdentity | null;
+  /**
+   * Seconds since boot, in every mode; older firmware omits it (its uptime is only in /device/diag), and the strip's
+   * board line then shows no "Up <duration>".
+   */
+  uptime_s?: number;
+}
+
+export interface NetworkTrial {
+  remaining_s: number;
+  [key: string]: unknown;
+}
+
+/** One live interface of /device/network: `eth` in single mode, `mgmt` and `thread_bb` in split mode. */
+export interface NetworkInterface {
+  name: string;
+  vlan: number;
+  link?: boolean;
+  ipv4?: string | null;
+  ipv6?: string[];
+  [key: string]: unknown;
+}
+
+/** The stored configuration of one interface (`single`, `mgmt`, `thread_bb`). */
+export interface InterfaceConfig {
+  vlan?: number;
+  ipv4?: { dhcp?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export interface DeviceNetwork {
+  mode?: string;
+  active?: {
+    mode?: string;
+    single?: InterfaceConfig;
+    mgmt?: InterfaceConfig;
+    thread_bb?: InterfaceConfig;
+    [key: string]: unknown;
+  } | null;
+  trial?: NetworkTrial | null;
+  interfaces?: NetworkInterface[];
+  fallback?: unknown;
+  error?: string | null;
+  vlan_rx_dropped?: number;
+  trel?: boolean;
+  [key: string]: unknown;
+}
+
+export interface DeviceZigbee {
+  channel: string;
+  firmware: string;
+  state: 'idle' | 'starting' | 'running' | 'no_radio' | 'incompatible';
+  reason: string;
+  client: { address: string; since: number } | null;
+  last_client: { address: string; since: number; left: number } | null;
+  radio?: {
+    channel: number;
+    pan_id: number;
+    short_address: number;
+    extended_address: string;
+    tx_power_dbm: number;
+  };
+  counters: Record<string, number>;
+  heap: { current: number; peak: number };
+  started: number;
+}
+
+export type UpdateState = 'never' | 'checking' | 'done' | 'failed';
+
+export interface DeviceUpdate {
+  state: UpdateState;
+  checked_age_s: number | null;
+  error: string | null;
+  release: {
+    tag: string | null;
+    app: string;
+    rcp: string | null;
+    url: string;
+    installer_url?: string;
+  } | null;
+  repo_url: string;
+  board_id: string;
+  chip_id: string;
+  bundle: string;
+  running: { app: string; rcp: string | null };
+  app: 'newer' | 'same' | 'older' | 'unknown' | null;
+  rcp_differs: boolean;
+  available: boolean;
+}
+
+/** Heap figures of one region, in bytes. */
+export interface HeapStats {
+  free: number;
+  min_free?: number;
+  largest_free_block?: number;
+}
+
+/** CPU share of a task or core over the last 1, 10 and 60 s, in percent. */
+export interface LoadPct {
+  '1s'?: number;
+  '10s'?: number;
+  '60s'?: number;
+}
+
+export interface DiagTask {
+  name: string;
+  state?: string;
+  /** The core it runs on, or `any` when it is not pinned. */
+  core: number | string;
+  priority?: number;
+  cpu_pct: LoadPct;
+  stack_free_min_bytes: number;
+}
+
+/** Lock statistics of OpenThread's API lock; `last_60s` is the same figures over the last minute. */
+export interface OtLockStats {
+  acquisitions: number;
+  max_hold_us: number;
+  longest_holder?: string | null;
+  max_wait_us: number;
+  last_60s?: Omit<OtLockStats, 'last_60s'>;
+}
+
+/** GET /device/diag. Firmware older than the task and lock tables sends only the first fields. */
+export interface DeviceDiag {
+  uptime_s: number;
+  reset_reason: string;
+  chip_temperature_c: number | null;
+  cpu: { core: number; load_pct: LoadPct }[];
+  memory: { internal: HeapStats; psram?: HeapStats | null };
+  ot_lock?: OtLockStats;
+  tasks?: DiagTask[];
+  /** Tasks the board had no room to list. */
+  tasks_untracked?: number;
+}
+
+export interface DeviceNames {
+  hostname: string;
+  hostname_default: string;
+  hostname_live: string;
+  ha_name_follows_hostname: boolean;
+  ha_name: string;
+  ha_name_effective: string;
+  http_advert: boolean;
+  http_advert_available: boolean;
+  dhcp_name: string;
+  dhcp_name_default: string;
+  mode: string;
+}
+
+export interface ChannelInfo {
+  id: string;
+  kind: 'builtin' | 'usb';
+  label: string;
+  mode: string;
+  stored_mode: string;
+  /** Whether the board has the radio open; a standby dongle is plugged in but not open. Older firmware omits it. */
+  open?: boolean;
+  state: string;
+  error: string | null;
+  channel_state: string;
+  channel_reason: string | null;
+  mode_state: string | null;
+  mode_reason: string | null;
+  [key: string]: unknown;
+}
+
+export interface DeviceChannels {
+  available_modes: string[];
+  usbip: boolean;
+  channels: ChannelInfo[];
+  modes: {
+    mode: string;
+    channel: string | null;
+    state: string;
+    reason: string | null;
+    reboot_on_change: boolean;
+  }[];
+}
+
+/** A router of a topology scan result; `children` are its child table entries. */
+export interface TopologyRouter {
+  router_id: number;
+  children?: unknown[];
+  [key: string]: unknown;
+}
+
+export interface TopologyResult {
+  routers: TopologyRouter[];
+  network?: Record<string, unknown> | null;
+  partial?: boolean;
+  [key: string]: unknown;
+}
+
+/** GET /device/topology: the scan state and the last result (no mesh traffic); `result` absent before a scan. */
+export interface DeviceTopology {
+  /** `idle`, `scanning`, `done` or `failed`. */
+  state?: string;
+  age_s?: number;
+  result?: TopologyResult | null;
+  [key: string]: unknown;
+}
+
+export interface DeviceRouting {
+  method: 'pd' | 'ripng' | 'bgp' | 'off';
+  omr: { mode: 'auto' | 'custom'; prefix: string | null };
+  announce_ula: boolean;
+  bgp?: {
+    local_asn: number;
+    router_id: string | null;
+    hold_time: number;
+    peers: { address: string; asn: number }[];
+  };
+  status?: {
+    omr_prefix: string | null;
+    own_omr_prefix: string | null;
+    ula_prefix: string | null;
+    announced: string[];
+    bgp: unknown;
+    ripng: unknown;
+  };
+}

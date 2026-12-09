@@ -1,9 +1,9 @@
 if(IDF_TARGET STREQUAL "linux")
-    # Host tests (test_host/) cover the REST guard decision logic and, patch 55, the Web GUI's request parameter
-    # parsing. br_core_mode.h is a plain enum header. The openthread component is not built for linux; its public
-    # headers are plain C and give the types.
+    # Host tests (test_host/) cover the REST guard decision logic, patch 55, the Web GUI's request parameter parsing
+    # and, patch 57, the route decision for the new UI. br_core_mode.h is a plain enum header. The openthread component
+    # is not built for linux; its public headers are plain C and give the types.
     idf_build_get_property(idf_path IDF_PATH)
-    idf_component_register(SRCS "src/esp_br_guard.c" "src/esp_br_web_params.c"
+    idf_component_register(SRCS "src/esp_br_guard.c" "src/esp_br_web_params.c" "src/esp_br_web_route.c"
                            INCLUDE_DIRS "private_include" "${CMAKE_CURRENT_LIST_DIR}/../br_core/include"
                                         "${idf_path}/components/openthread/openthread/include"
                            PRIV_REQUIRES log)

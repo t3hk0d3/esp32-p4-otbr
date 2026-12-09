@@ -1,0 +1,60 @@
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--warn-bg);
+  color: var(--ink);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--warn);
+}
+
+.time {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  font-size: var(--text-xs);
+}
+
+.text {
+  flex: 1 1 240px;
+}
+
+.text p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.track {
+  height: 3px;
+  background: var(--rule);
+}
+
+.fill {
+  height: 100%;
+  background: var(--warn);
+}
+
+.message {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+}
+
+.message:empty {
+  display: none;
+}

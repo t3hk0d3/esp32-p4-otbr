@@ -1,0 +1,19 @@
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+  background: var(--selected);
+  color: var(--ink);
+}
+
+/* Kept in the page while empty, so screen readers announce it when the words arrive. */
+.banner:empty {
+  padding: 0;
+  border: 0;
+}
+
+.line {
+  color: var(--muted);
+}

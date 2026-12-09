@@ -28,6 +28,13 @@ LICENSE_FILES = (
     "components/esp_coex/lib/LICENSE",
     "components/esp_wifi/lib/LICENSE",
 )
+# The web UI's bundled runtime dependencies (p4/web/node_modules) and their names in third-party-licenses.zip.
+WEB_LICENSES = {
+    "preact/LICENSE": "preact.txt",
+    "@preact/signals/LICENSE": "preact-signals.txt",
+    "preact-iso/LICENSE": "preact-iso.txt",
+    "@fontsource/ibm-plex-sans/LICENSE": "ibm-plex-sans.txt",
+}
 
 
 def write(path, text=""):
@@ -147,6 +154,8 @@ def tree(tmp_path):
     write(tmp_path / "p4" / "components" / "esp_ot_br_server" / "LICENSE")
     write(tmp_path / "p4" / "components" / "zigbee" / "ziggurat" / "LICENSE.md")
     write(tmp_path / "p4" / "managed_components" / "espressif__fake" / "LICENSE")
+    for name in WEB_LICENSES:
+        write(tmp_path / "p4" / "web" / "node_modules" / name, f"licence of {name}")
     idf = tmp_path / "idf"
     for name in LICENSE_FILES:
         write(idf / name)
@@ -229,6 +238,26 @@ def test_it_writes_one_p4_app_line_to_versions_txt(tree):
     assert [line for line in lines if line.startswith("p4 app:")] == [
         f"p4 app:      {VERSION}"
     ]
+
+
+def test_third_party_licenses_zip_has_the_web_uis_bundled_dependencies(tree):
+    result, out = run(tree)
+    assert result.returncode == 0, result.stderr
+    with zipfile.ZipFile(out / "third-party-licenses.zip") as archive:
+        for source, name in WEB_LICENSES.items():
+            assert archive.read(name).decode() == f"licence of {source}"
+
+
+@pytest.mark.parametrize("missing", list(WEB_LICENSES))
+def test_a_missing_web_dependency_licence_exits_1_naming_it_and_writes_nothing(
+    tree, missing
+):
+    (tree / "p4" / "web" / "node_modules" / missing).unlink()
+    result, out = run(tree)
+    assert result.returncode == 1
+    assert f"p4/web/node_modules/{missing}" in result.stderr
+    assert "make web-install" in result.stderr
+    assert not out.exists()
 
 
 def test_a_missing_build_dir_exits_1_saying_to_run_make_build_release(tree):
