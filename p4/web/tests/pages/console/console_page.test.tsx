@@ -348,6 +348,74 @@ describe('ConsolePage', () => {
     });
   });
 
+  describe('On the radio gate with the console off', () => {
+    it('shows the off card and a disabled "Connect", and no "Turn the console off"', async () => {
+      consoleState.enabled = false;
+      status.value = { ...STATUS, mode: 'RADIO_FAULT', fault_reason: 'rcp incompatible' };
+      await open();
+      expect(screen.getByText(/the radio that runs Thread is unavailable/)).toBeTruthy();
+      expect(button('Turn the console on')).toBeTruthy();
+      expect(pill()).toBe('Off');
+      expect(button('Connect').disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Turn the console off' })).toBeNull();
+      expect(FakeSocket.all).toHaveLength(0);
+    });
+  });
+
+  describe('On the page being hidden (a full-page navigation)', () => {
+    it('the socket is closed with 1000 and nothing reconnects', async () => {
+      await connected();
+      const s = sock();
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      expect(s.closedWith).toBe(1000);
+      await settle(30000);
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+  });
+
+  describe('On the page shown again from the back/forward cache', () => {
+    it('reads the console and connects again; the output stays', async () => {
+      await connected();
+      recv('leader\r\nDone\r\n');
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      act(() => {
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      });
+      await settle();
+      expect(FakeSocket.all).toHaveLength(2);
+      act(() => {
+        sock().open();
+        sock().recv(GREETING);
+      });
+      expect(pill()).toBe('Connected');
+      expect(rowTexts()).toContain('leader');
+    });
+
+    it('a first load (not from the cache) opens no second socket', async () => {
+      await connected();
+      act(() => {
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+      });
+      await settle();
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+
+    it('after the page was left, nothing connects', async () => {
+      await connected();
+      act(() => cleanup());
+      act(() => {
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      });
+      await settle(30000);
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+  });
+
   describe('On Thread stopping while connected', () => {
     it("the board's notice is shown and the pill follows it", async () => {
       await connected();

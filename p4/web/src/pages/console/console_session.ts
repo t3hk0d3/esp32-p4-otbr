@@ -52,7 +52,7 @@ export type ConsoleSession = {
   line: ReadonlySignal<string>;
   /** The Thread network's name, for the questions before a risky command. */
   network: ReadonlySignal<string | null>;
-  /** The page opened: connect when the console is on and free. */
+  /** The page opened: connect when the console is on and free, and a radio runs Thread. */
   open(): void;
   /** The page is left: close the session and stop everything. */
   close(): void;
@@ -163,6 +163,7 @@ export function createConsoleSession(env: {
     }, NO_RADIO_RETRY_MS);
   }
 
+  /** Reads the console setting (also without a radio, so "off" shows as off), then connects or waits. */
   async function loadConsole(): Promise<void> {
     const mine = epoch;
     // The network name only words the warnings. Thread REST is not asked while Thread does not run (a capture).
@@ -173,7 +174,8 @@ export function createConsoleSession(env: {
     const c = await readConsole();
     if (mine !== epoch || closed) return;
     if (!c) {
-      idle('disconnected');
+      if (radioDown()) waitForRadio();
+      else idle('disconnected');
       return;
     }
     if (!c.enabled) {
@@ -181,6 +183,10 @@ export function createConsoleSession(env: {
       return;
     }
     off.value = false;
+    if (radioDown()) {
+      waitForRadio();
+      return;
+    }
     if (!c.session) {
       connect();
       return;
@@ -339,9 +345,8 @@ export function createConsoleSession(env: {
     network,
     open() {
       closed = false;
-      idle('disconnected');
-      if (radioDown()) waitForRadio();
-      else void loadConsole();
+      idle(radioDown() ? 'not-running' : 'disconnected');
+      void loadConsole();
     },
     close() {
       closed = true;
@@ -371,7 +376,8 @@ export function createConsoleSession(env: {
     async turnOn() {
       if (!(await setEnabled(true))) return;
       off.value = false;
-      connect();
+      if (radioDown()) waitForRadio();
+      else connect();
     },
     async turnOff() {
       if (!(await setEnabled(false))) return;
