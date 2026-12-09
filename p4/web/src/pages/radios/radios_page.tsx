@@ -15,8 +15,8 @@ import { anyStarting } from './move_tracker';
 import styles from './radios_page.module.css';
 import { forgetChannel, loadRadios, radios, saveChannel } from './radios_state';
 import { UsbSpeedCard } from './usb_speed_card';
-import { addButton } from './wired_logic';
-import { loadPins, wired } from './wired_state';
+import { addButton, isWired } from './wired_logic';
+import { deleteWired, loadPins, saveWired, wired } from './wired_state';
 
 const POLL_MS = 5000;
 const STARTING_POLL_MS = 2000;
@@ -188,8 +188,12 @@ export function RadiosPage() {
           status={s}
           busy={busy}
           onClose={() => setOpenId(null)}
-          onSave={(requests, fromId) => saveChannel(ch, requests, fromId)}
+          table={table}
+          onSave={(requests, fromId) =>
+            isWired(ch) ? saveWired(ch, requests, fromId) : saveChannel(ch, requests, fromId)
+          }
           onForget={() => forgetChannel(ch)}
+          onDelete={() => deleteWired(ch)}
         />
       )}
     </div>
