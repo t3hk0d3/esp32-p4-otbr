@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { DeviceChannels, DeviceStatus } from '../../../src/api/types';
 import { RadiosPage } from '../../../src/pages/radios/radios_page';
 import { resetRadios } from '../../../src/pages/radios/radios_state';
+import { resetWired } from '../../../src/pages/radios/wired_state';
 import { status } from '../../../src/state/board';
 import { resetOperation } from '../../../src/state/operation';
 import { stubDialog } from '../../ui/dialog_stub';
@@ -15,6 +16,8 @@ export const board = {
   snap: SNAP as DeviceChannels,
   status: RUNNING as DeviceStatus,
   usb: null as unknown,
+  /** GET /device/pins: null answers 404, 'down' no answer. */
+  pins: null as unknown,
   channelsFail: false,
   write: null as null | ((method: string, path: string, body: unknown) => Answer),
   diag: () => ({ status: 200, body: { uptime_s: 1 } }) as Answer,
@@ -32,10 +35,12 @@ export function setup() {
   stubDialog();
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   resetRadios();
+  resetWired();
   resetOperation();
   board.snap = SNAP;
   board.status = RUNNING;
   board.usb = null;
+  board.pins = null;
   board.channelsFail = false;
   board.write = null;
   board.diag = () => ({ status: 200, body: { uptime_s: 1 } });
@@ -54,6 +59,12 @@ export function setup() {
       return board.usb === null
         ? reply({ status: 404, body: { error: 'not_found' } })
         : reply({ status: 200, body: board.usb });
+    if (path === '/device/pins')
+      return board.pins === 'down'
+        ? reply('down')
+        : board.pins === null
+          ? reply({ status: 404, body: { error: 'not_found' } })
+          : reply({ status: 200, body: board.pins });
     if (path === '/device/status')
       return reply({ status: 200, body: { ...board.status, uptime_s: 100 } });
     if (path === '/device/diag') return reply(board.diag());
