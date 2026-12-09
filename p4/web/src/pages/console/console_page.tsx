@@ -28,7 +28,20 @@ export function ConsolePage() {
   );
   useEffect(() => {
     session.open();
-    return () => session.close();
+    // A full-page navigation can keep this page in the browser's back/forward cache with its socket open, and the
+    // board would list the session until the tab closes. So the session ends when the page is hidden, and starts
+    // again when the page comes back from that cache.
+    const onHide = () => session.close();
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) session.open();
+    };
+    addEventListener('pagehide', onHide);
+    addEventListener('pageshow', onShow);
+    return () => {
+      removeEventListener('pagehide', onHide);
+      removeEventListener('pageshow', onShow);
+      session.close();
+    };
   }, [session]);
 
   const [command, setCommand] = useState('');

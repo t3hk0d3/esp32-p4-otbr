@@ -85,14 +85,16 @@ describe('console_session', () => {
     });
 
     describe('On the radio gate', () => {
-      it('says Thread is not running, opens no socket and looks again after 5 s', async () => {
+      it('reads the console setting, says Thread is not running, opens no socket and looks again after 5 s', async () => {
         status.value = { ...STATUS, otbr_channel: null, mode: 'NO_RADIO' };
         session.open();
         await tick();
         expect(session.pill.value).toBe('not-running');
         expect(session.toggle.value).toBe('disconnect');
+        expect(session.off.value).toBe(false);
         expect(FakeSocket.all).toHaveLength(0);
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(reads()).toBe(1);
+        expect(fetchMock.mock.calls.filter((c) => c[0] === '/node')).toEqual([]);
         status.value = STATUS;
         await tick(5000);
         expect(FakeSocket.all).toHaveLength(1);
@@ -108,7 +110,34 @@ describe('console_session', () => {
         status.value = STATUS;
         await tick(20000);
         expect(FakeSocket.all).toHaveLength(0);
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(reads()).toBe(1);
+      });
+
+      it('with the console off: says Off and does not wait for the radio', async () => {
+        consoleReply = () => json({ enabled: false, session: null });
+        status.value = { ...STATUS, mode: 'RADIO_FAULT' };
+        session.open();
+        await tick();
+        expect(session.off.value).toBe(true);
+        expect(session.pill.value).toBe('off');
+        expect(session.toggle.value).toBe('connect');
+        status.value = STATUS;
+        await tick(20000);
+        expect(FakeSocket.all).toHaveLength(0);
+        expect(reads()).toBe(1);
+      });
+
+      it('with no answer for /device/console: still waits for the radio', async () => {
+        consoleReply = () => Promise.reject(new TypeError('dropped'));
+        status.value = { ...STATUS, mode: 'RADIO_FAULT' };
+        session.open();
+        await tick();
+        expect(session.pill.value).toBe('not-running');
+        expect(session.toggle.value).toBe('disconnect');
+        consoleReply = () => json({ enabled: true, session: null });
+        status.value = STATUS;
+        await tick(5000);
+        expect(FakeSocket.all).toHaveLength(1);
       });
     });
 
@@ -460,6 +489,24 @@ describe('console_session', () => {
         )?.[1] as RequestInit;
         expect(JSON.parse(String(init.body))).toEqual({ enabled: true });
         expect(session.off.value).toBe(false);
+        expect(FakeSocket.all).toHaveLength(1);
+      });
+    });
+
+    describe('On the radio gate', () => {
+      it('opens no socket and waits for the radio', async () => {
+        consoleReply = () => json({ enabled: false, session: null });
+        status.value = { ...STATUS, mode: 'RADIO_FAULT' };
+        session.open();
+        await tick();
+        await session.turnOn();
+        expect(session.off.value).toBe(false);
+        expect(session.pill.value).toBe('not-running');
+        expect(session.toggle.value).toBe('disconnect');
+        expect(FakeSocket.all).toHaveLength(0);
+        consoleReply = () => json({ enabled: true, session: null });
+        status.value = STATUS;
+        await tick(5000);
         expect(FakeSocket.all).toHaveLength(1);
       });
     });
