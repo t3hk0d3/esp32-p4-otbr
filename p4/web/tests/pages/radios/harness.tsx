@@ -85,6 +85,8 @@ export async function open(snap = board.snap, st: DeviceStatus = board.status) {
   status.value = { ...st, uptime_s: 100 };
   render(<RadiosPage />);
   await settle();
+  // A second turn: the pin table is read after the first channel list came (firmware with wired radios).
+  await settle();
 }
 
 export const calls = (path: string, method = 'GET') =>

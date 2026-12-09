@@ -6,6 +6,8 @@ type FieldProps = {
   label: string;
   hint?: string;
   error?: string;
+  /** Marks the control invalid without an error text of its own (a dialog's message line says why). */
+  invalid?: boolean;
   /** One form control; Field gives it its id, aria-describedby and aria-invalid. */
   children: VNode;
 };
@@ -14,7 +16,7 @@ type FieldProps = {
  * A label, one control, an optional hint and an error. The error is an alert keyed by its text, so the same error is
  * not announced again on every render.
  */
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field({ label, hint, error, invalid, children }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -22,7 +24,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
   const control = cloneElement(children, {
     id,
     'aria-describedby': describedBy || undefined,
-    'aria-invalid': error ? 'true' : undefined,
+    'aria-invalid': error || invalid ? 'true' : undefined,
   });
   return (
     <div class={styles.field}>
