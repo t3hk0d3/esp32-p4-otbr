@@ -1,11 +1,21 @@
+import { useEffect } from 'preact/hooks';
 import { ThreadGate } from '../../ui/thread_gate';
+import { LoadingView } from './loading_view';
+import { ResultHead } from './result_head';
+import { StartView } from './start_view';
 import styles from './topology_page.module.css';
+import { leavePage, openPage, topologyState } from './topology_state';
 
 /**
  * Topology: every Thread device the border router can see, how they connect, and their addresses. The gate line
- * says when Thread cannot scan.
+ * says when Thread cannot scan; a saved result can still be shown then.
  */
 export function TopologyPage() {
+  useEffect(() => {
+    void openPage();
+    return leavePage;
+  }, []);
+  const view = topologyState.view.value;
   return (
     <div class={styles.page}>
       <h1 class={styles.title}>Topology</h1>
@@ -13,6 +23,9 @@ export function TopologyPage() {
         Every Thread device this border router can see, how they connect, and their addresses.
       </p>
       <ThreadGate level="network">{null}</ThreadGate>
+      {view === 'start' && <StartView />}
+      {view === 'loading' && <LoadingView />}
+      {view === 'loaded' && <ResultHead />}
     </div>
   );
 }

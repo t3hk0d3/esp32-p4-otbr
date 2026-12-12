@@ -1,0 +1,330 @@
+import { computed, type ReadonlySignal, signal } from '@preact/signals';
+import { type ApiResult, request } from '../../api/client';
+import type { DeviceTopology, TopologyProgress } from '../../api/types';
+import { monotonicMs, wallMs } from '../../lib/clock';
+import { errorMessage } from '../../lib/errors';
+import { refreshStatus, status } from '../../state/board';
+import { nextDelay } from '../../state/poller';
+import { threadGate } from '../../state/thread_gate';
+import { layout, type MapLayout } from './layout';
+import { boardName, buildModel, type Filter, type Model, mapLabels } from './names';
+import {
+  conflictText,
+  elapsedText,
+  follow,
+  GAVE_UP_TEXT,
+  loadNames,
+  POLL_GIVE_UP,
+  POLL_MS,
+  pickLast,
+  probeStorage,
+  REQUEST_MS,
+  type Store,
+  type Stored,
+  savedResult,
+  saveResult,
+} from './scan_logic';
+
+// The Topology page's state and actions (B 1.3, decisions 3 to 5). Module state: leaving the page keeps the shown
+// result, the filter, the search text and the selection; the scan poll stops and is joined again on return. One poll
+// timer at most, no request after the page is left, and the only POST is the one a Load button asks for.
+
+export type View = 'none' | 'start' | 'loading' | 'loaded';
+
+export const topologyState = {
+  /** 'none' until the first scan state (or its failure) arrived. */
+  view: signal<View>('none'),
+  /** The start view's error line; '' for none. */
+  note: signal(''),
+  /** The last result: saved in this browser, or the board's newer one. */
+  last: signal<Stored | null>(null),
+  /** The result on screen; `live` for a fresh scan, else it shows as a saved result. */
+  shown: signal<{ stored: Stored; live: boolean } | null>(null),
+  progress: signal<TopologyProgress | undefined>(undefined),
+  /** `Elapsed: N s`, worked out again on every poll answer and failure. */
+  elapsed: signal(''),
+  /** Nicknames by ext address. */
+  names: signal<Record<string, string>>({}),
+  /** False when the browser storage cannot be written. */
+  storageOk: signal(true),
+  /** This board's host name from /device/names; null until known. */
+  boardName: signal<string | null>(null),
+  filter: signal<Filter>('all'),
+  query: signal(''),
+  /** The device of the dialog (open or last opened). */
+  selected: signal<string | null>(null),
+  dialogOpen: signal(false),
+  /** The device that stays lit on the map after its dialog closed. */
+  kept: signal<string | null>(null),
+};
+
+const s = topologyState;
+
+/** The model of the shown result: built again only when the result, a nickname or the board's name changes. */
+export const model: ReadonlySignal<Model | null> = computed(() => {
+  const shown = s.shown.value;
+  return shown ? buildModel(shown.stored.result, s.names.value, s.boardName.value) : null;
+});
+
+/** The map of the model; never worked out again for a filter, a search, a selection or hover. */
+export const mapLayout: ReadonlySignal<MapLayout | null> = computed(() => {
+  const m = model.value;
+  return m ? layout(m.devices, m.links, mapLabels(m)) : null;
+});
+
+/** A scan is followed: set by Load and by joining, cleared when the scan ends. It survives leaving the page. */
+let scanning = false;
+let failures = 0;
+let startedMs = 0;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+/** Counts page visits: an answer to a request of an earlier visit is dropped. */
+let visit = 0;
+
+function stopPoll(): void {
+  if (pollTimer !== undefined) clearTimeout(pollTimer);
+  pollTimer = undefined;
+}
+
+/** The browser storage, or null when there is none or reading it throws. */
+function store(): Store {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The stored result when it can become a model (the damaged-result rule), else null. */
+function usable(stored: Stored | null): Stored | null {
+  return stored && buildModel(stored.result, {}, null) ? stored : null;
+}
+
+/** A scan state as the board sent it, or null for a body that is no object. */
+function stateOf(r: ApiResult<DeviceTopology>): DeviceTopology | null {
+  return r.ok && r.data !== null && typeof r.data === 'object' && !Array.isArray(r.data)
+    ? r.data
+    : null;
+}
+
+const getState = () =>
+  request<DeviceTopology>('GET', '/device/topology', { timeoutMs: REQUEST_MS });
+
+/** Back to the state before the first visit; for tests. */
+export function resetTopology(): void {
+  stopPoll();
+  visit += 1;
+  scanning = false;
+  failures = 0;
+  startedMs = 0;
+  s.view.value = 'none';
+  s.note.value = '';
+  s.last.value = null;
+  s.shown.value = null;
+  s.progress.value = undefined;
+  s.elapsed.value = '';
+  s.names.value = {};
+  s.storageOk.value = true;
+  s.boardName.value = null;
+  s.filter.value = 'all';
+  s.query.value = '';
+  s.selected.value = null;
+  s.dialogOpen.value = false;
+  s.kept.value = null;
+}
+
+function toStart(note: string): void {
+  scanning = false;
+  stopPoll();
+  s.view.value = 'start';
+  s.note.value = note;
+}
+
+/** Shows a result; a selected or kept device that is not in it is forgotten. */
+function show(stored: Stored, live: boolean): void {
+  s.shown.value = { stored, live };
+  s.view.value = 'loaded';
+  const byId = model.value?.byId;
+  if (s.selected.value !== null && !byId?.has(s.selected.value)) {
+    s.selected.value = null;
+    s.dialogOpen.value = false;
+  }
+  if (s.kept.value !== null && !byId?.has(s.kept.value)) s.kept.value = null;
+}
+
+function schedule(ms: number): void {
+  stopPoll();
+  pollTimer = setTimeout(() => void poll(), ms);
+}
+
+/** Acts on a scan state. `fromPost`: it is the POST's own reply. */
+function followState(state: DeviceTopology, fromPost: boolean): void {
+  const f = follow(state, fromPost, scanning, wallMs());
+  if (f.kind === 'running') {
+    s.progress.value = state.progress;
+    s.elapsed.value = elapsedText(startedMs, monotonicMs());
+    s.view.value = 'loading';
+    schedule(POLL_MS);
+    return;
+  }
+  if (f.kind === 'start') {
+    toStart(f.note);
+    return;
+  }
+  scanning = false;
+  stopPoll();
+  s.last.value = f.stored;
+  saveResult(store(), f.stored.result, f.stored.savedAt);
+  show(f.stored, f.live);
+}
+
+async function poll(): Promise<void> {
+  pollTimer = undefined;
+  const mine = visit;
+  const r = await getState();
+  if (mine !== visit || !scanning) return;
+  s.elapsed.value = elapsedText(startedMs, monotonicMs());
+  const state = stateOf(r);
+  if (state) {
+    failures = 0;
+    followState(state, false);
+    return;
+  }
+  failures += 1;
+  if (failures >= POLL_GIVE_UP) toStart(GAVE_UP_TEXT);
+  else schedule(nextDelay(POLL_MS, failures));
+}
+
+/** Follows a scan that runs on the board: the page did not start it (another tab, or before leaving the page). */
+function join(): void {
+  scanning = true;
+  failures = 0;
+}
+
+async function readNames(mine: number): Promise<void> {
+  const r = await request<unknown>('GET', '/device/names', { timeoutMs: REQUEST_MS });
+  if (mine === visit && r.ok) s.boardName.value = boardName(r.data);
+}
+
+/**
+ * Opens the page. The first visit reads the storage, the board's name and the scan state once; a later visit reads
+ * the scan state once and joins a running scan, keeping what is on screen. Never POSTs.
+ */
+export async function openPage(): Promise<void> {
+  stopPoll();
+  visit += 1;
+  const mine = visit;
+  if (s.view.value !== 'none') {
+    if (scanning) {
+      // The scan followed before leaving: the next answer tells how it went while the page was away.
+      failures = 0;
+      await poll();
+      return;
+    }
+    const state = stateOf(await getState());
+    if (mine !== visit || !state) return;
+    s.last.value = pickLast(s.last.value, usableBoard(state), wallMs());
+    if (state.state === 'running') {
+      join();
+      startedMs = monotonicMs();
+      followState(state, false);
+    }
+    return;
+  }
+  const local = store();
+  s.storageOk.value = probeStorage(local);
+  s.names.value = loadNames(local);
+  const saved = usable(savedResult(local));
+  const names = readNames(mine);
+  const state = stateOf(await getState());
+  if (mine === visit) {
+    s.last.value = pickLast(saved, state && usableBoard(state), wallMs());
+    if (state?.state === 'running') {
+      join();
+      startedMs = monotonicMs();
+      followState(state, false);
+    } else {
+      toStart('');
+    }
+  }
+  await names;
+}
+
+/** The board's state for pickLast: a `done` result that cannot become a model does not count. */
+function usableBoard(state: DeviceTopology): DeviceTopology | null {
+  if (state.state !== 'done' || !state.result) return state;
+  return buildModel(state.result, {}, null) ? state : null;
+}
+
+/** Leaves the page: the poll stops, answers still on their way are dropped, an open dialog closes. */
+export function leavePage(): void {
+  stopPoll();
+  visit += 1;
+  s.dialogOpen.value = false;
+}
+
+/** Starts a scan (the Load buttons). Ignored while a scan is followed and while Thread cannot scan. */
+export async function load(): Promise<void> {
+  if (scanning || threadGate(status.value, 'network')) return;
+  join();
+  startedMs = monotonicMs();
+  s.progress.value = undefined;
+  s.elapsed.value = elapsedText(startedMs, startedMs);
+  s.note.value = '';
+  s.view.value = 'loading';
+  const mine = visit;
+  const r = await request<DeviceTopology>('POST', '/device/topology', { timeoutMs: REQUEST_MS });
+  if (mine !== visit) return;
+  const state = stateOf(r);
+  if (state) {
+    followState(state, true);
+    return;
+  }
+  if (r.ok) {
+    toStart('');
+    return;
+  }
+  if (r.status === 503) {
+    toStart('');
+    await refreshStatus();
+    if (mine !== visit) return;
+    // The gate line explains a Thread network that is not there; the note would say it twice.
+    if (!threadGate(status.value, 'network')) s.note.value = conflictText(503, r.detail, r.error);
+    return;
+  }
+  toStart(
+    r.status === 0 || r.error === 'bad_json'
+      ? errorMessage(r)
+      : conflictText(r.status, r.detail, r.error),
+  );
+}
+
+/** Shows the last result as a saved one, without a request. */
+export function showLast(): void {
+  const last = s.last.value;
+  if (last) show(last, false);
+}
+
+export function setFilter(f: Filter): void {
+  s.filter.value = f;
+}
+
+export function setQuery(text: string): void {
+  s.query.value = text;
+}
+
+/** Opens the dialog of a device of the shown result; it stays lit on the map after the dialog closes. */
+export function openDevice(id: string): void {
+  if (!model.value?.byId.has(id)) return;
+  s.selected.value = id;
+  s.dialogOpen.value = true;
+  s.kept.value = id;
+}
+
+export function closeDevice(): void {
+  s.dialogOpen.value = false;
+}
+
+/** Forgets the device kept lit (Esc, a click on the empty map). */
+export function clearKept(): void {
+  s.kept.value = null;
+}
