@@ -58,13 +58,13 @@ function framed<P extends object>(Page: ComponentType<P>, props: P): ComponentTy
 }
 
 /**
- * A page of the lazy chunk. The loader never rejects and never waits for ever: a chunk that cannot be fetched, or
+ * A page of a lazy chunk. The loader never rejects and never waits for ever: a chunk that cannot be fetched, or
  * that has not come after CHUNK_LOAD_MAX_MS, gives the load-error panel, so the Router does not keep the old route on
  * screen.
  */
 function lazyFrame(item: NavItem): ComponentType {
   return lazy(() =>
-    withTimeLimit(loadLazyPages(), CHUNK_LOAD_MAX_MS).then(
+    withTimeLimit(loadLazyPages(item.id), CHUNK_LOAD_MAX_MS).then(
       (pages) => {
         const Page = pages[item.id];
         return Page ? framed(Page, {}) : framed(PlaceholderPage, { item });

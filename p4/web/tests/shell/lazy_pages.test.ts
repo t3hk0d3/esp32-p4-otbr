@@ -1,5 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHUNK_LOAD_MAX_MS, withTimeLimit } from '../../src/shell/lazy_pages';
+import {
+  CHUNK_LOAD_MAX_MS,
+  LAZY_PAGE_IDS,
+  loadLazyPages,
+  withTimeLimit,
+} from '../../src/shell/lazy_pages';
+
+/** Counts the loads of the Thread and Zigbee chunk; the chunk itself is the real one. */
+const threadChunk = vi.hoisted(() => ({ loads: 0 }));
+vi.mock('../../src/pages/thread_pages', async (importOriginal) => {
+  threadChunk.loads += 1;
+  return importOriginal();
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -9,6 +21,42 @@ afterEach(() => {
 });
 
 describe('lazy_pages', () => {
+  describe('LAZY_PAGE_IDS', () => {
+    describe('On the list', () => {
+      it('holds the five ids of today and "topology"', () => {
+        expect([...LAZY_PAGE_IDS].sort()).toEqual(
+          ['console', 'mesh-tools', 'routing', 'thread-network', 'topology', 'zigbee'].sort(),
+        );
+      });
+    });
+  });
+
+  // In file order: "topology" is loaded before anything has loaded the Thread chunk.
+  describe('loadLazyPages', () => {
+    describe('On "topology"', () => {
+      it('gives a page map with "topology" and loads nothing of the Thread chunk', async () => {
+        const pages = await loadLazyPages('topology');
+        expect(Object.keys(pages)).toEqual(['topology']);
+        expect(threadChunk.loads).toBe(0);
+      });
+    });
+
+    describe('On "routing"', () => {
+      it('gives the Thread and Zigbee pages', async () => {
+        const pages = await loadLazyPages('routing');
+        expect(Object.keys(pages).sort()).toEqual(
+          ['console', 'mesh-tools', 'routing', 'thread-network', 'zigbee'].sort(),
+        );
+      });
+    });
+
+    describe('On an id no chunk has', () => {
+      it('rejects', async () => {
+        await expect(loadLazyPages('overview')).rejects.toThrow('overview');
+      });
+    });
+  });
+
   describe('withTimeLimit', () => {
     describe('On work that never settles', () => {
       it('rejects once the limit has passed, not before', async () => {

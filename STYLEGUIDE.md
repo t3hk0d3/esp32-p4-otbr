@@ -101,9 +101,10 @@ see `.pre-commit-config.yaml`).
   `shell/nav.ts`; percentages, byte sizes and grouped numbers from `lib/format.ts`. Intervals and waits use
   `monotonicMs()` from `lib/clock.ts`; the wall clock only for what shows a date or time.
 - **Server text:** rendered as text only; `dangerouslySetInnerHTML` is a lint error.
-- **Lazy pages:** the Thread and Zigbee pages are imported only through `pages/thread_pages.ts`, the lazy chunk
-  (loaded by `shell/lazy_pages.ts`). Nothing in the entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages)
-  imports them.
+- **Lazy pages:** the Thread and Zigbee pages are imported only through `pages/thread_pages.ts`, and Topology only
+  through `pages/topology_chunk.ts`: the two lazy chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
+  entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them. What two lazy chunks share lives in
+  the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own.
 - **Thread calls:** Thread web GUI calls go through `api/thread.ts` (`guiRequest`, `threadErrorMessage`); Thread REST
   calls (`/node/...`) through `request()`.
 - **Errors:** the API client never throws for HTTP or network failures and returns `ApiResult<T>`. Messages for people

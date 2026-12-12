@@ -1,13 +1,41 @@
 import type { ComponentType } from 'preact';
+import { guiRequest, threadErrorMessage } from '../api/thread';
+import { threadGate } from '../state/thread_gate';
+import { afterStatus } from '../ui/after_status';
+import { ThreadGate } from '../ui/thread_gate';
 
-/** The NAV ids of the pages in the lazy chunk; an id the chunk does not have yet keeps its placeholder. */
-export const LAZY_PAGE_IDS: readonly string[] = [
-  'thread-network',
-  'routing',
-  'mesh-tools',
-  'console',
-  'zigbee',
+/** A lazy chunk's pages, by NAV id. */
+export type PageMap = Partial<Record<string, ComponentType>>;
+
+/**
+ * The lazy chunks: the NAV ids of each one's pages and how to load it. An id a chunk does not have yet keeps its
+ * placeholder.
+ */
+export const LAZY_CHUNKS: readonly { ids: readonly string[]; load: () => Promise<PageMap> }[] = [
+  {
+    ids: ['thread-network', 'routing', 'mesh-tools', 'console', 'zigbee'],
+    load: async () => (await import('../pages/thread_pages')).pages,
+  },
+  {
+    ids: ['topology'],
+    load: async () => (await import('../pages/topology_chunk')).pages,
+  },
 ];
+
+/** The NAV ids of every lazy chunk's pages. */
+export const LAZY_PAGE_IDS: readonly string[] = LAZY_CHUNKS.flatMap((chunk) => chunk.ids);
+
+/**
+ * What the two lazy chunks share. The entry chunk uses it here, so the bundler keeps it in the entry chunk instead of
+ * a third script that a lazy page would need as well (`make web-size` fails on that).
+ */
+export const SHARED_WITH_LAZY_CHUNKS: readonly unknown[] = Object.freeze([
+  afterStatus,
+  guiRequest,
+  threadErrorMessage,
+  threadGate,
+  ThreadGate,
+]);
 
 /** How long a chunk load may take. A board that does not answer would keep the browser waiting for minutes. */
 export const CHUNK_LOAD_MAX_MS = 15000;
@@ -20,7 +48,12 @@ export function withTimeLimit<T>(work: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/** Loads the lazy chunk; rejects when its file cannot be fetched (new firmware replaced it, or no answer). */
-export async function loadLazyPages(): Promise<Partial<Record<string, ComponentType>>> {
-  return (await import('../pages/thread_pages')).pages;
+/**
+ * Loads the lazy chunk that holds the page `id`; rejects when no chunk has it, or when its file cannot be fetched
+ * (new firmware replaced it, or no answer).
+ */
+export async function loadLazyPages(id: string): Promise<PageMap> {
+  const chunk = LAZY_CHUNKS.find((c) => c.ids.includes(id));
+  if (!chunk) throw new Error(`no lazy chunk has the page ${id}`);
+  return chunk.load();
 }
