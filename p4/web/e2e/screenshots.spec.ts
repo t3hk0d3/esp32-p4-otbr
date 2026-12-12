@@ -1,8 +1,8 @@
 // Screenshots for a visual check, saved to $OTBR_SHOTS_DIR. Runs only when that is set (playwright.config.ts), never
 // in `make web-e2e`:  OTBR_SHOTS_DIR=/tmp/shots npx playwright test screenshots
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
-import { stubZigbee } from './board';
+import { expect, type Page, test } from '@playwright/test';
+import { stubTopology, stubZigbee } from './board';
 
 const DIR = process.env.OTBR_SHOTS_DIR ?? '';
 const SIZES = [
@@ -82,3 +82,45 @@ test.describe('375x812 light, board not answering', () => {
     });
   });
 });
+
+/** Opens Topology on a board stubbed with the preview's sample and loads it. */
+async function loadTopology(page: Page): Promise<void> {
+  await stubTopology(page);
+  await page.goto('/ui/thread/topology');
+  await page.getByRole('main').getByRole('button', { name: 'Load topology' }).click();
+  await expect(page.getByRole('group', { name: 'Network map' })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForLoadState('networkidle');
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Topology loaded, 1280x800 ${scheme}`, () => {
+    test.use({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
+
+    test('topology loaded', async ({ page }) => {
+      await loadTopology(page);
+      await page.screenshot({
+        path: join(DIR, `topology-loaded-1280x800-${scheme}.png`),
+        fullPage: true,
+      });
+    });
+  });
+
+  test.describe(`Topology loaded, 375x812 ${scheme}`, () => {
+    test.use({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+
+    test('topology table card', async ({ page }) => {
+      await loadTopology(page);
+      const devices = page.getByRole('main').getByRole('region', { name: 'Devices' });
+      await devices.locator('tbody tr').nth(5).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(DIR, `topology-table-375x812-${scheme}.png`) });
+    });
+
+    test('topology dialog', async ({ page }) => {
+      await loadTopology(page);
+      await page.getByRole('group', { name: 'Network map' }).locator('g[data-id="r34"]').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.screenshot({ path: join(DIR, `topology-dialog-375x812-${scheme}.png`) });
+    });
+  });
+}

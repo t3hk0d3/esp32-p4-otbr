@@ -2,7 +2,7 @@ import { Panel } from '../../ui/panel';
 import styles from './map.module.css';
 import { legendItems, MAP_HINT } from './map_logic';
 import { MeshMap } from './mesh_map';
-import { mapLayout } from './topology_state';
+import { clearKept, mapLayout } from './topology_state';
 
 /** The sample drawn before each legend entry (B 2.4), by entry id; the LQI heading has none. */
 const SWATCH: Partial<Record<string, string>> = {
@@ -34,7 +34,15 @@ export function MapCard() {
   return (
     <Panel title="Map">
       <p class={styles.hint}>{MAP_HINT}</p>
-      <div class={styles.wrap}>
+      {/* The card's room beside a map narrower than the card counts as the empty map too. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard way to forget the kept device is Esc, on the document */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: as above; the wrapper is not a control */}
+      <div
+        class={styles.wrap}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) clearKept();
+        }}
+      >
         <MeshMap />
       </div>
       <ul class={styles.legend}>

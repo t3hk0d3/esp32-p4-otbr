@@ -280,8 +280,8 @@ export function MeshMap() {
             y1={sp.from.y}
             x2={sp.to.x}
             y2={sp.to.y}
-            stroke-width={2.5}
-            stroke-dasharray="7 4"
+            stroke-width={3}
+            stroke-dasharray="6 4"
           />
         ))}
       </g>

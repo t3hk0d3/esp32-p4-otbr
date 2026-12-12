@@ -115,6 +115,7 @@ test.describe('routes', () => {
     'about',
     'thread-network',
     'routing',
+    'topology',
     'mesh-tools',
     'console',
     'zigbee',
