@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { threadErrorMessage } from '../../../src/api/thread';
 import type { TopologyResult, TopologyRouter } from '../../../src/api/types';
+import { PING_NO_ANSWER, pingSummary } from '../../../src/pages/topology/dialog_logic';
 import { layout } from '../../../src/pages/topology/layout';
 import { buildModel, nameOf } from '../../../src/pages/topology/names';
-import { LAST_KEY, progressView } from '../../../src/pages/topology/scan_logic';
+import { LAST_KEY, NAMES_KEY, progressView } from '../../../src/pages/topology/scan_logic';
 import {
   clearKept,
   closeDevice,
+  dialog,
   leavePage,
   lit,
   load,
@@ -13,12 +16,18 @@ import {
   model,
   openDevice,
   openPage,
+  ping,
   resetTopology,
+  saveRename,
   setFilter,
   setFocused,
   setHover,
   setQuery,
   showLast,
+  showOnMap,
+  startRename,
+  toggleInternal,
+  toggleRaw,
   topologyState,
 } from '../../../src/pages/topology/topology_state';
 import { status } from '../../../src/state/board';
@@ -913,6 +922,296 @@ describe('topology_state', () => {
         expect(model.value).toBe(first);
         expect(mapLayout.value).not.toBeNull();
         expect(layout).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+  describe('openDevice (the dialog)', () => {
+    beforeEach(async () => {
+      storageWith(R);
+      await openPage();
+      showLast();
+    });
+
+    /** Opens r9 and changes everything the dialog keeps: internal addresses, raw records, rename form, ping. */
+    function dirty(): void {
+      openDevice('r9');
+      toggleInternal();
+      toggleRaw();
+      startRename();
+      void ping('fdde:ad00:beef::ff:fe00:2400');
+    }
+
+    describe('On another device, or with the dialog closed', () => {
+      it('hides the internal addresses, closes the raw records and the rename form, clears the ping', () => {
+        for (const next of [
+          () => openDevice('r23'),
+          () => {
+            closeDevice();
+            openDevice('r9');
+          },
+        ]) {
+          dirty();
+          next();
+          expect(dialog.showInternal.value).toBe(false);
+          expect(dialog.rawOpen.value).toBe(false);
+          expect(dialog.renaming.value).toBe(false);
+          expect(dialog.ping.value).toBeNull();
+        }
+      });
+    });
+
+    describe('On the device the open dialog already shows', () => {
+      it('keeps them as they are', () => {
+        dirty();
+        openDevice('r9');
+        expect(dialog.showInternal.value).toBe(true);
+        expect(dialog.rawOpen.value).toBe(true);
+        expect(dialog.renaming.value).toBe(true);
+        expect(dialog.ping.value?.address).toBe('fdde:ad00:beef::ff:fe00:2400');
+      });
+    });
+  });
+
+  describe('closeDevice (the dialog)', () => {
+    describe('On an open dialog', () => {
+      it('closes the rename form and clears the ping', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r9');
+        startRename();
+        void ping('fdde:ad00:beef::ff:fe00:2400');
+        closeDevice();
+        expect(dialog.renaming.value).toBe(false);
+        expect(dialog.ping.value).toBeNull();
+      });
+    });
+  });
+
+  describe('startRename', () => {
+    beforeEach(async () => {
+      storageWith(R);
+      await openPage();
+      showLast();
+    });
+
+    describe('On a device that can be renamed', () => {
+      it('opens the rename form', () => {
+        openDevice('r40');
+        startRename();
+        expect(dialog.renaming.value).toBe(true);
+      });
+    });
+
+    describe('On a stub', () => {
+      it('does nothing', () => {
+        openDevice('r55');
+        startRename();
+        expect(dialog.renaming.value).toBe(false);
+      });
+    });
+  });
+
+  describe('toggleInternal, toggleRaw', () => {
+    describe('On a call, and on a second call', () => {
+      it('shows the internal addresses (opens the raw records), then hides (closes) them', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r9');
+        toggleInternal();
+        toggleRaw();
+        expect([dialog.showInternal.value, dialog.rawOpen.value]).toEqual([true, true]);
+        toggleInternal();
+        toggleRaw();
+        expect([dialog.showInternal.value, dialog.rawOpen.value]).toEqual([false, false]);
+      });
+    });
+  });
+
+  describe('showOnMap', () => {
+    describe('On an open dialog', () => {
+      it('closes it; the device stays selected and kept', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r40');
+        showOnMap();
+        expect(s.dialogOpen.value).toBe(false);
+        expect(s.selected.value).toBe('r40');
+        expect(s.kept.value).toBe('r40');
+      });
+    });
+  });
+
+  describe('saveRename', () => {
+    const named = () => {
+      const d = model.value?.byId.get('r40');
+      return d && model.value ? nameOf(model.value, d) : undefined;
+    };
+
+    async function renaming(
+      mode: 'works' | 'throws' = 'works',
+      names: Record<string, string> = {},
+    ) {
+      const store = installStorage(
+        {
+          [LAST_KEY]: savedJson(R, AT_9_41),
+          ...(Object.keys(names).length ? { [NAMES_KEY]: JSON.stringify(names) } : {}),
+        },
+        mode,
+      );
+      await openPage();
+      if (mode === 'throws') s.last.value = { savedAt: AT_9_41, result: R };
+      showLast();
+      openDevice('r40');
+      startRename();
+      return store;
+    }
+
+    describe('On " Hall light "', () => {
+      it('stores "Hall light" under the ext address, closes the form, and the model names the device by it', async () => {
+        const store = await renaming();
+        saveRename(' Hall light ');
+        expect(JSON.parse(store.items.get(NAMES_KEY) ?? '{}')).toEqual({
+          dd0000000000a000: 'Hall light',
+        });
+        expect(dialog.renaming.value).toBe(false);
+        expect(named()).toBe('Hall light');
+      });
+    });
+
+    describe('On an empty name', () => {
+      it('removes the nickname; the name falls back to "Unknown 0xa000"', async () => {
+        const store = await renaming('works', { dd0000000000a000: 'Hall light' });
+        expect(named()).toBe('Hall light');
+        saveRename('  ');
+        expect(store.items.has(NAMES_KEY)).toBe(false);
+        expect(named()).toBe('Unknown 0xa000');
+      });
+    });
+
+    describe('On a storage that throws', () => {
+      it("still renames for the page's life", async () => {
+        await renaming('throws');
+        saveRename('Hall light');
+        expect(dialog.renaming.value).toBe(false);
+        expect(named()).toBe('Hall light');
+      });
+    });
+  });
+
+  describe('ping', () => {
+    const PING = 'POST /ping';
+    const ADDR = '2001:db8:4a2:1::1';
+    const OTHER = 'fdde:ad00:beef::ff:fe00:8800';
+    const reply = (received: number, delayMs = 0) => ({
+      status: 200,
+      delayMs,
+      body: {
+        error: 0,
+        message: 'OK',
+        result: {
+          replies: [],
+          statistics: { sent: 4, received, loss_percent: 100 - received * 25 },
+        },
+      },
+    });
+    const RESULT_3 = { replies: [], statistics: { sent: 4, received: 3, loss_percent: 25 } };
+    const pingCall = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.find(([path, init]) => path === '/ping' && init?.method === 'POST');
+
+    beforeEach(async () => {
+      storageWith(R);
+      await openPage();
+      showLast();
+      openDevice('r34');
+    });
+
+    describe('On an address', () => {
+      it('sends one POST /ping with {address, count: 4, size: 32} and a 10 s timeout, and shows "Pinging…"', async () => {
+        board.queue(PING, reply(3, 20_000));
+        void ping(ADDR);
+        expect(dialog.ping.value).toEqual({
+          address: ADDR,
+          lines: ['Pinging…'],
+          busy: true,
+          error: false,
+        });
+        await advance();
+        expect(board.count(PING)).toBe(1);
+        const init = pingCall()?.[1];
+        expect(JSON.parse(String(init?.body))).toEqual({ address: ADDR, count: 4, size: 32 });
+        await advance(9_999);
+        expect(init?.signal?.aborted).toBe(false);
+        await advance(1);
+        expect(init?.signal?.aborted).toBe(true);
+        await advance(10_000);
+      });
+    });
+
+    describe('On an answer with error 0', () => {
+      it('shows the lines of pingSummary', async () => {
+        board.queue(PING, reply(3));
+        await ping(ADDR);
+        expect(dialog.ping.value).toEqual({
+          address: ADDR,
+          lines: pingSummary(RESULT_3, false),
+          busy: false,
+          error: false,
+        });
+      });
+    });
+
+    describe('On an answer with an error', () => {
+      it('shows its message, through threadErrorMessage()', async () => {
+        board.queue(PING, {
+          status: 200,
+          body: { error: 7, message: 'InvalidArgs', result: null },
+        });
+        await ping(ADDR);
+        expect(dialog.ping.value).toEqual({
+          address: ADDR,
+          lines: [
+            threadErrorMessage({ ok: false, status: 200, error: 'ot_7', detail: 'InvalidArgs' }),
+          ],
+          busy: false,
+          error: true,
+        });
+      });
+    });
+
+    describe('On no answer', () => {
+      it('shows PING_NO_ANSWER', async () => {
+        board.queue(PING, 'drop');
+        await ping(ADDR);
+        expect(dialog.ping.value?.lines).toEqual([PING_NO_ANSWER]);
+        expect(dialog.ping.value?.error).toBe(true);
+      });
+    });
+
+    describe('On a new ping, a device switch or a close before the answer', () => {
+      it('ignores the older answer', async () => {
+        board.queue(PING, reply(3, 1000), reply(1, 100));
+        void ping(ADDR);
+        void ping(OTHER);
+        await advance(2000);
+        expect(dialog.ping.value?.address).toBe(OTHER);
+        expect(dialog.ping.value?.lines[0]).toBe('1 of 4 replies');
+
+        board.queue(PING, reply(3, 1000));
+        void ping(ADDR);
+        openDevice('r9');
+        await advance(2000);
+        expect(dialog.ping.value).toBeNull();
+
+        board.queue(PING, reply(3, 1000));
+        void ping(ADDR);
+        closeDevice();
+        await advance(2000);
+        expect(dialog.ping.value).toBeNull();
       });
     });
   });

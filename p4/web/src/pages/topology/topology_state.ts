@@ -1,11 +1,20 @@
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import { type ApiResult, request } from '../../api/client';
-import type { DeviceTopology, TopologyProgress } from '../../api/types';
+import { guiRequest, threadErrorMessage } from '../../api/thread';
+import type { DeviceTopology, PingResult, TopologyProgress } from '../../api/types';
 import { monotonicMs, wallMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { refreshStatus, status } from '../../state/board';
 import { nextDelay } from '../../state/poller';
 import { threadGate } from '../../state/thread_gate';
+import {
+  canRename,
+  PING_COUNT,
+  PING_NO_ANSWER,
+  PING_SIZE,
+  PING_TIMEOUT_MS,
+  pingSummary,
+} from './dialog_logic';
 import { layout, type MapLayout } from './layout';
 import { ALL_LIT, type LitView, litId, litView } from './map_logic';
 import { boardName, buildModel, type Filter, type Model, mapLabels } from './names';
@@ -23,6 +32,7 @@ import {
   type Store,
   type Stored,
   savedResult,
+  saveName,
   saveResult,
 } from './scan_logic';
 
@@ -64,6 +74,29 @@ export const topologyState = {
 };
 
 const s = topologyState;
+
+/** The ping output of the dialog: the address, its lines, and whether it waits or failed. */
+export type PingView = { address: string; lines: string[]; busy: boolean; error: boolean };
+
+export const PINGING_TEXT = 'Pinging…';
+
+/** What the device dialog shows besides the device: reset when another device opens, or the closed dialog opens. */
+export const dialog = {
+  showInternal: signal(false),
+  rawOpen: signal(false),
+  renaming: signal(false),
+  ping: signal<PingView | null>(null),
+};
+
+/** Counts pings, device switches and closes: an answer to an older ping is dropped. */
+let pingSeq = 0;
+/** "Show on map" asked for the scroll; the dialog does it once its close has given focus back. */
+let mapScrollAsked = false;
+
+function clearPing(): void {
+  pingSeq += 1;
+  dialog.ping.value = null;
+}
 
 /** The model of the shown result: built again only when the result, a nickname or the board's name changes. */
 export const model: ReadonlySignal<Model | null> = computed(() => {
@@ -146,6 +179,15 @@ export function resetTopology(): void {
   s.kept.value = null;
   s.hover.value = null;
   s.focused.value = null;
+  resetDialog();
+  mapScrollAsked = false;
+}
+
+function resetDialog(): void {
+  dialog.showInternal.value = false;
+  dialog.rawOpen.value = false;
+  dialog.renaming.value = false;
+  clearPing();
 }
 
 function toStart(note: string): void {
@@ -343,6 +385,9 @@ export function setQuery(text: string): void {
 /** Opens the dialog of a device of the shown result; it stays lit on the map after the dialog closes. */
 export function openDevice(id: string): void {
   if (!model.value?.byId.has(id)) return;
+  // Another device, or the closed dialog: it starts plain (B 5, "Open a device").
+  if (!s.dialogOpen.value || s.selected.value !== id) resetDialog();
+  mapScrollAsked = false;
   s.selected.value = id;
   s.dialogOpen.value = true;
   s.kept.value = id;
@@ -352,6 +397,76 @@ export function openDevice(id: string): void {
 export function closeDevice(): void {
   s.dialogOpen.value = false;
   s.focused.value = null;
+  dialog.renaming.value = false;
+  clearPing();
+}
+
+/** The device of the dialog, when it is in the shown result. */
+function selectedDevice() {
+  const id = s.selected.value;
+  return id === null ? undefined : model.value?.byId.get(id);
+}
+
+/** Opens the rename form; a device without an ext address cannot get a nickname. */
+export function startRename(): void {
+  const d = selectedDevice();
+  if (d && canRename(d)) dialog.renaming.value = true;
+}
+
+/**
+ * Saves the trimmed text as the nickname of the dialog's device (empty removes it) and closes the form. The page keeps
+ * it for its life when the storage refuses it.
+ */
+export function saveRename(text: string): void {
+  const ext = selectedDevice()?.ext;
+  if (!ext) return;
+  const name = text.trim();
+  saveName(store(), ext, name);
+  // Built as entries, so a key such as "__proto__" stays an own property.
+  const entries = Object.entries(s.names.value).filter(([k]) => k !== ext);
+  if (name) entries.push([ext, name]);
+  s.names.value = Object.fromEntries(entries);
+  dialog.renaming.value = false;
+}
+
+export function toggleInternal(): void {
+  dialog.showInternal.value = !dialog.showInternal.value;
+}
+
+export function toggleRaw(): void {
+  dialog.rawOpen.value = !dialog.rawOpen.value;
+}
+
+/** Pings `address` from the board: 4 pings of 32 bytes, 10 s. An older ping's answer is dropped. */
+export async function ping(address: string): Promise<void> {
+  pingSeq += 1;
+  const mine = pingSeq;
+  const sleepy = selectedDevice()?.sleepy ?? false;
+  dialog.ping.value = { address, lines: [PINGING_TEXT], busy: true, error: false };
+  const r = await guiRequest<PingResult>('POST', '/ping', {
+    body: { address, count: PING_COUNT, size: PING_SIZE },
+    timeoutMs: PING_TIMEOUT_MS,
+  });
+  if (mine !== pingSeq) return;
+  if (r.ok) {
+    dialog.ping.value = { address, lines: pingSummary(r.data, sleepy), busy: false, error: false };
+    return;
+  }
+  const text = r.status === 0 ? PING_NO_ANSWER : threadErrorMessage(r);
+  dialog.ping.value = { address, lines: [text], busy: false, error: true };
+}
+
+/** Closes the dialog and asks for the map card to be scrolled into view after the close (see takeMapScroll). */
+export function showOnMap(): void {
+  closeDevice();
+  mapScrollAsked = true;
+}
+
+/** True once after showOnMap(): the dialog scrolls the map card into view when its close has given focus back. */
+export function takeMapScroll(): boolean {
+  const asked = mapScrollAsked;
+  mapScrollAsked = false;
+  return asked;
 }
 
 /** Forgets the device kept lit and the focus lighting (Esc, a click on the empty map); the selection stays. */

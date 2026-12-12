@@ -8,13 +8,15 @@ type ModalProps = {
   onClose: () => void;
   children?: ComponentChildren;
   footer?: ComponentChildren;
+  /** Up to 49rem instead of 32rem (a dialog with two columns); never wider than the screen less its margins. */
+  wide?: boolean;
 };
 
 /**
  * A modal on the native <dialog> (showModal). Escape and a click on the backdrop call onClose; focus goes back to the
  * element that had it when the modal opened.
  */
-export function Modal({ open, title, onClose, children, footer }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, wide = false }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -52,7 +54,7 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
     // biome-ignore lint/a11y/useKeyWithClickEvents: the click is for the backdrop; Escape closes through the native cancel event
     <dialog
       ref={ref}
-      class={styles.dialog}
+      class={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

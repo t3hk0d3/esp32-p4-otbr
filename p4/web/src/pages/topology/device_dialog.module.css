@@ -1,0 +1,162 @@
+/* The device dialog (B 2.5). One column on a phone; the facts and a router's column side by side from 700 px up. */
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.rename > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.rename input {
+  width: 100%;
+}
+
+.note {
+  margin: var(--space-2) 0 0;
+}
+
+.rename .note {
+  flex-basis: 100%;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.facts {
+  margin: 0;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 2px 0;
+}
+
+.fact dt {
+  color: var(--muted);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.columns .heading:first-child {
+  margin-top: 0;
+}
+
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.block {
+  margin-top: var(--space-3);
+}
+
+.raw {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.raw caption {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.raw th,
+.raw td {
+  padding: 2px var(--space-2) 2px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.addr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: 2px;
+}
+
+.addrText {
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  min-width: 5.5rem;
+  font-size: var(--text-xs);
+}
+
+.ping {
+  margin-top: var(--space-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.fault {
+  color: var(--fault);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+@media (min-width: 700px) {
+  .two {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
