@@ -2,14 +2,18 @@
 // R: this board 0x8800 is a router; 0xd400 is another border router and the REED 0x5c01 didn't report its addresses.
 // B: the same mesh with this board as the child 0xa002. M: the real mesh of 2026-11-03 (made-up identifiers).
 // SH: the mesh of the 2026-11-03 screenshots. TR: R with the transport of this board's links.
+// SV: four routers with the SRP hosts of srp_fixtures.ts and two SRP servers (test file, SV_FIXTURE).
+// IR: SV with device info on every router and four children of router 25 (test file, INFO_RESULT).
 
 import type {
   SrpHost,
+  SrpServer,
   TopologyChild,
   TopologyNetwork,
   TopologyResult,
   TopologyRouter,
 } from '../../../src/api/types';
+import { HOSTS, STACK_ESP, STACK_POSIX, STACK_SL } from './srp_fixtures';
 
 const mode = (rx: boolean, fullThreadDevice = false, fullNetworkData = false) => ({
   rx_on_when_idle: rx,
@@ -394,4 +398,86 @@ export const TR: TopologyResult = (() => {
     { router_id: 40, lq_in: 2, transport: { ieee802154: null, trel: 255 } },
   ];
   return { ...R, partial: false, routers: r };
+})();
+
+// The old fixture's servers also carry `address` and `port`; SrpServer has no such fields, so they are left out.
+const SERVERS: SrpServer[] = [
+  { rloc16: 0x6800, this_board: true, state: 'answered', hosts: 4 },
+  { rloc16: 0x1000, this_board: false, state: 'answered', hosts: 2 },
+];
+
+const sr = (id: number, rloc16: number, ext: string, addrs: string[], extra = {}) =>
+  srouter(rloc16, id, [[26, 3]], [], { ext_address: ext, addresses: addrs, ...extra });
+
+export const SV: TopologyResult = {
+  partial: false,
+  srp_hosts: HOSTS,
+  srp_servers: SERVERS,
+  network: {
+    ...NET,
+    mesh_local_prefix: 'fdde:ad00:beef::/64',
+    omr_prefixes: ['fd87:9b49:8264:1::/64'],
+    leader_router_id: 4,
+    this_rloc16: 0x6800,
+  },
+  routers: [
+    sr(4, 0x1000, '7e287c8b8b140ee6', ['fd87:9b49:8264:1:aaaa::1000'], {
+      leader: true,
+      border_router: true,
+    }),
+    sr(12, 0x3000, 'fef6e5e01729ff7f', []),
+    sr(25, 0x6400, '4eeb2e6a619150e3', ['fd87:9b49:8264:1:c158:979b:6560:a15f']),
+    srouter(
+      0x6800,
+      26,
+      [
+        [4, 3],
+        [12, 3],
+        [25, 3],
+      ],
+      [],
+      {
+        ext_address: 'bb00000000006800',
+        addresses: ['fd87:9b49:8264:1::6800'],
+        this_device: true,
+        border_router: true,
+      },
+    ),
+  ],
+};
+
+const infoChild = (rloc16: number, ext: string, rx: boolean, state: string): TopologyChild => ({
+  rloc16,
+  ext_address: ext,
+  mode: { rx_on_when_idle: rx },
+  lq_in: 3,
+  addresses: [],
+  info: { state },
+});
+
+export const IR: TopologyResult = (() => {
+  const r = structuredClone(SV.routers);
+  at(r, 0).info = {
+    state: 'answered',
+    eui64: '8c73dafffe952cfb',
+    vendor_name: 'Home Assistant',
+    vendor_model: 'OpenThread Border Router',
+    thread_stack_version: STACK_POSIX,
+    vendor_app_url: 'https://example.com/ha',
+  };
+  at(r, 1).info = { state: 'answered', thread_stack_version: STACK_SL };
+  at(r, 2).info = {
+    state: 'answered',
+    vendor_name: 'RD:',
+    thread_stack_version: STACK_ESP,
+    vendor_app_url: 'javascript:alert(1)',
+  };
+  at(r, 3).info = { state: 'answered', vendor_name: '<b>x</b>', vendor_model: '<i>y</i>' };
+  at(r, 2).children = [
+    infoChild(0x6401, 'acebe6fffe0bffa4', false, 'no_answer'),
+    infoChild(0x6402, 'acebe6fffe0bffa5', true, 'no_answer'),
+    infoChild(0x6403, 'acebe6fffe0bffa6', true, 'cut_short'),
+    infoChild(0x6404, 'acebe6fffe0bffa7', true, 'not_asked'),
+  ];
+  return { ...SV, routers: r };
 })();
