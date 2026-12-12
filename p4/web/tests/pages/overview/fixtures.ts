@@ -9,6 +9,7 @@ import type {
   DeviceTopology,
   DeviceUpdate,
   DeviceZigbee,
+  TopologyChild,
 } from '../../../src/api/types';
 import type { OverviewData } from '../../../src/pages/overview/logic';
 
@@ -97,7 +98,7 @@ export const DIAG: DeviceDiag = {
 export function topology(routers = 5, children = 11): DeviceTopology {
   const list = Array.from({ length: routers }, (_, i) => ({
     router_id: i,
-    children: [] as unknown[],
+    children: [] as TopologyChild[],
   }));
   for (let c = 0; c < children; c += 1) list[c % routers]?.children?.push({ rloc16: c + 1 });
   return { state: 'done', age_s: 40, result: { routers: list, network: {} } };

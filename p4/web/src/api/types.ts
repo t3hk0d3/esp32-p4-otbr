@@ -386,27 +386,135 @@ export interface DeviceChannels {
   }[];
 }
 
-/** A router of a topology scan result; `children` are its child table entries. */
+/** Device info of a scan result (routers and children); `state` is `answered`, `no_answer`, `cut_short` or `not_asked`. */
+export interface TopologyInfo {
+  state?: string;
+  eui64?: string;
+  vendor_name?: string;
+  vendor_model?: string;
+  vendor_sw_version?: string;
+  thread_stack_version?: string;
+  vendor_app_url?: string;
+}
+
+/** A child of a router; the fields from `ext_address` on come only when the parent's child table listed it. */
+export interface TopologyChild {
+  rloc16: number;
+  mode?: { rx_on_when_idle?: boolean } | null;
+  lq_in?: number;
+  addresses?: string[];
+  /** Present (false) only when the child did not report its addresses. */
+  addresses_reported?: boolean;
+  info?: TopologyInfo | null;
+  ext_address?: string;
+  timeout_s?: number;
+  connected_s?: number;
+  rssi_avg?: number;
+  rssi_last?: number;
+  link_margin_db?: number;
+  frame_error_pct?: number;
+  message_error_pct?: number;
+  version?: number;
+}
+
+/** A router's link: the quality into it from `router_id`; `transport` only on this board's links. */
+export interface TopologyLink {
+  router_id: number;
+  lq_in: number;
+  transport?: RadioPreference | null;
+}
+
+/** A router of a scan result; one that did not answer (`responded: false`, a stub) has little more than its id. */
 export interface TopologyRouter {
   router_id: number;
-  children?: unknown[];
-  [key: string]: unknown;
+  rloc16?: number;
+  responded?: boolean;
+  ext_address?: string;
+  version?: number;
+  leader?: boolean;
+  this_device?: boolean;
+  border_router?: boolean;
+  links?: TopologyLink[];
+  addresses?: string[];
+  children_detail?: boolean;
+  children?: TopologyChild[];
+  info?: TopologyInfo | null;
+}
+
+export interface TopologyNetwork {
+  name?: string;
+  channel?: number;
+  partition_id?: number;
+  leader_router_id?: number;
+  /** `"fd..::/64"`. */
+  mesh_local_prefix?: string;
+  this_rloc16?: number;
+  /** `"prefix/len"` each. */
+  omr_prefixes?: string[];
+}
+
+/** A service of an SRP host; results of older firmware have only `instance` and `type`. */
+export interface SrpService {
+  instance: string;
+  type: string;
+  port?: number;
+  /** RLOC16 of the SRP server that gave it. */
+  source?: number;
+  /** Base64 of the raw TXT RDATA, "" when none. */
+  txt?: string;
+  txt_truncated?: boolean;
+}
+
+export interface SrpHost {
+  name: string;
+  addresses?: string[];
+  source?: number;
+  /** Only from this board's SRP server. */
+  lease_s?: number;
+  /** Only from other SRP servers. */
+  ttl_s?: number;
+  services?: SrpService[];
+}
+
+export interface SrpServer {
+  rloc16: number;
+  this_board?: boolean;
+  state?: string;
+  hosts?: number;
 }
 
 export interface TopologyResult {
-  routers: TopologyRouter[];
-  network?: Record<string, unknown> | null;
   partial?: boolean;
-  [key: string]: unknown;
+  network?: TopologyNetwork | null;
+  routers: TopologyRouter[];
+  srp_hosts?: SrpHost[];
+  srp_servers?: SrpServer[];
+}
+
+/** A running scan's progress; older firmware leaves out `children`, `info`, or `info.awake_left` and `info.done`. */
+export interface TopologyProgress {
+  routers?: number;
+  queried?: number;
+  children?: { total?: number; queried?: number };
+  info?: {
+    total?: number;
+    answered?: number;
+    sleepy_waiting?: number;
+    wait_s?: number;
+    awake_left?: number;
+    done?: number;
+  };
 }
 
 /** GET /device/topology: the scan state and the last result (no mesh traffic); `result` absent before a scan. */
 export interface DeviceTopology {
-  /** `idle`, `scanning`, `done` or `failed`. */
+  /** `idle`, `running`, `done` or `failed`. */
   state?: string;
   age_s?: number;
+  /** Why a scan failed: `busy`, `no_memory` or `stopped`. */
+  error?: string;
+  progress?: TopologyProgress;
   result?: TopologyResult | null;
-  [key: string]: unknown;
 }
 
 export interface DeviceRouting {

@@ -1,8 +1,9 @@
 // The Ethernet setup: ported from EthernetLogic (static/ethernet.js) with today's texts. validate() mirrors the
 // firmware's netcfg_validate (p4/components/netcfg/config.c): keep the two identical.
 
-import type { RadioPreference, TrelPeer, TrelStatus } from '../../api/types';
+import type { TrelPeer, TrelStatus } from '../../api/types';
 import { groupNumber } from '../../lib/format';
+import { preferenceParts } from '../../lib/radio_pref';
 
 export type IfaceId = 'single' | 'mgmt' | 'thread_bb';
 export type Mode = 'single' | 'split';
@@ -360,34 +361,6 @@ export function taggedVlans(d: Draft): string[] {
 }
 
 /* ---- TREL ---- */
-
-function radioPref(
-  p: RadioPreference | null | undefined,
-  radio: 'ieee802154' | 'trel',
-): number | null {
-  const v = p?.[radio];
-  return typeof v === 'number' ? v : null;
-}
-
-function percent(pref: number): string {
-  return `${Math.round((pref * 100) / 255)}%`;
-}
-
-/** "15.4 90% · TREL 22%" as parts; `low` marks a TREL figure below the radio's. [] when neither radio is used. */
-export function preferenceParts(
-  p: RadioPreference | null | undefined,
-): { text: string; low: boolean }[] {
-  const radio = radioPref(p, 'ieee802154');
-  const trel = radioPref(p, 'trel');
-  const parts: { text: string; low: boolean }[] = [];
-  if (radio !== null) parts.push({ text: `15.4 ${percent(radio)}`, low: false });
-  if (radio !== null && trel !== null) parts.push({ text: ' · ', low: false });
-  if (trel !== null) {
-    parts.push({ text: 'TREL ', low: false });
-    parts.push({ text: percent(trel), low: radio !== null && trel < radio });
-  }
-  return parts;
-}
 
 export type TrelPeerView = {
   ext_address: string;
