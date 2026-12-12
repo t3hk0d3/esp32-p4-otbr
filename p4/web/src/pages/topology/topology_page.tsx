@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks';
 import { ThreadGate } from '../../ui/thread_gate';
 import { LoadingView } from './loading_view';
+import { MapCard } from './map_card';
 import { ResultHead } from './result_head';
 import { StartView } from './start_view';
 import styles from './topology_page.module.css';
@@ -26,6 +27,7 @@ export function TopologyPage() {
       {view === 'start' && <StartView />}
       {view === 'loading' && <LoadingView />}
       {view === 'loaded' && <ResultHead />}
+      {view === 'loaded' && <MapCard />}
     </div>
   );
 }

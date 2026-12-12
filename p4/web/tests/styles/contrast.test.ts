@@ -38,6 +38,8 @@ const SURFACES = ['page', 'panel', 'selected', 'accent-bg', 'warn-bg', 'fault-bg
 const TEXT_ON_ALL = ['ink', 'muted', 'accent'];
 const STATUS_ON = ['page', 'panel', 'selected'];
 const STATUS = ['ok', 'warn', 'fault'];
+/** The Topology map's colours: lines and shapes, so 3:1; the TREL colour also colours badge text (4.5:1). */
+const MAP_COLOURS = ['map-router', 'map-board', 'map-trel'];
 
 describe('tokens.css contrast', () => {
   for (const [name, t] of Object.entries(themes)) {
@@ -83,6 +85,19 @@ describe('tokens.css contrast', () => {
         }
         it('bar-focus on bar is at least 3:1', () => {
           expect(contrast(t['bar-focus'] as string, t.bar as string)).toBeGreaterThanOrEqual(3);
+        });
+      });
+      describe('On --map-router, --map-board and --map-trel', () => {
+        it('each keeps 3:1 against --panel', () => {
+          for (const fg of MAP_COLOURS) {
+            expect(t[fg], fg).toBeDefined();
+            expect(contrast(t[fg] as string, t.panel as string), fg).toBeGreaterThanOrEqual(3);
+          }
+        });
+      });
+      describe('On --map-trel', () => {
+        it('keeps 4.5:1 against --panel', () => {
+          expect(contrast(t['map-trel'] as string, t.panel as string)).toBeGreaterThanOrEqual(4.5);
         });
       });
     });

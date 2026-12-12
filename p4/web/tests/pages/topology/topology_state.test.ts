@@ -7,6 +7,7 @@ import {
   clearKept,
   closeDevice,
   leavePage,
+  lit,
   load,
   mapLayout,
   model,
@@ -14,6 +15,8 @@ import {
   openPage,
   resetTopology,
   setFilter,
+  setFocused,
+  setHover,
   setQuery,
   showLast,
   topologyState,
@@ -640,6 +643,21 @@ describe('topology_state', () => {
         expect(s.selected.value).toBe('r9');
       });
     });
+
+    describe('On a hovered and a focus-lit node', () => {
+      it('forgets both; the kept device stays lit', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r9');
+        closeDevice();
+        setHover('r23');
+        setFocused('r40');
+        leavePage();
+        expect([s.hover.value, s.focused.value]).toEqual([null, null]);
+        expect(lit.value.device).toBe('r9');
+      });
+    });
   });
 
   describe('setFilter, setQuery', () => {
@@ -756,6 +774,54 @@ describe('topology_state', () => {
         expect(s.kept.value).toBe('r9');
       });
     });
+
+    describe('On a close while a node is focus-lit', () => {
+      it('clears the focus lighting; the kept device is lit', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r23');
+        setFocused('r9');
+        closeDevice();
+        expect(s.focused.value).toBeNull();
+        expect(lit.value.device).toBe('r23');
+      });
+    });
+  });
+
+  describe('setHover', () => {
+    describe('On an id, and on null', () => {
+      it('sets the signal; lit follows litId', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r23');
+        setFocused('r34');
+        setHover('r9');
+        expect(s.hover.value).toBe('r9');
+        expect(lit.value.device).toBe('r9');
+        setHover(null);
+        expect(s.hover.value).toBeNull();
+        expect(lit.value.device).toBe('r34');
+      });
+    });
+  });
+
+  describe('setFocused', () => {
+    describe('On an id, and on null', () => {
+      it('sets the signal; lit follows litId', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r23');
+        setFocused('r9');
+        expect(s.focused.value).toBe('r9');
+        expect(lit.value.device).toBe('r9');
+        setFocused(null);
+        expect(s.focused.value).toBeNull();
+        expect(lit.value.device).toBe('r23');
+      });
+    });
   });
 
   describe('clearKept', () => {
@@ -769,6 +835,22 @@ describe('topology_state', () => {
         clearKept();
         expect(s.kept.value).toBeNull();
         expect(s.selected.value).toBe('r9');
+      });
+    });
+
+    describe('On a kept device and a focus-lit node', () => {
+      it('forgets both; nothing is dimmed; the selection stays', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r23');
+        closeDevice();
+        setFocused('r9');
+        clearKept();
+        expect(s.kept.value).toBeNull();
+        expect(s.focused.value).toBeNull();
+        expect(lit.value.all).toBe(true);
+        expect(s.selected.value).toBe('r23');
       });
     });
   });

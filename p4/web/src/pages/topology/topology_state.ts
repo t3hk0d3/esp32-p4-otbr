@@ -7,6 +7,7 @@ import { refreshStatus, status } from '../../state/board';
 import { nextDelay } from '../../state/poller';
 import { threadGate } from '../../state/thread_gate';
 import { layout, type MapLayout } from './layout';
+import { ALL_LIT, type LitView, litId, litView } from './map_logic';
 import { boardName, buildModel, type Filter, type Model, mapLabels } from './names';
 import {
   conflictText,
@@ -56,6 +57,10 @@ export const topologyState = {
   dialogOpen: signal(false),
   /** The device that stays lit on the map after its dialog closed. */
   kept: signal<string | null>(null),
+  /** The map node under a mouse pointer (never a touch or pen pointer). */
+  hover: signal<string | null>(null),
+  /** The map node that has keyboard focus that arrived by Tab (decision 10). */
+  focused: signal<string | null>(null),
 };
 
 const s = topologyState;
@@ -70,6 +75,12 @@ export const model: ReadonlySignal<Model | null> = computed(() => {
 export const mapLayout: ReadonlySignal<MapLayout | null> = computed(() => {
   const m = model.value;
   return m ? layout(m.devices, m.links, mapLabels(m)) : null;
+});
+
+/** What the map lights: hover over focus over the kept device (decision 10); everything without a model. */
+export const lit: ReadonlySignal<LitView> = computed(() => {
+  const m = model.value;
+  return m ? litView(litId(s.hover.value, s.focused.value, s.kept.value), m) : ALL_LIT;
 });
 
 /** A scan is followed: set by Load and by joining, cleared when the scan ends. It survives leaving the page. */
@@ -133,6 +144,8 @@ export function resetTopology(): void {
   s.selected.value = null;
   s.dialogOpen.value = false;
   s.kept.value = null;
+  s.hover.value = null;
+  s.focused.value = null;
 }
 
 function toStart(note: string): void {
@@ -272,6 +285,9 @@ export function leavePage(): void {
   stopPoll();
   visit += 1;
   s.dialogOpen.value = false;
+  // The map goes away without a pointerleave or a blur: nothing may stay lit by them on return.
+  s.hover.value = null;
+  s.focused.value = null;
 }
 
 /** Starts a scan (the Load buttons). Ignored while a scan is followed and while Thread cannot scan. */
@@ -332,11 +348,24 @@ export function openDevice(id: string): void {
   s.kept.value = id;
 }
 
+/** Closes the dialog; the device it showed stays lit, and the focus lighting goes (decision 10). */
 export function closeDevice(): void {
   s.dialogOpen.value = false;
+  s.focused.value = null;
 }
 
-/** Forgets the device kept lit (Esc, a click on the empty map). */
+/** Forgets the device kept lit and the focus lighting (Esc, a click on the empty map); the selection stays. */
 export function clearKept(): void {
   s.kept.value = null;
+  s.focused.value = null;
+}
+
+/** The node under a mouse pointer, or null when it left. */
+export function setHover(id: string | null): void {
+  s.hover.value = id;
+}
+
+/** The node that got keyboard focus by Tab, or null on blur. */
+export function setFocused(id: string | null): void {
+  s.focused.value = id;
 }
