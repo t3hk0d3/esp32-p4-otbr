@@ -11,6 +11,7 @@ import {
   matches,
   nameInfo,
   nameOf,
+  rlocOf,
   routerName,
   rows,
   serverName,
@@ -426,6 +427,22 @@ describe('names', () => {
         ]);
       });
     });
+    describe('On srp_hosts that is an object with isSrpIndex true', () => {
+      it('builds a model whose lookups do not throw', () => {
+        const fake = { ...R, srp_hosts: { isSrpIndex: true } as unknown as SrpHost[] };
+        const m = modelOf(fake);
+        expect(() => {
+          for (const d of m.devices) {
+            nameOf(m, d);
+            matches(m, d, 'kitchen');
+            serviceItems(m, d);
+          }
+          rows(m, 'all', 'kitchen');
+          mapLabels(m);
+        }).not.toThrow();
+        expect(m.index.list).toEqual([]);
+      });
+    });
     describe('On any of the above', () => {
       it('does not throw', () => {
         for (const r of [readable(), ...damaged()]) {
@@ -435,6 +452,10 @@ describe('names', () => {
               mapLabels(m);
               tilesView(m);
               rows(m, 'all', 'x');
+              for (const d of m.devices) {
+                matches(m, d, 'x');
+                serviceItems(m, d);
+              }
             }
           }).not.toThrow();
         }
@@ -485,6 +506,39 @@ describe('names', () => {
     describe('On a board name "otbr-attic"', () => {
       it('names the board by it', () => {
         expect(mapLabels(modelOf(R, {}, 'otbr-attic')).r34).toBe('otbr-attic');
+      });
+    });
+    describe('On a board with a nickname', () => {
+      it('names the board by the nickname', () => {
+        expect(mapLabels(modelOf(R, { bb00000000008800: 'Attic BR' }, 'otbr-attic')).r34).toBe(
+          'Attic BR',
+        );
+      });
+    });
+  });
+
+  describe('rlocOf', () => {
+    const noRloc = () => modelOf(result([{ router_id: 29, responded: true, links: [] }]));
+    describe('On a device with an rloc16', () => {
+      it('is its rloc16', () => {
+        const m = modelOf(R);
+        expect(rlocOf(device(m, 'c40961'))).toBe(0xa001);
+      });
+    });
+    describe('On a router without rloc16', () => {
+      it('is router_id << 10', () => {
+        expect(rlocOf(device(noRloc(), 'r29'))).toBe(0x7400);
+      });
+      it('nameOf gives "Unknown 0x7400"', () => {
+        const m = noRloc();
+        expect(nameOf(m, device(m, 'r29'))).toBe('Unknown 0x7400');
+      });
+      it('matches finds it by "7400"', () => {
+        const m = noRloc();
+        expect(matches(m, device(m, 'r29'), '0x7400')).toBe(true);
+      });
+      it('byRloc holds it under that rloc16', () => {
+        expect(noRloc().byRloc.get(0x7400)?.id).toBe('r29');
       });
     });
   });

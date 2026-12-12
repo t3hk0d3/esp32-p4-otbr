@@ -5,20 +5,19 @@ import type { SrpHost, SrpServer, TopologyNetwork, TopologyResult } from '../../
 import { hex16 } from '../../lib/format';
 import { addressClass, counts, type Device, devices, type RouterLink, routerLinks } from './model';
 import {
+  BR_TYPES,
   describe as describeHost,
-  hexText,
   infoName,
   infoText,
   type ServiceView,
   type Summary,
   txtText,
   vendorOf,
+  xaOf,
 } from './records';
 import { countOf } from './scan_logic';
 
 export const BOARD_LABEL = 'This border router';
-
-const BR_TYPES = ['_meshcop._udp', '_trel._udp'];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,7 +29,7 @@ function sameExt(a: unknown, b: unknown): boolean {
 }
 
 /** A device's RLOC16; a router the board left it out for has router_id << 10, as Thread defines it. */
-function rlocOf(d: Device): number {
+export function rlocOf(d: Device): number {
   return d.rloc16 ?? d.routerId << 10;
 }
 
@@ -40,13 +39,7 @@ export type SrpEntry = { host: SrpHost; sum: Summary; xa: string[] };
 export type SrpIndex = { isSrpIndex: true; list: SrpEntry[] };
 
 function isIndex(hosts: unknown): hosts is SrpIndex {
-  return isObject(hosts) && hosts.isSrpIndex === true;
-}
-
-/** The extended address of a meshcop or TREL service's 8-byte xa entry, or null. */
-function xaOf(service: ServiceView): string | null {
-  const e = service.entries.find((x) => x.key === 'xa' && x.bytes !== null && x.bytes.length === 8);
-  return e?.bytes ? hexText(e.bytes) : null;
+  return isObject(hosts) && hosts.isSrpIndex === true && Array.isArray(hosts.list);
 }
 
 /** The hosts decoded once; an index is returned as it is, anything but a list is an empty index. */
@@ -202,7 +195,7 @@ export function buildModel(
     result,
     devices: list,
     links: routerLinks(result),
-    index: srpIndex(result.srp_hosts),
+    index: srpIndex(Array.isArray(result.srp_hosts) ? result.srp_hosts : []),
     names,
     boardName,
     byId,
@@ -219,11 +212,11 @@ export function unnamed(model: Model, d: Device): boolean {
   return nameInfo(d, model.names, model.index, model.boardName).generic;
 }
 
-/** The full map label of every device, by id; the board is its name, else "This border router". */
+/** The full map label of every device, by id: its name as `nameOf` gives it (a nickname wins, also for this board). */
 export function mapLabels(model: Model): Record<string, string> {
   const out: Record<string, string> = {};
   for (const d of model.devices) {
-    out[d.id] = d.thisBoard ? model.boardName || BOARD_LABEL : nameOf(model, d);
+    out[d.id] = nameOf(model, d);
   }
   return out;
 }

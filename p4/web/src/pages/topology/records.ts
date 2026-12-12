@@ -197,7 +197,8 @@ export const HAP_CATEGORY: readonly string[] = [
   'TV Streaming Stick',
 ];
 
-const BR_TYPES = ['_meshcop._udp', '_trel._udp'];
+/** The service types a border router advertises on the LAN; their xa entry is its ext address. */
+export const BR_TYPES: readonly string[] = ['_meshcop._udp', '_trel._udp'];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -232,7 +233,7 @@ function ofType(services: ServiceView[], type: string): ServiceView[] {
 }
 
 /** The extended address in a meshcop or TREL service's 8-byte xa entry (lower-case hex), or null. */
-function xaOf(service: ServiceView): string | null {
+export function xaOf(service: ServiceView): string | null {
   const e = service.entries.find((x) => x.key === 'xa' && x.bytes !== null && x.bytes.length === 8);
   return e?.bytes ? hexText(e.bytes) : null;
 }

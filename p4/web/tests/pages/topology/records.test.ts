@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SrpHost, TopologyInfo } from '../../../src/api/types';
 import {
   appUrl,
+  BR_TYPES,
   b64Bytes,
   describe as describeHost,
   deviceText,
@@ -23,6 +24,7 @@ import {
   txtText,
   utf8Text,
   vendorOf,
+  xaOf,
 } from '../../../src/pages/topology/records';
 import {
   dev,
@@ -35,6 +37,7 @@ import {
   STACK_SL,
   svc,
   txt,
+  withHex,
 } from './srp_fixtures';
 
 const bytesOf = (text: string): number[] => [...new TextEncoder().encode(text)];
@@ -369,6 +372,35 @@ describe('records', () => {
       it('is kind null with an empty list', () => {
         expect(describeHost(host('esp-otbr'))).toEqual({ kind: null, services: [] });
         expect(describeHost({ name: 'x' })).toEqual({ kind: null, services: [] });
+      });
+    });
+  });
+
+  describe('BR_TYPES', () => {
+    describe('On import', () => {
+      it('is _meshcop._udp and _trel._udp', () => {
+        expect(BR_TYPES).toEqual(['_meshcop._udp', '_trel._udp']);
+      });
+    });
+  });
+
+  describe('xaOf', () => {
+    const service = (txtData: string) =>
+      describeHost(oneService('_meshcop._udp', txtData)).services[0];
+    describe('On an 8-byte xa entry', () => {
+      it('is its lower-case hex', () => {
+        const s = service(txt(withHex('xa=', '7E287C8B8B140EE6')));
+        expect(s ? xaOf(s) : 'missing').toBe('7e287c8b8b140ee6');
+      });
+    });
+    describe('On no xa entry, or one of another length', () => {
+      it('is null', () => {
+        const none = service(txt('rv=1'));
+        const short = service(txt(withHex('xa=', '7e28')));
+        expect([none ? xaOf(none) : 'missing', short ? xaOf(short) : 'missing']).toEqual([
+          null,
+          null,
+        ]);
       });
     });
   });
