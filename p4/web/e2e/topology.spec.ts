@@ -206,16 +206,21 @@ test.describe('Topology', () => {
   });
 
   test.describe('On "Show on map" in a dialog opened from a table row far down the page', () => {
-    test('the map card is in view afterwards', async ({ page }) => {
+    test("the map card is in view afterwards, with focus on the device's node", async ({
+      page,
+    }) => {
       await loadSample(page);
       const devices = main(page).getByRole('region', { name: 'Devices' });
-      const last = devices.getByRole('row').last().getByRole('button').first();
+      const row = devices.getByRole('row').last();
+      const id = await row.getAttribute('data-id');
+      const last = row.getByRole('button').first();
       await last.scrollIntoViewIfNeeded();
       await expect(page.locator('#topology-map')).not.toBeInViewport();
       await last.click();
       await page.getByRole('dialog').getByRole('button', { name: 'Show on map' }).click();
       await expect(page.getByRole('dialog')).toBeHidden();
       await expect(page.locator('#topology-map')).toBeInViewport({ ratio: 0.5 });
+      await expect(node(page, id ?? '')).toBeFocused();
     });
   });
 

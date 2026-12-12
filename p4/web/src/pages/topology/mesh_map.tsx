@@ -46,6 +46,12 @@ function onDocumentPointer(): void {
   tabbed = false;
 }
 
+/** Focuses a map node without lighting it: that focus did not arrive by Tab (decision 10). */
+export function focusQuietly(node: SVGElement): void {
+  tabbed = false;
+  node.focus();
+}
+
 /** The dimming class, or none for a lit thing. */
 const dim = (on: boolean) => (on ? undefined : styles.dimmed);
 

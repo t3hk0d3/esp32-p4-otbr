@@ -90,7 +90,7 @@ export const dialog = {
 
 /** Counts pings, device switches and closes: an answer to an older ping is dropped. */
 let pingSeq = 0;
-/** "Show on map" asked for the scroll; the dialog does it once its close has given focus back. */
+/** "Show on map" asked for the map step; the dialog does it once its close has given focus back. */
 let mapScrollAsked = false;
 
 function clearPing(): void {
@@ -190,17 +190,31 @@ function resetDialog(): void {
   clearPing();
 }
 
+/** Closes the dialog as closeDevice() does and forgets the hover: the map is gone or shows another result. */
+function dropDialog(): void {
+  closeDevice();
+  s.hover.value = null;
+}
+
+/** Sets the view; leaving `loaded` (no map any more) closes the dialog. */
+function setView(view: View): void {
+  if (s.view.value === 'loaded' && view !== 'loaded') dropDialog();
+  s.view.value = view;
+}
+
 function toStart(note: string): void {
   scanning = false;
   stopPoll();
-  s.view.value = 'start';
+  setView('start');
   s.note.value = note;
 }
 
-/** Shows a result; a selected or kept device that is not in it is forgotten. */
+/** Shows a result; a selected or kept device that is not in it is forgotten, and so are hover and focus lighting. */
 function show(stored: Stored, live: boolean): void {
+  s.hover.value = null;
+  s.focused.value = null;
   s.shown.value = { stored, live };
-  s.view.value = 'loaded';
+  setView('loaded');
   const byId = model.value?.byId;
   if (s.selected.value !== null && !byId?.has(s.selected.value)) {
     s.selected.value = null;
@@ -220,7 +234,7 @@ function followState(state: DeviceTopology, fromPost: boolean): void {
   if (f.kind === 'running') {
     s.progress.value = state.progress;
     s.elapsed.value = elapsedText(startedMs, monotonicMs());
-    s.view.value = 'loading';
+    setView('loading');
     schedule(POLL_MS);
     return;
   }
@@ -326,10 +340,8 @@ export function leavePage(): void {
   pageOpen = false;
   stopPoll();
   visit += 1;
-  s.dialogOpen.value = false;
   // The map goes away without a pointerleave or a blur: nothing may stay lit by them on return.
-  s.hover.value = null;
-  s.focused.value = null;
+  dropDialog();
 }
 
 /** Starts a scan (the Load buttons). Ignored while a scan is followed and while Thread cannot scan. */
@@ -340,7 +352,7 @@ export async function load(): Promise<void> {
   s.progress.value = undefined;
   s.elapsed.value = elapsedText(startedMs, startedMs);
   s.note.value = '';
-  s.view.value = 'loading';
+  setView('loading');
   const mine = visit;
   const r = await request<DeviceTopology>('POST', '/device/topology', { timeoutMs: REQUEST_MS });
   if (mine !== visit) return;
@@ -388,6 +400,8 @@ export function openDevice(id: string): void {
   // Another device, or the closed dialog: it starts plain (B 5, "Open a device").
   if (!s.dialogOpen.value || s.selected.value !== id) resetDialog();
   mapScrollAsked = false;
+  // The dialog's device is lit, not a node the pointer was on (it may sit behind the backdrop).
+  s.hover.value = null;
   s.selected.value = id;
   s.dialogOpen.value = true;
   s.kept.value = id;
@@ -456,13 +470,13 @@ export async function ping(address: string): Promise<void> {
   dialog.ping.value = { address, lines: [text], busy: false, error: true };
 }
 
-/** Closes the dialog and asks for the map card to be scrolled into view after the close (see takeMapScroll). */
+/** Closes the dialog and asks for the map step after the close: focus on the device's node, the card in view. */
 export function showOnMap(): void {
   closeDevice();
   mapScrollAsked = true;
 }
 
-/** True once after showOnMap(): the dialog scrolls the map card into view when its close has given focus back. */
+/** True once after showOnMap(): the dialog does the map step once its close has given focus back. */
 export function takeMapScroll(): boolean {
   const asked = mapScrollAsked;
   mapScrollAsked = false;

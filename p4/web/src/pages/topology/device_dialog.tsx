@@ -7,6 +7,7 @@ import { DeviceAddresses } from './device_addresses';
 import styles from './device_dialog.module.css';
 import { DeviceFacts } from './device_facts';
 import { canRename, chips, pairingNote } from './dialog_logic';
+import { focusQuietly } from './mesh_map';
 import { badgeText, type Device } from './model';
 import { type Model, nameOf } from './names';
 import { RawRecords } from './raw_records';
@@ -83,7 +84,7 @@ function Body({ m, d }: { m: Model; d: Device }) {
 
 /**
  * The device dialog (B 2.5): a wide Modal titled with the device's name. Close, Esc and a click outside close it;
- * "Show on map" closes it and then scrolls the map card into view.
+ * "Show on map" closes it, moves focus to the device's map node and scrolls the map card into view.
  */
 export function DeviceDialog() {
   const m = model.value;
@@ -91,10 +92,17 @@ export function DeviceDialog() {
   const d = m && id !== null ? m.byId.get(id) : undefined;
   const open = topologyState.dialogOpen.value && d !== undefined;
 
-  // Modal is a child, so its effect (focus back to the opener, which the browser scrolls to) has run before this one.
+  // Modal is a child, so its effect (focus back to the opener) has run before this one: focus then moves on to the
+  // device's map node, so it is not left off screen, and the map card scrolls into view.
   useEffect(() => {
     if (open || !takeMapScroll()) return;
-    document.getElementById(MAP_CARD_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const card = document.getElementById(MAP_CARD_ID);
+    const id = topologyState.selected.peek();
+    const node = [...(card?.querySelectorAll<SVGElement>('[data-id]') ?? [])].find(
+      (n) => n.dataset.id === id,
+    );
+    if (node) focusQuietly(node);
+    card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [open]);
 
   return (

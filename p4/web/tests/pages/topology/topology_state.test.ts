@@ -292,6 +292,23 @@ describe('topology_state', () => {
       });
     });
 
+    describe('On a second visit whose GET answers "running" while a dialog is open', () => {
+      it('shows the loading view and closes the dialog', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        leavePage();
+        board.queue(GET, { status: 200, body: { state: 'running', progress: {} }, delayMs: 500 });
+        board.answer(GET, RUNNING);
+        const opening = openPage();
+        openDevice('r9');
+        await advance(500);
+        await opening;
+        expect(s.view.value).toBe('loading');
+        expect(s.dialogOpen.value).toBe(false);
+      });
+    });
+
     describe('On a second visit while the scan it left still runs', () => {
       it('shows the loading view and polls again; no POST', async () => {
         await startScan();
@@ -411,6 +428,50 @@ describe('topology_state', () => {
         await load();
         expect(s.selected.value).toBeNull();
         expect(s.kept.value).toBeNull();
+      });
+    });
+
+    describe('On a new result while a node is hovered (a Load started from the keyboard)', () => {
+      it('dims nothing by that stale hover: everything is lit', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        setHover('r23');
+        board.queue(POST, done(R));
+        await load();
+        expect(s.hover.value).toBeNull();
+        expect(lit.value.all).toBe(true);
+      });
+    });
+
+    describe('On a new result without the hovered and the focus-lit device', () => {
+      it('lights the kept device', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r9');
+        closeDevice();
+        setHover('r23');
+        setFocused('c23553');
+        board.queue(POST, done(withoutRouter23));
+        await load();
+        expect(lit.value.device).toBe('r9');
+      });
+    });
+
+    describe('On the view moving to loading with a dialog open', () => {
+      it('closes the dialog; the selection and the kept device stay', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r9');
+        board.answer(GET, RUNNING);
+        board.queue(POST, RUNNING);
+        void load();
+        expect(s.view.value).toBe('loading');
+        expect(s.dialogOpen.value).toBe(false);
+        expect([s.selected.value, s.kept.value]).toEqual(['r9', 'r9']);
+        await advance();
       });
     });
 
@@ -667,6 +728,36 @@ describe('topology_state', () => {
         expect(lit.value.device).toBe('r9');
       });
     });
+
+    describe('On a ping in flight and the rename form open', () => {
+      beforeEach(async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        openDevice('r34');
+        startRename();
+        board.queue('POST /ping', {
+          status: 200,
+          delayMs: 1_000,
+          body: {
+            error: 0,
+            message: 'OK',
+            result: { replies: [], statistics: { sent: 4, received: 4, loss_percent: 0 } },
+          },
+        });
+        void ping('2001:db8:4a2:1::1');
+        leavePage();
+      });
+
+      it('drops the late answer: the ping output stays empty', async () => {
+        await advance(2_000);
+        expect(dialog.ping.value).toBeNull();
+      });
+
+      it('closes the rename form', () => {
+        expect(dialog.renaming.value).toBe(false);
+      });
+    });
   });
 
   describe('setFilter, setQuery', () => {
@@ -755,6 +846,16 @@ describe('topology_state', () => {
         expect(s.selected.value).toBe('r23');
         expect(s.dialogOpen.value).toBe(true);
         expect(s.kept.value).toBe('r23');
+      });
+    });
+
+    describe('On a device opened while a node is hovered, then a switch to another device', () => {
+      it("lights the dialog's device both times", () => {
+        setHover('r23');
+        openDevice('r9');
+        expect(lit.value.device).toBe('r9');
+        openDevice('r40');
+        expect(lit.value.device).toBe('r40');
       });
     });
 
@@ -874,6 +975,19 @@ describe('topology_state', () => {
         expect(s.view.value).toBe('loaded');
         expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
         expect(board.log.length).toBe(sent);
+      });
+    });
+
+    describe('On a call with a result shown, a node hovered and another focus-lit', () => {
+      it('forgets both: nothing is dimmed', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        setHover('r23');
+        setFocused('r40');
+        showLast();
+        expect([s.hover.value, s.focused.value]).toEqual([null, null]);
+        expect(lit.value.all).toBe(true);
       });
     });
   });

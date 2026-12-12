@@ -4,6 +4,7 @@ import type { SrpHost, TopologyResult } from '../../../src/api/types';
 import { chips, facts } from '../../../src/pages/topology/dialog_logic';
 import { nameOf } from '../../../src/pages/topology/names';
 import {
+  lit,
   model,
   resetTopology,
   showLast,
@@ -235,25 +236,48 @@ describe('DeviceDialog', () => {
     });
   });
 
-  describe('On "Show on map"', () => {
-    it('closes and scrolls the map card into view once, after focus has gone back to the opener', async () => {
+  describe('On "Show on map" from a dialog opened in the table', () => {
+    async function showOnMapFromTable() {
       await showResult(R);
       const calls: { target: Element; focused: Element | null; opts: unknown }[] = [];
       const scroll = vi.fn(function (this: Element, opts?: unknown) {
         calls.push({ target: this, focused: document.activeElement, opts });
       });
       Element.prototype.scrollIntoView = scroll;
-      const opener = await openFromTable('r40');
+      await openFromTable('r40');
       // The stand-in showModal() leaves focus where it was; a real one moves it into the dialog.
       const button = inDialog().getByRole('button', { name: 'Show on map' });
       button.focus();
+      // The last key was Tab: focus that arrived by Tab would light a node.
+      fireEvent.keyDown(document, { key: 'Tab' });
       fireEvent.click(button);
       await advance(1000);
+      return calls;
+    }
+
+    it('closes the dialog', async () => {
+      await showOnMapFromTable();
       expect(isOpen()).toBe(false);
+    });
+
+    it("moves focus to the device's node on the map", async () => {
+      await showOnMapFromTable();
+      expect(document.activeElement).toBe(mapNode('r40'));
+    });
+
+    it('scrolls the map card into view once, after focus is on the node', async () => {
+      const calls = await showOnMapFromTable();
       expect(calls).toHaveLength(1);
       expect(calls[0]?.target.contains(screen.getByRole('region', { name: 'Map' }))).toBe(true);
-      expect(calls[0]?.focused).toBe(opener);
+      expect(calls[0]?.focused).toBe(mapNode('r40'));
       expect(calls[0]?.opts).toEqual({ behavior: 'smooth', block: 'start' });
+    });
+
+    it('lights the kept device; that focus does not count as keyboard focus', async () => {
+      await showOnMapFromTable();
+      expect(s.focused.value).toBeNull();
+      expect(lit.value.device).toBe(s.kept.value);
+      expect(s.kept.value).toBe('r40');
     });
   });
 
