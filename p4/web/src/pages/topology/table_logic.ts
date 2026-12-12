@@ -20,6 +20,7 @@ import {
   nameOf,
   rlocOf,
   serverName,
+  srpServers,
   summaryOf,
   unnamed,
 } from './names';
@@ -131,19 +132,13 @@ export function emptyText(query: string): string {
   return q ? `No device matches '${q}'` : 'No devices of this kind.';
 }
 
-/** The SRP servers of the result; anything but a list counts as none, an entry without a numeric rloc16 is skipped. */
-function serversOf(model: Model): SrpServer[] {
-  const list: unknown[] = Array.isArray(model.result.srp_servers) ? model.result.srp_servers : [];
-  return list.filter((x): x is SrpServer => isObject(x) && typeof x.rloc16 === 'number');
-}
-
 function hostCount(server: SrpServer): number {
   return typeof server.hosts === 'number' ? server.hosts : 0;
 }
 
 /** "Service records from 2 SRP servers: this board (4 devices) and …."; "" without servers. */
 export function srpHint(model: Model): string {
-  const servers = serversOf(model);
+  const servers = srpServers(model);
   if (servers.length === 0) return '';
   const parts = servers.map((s) => `${serverName(model, s)} (${countOf(hostCount(s), 'device')})`);
   return `Service records from ${countOf(servers.length, 'SRP server')}: ${joinList(parts)}.`;
@@ -156,7 +151,7 @@ function capital(text: string): string {
 /** One sentence per server that did not answer or was cut short, joined by one space; "" when all answered. */
 export function srpWarning(model: Model): string {
   const out: string[] = [];
-  for (const s of serversOf(model)) {
+  for (const s of srpServers(model)) {
     const who = capital(serverName(model, s));
     if (s.state === 'no_answer') {
       out.push(

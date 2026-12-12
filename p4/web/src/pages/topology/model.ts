@@ -266,8 +266,9 @@ export function routerLinks(result: TopologyResult): RouterLink[] {
         };
         byPair.set(key, entry);
       }
-      if (r.router_id === lo) entry.lqBA = link.lq_in;
-      else entry.lqAB = link.lq_in;
+      const lq = typeof link.lq_in === 'number' ? link.lq_in : 0;
+      if (r.router_id === lo) entry.lqBA = lq;
+      else entry.lqAB = lq;
       if (r.this_device === true && isObject(link.transport)) entry.transport = link.transport;
     }
   }

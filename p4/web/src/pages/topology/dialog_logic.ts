@@ -3,7 +3,7 @@
 // text: a part becomes a link only for an http(s) app URL or the Open link of an IPv6 address with a numeric port, and
 // a button only for a device of the model.
 
-import type { PingResult, RadioPreference, SrpHost, SrpServer } from '../../api/types';
+import type { PingResult, RadioPreference, SrpHost } from '../../api/types';
 import { durationText, hex16 } from '../../lib/format';
 import { radioPref } from '../../lib/radio_pref';
 import {
@@ -26,6 +26,7 @@ import {
   type ServiceItem,
   serviceItems,
   srpEntriesFor,
+  srpServers,
   summaryOf,
 } from './names';
 import {
@@ -40,8 +41,9 @@ import {
 import { countOf } from './scan_logic';
 
 /**
- * A piece of a line. A line's parts are shown one after another as they are: the spaces between them are in their
- * texts. `device` makes the part a button that opens that device; `href` makes it a link (`_blank`, `noopener`).
+ * A piece of a line. A line is rendered as its parts, each an inline element, one after another with no separator
+ * and no flex gap: the spaces between them are in their texts. A line break is the `Part[][]` nesting. `device`
+ * makes the part a button that opens that device; `href` makes it a link (`_blank`, `noopener`).
  */
 export type Part = { text: string; mono?: boolean; tone?: Tone; device?: string; href?: string };
 
@@ -118,6 +120,11 @@ function one(text: string, flags: Omit<Part, 'text'> = {}): Part[][] {
   return [[{ text, ...flags }]];
 }
 
+/** A TCP/UDP port that a link can name: a whole number from 1 to 65535. */
+function isPort(v: unknown): v is number {
+  return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 65535;
+}
+
 /** A button part that opens device `d`. */
 function deviceButton(model: Model, d: Device): Part {
   return { text: nameOf(model, d), device: d.id };
@@ -137,12 +144,6 @@ export function chips(model: Model, d: Device): string[] {
 
 /* ---- facts ---- */
 
-function serverAt(model: Model, rloc16: number): SrpServer | null {
-  const list: unknown[] = Array.isArray(model.result.srp_servers) ? model.result.srp_servers : [];
-  const found = list.find((s) => isObject(s) && s.rloc16 === rloc16);
-  return found ? (found as unknown as SrpServer) : null;
-}
-
 /** Where a registered host's record came from; null when the host does not say (older firmware). */
 function registeredWith(model: Model, host: SrpHost): Part[] | null {
   if (typeof host.lease_s === 'number') {
@@ -151,7 +152,10 @@ function registeredWith(model: Model, host: SrpHost): Part[] | null {
   if (typeof host.source !== 'number') return null;
   const valid = typeof host.ttl_s === 'number' ? ` · record valid ${durationText(host.ttl_s)}` : '';
   const dev = model.byRloc.get(host.source);
-  if (dev?.thisBoard || serverAt(model, host.source)?.this_board === true) {
+  if (
+    dev?.thisBoard ||
+    srpServers(model).find((s) => s.rloc16 === host.source)?.this_board === true
+  ) {
     return [{ text: `This board${valid}` }];
   }
   if (!dev) return [{ text: `Router ${hex16(host.source)}${valid}` }];
@@ -185,7 +189,7 @@ function serviceLines(model: Model, items: ServiceItem[]): Part[][] {
     }
     if (extra.length) line.push({ text: ` ${extra.join(' · ')}` });
     const port = first.service.port;
-    if (type === '_http._tcp' && first.summary.kind === 'ESPHome' && Number.isInteger(port)) {
+    if (type === '_http._tcp' && first.summary.kind === 'ESPHome' && isPort(port)) {
       const network = isObject(model.result.network) ? model.result.network : null;
       const addr = omrAddress(first.host.addresses ?? [], network);
       if (addr !== null)
@@ -223,7 +227,8 @@ function serviceFacts(model: Model, d: Device): Fact[] {
     const timing = timingText(sum);
     if (timing) out.push({ label: 'Retry timing', lines: one(timing) });
   }
-  const server = serverAt(model, rlocOf(d));
+  const rloc = rlocOf(d);
+  const server = srpServers(model).find((s) => s.rloc16 === rloc);
   if (server) {
     const hosts = typeof server.hosts === 'number' ? server.hosts : 0;
     const state =
@@ -351,7 +356,7 @@ function childFacts(model: Model, d: Device): Fact[] {
 export function facts(model: Model, d: Device): Fact[] {
   return [
     { label: 'RLOC16', lines: one(hex16(rlocOf(d)), { mono: true }) },
-    { label: 'Ext. address', lines: one(d.ext ?? DASH, { mono: true }) },
+    { label: 'Ext. address', lines: one(d.ext || DASH, { mono: true }) },
     ...serviceFacts(model, d),
     ...infoFacts(d),
     { label: 'Radio', lines: one(radioText(d)) },
@@ -368,8 +373,8 @@ export function detailNote(model: Model, d: Device): string | null {
 
 /* ---- router column ---- */
 
-function sideText(q: number | null): string {
-  return q === null ? DASH : String(q);
+function sideText(q: unknown): string {
+  return typeof q === 'number' ? String(q) : DASH;
 }
 
 /** This board's link transport as parts; the TREL figure below 15.4's in the fault tone. */
@@ -400,7 +405,8 @@ export function routerColumn(
     if (!other) continue;
     const qin = mine ? l.lqBA : l.lqAB;
     const qout = mine ? l.lqAB : l.lqBA;
-    const lqi = qin === qout ? `LQI ${qin}` : `LQI ${sideText(qin)} in / ${sideText(qout)} out`;
+    const lqi =
+      qin === qout ? `LQI ${sideText(qin)}` : `LQI ${sideText(qin)} in / ${sideText(qout)} out`;
     neighbours.push([
       deviceButton(model, other),
       { text: ` ${lqi}`, tone: lqTone(linkQuality(l)) },
@@ -500,7 +506,8 @@ export function pingSummary(result: PingResult, sleepy: boolean): string[] {
     lines.push(`Loss ${Math.round(stats.loss_percent * 10) / 10}%`);
   }
   if (got > 0 && stats.rtt_min !== undefined) {
-    lines.push(`min/avg/max ${stats.rtt_min}/${stats.rtt_avg}/${stats.rtt_max} ms`);
+    const rtt = [stats.rtt_min, stats.rtt_avg, stats.rtt_max].map((v) => numberText(v));
+    lines.push(`min/avg/max ${rtt.join('/')} ms`);
   }
   if (sleepy) lines.push(SLEEPY_NOTE);
   return lines;

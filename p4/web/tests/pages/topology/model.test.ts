@@ -13,6 +13,7 @@ import {
   neighbourhood,
   parsePrefix,
   parseV6,
+  type RouterLink,
   routerLinks,
   sendsOver,
   transportParts,
@@ -341,6 +342,20 @@ describe('model', () => {
           { a: 'r3', b: 'r55', lqAB: null, lqBA: 1 },
           { a: 'r9', b: 'r55', lqAB: null, lqBA: 2 },
         ]);
+      });
+    });
+    describe('On a link without lq_in, and on one with lq_in "3"', () => {
+      it('gives 0 for that side, and linkText and linkQuality give numbers', () => {
+        const links = routerLinks({
+          routers: [
+            { router_id: 1, links: [{ router_id: 2 } as never] },
+            { router_id: 2, links: [{ router_id: 1, lq_in: '3' } as never] },
+          ],
+        });
+        expect(links).toEqual([{ a: 'r1', b: 'r2', lqAB: 0, lqBA: 0 }]);
+        const link = links[0] as RouterLink;
+        expect(linkText(link)).toBe('0');
+        expect(linkQuality(link)).toBe(0);
       });
     });
     describe('On a link to an unknown router id, and on a self link', () => {

@@ -299,6 +299,14 @@ export function serviceItems(model: Model, d: Device): ServiceItem[] {
   return out;
 }
 
+/* ---- SRP servers ---- */
+
+/** The SRP servers of the result: the entries that are objects with a numeric rloc16; [] when it is no list. */
+export function srpServers(model: Model): SrpServer[] {
+  const list: unknown[] = Array.isArray(model.result.srp_servers) ? model.result.srp_servers : [];
+  return list.filter((x): x is SrpServer => isObject(x) && typeof x.rloc16 === 'number');
+}
+
 /* ---- sentence names ---- */
 
 /** A router named in a sentence: "this board", its display name when real, else "router 0xNNNN". */

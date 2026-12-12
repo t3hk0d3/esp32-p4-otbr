@@ -163,6 +163,10 @@ describe('dialog_logic', () => {
           delete (routerAt(list, 1) as Partial<TopologyRouter>).rloc16;
         });
         expect(fact(noRloc, 'r23', 'RLOC16')).toEqual(['0x5c00']);
+        const emptyExt = withRouters((list) => {
+          routerAt(list, 1).ext_address = '';
+        });
+        expect(fact(emptyExt, 'r23', 'Ext. address')).toEqual(['–']);
       });
 
       it('has "SRP host" always: "<host>.default.service.arpa", or "– (advertised on the LAN as <host>)", or "Not registered"', () => {
@@ -201,6 +205,22 @@ describe('dialog_logic', () => {
         expect(factParts(SV, 'r25', 'Services').find((p) => p.text === '_http._tcp')?.mono).toBe(
           true,
         );
+      });
+    });
+
+    describe('On a web server port of 0, -1 and 70000', () => {
+      it('has no "Open" link', () => {
+        for (const port of [0, -1, 70000]) {
+          const odd = hostsOf(
+            editHost('c6-thread-test', (h) => ({
+              ...h,
+              services: (h.services ?? []).map((s) =>
+                s.type === '_http._tcp' ? { ...s, port } : s,
+              ),
+            })),
+          );
+          expect(factParts(odd, 'r25', 'Services').some((p) => p.href !== undefined)).toBe(false);
+        }
       });
     });
 
@@ -599,6 +619,26 @@ describe('dialog_logic', () => {
       });
     });
 
+    describe('On links without a numeric lq_in', () => {
+      it('has no line with "undefined" or "NaN"', () => {
+        const result = withRouters((list) => {
+          routerAt(list, 0).links = [
+            { router_id: 23 } as never,
+            { router_id: 34, lq_in: '3' } as never,
+          ];
+          routerAt(list, 4).links = [{ router_id: 55 } as never];
+        });
+        const m = modelOf(result);
+        const texts = m.devices
+          .map((d) => routerColumn(m, d))
+          .flatMap((c) => (c ? [...c.neighbours, ...c.children] : []))
+          .map(lineText);
+        expect(texts.length).toBeGreaterThan(0);
+        expect(texts.filter((t) => /undefined|NaN/.test(t))).toEqual([]);
+        expect(texts).toContain('Unknown 0xdc00 LQI 0 in / – out');
+      });
+    });
+
     describe('On an end device', () => {
       it('is null', () => {
         const { m, d } = open(R, 'c9217');
@@ -833,6 +873,17 @@ describe('dialog_logic', () => {
         expect(
           pingSummary({ statistics: { sent: 4, received: 0, loss_percent: 100 } }, true),
         ).toEqual(['0 of 4 replies', 'Loss 100%', 'Sleepy devices answer when they next wake up.']);
+      });
+    });
+
+    describe('On statistics with rtt_min only', () => {
+      it('shows "–" for the missing figures', () => {
+        expect(
+          pingSummary(
+            { statistics: { sent: 4, received: 1, loss_percent: 75, rtt_min: 5 } },
+            false,
+          ),
+        ).toEqual(['1 of 4 replies', 'Loss 75%', 'min/avg/max 5/–/– ms']);
       });
     });
 

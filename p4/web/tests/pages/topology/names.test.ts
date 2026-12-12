@@ -19,6 +19,7 @@ import {
   srpEntriesFor,
   srpHostsFor,
   srpIndex,
+  srpServers,
   summaryOf,
   tilesView,
   unnamed,
@@ -787,6 +788,24 @@ describe('names', () => {
           serverName(m, { rloc16: 0x1000, this_board: false }),
           serverName(m, { rloc16: 0x7400 }),
         ]).toEqual([routerName(m, 0x1000, false), 'router 0x7400']);
+      });
+    });
+  });
+
+  describe('srpServers', () => {
+    describe('On a list with a null entry and one without rloc16', () => {
+      it('keeps only the objects with a numeric rloc16', () => {
+        const list = [null, { state: 'answered' }, { rloc16: 0x1000, hosts: 2 }];
+        expect(srpServers(modelOf({ ...SV, srp_servers: list as never }))).toEqual([
+          { rloc16: 0x1000, hosts: 2 },
+        ]);
+      });
+    });
+    describe('On a string, and on no srp_servers', () => {
+      it('is []', () => {
+        expect(srpServers(modelOf({ ...SV, srp_servers: 'x' as never }))).toEqual([]);
+        const { srp_servers: _s, ...none } = SV;
+        expect(srpServers(modelOf(none))).toEqual([]);
       });
     });
   });
