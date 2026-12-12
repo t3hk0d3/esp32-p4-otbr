@@ -37,12 +37,7 @@ async function showResult(result: TopologyResult): Promise<void> {
   await advance();
 }
 
-/** The Devices card: the section of the heading "Devices" (the Devices tile is a region of that name too). */
-const card = () => {
-  const section = screen.getByRole('heading', { name: 'Devices', level: 2 }).closest('section');
-  if (!section) throw new Error('no Devices card');
-  return section;
-};
+const card = () => screen.getByRole('region', { name: 'Devices' });
 const rowEls = () => [...card().querySelectorAll('tbody tr')] as HTMLTableRowElement[];
 const rowIds = () => rowEls().map((r) => r.getAttribute('data-id'));
 const rowOf = (id: string) => {

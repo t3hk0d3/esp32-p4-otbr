@@ -32,7 +32,12 @@ export function ResultHead() {
       {m && (
         <div class={styles.tiles}>
           {tilesView(m).map((tile) => (
-            <section key={tile.label} class={styles.tile} aria-label={tile.label}>
+            // Not a landmark: the visible label names the tile. The test id comes from the fixed label, never mesh text.
+            <div
+              key={tile.label}
+              class={styles.tile}
+              data-testid={`tile-${tile.label.toLowerCase().replaceAll(' ', '-')}`}
+            >
               <p class={styles.tileLabel}>{tile.label}</p>
               {tile.value && <p class={styles.tileValue}>{tile.value}</p>}
               {tile.sub.map((line, i) => (
@@ -41,7 +46,7 @@ export function ResultHead() {
                   {line.tag && <span class={styles.tag}>{line.tag}</span>}
                 </p>
               ))}
-            </section>
+            </div>
           ))}
         </div>
       )}

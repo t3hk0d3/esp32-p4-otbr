@@ -152,9 +152,8 @@ describe('TopologyPage', () => {
       storageWith(R);
       await openTopology();
       await click('Show last result');
-      // The Devices card below the map is a region named "Devices" too: the tile comes first.
-      const tiles = ['Network', 'Devices', 'Leader', 'Routable prefixes'].map((name) =>
-        words(screen.getAllByRole('region', { name })[0] as HTMLElement),
+      const tiles = ['network', 'devices', 'leader', 'routable-prefixes'].map((id) =>
+        words(screen.getByTestId(`tile-${id}`)),
       );
       expect(tiles).toEqual([
         'Network MyThread Channel 15 · partition 0x4a1f2c07',
@@ -162,6 +161,25 @@ describe('TopologyPage', () => {
         'Leader Unknown 0x2400 0x2400',
         'Routable prefixes 2001:db8:4a2:1::/64 global fd7a:91c3:22e0:1::/64 ULA',
       ]);
+    });
+  });
+
+  describe('On the landmarks of the loaded view', () => {
+    it('has exactly one region named "Devices" (the panel), and the tiles are not regions', async () => {
+      storageWith(R);
+      await openTopology();
+      await click('Show last result');
+      const devices = screen.getAllByRole('region', { name: 'Devices' });
+      expect(devices).toHaveLength(1);
+      expect(devices[0]?.querySelector('h2')?.textContent).toBe('Devices');
+      for (const id of ['network', 'devices', 'leader', 'routable-prefixes']) {
+        const tile = screen.getByTestId(`tile-${id}`);
+        expect(tile.tagName).toBe('DIV');
+        expect(tile.hasAttribute('aria-label')).toBe(false);
+      }
+      expect(screen.queryByRole('region', { name: 'Network' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Leader' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Routable prefixes' })).toBeNull();
     });
   });
 
