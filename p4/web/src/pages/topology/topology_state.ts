@@ -79,6 +79,8 @@ let startedMs = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 /** Counts page visits: an answer to a request of an earlier visit is dropped. */
 let visit = 0;
+/** Between openPage and leavePage: a second openPage then changes nothing (it would start a second poll). */
+let pageOpen = false;
 
 function stopPoll(): void {
   if (pollTimer !== undefined) clearTimeout(pollTimer);
@@ -111,6 +113,7 @@ const getState = () =>
 
 /** Back to the state before the first visit; for tests. */
 export function resetTopology(): void {
+  pageOpen = false;
   stopPoll();
   visit += 1;
   scanning = false;
@@ -170,6 +173,11 @@ function followState(state: DeviceTopology, fromPost: boolean): void {
     toStart(f.note);
     return;
   }
+  // A result that cannot become a model is no result: the saved one stays (the damaged-result rule).
+  if (!usable(f.stored)) {
+    toStart('');
+    return;
+  }
   scanning = false;
   stopPoll();
   s.last.value = f.stored;
@@ -210,6 +218,8 @@ async function readNames(mine: number): Promise<void> {
  * the scan state once and joins a running scan, keeping what is on screen. Never POSTs.
  */
 export async function openPage(): Promise<void> {
+  if (pageOpen) return;
+  pageOpen = true;
   stopPoll();
   visit += 1;
   const mine = visit;
@@ -221,7 +231,8 @@ export async function openPage(): Promise<void> {
       return;
     }
     const state = stateOf(await getState());
-    if (mine !== visit || !state) return;
+    // A Load pressed while this GET was on its way follows the scan already.
+    if (mine !== visit || !state || scanning) return;
     s.last.value = pickLast(s.last.value, usableBoard(state), wallMs());
     if (state.state === 'running') {
       join();
@@ -257,6 +268,7 @@ function usableBoard(state: DeviceTopology): DeviceTopology | null {
 
 /** Leaves the page: the poll stops, answers still on their way are dropped, an open dialog closes. */
 export function leavePage(): void {
+  pageOpen = false;
   stopPoll();
   visit += 1;
   s.dialogOpen.value = false;

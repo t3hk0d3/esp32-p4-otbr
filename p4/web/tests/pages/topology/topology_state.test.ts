@@ -55,6 +55,13 @@ const s = topologyState;
 let board: FakeBoard;
 
 /** R without router 23 (0x5c00) and its children. */
+/** R with a router that has no numeric router_id: it cannot become a model. */
+const unreadable: TopologyResult = (() => {
+  const list = routers();
+  delete (list[0] as Partial<TopologyRouter>).router_id;
+  return { ...R, routers: list };
+})();
+
 const withoutRouter23: TopologyResult = {
   ...R,
   routers: routers().filter((r) => r.router_id !== 23),
@@ -242,6 +249,34 @@ describe('topology_state', () => {
         await advance(10_000);
         expect(board.count(GET)).toBe(2);
         expect(board.count(POST)).toBe(0);
+      });
+    });
+
+    describe('On a second call while a scan runs', () => {
+      it('polls as one poll does: one GET a second', async () => {
+        await startScan();
+        await openPage();
+        await openPage();
+        await advance(3_000);
+        expect(board.count(GET)).toBe(4);
+        expect(board.count(POST)).toBe(1);
+      });
+    });
+
+    describe('On a second visit with a result on screen and a Load before the open GET answers "running"', () => {
+      it('keeps the Elapsed count and one GET a second', async () => {
+        storageWith(R);
+        await openPage();
+        showLast();
+        leavePage();
+        board.queue(GET, { status: 200, body: { state: 'running', progress: {} }, delayMs: 500 });
+        board.answer(GET, RUNNING);
+        const opening = openPage();
+        await load();
+        await advance(3_000);
+        await opening;
+        expect(s.elapsed.value).toBe('Elapsed: 3 s');
+        expect(board.count(GET)).toBe(1 + 1 + 3);
       });
     });
 
@@ -531,6 +566,34 @@ describe('topology_state', () => {
         const polls = board.count(GET);
         await advance(2_000);
         expect(board.count(GET)).toBe(polls + 1);
+      });
+    });
+
+    describe('On a "done" whose result cannot become a model, as the POST\'s own reply and by polling', () => {
+      async function expectUntouched(store: ReturnType<typeof storageWith>, gets: number) {
+        expect(s.view.value).toBe('start');
+        expect(s.note.value).toBe('');
+        expect(store.items.get(LAST_KEY)).toBe(savedJson(R, AT_9_41));
+        await advance(10_000);
+        expect(board.count(GET)).toBe(gets);
+        showLast();
+        expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
+      }
+
+      it('shows the start view with an empty note, saves nothing and keeps the saved result (POST reply)', async () => {
+        const store = storageWith(R);
+        await openPage();
+        board.queue(POST, done(unreadable));
+        await load();
+        await expectUntouched(store, 1);
+      });
+
+      it('shows the start view with an empty note, saves nothing and keeps the saved result (polled)', async () => {
+        const store = storageWith(R);
+        await startScan();
+        board.queue(GET, done(unreadable));
+        await advance(1_000);
+        await expectUntouched(store, 2);
       });
     });
 
