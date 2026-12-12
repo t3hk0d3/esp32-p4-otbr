@@ -7,14 +7,26 @@ Two pages under **Thread** help you see what is on your Thread network.
 **Thread > Topology** draws the mesh: every router, every device attached to a router, how they connect and their
 addresses.
 
-<img src="images/topology.png" width="640" alt="Topology page: the Thread mesh with its leader and routers">
+<img src="images/topology.png" width="640" alt="Topology page: the routers on a ring around the Home network box, this border router at the top with a dashed line to the box, purple dashed TREL lines with their percentages, and numbers only on the links whose two directions differ">
 
 - Press **Load topology**. The board asks every router about its neighbours, children and addresses; this takes a few
   seconds (up to a few minutes for battery devices that sleep) and adds a little delay to Thread traffic while it runs,
   so the page only does it when you ask. **Show last result** shows the previous scan, kept in this browser.
-- **Map:** routers and their links, coloured by link quality; this board, the leader and other border routers are
-  marked. A dashed purple curve is a link that runs over Ethernet ([TREL](networking.md#trel-thread-over-ethernet)).
-  Click a device to open its details.
+- **Map:** the routers sit on a ring, this border router at the top, and each router's end devices fan out from it,
+  away from the middle. The **Home network** box in the middle is your Ethernet network; the dashed orange line from
+  this border router to the box is its own connection to it.
+  The legend under the map names the shapes: this border router, the leader, other border routers, routers that
+  didn't answer, end devices and sleepy ones.
+  - Radio links are coloured by link quality (LQI): green 3, amber 2, dashed red 1, dashed grey for no answer. A link
+    that would cross the box bends around it.
+  - A number such as `3/2` on a link means its two directions differ (quality as each side hears the other). A link
+    without a number is the same both ways.
+  - A dashed purple line to the box is a link of this border router that runs over Ethernet
+    ([TREL](networking.md#trel-thread-over-ethernet)), with its TREL preference. The figure turns red when TREL is
+    trusted less than the radio.
+  - Point at a device, or reach it with Tab, to light it, its links and its end devices; the rest fades. Click it to
+    open its details. After you close them, the device stays lit until you press Esc or click an empty part of the
+    map. A large mesh scrolls sideways inside the map card.
 - **Devices:** a table with search and filters: type, what it connects through, link quality and routable addresses.
 - **Device details:** its neighbours or children, its addresses, what the device says it is (vendor, model, firmware,
   when it answers), the services it registered (Matter, HomeKit, ESPHome and others) and a ping. **Rename** gives it a

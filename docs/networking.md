@@ -155,8 +155,9 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
 - Preference: for a peer that is also a Thread neighbour, the card shows how much OpenThread trusts each path, radio
   and TREL, as a percentage. It sends over TREL while that is 86 % or more. The TREL figure turns red when it is lower
   than the radio's: the tunnel is losing. A broken tunnel shows as a falling TREL figure, not as a missing peer.
-- Topology page: each TREL link of this board is a dashed purple curve through the "Home network · Ethernet" box with
-  its TREL preference, red under the same rule; a link that runs over TREL only has no straight radio line. The device
+- Topology page: each TREL link of this board is a dashed purple line from that router to the "Home network ·
+  Ethernet" box in the middle of the map, with its TREL preference, red under the same rule; a link that runs over
+  TREL only has no radio line. The device
   dialog and the "Connected via" column give both preferences and the radio OpenThread sends over. Links between
   other routers don't show whether they use TREL: Thread doesn't report it.
 - In split mode UDP port 12390 (TREL) is dropped on `mgmt`.
