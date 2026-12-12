@@ -152,8 +152,9 @@ describe('TopologyPage', () => {
       storageWith(R);
       await openTopology();
       await click('Show last result');
+      // The Devices card below the map is a region named "Devices" too: the tile comes first.
       const tiles = ['Network', 'Devices', 'Leader', 'Routable prefixes'].map((name) =>
-        words(screen.getByRole('region', { name })),
+        words(screen.getAllByRole('region', { name })[0] as HTMLElement),
       );
       expect(tiles).toEqual([
         'Network MyThread Channel 15 · partition 0x4a1f2c07',
