@@ -221,6 +221,16 @@ const BASE: MeshOptions = {
   uneven: 0.5,
 };
 
+/** The board an end device of the anchor, no links and no other end devices, every name 18 characters. */
+const LONE_BOARD: MeshOptions = {
+  ...BASE,
+  board: 'child',
+  maxChildren: 0,
+  trel: 0,
+  density: 0,
+  nameChars: 18,
+};
+
 const NAMED: [string, number, MeshOptions][] = [
   [
     '32 routers with 16 end devices each, every name 18 characters',
@@ -246,14 +256,39 @@ const NAMED: [string, number, MeshOptions][] = [
   ['32 routers without this board', 1005, { ...BASE, board: 'none', trel: 0, maxChildren: 8 }],
   ['32 routers, the board an end device', 1006, { ...BASE, board: 'child', maxChildren: 8 }],
   ['32 routers, every pair linked', 1007, { ...BASE, density: 1, uneven: 1, trel: 31 }],
+  [
+    '8 routers, no links, the board an end device of the anchor, every name 18 characters',
+    1009,
+    { ...LONE_BOARD, routers: 8 },
+  ],
+  [
+    '32 routers, no links, the board an end device of the anchor, every name 18 wide characters',
+    1010,
+    { ...LONE_BOARD, routers: 32, wide: true },
+  ],
+  ...[8, 12, 16, 24].map((routers): [string, number, MeshOptions] => [
+    `${routers} routers, the board an end device, every name 18 characters`,
+    1100 + routers,
+    { ...BASE, routers, board: 'child', maxChildren: 4, nameChars: 18 },
+  ]),
 ];
 
 const BOARDS = ['router', 'child', 'none'] as const;
+const NAMES: Pick<MeshOptions, 'nameChars' | 'wide'>[] = [
+  {},
+  { nameChars: 18 },
+  { nameChars: 18, wide: true },
+  { wide: true },
+];
 const DENSITY = [0.05, 0.2, 0.5, 1];
 const UNEVEN = [0, 0.5, 1];
 
-/** The fixed sweep: seeds 1 to 60, every option turned by the seed. */
-const SWEEP: [string, number, MeshOptions][] = Array.from({ length: 60 }, (_, i) => {
+/**
+ * The fixed sweep: seeds 1 to 72, every option turned by the seed. The board kind and the names are independent:
+ * seed % 3 picks the board, floor(seed / 3) % 4 the names (1 to 18 plain, 18 plain, 18 wide, 1 to 18 wide), so every
+ * board kind meets every kind of name six times.
+ */
+const SWEEP: [string, number, MeshOptions][] = Array.from({ length: 72 }, (_, i) => {
   const seed = i + 1;
   const routers = 1 + ((seed * 11) % 32);
   const opts: MeshOptions = {
@@ -264,8 +299,7 @@ const SWEEP: [string, number, MeshOptions][] = Array.from({ length: 60 }, (_, i)
     trel: seed % 5,
     density: DENSITY[(seed >> 2) % 4] as number,
     uneven: UNEVEN[(seed >> 1) % 3] as number,
-    nameChars: seed % 7 === 0 ? 18 : undefined,
-    wide: seed % 6 === 0,
+    ...NAMES[Math.floor(seed / 3) % 4],
   };
   return [`seed ${seed}`, seed, opts];
 });
@@ -734,6 +768,30 @@ describe('layout', () => {
       it('has an uplink from the board to the box and no spoke', () => {
         expect(lay.uplink).toEqual({ from: at(lay, board), to: centreOf(lay) });
         expect(lay.spokes).toEqual([]);
+      });
+    });
+
+    describe('On the board as an end device whose label to the right would touch a router', () => {
+      // 8 routers without links: router 2 sits where the board's label to the right would be (the review's case).
+      const m = scan(
+        Array.from({ length: 8 }, (_, i) => ({ id: i + 1, leader: i === 0 })),
+        { boardChildOf: 1, names: (d) => (d.thisBoard ? 'This border router' : d.id) },
+      );
+      const lay = run(m);
+      const board = device(m.devices, `c${(1 << 10) + 500}`);
+      it("keeps the board's node 74 (within 1) from its parent towards the centre", () => {
+        const p = at(lay, board.id);
+        expect(Math.abs(dist(p, at(lay, 'r1')) - 74)).toBeLessThanOrEqual(1);
+        expect(p.x).toBe(centreOf(lay).x);
+      });
+      it("puts the board's label clear of every node, label and the home box", () => {
+        const label = lay.labels[board.id]?.box as Box;
+        const others = [
+          ...nodeBoxes(lay, m).filter(([id]) => id !== board.id),
+          ...labelBoxes(lay).filter(([id]) => id !== board.id),
+          ['home', homeBox(lay)] as [string, Box],
+        ];
+        expect(others.filter(([, b]) => overlaps(label, b, CLEAR)).map(([id]) => id)).toEqual([]);
       });
     });
 

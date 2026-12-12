@@ -3,8 +3,14 @@
 // labels always give the same positions; text widths are estimates (M 4.5), nothing is measured.
 //
 // Everything is placed around the ring's centre at (0, 0), each position rounded to a whole pixel as it is placed, and
-// moved into the canvas at the end by a whole number. No node sits on a node or a label, and no label on a label: each
-// is placed only where it clears everything placed before it.
+// moved into the canvas at the end by a whole number. No node sits on a node or a label, and no label on a label:
+// - Router nodes and the board's node as an end device have fixed spots; they are clear by the ring's geometry (see
+//   the ring below).
+// - Every label and every other end device is placed only where it clears everything placed before it by CLEAR.
+//
+// Placement rule added under M 8: the board as an end device keeps its label to the right (M 4.2) when that is clear;
+// else it takes the left side, else below the board (towards the box); when none of the three is clear, the label to
+// the right moves further right, one LABEL_H at a time, until it is clear. The board's node stays 74 from its parent.
 
 import { preferencePercent, radioPref, trelLow } from '../../lib/radio_pref';
 import { type Device, linkQuality, linkText, type RouterLink } from './model';
@@ -476,6 +482,14 @@ export function layout(
       const i = order.indexOf(board.parentId);
       shares[i] = (shares[i] as number) + SHARE_PER_CHILD;
     }
+    // Clear by geometry: neighbours are at least RING_PER_SHARE (82) apart along the arc on a radius of at least
+    // RING_MIN (185), so their centres are at least 2 x 185 x sin(82 / 370) = 81.3 apart, at least 57.5 along one
+    // axis. The two largest neighbours are a leader that is another border router (half 26) and another border
+    // router (21): 26 + 21 + CLEAR = 52, with room for rounding. The nearest router edge to the centre is
+    // 185 - 26 = 159 away, far outside the home box (56 x 21 from the centre). The board as an end device sits
+    // 74 inside its parent at the top, at least 111 from the centre; its parent's neighbours are at least
+    // 185 x sin(82 / 185) = 79 to its side (more than 26 + 9 + CLEAR = 40), or, with two routers, at the bottom of
+    // the ring.
     const total = shares.reduce((s, w) => s + w, 0);
     const radius = Math.max(RING_MIN, (RING_PER_SHARE * total) / (2 * Math.PI));
     let angle = -Math.PI / 2;
@@ -487,7 +501,7 @@ export function layout(
   }
   if (home) placed.add(home);
 
-  // The board as an end device: towards the centre from its parent, its label to the right (M 4.2).
+  // The board as an end device: towards the centre from its parent; its label by the rule in the header (M 4.2, M 8).
   if (board && board.parentId !== null) {
     const parent = nodes.get(board.parentId) as Point;
     const len = Math.hypot(parent.x, parent.y) || 1;
@@ -496,7 +510,18 @@ export function layout(
       parent.y - (parent.y / len) * BOARD_INWARD,
     );
     setNode(board, p);
-    setLabel(board, labelAt([name(board)], p, nodeHalf(board), 'right', CHAR_W_CHILD));
+    const own = nodeBoxes.get(board.id) as Box;
+    const lines = [name(board)];
+    const half = nodeHalf(board);
+    const sides: Side[] = ['right', 'left', 'below'];
+    const tries = sides.map((side) => labelAt(lines, p, half, side, CHAR_W_CHILD));
+    let label = tries.find((l) => !placed.hits(l.box, own));
+    const right = tries[0] as PlacedLabel;
+    for (let k = 1; !label; k++) {
+      const moved = shifted(right, k * LABEL_H, 0);
+      if (!placed.hits(moved.box, own)) label = moved;
+    }
+    setLabel(board, label);
   }
 
   // Router labels in ring order, each moved outward one label height at a time until it is clear (M 4.5).
