@@ -7,18 +7,20 @@ Two pages under **Thread** help you see what is on your Thread network.
 **Thread > Topology** draws the mesh: every router, every device attached to a router, how they connect and their
 addresses.
 
-<img src="images/topology.png" width="640" alt="Topology page: the routers on a ring around the Home network box, this border router at the top with a dashed line to the box, purple dashed TREL lines with their percentages, and numbers only on the links whose two directions differ">
+<img src="images/topology.png" width="640" alt="Topology page: the routers on a ring around the Home network box, this border router (a router here) at the top with a dashed line to the box, purple dashed TREL lines with their percentages, and numbers only on the links whose two directions differ">
 
 - Press **Load topology**. The board asks every router about its neighbours, children and addresses; this takes a few
   seconds (up to a few minutes for battery devices that sleep) and adds a little delay to Thread traffic while it runs,
   so the page only does it when you ask. **Show last result** shows the previous scan, kept in this browser.
 - **Map:** the routers sit on a ring, this border router at the top, and each router's end devices fan out from it,
-  away from the middle. The **Home network** box in the middle is your Ethernet network; the dashed orange line from
+  away from the middle. When this border router is an end device, its parent is at the top and it sits just inside
+  the ring next to it. The **Home network** box in the middle is your Ethernet network; the dashed orange line from
   this border router to the box is its own connection to it.
   The legend under the map names the shapes: this border router, the leader, other border routers, routers that
   didn't answer, end devices and sleepy ones.
-  - Radio links are coloured by link quality (LQI): green 3, amber 2, dashed red 1, dashed grey for no answer. A link
-    that would cross the box bends around it.
+  - Radio links are coloured by link quality (LQI): green 3, amber 2, dashed red 1, dashed grey 0 (one side hears
+    nothing of the other). A link to a router that didn't answer takes the colour of the quality the other side
+    reported. A link that would cross the box bends around it.
   - A number such as `3/2` on a link means its two directions differ (quality as each side hears the other). A link
     without a number is the same both ways.
   - A dashed purple line to the box is a link of this border router that runs over Ethernet
