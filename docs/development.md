@@ -42,6 +42,10 @@ at configure time (symlinks to IDF's files plus patched copies), listed under "G
 `tools/cache_arbitration_patch.cmake` makes `hal` set round-robin L1 D-cache arbitration (the P4 v3.x first-boot
 panic, [known issues](known-issues.md)).
 
+A build directory (such as `p4/build`) that a commit with the router ban list or later has built cannot build an older
+commit until `p4/build/ot_port_components` is deleted: the older script cannot replace the now-real `openthread`
+directory by its symlink.
+
 ## sdkconfig
 
 `p4/sdkconfig` (like the C6 projects' `sdkconfig`) is generated from `sdkconfig.defaults` and not tracked.
@@ -378,10 +382,12 @@ host tests cover the list, the JSON bodies and the release decision; these need 
    two-device rig the peer is a direct neighbour, so the far-router case of `router_id` is not covered here.
 4. `DELETE`: 204; `state router` on the peer succeeds.
 5. With the peer as leader and the board as router: `GET` says `active` false, `not_leader`; a `POST` with `release`
-   stores the entry and answers `released` false, `not leader`.
+   stores the entry and answers `released` false, `not leader`. Afterwards the board takes the leader role back, so
+   later modules start with the board leading.
 6. The error replies of [the API](api.md#keeping-a-device-from-routing): bad address, own address, `release` not a
-   boolean, bad or own `router_id`, a body that is not an object, a body over 128 bytes, no `Content-Length`, a
-   seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`).
+   boolean, bad or own `router_id` (with `release`), a body that is not an object, a body over 128 bytes, a
+   seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`); a mixed-case address is accepted
+   and listed in lower case.
 7. With an empty list the existing Thread tests pass unchanged.
 
 ### Soak test

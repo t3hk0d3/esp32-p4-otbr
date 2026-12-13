@@ -174,10 +174,12 @@ curl -X DELETE http://<board>/device/thread/router_bans/f4ce36a1b2c3d4e5
 seconds ago the last refusal was. A banned OpenThread device asks again about every minute or two, so `refused` grows
 slowly; a much higher rate marks a device that retries hard. Only OpenThread's reaction to a refusal is known.
 
-`release` is optional and runs once, only when the request is made. A device that is a router now keeps its router ID
-until its next request is refused, so without `release` it stays a router for up to about two minutes. With `release`
-this board takes the ID away at once, from the ID the router table holds for the address or, when it holds none, from
-`router_id`.
+`release` is optional and runs once, only when the request is made. A device that is a router now holds its router ID
+and asks for none while it stays attached, so without `release` it stays a router until it next attaches again (or
+until this board takes over the leader role, when every router asks again). `router_id` in `GET` shows a listed device
+that still holds a router ID. With `release` this board takes the ID away at once, from the ID the router table holds
+for the address or, when it holds none, from `router_id`; the released device keeps its children until its next
+request is refused, up to about two minutes later.
 
 Warnings:
 
@@ -189,7 +191,8 @@ Warnings:
   address this board does not know. That router is released, attaches again and asks for an ID within two minutes; its
   children may move once.
 - The list is by extended address. A device that is factory-reset can get a new address and is no longer listed.
-- A ban is not silent: the device asks again every minute or two for good, one small request and reply each time.
+- A ban is not silent: while the network has fewer than 16 routers, the device asks again every minute or two for
+  good, one small request and reply each time.
 
 ### Routing
 

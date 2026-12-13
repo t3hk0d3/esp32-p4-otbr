@@ -61,6 +61,9 @@ stays leader. To make another board the leader:
 Only the weight is stored, not the role. If the board is offline for more than about two minutes, another router
 becomes leader and keeps the role; press **Become leader** again when the board is back.
 
+As the leader, the board can also keep chosen devices from becoming routers: see
+[Keeping a device from routing](api.md#keeping-a-device-from-routing).
+
 ## With the REST API
 
 Copy the dataset from one board to another:
