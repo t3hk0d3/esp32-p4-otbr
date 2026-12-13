@@ -20,7 +20,8 @@ from test_latency import thread_peer_address  # noqa: F401  (pytest fixture)
 PEER_DEFAULT_WEIGHT = (
     64  # OpenThread's default; the CLI setting lives in RAM and outlasts `thread stop`
 )
-PEER_WEIGHT = 70  # above the board's 65: the peer takes the leader role from it
+PEER_WEIGHT = 66  # just above the board's 65: the peer takes the leader role from it, and the board takes it back at
+# 67, below the 70 test_leader.py's peer takes over with
 POLL_S = 2
 ROUTER_WAIT_S = 150  # a peer asking for a router ID, to its answer
 LEADER_WAIT_S = 90  # the board leading again after a reboot
@@ -32,6 +33,8 @@ CHILD_STAYS_S = 10  # how long a refused `state router` is watched
 OTHER_ADDRESS = (
     "0011223344556677"  # a valid address that is not the peer's (nor the board's)
 )
+MIXED_CASE_ADDRESS = "AbCdEf0123456789"  # accepted in either case, listed in lower case
+CAPACITY = 16
 
 
 @pytest.fixture
@@ -43,7 +46,8 @@ def base_url(board_ip):
 def ban_rig(thread_peer_address, base_url, peer):  # noqa: F811  (a fixture argument; orders the rig first)
     """Yield a rig with `url` (the board's base URL; a test sets it again after a reboot, the address may change).
     Afterwards delete every listed address (failures ignored: the board may be mid-reboot), put the leader weight
-    adjustment back to 0 and the peer's weight back to the default."""
+    adjustment back to 0 and the peer's weight back to the default. When the peer leads (check 5), the board first takes
+    the leader role back as test_leader.py does, so later modules start with the board leading."""
     rig = SimpleNamespace(url=base_url)
     yield rig
     try:
@@ -55,15 +59,47 @@ def ban_rig(thread_peer_address, base_url, peer):  # noqa: F811  (a fixture argu
             )
     except (requests.RequestException, KeyError, ValueError):
         pass
-    try:
-        requests.put(
-            f"{rig.url}/device/thread",
-            json={"leader_weight_adjustment": 0},
-            timeout=10,
-        )
-    except requests.RequestException:
-        pass
     peer.command(f"leaderweight {PEER_DEFAULT_WEIGHT}")
+    try:
+        board_takes_leader_back(rig.url, peer)
+    finally:
+        try:
+            requests.put(
+                f"{rig.url}/device/thread",
+                json={"leader_weight_adjustment": 0},
+                timeout=10,
+            )
+        except requests.RequestException:
+            pass
+
+
+def board_takes_leader_back(base_url, peer):
+    """When the board does not lead: raise its weight adjustment just above the partition's leader weight (OpenThread
+    only takes over from a strictly lower one), PUT become_leader, and wait until the board leads and the peer has moved
+    over. The caller puts the adjustment back to 0; the partition keeps the weight the board took over with."""
+    if (
+        wait_board_state(base_url, {"leader", "router", "child"}, PARTITION_WAIT_S)
+        == "leader"
+    ):
+        return
+    weighting = requests.get(f"{base_url}/node", timeout=10).json()["leaderData"][
+        "weighting"
+    ]
+    base = requests.get(f"{base_url}/device/thread", timeout=10).json()[
+        "leader_weight_base"
+    ]
+    started = requests.put(
+        f"{base_url}/device/thread",
+        json={"leader_weight_adjustment": weighting - base + 1, "become_leader": True},
+        timeout=10,
+    )
+    assert started.status_code == 200, started.text
+    assert started.json()["become_leader"] == "started"
+    wait_board_state(base_url, {"leader"}, TAKE_OVER_WAIT_S)
+    assert peer.wait_state({"router", "child"}, PARTITION_WAIT_S) in (
+        "router",
+        "child",
+    )
 
 
 def get_bans(base_url):
@@ -83,6 +119,14 @@ def entry(body, address):
 
 def board_state(base_url):
     return requests.get(f"{base_url}/node", timeout=10).json()["state"]
+
+
+def board_node(base_url):
+    """The board's own extended address (lower-case hex) and router ID (`rloc16 >> 10`, valid while it is router or
+    leader) from the Thread REST GET /node."""
+    node = requests.get(f"{base_url}/node", timeout=10).json()
+    assert node["state"] in ("router", "leader"), node
+    return node["extAddress"].lower(), int(node["rloc16"], 16) >> 10
 
 
 def wait_board_state(base_url, states, timeout):
@@ -213,7 +257,8 @@ class TestRouterBans:
         self, ban_rig, peer
     ):
         # Check 5: with the peer leader and the board a router, GET says not_leader; a POST with release stores the
-        # entry and answers released false, "not leader". The peer's weight is put back by the fixture.
+        # entry and answers released false, "not leader". The fixture puts the peer's weight back and has the board
+        # take the leader role back.
         address = peer_ext_address(peer)
         peer.command(f"leaderweight {PEER_WEIGHT}")
         peer.command("state leader")
@@ -299,3 +344,57 @@ class TestRouterBans:
         if field:
             assert reply.json()["field"] == field
         assert get_bans(ban_rig.url)["bans"] == []
+
+    @pytest.mark.parametrize(
+        "with_release", [False, True], ids=["plain", "with-release-and-own-router_id"]
+    )
+    def test_the_boards_own_address_is_refused_as_the_address(
+        self, ban_rig, with_release
+    ):
+        # Check 6: this board's own address answers 400 with field ext_address, also when release names its own
+        # router ID too (the address is checked first).
+        own_address, own_id = board_node(ban_rig.url)
+        body = {"ext_address": own_address}
+        if with_release:
+            body.update(release=True, router_id=own_id)
+        reply = post_ban(ban_rig.url, body)
+        assert reply.status_code == 400, reply.text
+        assert reply.json()["error"] == "invalid_config"
+        assert reply.json()["field"] == "ext_address"
+        assert get_bans(ban_rig.url)["bans"] == []
+
+    def test_the_boards_own_router_id_with_release_is_refused_as_the_router_id(
+        self, ban_rig
+    ):
+        # Check 6: release with this board's own router ID answers 400 with field router_id; nothing is stored.
+        _, own_id = board_node(ban_rig.url)
+        reply = post_ban(
+            ban_rig.url,
+            {"ext_address": OTHER_ADDRESS, "release": True, "router_id": own_id},
+        )
+        assert reply.status_code == 400, reply.text
+        assert reply.json()["error"] == "invalid_config"
+        assert reply.json()["field"] == "router_id"
+        assert get_bans(ban_rig.url)["bans"] == []
+
+    def test_a_mixed_case_address_is_accepted_and_listed_in_lower_case(self, ban_rig):
+        # Check 6: the address is accepted in either case and listed in lower case.
+        reply = post_ban(ban_rig.url, {"ext_address": MIXED_CASE_ADDRESS})
+        assert reply.status_code == 201, reply.text
+        assert entry(reply.json(), MIXED_CASE_ADDRESS.lower()) is not None
+        assert [ban["ext_address"] for ban in get_bans(ban_rig.url)["bans"]] == [
+            MIXED_CASE_ADDRESS.lower()
+        ]
+
+    def test_a_seventeenth_entry_is_refused_as_list_full(self, ban_rig):
+        # Check 6: 16 entries fit; the 17th answers 409 list_full and is not stored. The fixture empties the list.
+        assert get_bans(ban_rig.url)["bans"] == []
+        addresses = [f"feedface0000{i:04x}" for i in range(CAPACITY + 1)]
+        for address in addresses[:CAPACITY]:
+            reply = post_ban(ban_rig.url, {"ext_address": address})
+            assert reply.status_code == 201, reply.text
+        full = post_ban(ban_rig.url, {"ext_address": addresses[CAPACITY]})
+        assert full.status_code == 409, full.text
+        assert full.json()["error"] == "list_full"
+        listed = [ban["ext_address"] for ban in get_bans(ban_rig.url)["bans"]]
+        assert listed == addresses[:CAPACITY]
