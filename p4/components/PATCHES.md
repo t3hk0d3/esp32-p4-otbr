@@ -539,6 +539,10 @@ not touched. Upstream path: a runtime "custom spinel interface" radio mode with 
      reason and also when it already holds a router ID; the router table is not changed. With no filter registered
      the call returns false and upstream's path runs.
 
+A build directory that this version or a later one has configured cannot build an older commit until its
+`ot_port_components` is deleted (`rm -rf p4/build/ot_port_components`): the older script cannot replace the now-real
+`openthread` directory by its symlink.
+
 `tools/cache_arbitration_patch.cmake` (P4 v3.x L1 D-cache livelock, 2026-11-25) generates
 `<build dir>/idf_patch_components/hal` at every configure in the same way, and that component overrides ESP-IDF's `hal`
 (`EXTRA_COMPONENT_DIRS`; the bootloader keeps IDF's own). It holds symlinks to every entry of IDF's `components/hal`
@@ -789,6 +793,13 @@ the sequence above.
    failed registration. (docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md section 5.7)
    Updated (maintenance jumper setting, Task 12, 2026-12-08): 47 -> 48 for `PUT /device/radio/jumper` (43
    registrations, the catch-all, `/zigbee` and three slots of headroom). (same spec, section 5.12)
+
+57. Applied (router ban list, 2026-12-13). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 48 -> 51, for the three
+   `device_api` routes `GET` and `POST /device/thread/router_bans` and `DELETE /device/thread/router_bans/{ext_address}`
+   (46 registrations, the catch-all, `/zigbee` and three slots of headroom). Reason: without them the slack of
+   `max_uri_handlers` (+30) would hide a shortfall as before (running out silently drops the later registrations).
+   Host test: none (a constant); `device_api_register` logs a failed registration.
+   (docs/superpowers/specs/2026-12-11-router-ban-design.md section 5, the routes)
 
 ## Known upstream behaviour (not patches)
 
