@@ -40,7 +40,7 @@ function Row({ v, selected }: { v: RowView; selected: boolean }) {
         </button>
         {v.badge && (
           <span class={styles.badge}>
-            <Chip tone="warn">{v.badge}</Chip>
+            <Chip tone="plain">{v.badge}</Chip>
           </span>
         )}
         {v.kind && <div class={styles.kind}>{v.kind}</div>}

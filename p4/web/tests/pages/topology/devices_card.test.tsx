@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SrpHost, TopologyResult } from '../../../src/api/types';
 import { layout } from '../../../src/pages/topology/layout';
+import { badgeText } from '../../../src/pages/topology/model';
 import { buildModel, rows } from '../../../src/pages/topology/names';
 import { load, model, openDevice, topologyState } from '../../../src/pages/topology/topology_state';
 import { R, SV, TR } from './fixtures';
@@ -95,6 +96,20 @@ describe('DevicesCard', () => {
       if (!m) throw new Error('no model');
       expect(rowIds()).toHaveLength(13);
       expect(rowIds()).toEqual(rows(m, 'all', '').map((d) => d.id));
+    });
+
+    it('shows the badges "This board" and "Leader" in the plain tone', async () => {
+      await showResult(R);
+      const m = model.value;
+      if (!m) throw new Error('no model');
+      const texts = new Set<string>();
+      for (const d of m.devices) {
+        const text = badgeText(d);
+        if (!text) continue;
+        texts.add(text);
+        expect(within(rowOf(d.id)).getByText(text).getAttribute('data-tone')).toBe('plain');
+      }
+      expect([...texts].sort()).toEqual(['Leader', 'This board']);
     });
 
     it('prefixes an end device\'s name with "↳ "', async () => {

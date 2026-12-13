@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SrpHost, TopologyResult } from '../../../src/api/types';
 import { chips, facts } from '../../../src/pages/topology/dialog_logic';
+import { badgeText } from '../../../src/pages/topology/model';
 import { nameOf } from '../../../src/pages/topology/names';
 import {
   lit,
@@ -134,6 +135,23 @@ describe('DeviceDialog', () => {
       const labels = [...dialogEl().querySelectorAll('dt')].map((x) => x.textContent);
       expect(labels).toEqual(facts(m, d).map((f) => f.label));
       expect(inDialog().getByRole('heading', { name: 'Addresses' })).toBeTruthy();
+    });
+  });
+
+  describe('On this board, and on the leader', () => {
+    it('shows every chip in the plain tone, the badge included', async () => {
+      await showResult(R);
+      const m = model.value;
+      if (!m) throw new Error('no model');
+      const badged = m.devices.filter((d) => badgeText(d));
+      expect(badged.map((d) => badgeText(d)).sort()).toEqual(['Leader', 'This board']);
+      for (const d of badged) {
+        await openFromTable(d.id);
+        const tones = chips(m, d).map((c) => inDialog().getByText(c).getAttribute('data-tone'));
+        expect(tones).toEqual(chips(m, d).map(() => 'plain'));
+        fireEvent.click(inDialog().getByRole('button', { name: 'Close' }));
+        await advance();
+      }
     });
   });
 

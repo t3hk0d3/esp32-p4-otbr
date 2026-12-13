@@ -8,7 +8,7 @@ import styles from './device_dialog.module.css';
 import { DeviceFacts } from './device_facts';
 import { canRename, chips, pairingNote } from './dialog_logic';
 import { focusQuietly } from './mesh_map';
-import { badgeText, type Device } from './model';
+import type { Device } from './model';
 import { type Model, nameOf } from './names';
 import { RawRecords } from './raw_records';
 import {
@@ -55,7 +55,6 @@ function RenameForm({ d }: { d: Device }) {
 
 function Body({ m, d }: { m: Model; d: Device }) {
   const note = pairingNote(m, d);
-  const badge = badgeText(d);
   return (
     <>
       {dialog.renaming.value ? (
@@ -69,7 +68,7 @@ function Body({ m, d }: { m: Model; d: Device }) {
       )}
       <div class={styles.chips}>
         {chips(m, d).map((c) => (
-          <Chip key={c} tone={c === badge ? 'warn' : 'plain'}>
+          <Chip key={c} tone="plain">
             {c}
           </Chip>
         ))}
