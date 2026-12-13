@@ -318,6 +318,14 @@ class TestRouterBans:
                 "payload_too_large",
                 None,
             ),
+            (
+                "POST",
+                "",
+                {"ext_address": OTHER_ADDRESS + "\x00suffix"},  # sent as \u0000
+                400,
+                "invalid_config",
+                "body",
+            ),
             ("DELETE", "/xyz", None, 400, "invalid_config", "ext_address"),
             ("DELETE", f"/{OTHER_ADDRESS}", None, 404, "unknown_ban", None),
         ],
@@ -329,6 +337,7 @@ class TestRouterBans:
             "router_id-not-integer",
             "body-not-an-object",
             "body-over-128-bytes",
+            "ext_address-escaped-zero",
             "delete-bad-address",
             "delete-unknown-address",
         ],

@@ -10,9 +10,28 @@
 #define KEY_ID "router_id"
 #define ROUTER_ID_MAX 62
 
+// Whether the JSON text holds the escape \u0000. cJSON decodes it into a zero byte, which ends the C string early: an
+// address followed by it would pass as its first 16 digits. A backslash only occurs inside a JSON string, where it
+// always starts an escape, so skipping the character after each one keeps an escaped backslash from pairing with a `u`.
+static bool has_escaped_zero(const char *body)
+{
+    for (const char *p = body; *p; p++) {
+        if (*p != '\\') {
+            continue;
+        }
+        if (strncmp(p + 1, "u0000", 5) == 0) {
+            return true;
+        }
+        if (p[1]) {
+            p++;
+        }
+    }
+    return false;
+}
+
 esp_err_t device_api_router_bans_parse(const char *body, device_api_router_bans_post_t *out, const char **field)
 {
-    cJSON *json = cJSON_Parse(body);
+    cJSON *json = (!body || has_escaped_zero(body)) ? NULL : cJSON_Parse(body);
     device_api_router_bans_post_t post = {.router_id = -1};
 
     *field = NULL;

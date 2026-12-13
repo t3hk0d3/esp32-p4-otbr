@@ -37,6 +37,9 @@ static br_core_router_ban_list_t s_list;
 static portMUX_TYPE s_list_lock = portMUX_INITIALIZER_UNLOCKED;
 static StaticSemaphore_t s_store_mutex_buf;
 static SemaphoreHandle_t s_store_mutex; // serialises copy, NVS write and RAM update in add and remove
+// A write failed, so the stored list may differ from RAM (NVS can fail after it wrote the new blob). The next add or
+// remove then writes the RAM list again even when it changes nothing. Read and written with s_store_mutex held.
+static bool s_store_uncertain;
 
 static bool ext_is_zero(const uint8_t ext[8])
 {
@@ -76,8 +79,19 @@ static void copy_list(br_core_router_ban_list_t *out)
     taskEXIT_CRITICAL(&s_list_lock);
 }
 
-// Writes `list` to NVS; an empty list erases the key.
+static esp_err_t write_list(const br_core_router_ban_list_t *list);
+
+// Writes `list` to NVS and notes whether the stored list is now known to match it. With s_store_mutex held.
 static esp_err_t store_list(const br_core_router_ban_list_t *list)
+{
+    const esp_err_t err = write_list(list);
+
+    s_store_uncertain = err != ESP_OK;
+    return err;
+}
+
+// Writes `list` to NVS; an empty list erases the key.
+static esp_err_t write_list(const br_core_router_ban_list_t *list)
 {
     uint8_t blob[ROUTER_BAN_BLOB_MAX];
     const size_t len = br_core_router_ban_to_blob(list, blob, sizeof(blob));
@@ -221,8 +235,13 @@ esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_
     copy_list(&copy);
     const br_core_router_ban_add_t outcome = br_core_router_ban_list_add(&copy, ext);
     if (outcome == BR_CORE_ROUTER_BAN_FULL) {
+        result->full = true;
         err = ESP_ERR_NO_MEM;
-    } else if (outcome == BR_CORE_ROUTER_BAN_ADDED) {
+    } else if (outcome == BR_CORE_ROUTER_BAN_PRESENT) {
+        if (s_store_uncertain) {
+            err = store_list(&copy); // the RAM list as it is: an earlier failed write may have left another one stored
+        }
+    } else {
         err = store_list(&copy);
         if (err == ESP_OK) {
             taskENTER_CRITICAL(&s_list_lock);
@@ -239,7 +258,7 @@ esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_
         if (locked) {
             core_ot_unlock();
         }
-        if (err == ESP_ERR_NO_MEM) {
+        if (result->full) {
             ESP_LOGW(TAG, "router ban: the list is full (%d entries)", BR_CORE_ROUTER_BAN_MAX);
         } else {
             ESP_LOGE(TAG, "router ban: storing the list: %s", esp_err_to_name(err));
@@ -306,6 +325,15 @@ esp_err_t br_core_router_ban_remove(const uint8_t ext[8])
     xSemaphoreTake(s_store_mutex, portMAX_DELAY);
     copy_list(&copy);
     if (!br_core_router_ban_list_remove(&copy, ext)) {
+        if (s_store_uncertain) {
+            // The RAM list as it is: an earlier failed write may have left this address stored. A failure here stays
+            // noted for the next call; the caller's answer is still "not listed".
+            const esp_err_t store_err = store_list(&copy);
+
+            if (store_err != ESP_OK) {
+                ESP_LOGE(TAG, "router ban: storing the list again: %s", esp_err_to_name(store_err));
+            }
+        }
         err = ESP_ERR_NOT_FOUND;
     } else {
         err = store_list(&copy);

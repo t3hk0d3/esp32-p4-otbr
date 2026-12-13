@@ -76,6 +76,7 @@ typedef enum {
 
 typedef struct {
     bool added; /**< False: already listed. */
+    bool full;  /**< The list holds BR_CORE_ROUTER_BAN_MAX entries: set with ESP_ERR_NO_MEM, which storage can return too. */
     br_core_router_ban_release_t release;
     char release_error[24];               /**< The OpenThread error name when release is FAILED. */
     br_core_router_ban_invalid_t invalid; /**< Set whenever the add returns ESP_ERR_INVALID_ARG, else NONE. */

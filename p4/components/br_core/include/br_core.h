@@ -292,9 +292,11 @@ esp_err_t br_core_become_leader(br_core_leader_refusal_t *refusal, uint8_t *weig
  *        router_id outside -1..62, OWN_ADDRESS, then ROUTER_ID for the own router ID with `release`), NONE otherwise
  * @return ESP_OK stored or already listed, ESP_ERR_INVALID_ARG for this board's own address, its own router ID with
  *         `release`, a router_id outside -1..62 or NULL arguments (nothing stored; with NULL `ext` or `result`,
- *         `result` is left untouched), ESP_ERR_NO_MEM when the list is full, ESP_ERR_INVALID_STATE
- *         when storage is degraded or br_core_note_storage_init was not called, the NVS error when the write fails (RAM
- *         unchanged)
+ *         `result` is left untouched), ESP_ERR_NO_MEM with `result->full` when the list is full,
+ *         ESP_ERR_INVALID_STATE when storage is degraded or br_core_note_storage_init was not called, the NVS error
+ *         when the write fails (RAM unchanged; it can be ESP_ERR_NO_MEM too, then `full` is false). After a failed
+ *         write the stored list may differ from RAM; the next add or remove writes the RAM list again, also when
+ *         it changes nothing
  */
 esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_id,
                                  br_core_router_ban_add_result_t *result);

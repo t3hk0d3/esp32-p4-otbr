@@ -2387,7 +2387,7 @@ static esp_err_t thread_put_handler(httpd_req_t *req)
 static esp_err_t send_router_bans_invalid(httpd_req_t *req, const char *field)
 {
     char error[256];
-    const char *reason = "a JSON object with ext_address and optionally release and router_id"; // field "body"
+    const char *reason = "a JSON object with ext_address and optionally release and router_id, no \\u0000"; // field "body"
 
     if (strcmp(field, "ext_address") == 0) {
         reason = "16 hex digits, not this board's own address";
@@ -2464,7 +2464,7 @@ static esp_err_t router_bans_post_handler(httpd_req_t *req)
 
         return send_router_bans_invalid(req, own_address ? "ext_address" : "router_id");
     }
-    if (err == ESP_ERR_NO_MEM) {
+    if (err == ESP_ERR_NO_MEM && result.full) { // storage can run out of memory too: that is a 500 below
         return send_error(req, 409, "list_full", "the list holds 16 devices; remove one first", false);
     }
     if (err != ESP_OK) { // ESP_ERR_INVALID_STATE (storage degraded) or an NVS error

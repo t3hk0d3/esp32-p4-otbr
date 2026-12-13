@@ -385,7 +385,7 @@ host tests cover the list, the JSON bodies and the release decision; these need 
    stores the entry and answers `released` false, `not leader`. Afterwards the board takes the leader role back, so
    later modules start with the board leading.
 6. The error replies of [the API](api.md#keeping-a-device-from-routing): bad address, own address, `release` not a
-   boolean, bad or own `router_id` (with `release`), a body that is not an object, a body over 128 bytes, a
+   boolean, bad or own `router_id` (with `release`), a body that is not an object, an address with an escaped zero character, a body over 128 bytes, a
    seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`); a mixed-case address is accepted
    and listed in lower case.
 7. With an empty list the existing Thread tests pass unchanged.

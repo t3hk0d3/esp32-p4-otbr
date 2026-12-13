@@ -100,6 +100,7 @@ page. Everything else in this table is the author's call.
 | Release | optional in the add call (`"release": true`): the device's router ID is released once. Never done on its own, never repeated |
 | Which ID is released | the one this board's router table holds for the address. If the table holds none (a far router after a reboot of this board), the caller's `router_id` is used when given: the later UI has it from the Topology scan. A `router_id` whose table entry carries a different, known address is not released |
 | Release not possible | the entry is stored anyway; the reply says why nothing was released |
+| Failed write | NVS can fail after it wrote the new list, so after any failed write the stored list is taken as unknown: the next add or remove writes the RAM list again, also when it changes nothing (an address already listed, an address not listed) |
 | Counters | per entry, in RAM only: refusals since boot and the uptime of the last one |
 | Logging | one line at the first refusal of an entry since boot (or since it was added), none after that: a banned device asks again every minute or two |
 | Not leader | no take-over. `GET` answers `"active": false` with the reason |
@@ -139,8 +140,10 @@ default `false`. `router_id` (0 to 62) is optional and only read with `release`.
   error name.
 - An address already listed: 200, same body; `release` is still honoured.
 - 400 `invalid_config` with `field` `ext_address` (not 16 hex digits, or this board's own address), `release` (not
-  a boolean), `router_id` (not an integer 0 to 62, or this board's own) or `body`; `length_required`; 413
-  `payload_too_large`; 409 `list_full`; 500 `storage_failed`.
+  a boolean), `router_id` (not an integer 0 to 62, or this board's own) or `body` (not a JSON object, or it holds
+  the escape `\u0000` anywhere: the JSON library would end the string there); `length_required`; 413
+  `payload_too_large`; 409 `list_full` (only for a list of 16; storage running out of memory is a 500); 500
+  `storage_failed`.
 
 ### `DELETE /device/thread/router_bans/{ext_address}`
 

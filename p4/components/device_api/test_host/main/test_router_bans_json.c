@@ -181,6 +181,24 @@ TEST_CASE("Router bans POST not a JSON object: field body", "[device_api]")
     expect_bad("12", "body");
 }
 
+// cJSON decodes \u0000 into a zero byte that ends the C string early: the address would pass as its first 16 digits.
+TEST_CASE("Router bans POST escaped zero character anywhere: field body", "[device_api]")
+{
+    expect_bad("{\"ext_address\":\"0102030405060708\\u0000suffix\"}", "body");
+    expect_bad("{\"ext_address\":\"0102030405060708\\u0000\"}", "body");
+    expect_bad("{\"ext_address\":\"f4ce36a1b2c3d4e5\",\"note\":\"a\\u0000b\"}", "body");
+    expect_bad("{\"ext_address\":\"f4ce36a1b2c3d4e5\",\"note\":\"a\\\\\\u0000b\"}", "body"); // escaped backslash, then \u0000
+}
+
+TEST_CASE("Router bans POST the text \\u0000 behind an escaped backslash: ok, not an escape", "[device_api]")
+{
+    device_api_router_bans_post_t post;
+    const char *field = NULL;
+
+    TEST_ASSERT_EQUAL_INT(ESP_OK, parse("{\"ext_address\":\"f4ce36a1b2c3d4e5\",\"note\":\"a\\\\u0000b\"}", &post, &field));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(EXT_A, post.ext, 8);
+}
+
 TEST_CASE("Router bans POST unknown keys: ignored", "[device_api]")
 {
     device_api_router_bans_post_t post;
