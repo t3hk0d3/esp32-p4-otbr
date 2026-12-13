@@ -1,11 +1,14 @@
 # OpenThread on any radio mux channel (spec section 3, OTBR mode). A generated "openthread" component in the build
-# directory overrides ESP-IDF's: symlinks to IDF's files, the project's MuxSpinelInterface (p4/ot_port) in src/port and
-# include, and patched copies of two IDF files (PATCHES.md, "Generated ESP-IDF copies"):
+# directory overrides ESP-IDF's: symlinks to IDF's files, the project's MuxSpinelInterface and address solicit filter
+# (p4/ot_port) in src/port and include, and patched copies of three IDF files (PATCHES.md, "Generated ESP-IDF copies"):
 #   src/port/esp_openthread_radio_spinel.cpp: the static spinel interface is the MuxSpinelInterface, the radio caps
 #     OpenThread requires from the RCP are the Global Constraints set (the ot-br-posix set for Thread 1.2+), and
 #     otPlatRadioGetCaps no longer overwrites that set with the running RCP's caps;
-#   CMakeLists.txt: the git hash of the package version is read from IDF's component, not from the build directory
-#     (which lies in this repository and would change it, and rebuild OpenThread, on every commit).
+#   CMakeLists.txt: the git hashes of the package version and of OpenThread are read from IDF's tree, not from the
+#     build directory (which lies in this repository and would change them, and rebuild OpenThread, on every commit);
+#   openthread/src/core/thread/mle_ftd.cpp: Mle::ProcessAddressSolicit leaves with the default answer when the address
+#     solicit filter (p4/ot_port/ot_port_solicit_filter.h, the router ban list) refuses the device. The directories on
+#     its path are real directories here, so nothing is ever written through a link into IDF.
 # Every replaced text is looked up first; one that is not there any more stops the configure, naming the IDF file.
 # Kconfig stays CONFIG_OPENTHREAD_RADIO_SPINEL_SPI. The IDF tree itself stays untouched.
 # Include from p4/CMakeLists.txt after IDF's project.cmake and before project().
@@ -16,8 +19,12 @@ set(ot_shadow "${CMAKE_BINARY_DIR}/ot_port_components/openthread")
 
 # Symlinks in `dst` to every entry of `src` except those named in the remaining arguments. The listing of `src` is a
 # configure dependency (an IDF update that adds or removes a file there reconfigures), and a link whose target is gone
-# is removed (a file IDF no longer has must not stay in the generated component).
+# is removed (a file IDF no longer has must not stay in the generated component). A `dst` that is still a symlink (a
+# build directory from before `dst` became a real directory) is removed first: the links must not land in IDF's tree.
 function(ot_port_link_all src dst)
+    if(IS_SYMLINK "${dst}")
+        file(REMOVE "${dst}")
+    endif()
     file(MAKE_DIRECTORY "${dst}")
     file(GLOB old LIST_DIRECTORIES true RELATIVE "${dst}" "${dst}/*")
     foreach(entry ${old})
@@ -55,7 +62,11 @@ function(ot_port_write path text)
     file(WRITE "${path}" "${text}")
 endfunction()
 
-ot_port_link_all("${ot_idf}" "${ot_shadow}" src include CMakeLists.txt)
+ot_port_link_all("${ot_idf}" "${ot_shadow}" src include CMakeLists.txt openthread)
+ot_port_link_all("${ot_idf}/openthread" "${ot_shadow}/openthread" src)
+ot_port_link_all("${ot_idf}/openthread/src" "${ot_shadow}/openthread/src" core)
+ot_port_link_all("${ot_idf}/openthread/src/core" "${ot_shadow}/openthread/src/core" thread)
+ot_port_link_all("${ot_idf}/openthread/src/core/thread" "${ot_shadow}/openthread/src/core/thread" mle_ftd.cpp)
 ot_port_link_all("${ot_idf}/src" "${ot_shadow}/src" port)
 ot_port_link_all("${ot_idf}/src/port" "${ot_shadow}/src/port" esp_openthread_radio_spinel.cpp)
 ot_port_link_all("${ot_idf}/include" "${ot_shadow}/include")
@@ -67,7 +78,9 @@ file(CREATE_LINK "${ot_port_src}/mux_gone_answer.h" "${ot_shadow}/src/port/mux_g
 # component does not depend on radio_mux.
 file(CREATE_LINK "${CMAKE_CURRENT_LIST_DIR}/../p4/components/radio_mux/include/radio_mux_spinel_uint.h"
      "${ot_shadow}/src/port/radio_mux_spinel_uint.h" SYMBOLIC)
+file(CREATE_LINK "${ot_port_src}/ot_port_solicit_filter.c" "${ot_shadow}/src/port/ot_port_solicit_filter.c" SYMBOLIC)
 file(CREATE_LINK "${ot_port_src}/esp_openthread_mux.h" "${ot_shadow}/include/esp_openthread_mux.h" SYMBOLIC)
+file(CREATE_LINK "${ot_port_src}/ot_port_solicit_filter.h" "${ot_shadow}/include/ot_port_solicit_filter.h" SYMBOLIC)
 
 # --- src/port/esp_openthread_radio_spinel.cpp ---
 set(ot_file "${ot_idf}/src/port/esp_openthread_radio_spinel.cpp")
@@ -119,8 +132,33 @@ ot_port_patch(ot_text "${ot_file}"
     OUTPUT_VARIABLE IDF_VERSION_FOR_OPENTHREAD_PACKAGE]=]
     "    WORKING_DIRECTORY \"${ot_idf}\" # ot_radio_port: IDF's git, not this build directory's
     OUTPUT_VARIABLE IDF_VERSION_FOR_OPENTHREAD_PACKAGE")
+ot_port_patch(ot_text "${ot_file}"
+    [=[    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/openthread
+    OUTPUT_VARIABLE OPENTHREAD_VERSION]=]
+    "    WORKING_DIRECTORY \"${ot_idf}/openthread\" # ot_radio_port: IDF's OpenThread git, not this build directory's
+    OUTPUT_VARIABLE OPENTHREAD_VERSION")
 ot_port_write("${ot_shadow}/CMakeLists.txt" "${ot_text}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ot_file}" "${CMAKE_CURRENT_LIST_FILE}")
+
+# --- openthread/src/core/thread/mle_ftd.cpp ---
+set(ot_file "${ot_idf}/openthread/src/core/thread/mle_ftd.cpp")
+file(READ "${ot_file}" ot_text)
+ot_port_patch(ot_text "${ot_file}"
+    [=[#include "mle.hpp"
+]=]
+    [=[#include "mle.hpp"
+#include "ot_port_solicit_filter.h" // ot_radio_port: the address solicit filter (router ban list)
+]=])
+ot_port_patch(ot_text "${ot_file}"
+    [=[    aInfo.mRouter = mRouterTable.FindRouter(aInfo.mExtAddress);
+]=]
+    [=[    // ot_radio_port: a device the filter refuses gets the default answer (no address available), for every reason
+    // and also when it holds a router ID; the router table stays as it is.
+    VerifyOrExit(!ot_port_address_solicit_refused(aInfo.mExtAddress.m8));
+    aInfo.mRouter = mRouterTable.FindRouter(aInfo.mExtAddress);
+]=])
+ot_port_write("${ot_shadow}/openthread/src/core/thread/mle_ftd.cpp" "${ot_text}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ot_file}")
 
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_BINARY_DIR}/ot_port_components")
 message(STATUS "ot_radio_port: OpenThread from ${ot_shadow} (spinel over the radio mux)")
