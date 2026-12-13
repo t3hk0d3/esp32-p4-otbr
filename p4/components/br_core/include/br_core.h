@@ -9,6 +9,7 @@
 #include "openthread/link_raw.h"
 #include "br_core_leader.h"
 #include "br_core_mode.h"
+#include "br_core_router_ban.h"
 #include "br_core_trel.h"
 #include "rcp_sync.h"
 
@@ -275,6 +276,46 @@ esp_err_t br_core_leader_weight(uint8_t *out);
  *         the lock was not free within 1 s, ESP_ERR_INVALID_ARG for NULL `refusal`, ESP_FAIL for any other OpenThread error
  */
 esp_err_t br_core_become_leader(br_core_leader_refusal_t *refusal, uint8_t *weight);
+
+/**
+ * List `ext` as a banned router (NVS namespace `thread`, key `router_bans`; written only when the list changes, NVS
+ * first, then RAM; `net reset` keeps it). While this board is the leader in BR_RUNNING, OpenThread refuses the address a
+ * router ID (status 1); the filter is registered while the list is not empty. With the OpenThread lock (1 s wait) this
+ * board's own address is refused, and with `release` its own router ID; without the lock the entry is stored
+ * unchecked. Safe to call from several tasks: a mutex serialises the NVS write and the RAM update.
+ * @param release release the device's router ID once (the one the router table holds for `ext`, else `router_id` when
+ *        its table entry carries no other known address); never repeated
+ * @param router_id 0..62, -1 when not given; only read with `release` (a value outside -1..62 is refused either way)
+ * @param result `added` false when already listed (nothing written); `release` says what the release did (NOT_ASKED,
+ *        DONE, NOT_LEADER, ID_UNKNOWN, ID_NOT_IN_USE, ID_OTHER_DEVICE, BUSY, or FAILED with the OpenThread error name
+ *        in `release_error`); `invalid` says which check refused it with ESP_ERR_INVALID_ARG (ROUTER_ID for a
+ *        router_id outside -1..62, OWN_ADDRESS, then ROUTER_ID for the own router ID with `release`), NONE otherwise
+ * @return ESP_OK stored or already listed, ESP_ERR_INVALID_ARG for this board's own address, its own router ID with
+ *         `release`, a router_id outside -1..62 or NULL arguments (nothing stored; with NULL `ext` or `result`,
+ *         `result` is left untouched), ESP_ERR_NO_MEM with `result->full` when the list is full,
+ *         ESP_ERR_INVALID_STATE when storage is degraded or br_core_note_storage_init was not called, the NVS error
+ *         when the write fails (RAM unchanged; it can be ESP_ERR_NO_MEM too, then `full` is false). After a failed
+ *         write the stored list may differ from RAM; the next add or remove writes the RAM list again, also when
+ *         it changes nothing
+ */
+esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_id,
+                                 br_core_router_ban_add_result_t *result);
+
+/**
+ * Remove `ext` from the router ban list: NVS first, then RAM; the filter is cleared when the list becomes empty. Takes
+ * no OpenThread lock.
+ * @return ESP_OK, ESP_ERR_NOT_FOUND when not listed, ESP_ERR_INVALID_STATE when storage is degraded or
+ *         br_core_note_storage_init was not called, the NVS error when the write fails (RAM unchanged)
+ */
+esp_err_t br_core_router_ban_remove(const uint8_t ext[8]);
+
+/**
+ * The router ban list with its counters (refusals and the uptime of the last one since boot, RAM only), `now_us` the
+ * uptime at the copy, and with the bounded lock wait of br_core_get_status the state (BR_RUNNING and the role) and,
+ * when ACTIVE, the router ID the router table holds for each entry (-1 otherwise). Lock not free in time: `partial`,
+ * `state_known` false. OpenThread not up: NOT_RUNNING. Empty when storage is degraded.
+ */
+void br_core_router_ban_read(br_core_router_ban_snapshot_t *out);
 
 /**
  * Start the app validity timer: once the image is pending-verify, the app has run 60 s and the HTTP server

@@ -31,6 +31,9 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `PUT /device/time` | body `{enabled, mode, server}` (all required; `server` at most 63 bytes, a hostname, IPv4 or IPv6 address; required in `custom`; in `auto` an empty server keeps the stored custom one); applied live, no reboot; replies the GET body | 400 `invalid_config` with `field` (`enabled`, `mode`, `server`, `body` for no JSON object), `length_required`, `invalid_request`; 413 `payload_too_large` (over 256 bytes); 500 `storage_failed` |
 | `GET /device/thread` | leader weight: `leader_weight_adjustment` (stored, -16..16), `leader_weight` (this board's local weight) and `leader_weight_base` (weight minus adjustment); only the adjustment while OpenThread is not running, plus `partial: true` when its lock was not free in time | |
 | `PUT /device/thread` | body `{leader_weight_adjustment?, become_leader?}` (at least one; `8.0` counts as 8; `become_leader: false` does nothing). Order: validate the whole body, store and apply the adjustment, then take over as leader (only from a strictly lower weight; never automatic). Replies the GET body plus `applied` (and `detail` when false: `Thread is not running` or `OpenThread is busy, applied within seconds or at the next start`) and `"become_leader":"started"` (`"partial": true` can follow a started take-over when the weight read times out) | 400 `invalid_config` with `field` (`leader_weight_adjustment`, `become_leader`, `body`), `length_required`, `invalid_request`; 409 `cannot_take_over` with `detail` `weight not higher` / `already leader` / `not attached` / `not router eligible` (an adjustment sent in the same body stays stored); 409 `busy` (`mode <MODE>`); 413 `payload_too_large`; 500 `storage_failed`, `internal` (`taking over failed`); 503 `busy` (`OpenThread is busy, retry` or `OpenThread is restarting, retry`). When the body also had an adjustment, a 409/503/500 from the take-over step also carries `leader_weight_adjustment` (the stored value) and `applied` |
+| `GET /device/thread/router_bans` | the router ban list, see [Keeping a device from routing](#keeping-a-device-from-routing): `active` (the list is in force now; when `false`, `reason` is `not_leader`, `not_attached` or `not_running`), `capacity` (16), `bans`: per entry `ext_address` (16 lower-case hex digits), `router_id` (only while `active`, when the router table holds one for the address), `refused` (since boot) and `last_refused_s` (absent when never refused); `partial: true` with no `active` and no `router_id` when the OpenThread lock was not free in time | |
+| `POST /device/thread/router_bans` | body `{ext_address, release?, router_id?}` (at most 128 bytes; `ext_address` 16 hex digits, either case; `release` default `false`; `router_id` 0..62, read only with `release`). Adds the address to the list. 201 with the GET body for a new entry, 200 for one already listed. With `release` the body also has `released` and, when it is `false`, a `detail`: `not leader`, `router id not known`, `router id not in use`, `router id belongs to another device`, `busy` (lock not free within 1 s) or the OpenThread error name | 400 `invalid_config` with `field` (`ext_address`: not 16 hex digits or this board's own address; `release`: not a boolean; `router_id`: not an integer 0..62 or this board's own; `body`: not a JSON object, or it holds the escape `\u0000`), `invalid_request`, `length_required`; 409 `list_full`; 413 `payload_too_large`; 500 `storage_failed` |
+| `DELETE /device/thread/router_bans/{ext_address}` | removes the address from the list; 204. Nothing is sent to the device | 400 `invalid_config` (`field` `ext_address`); 404 `unknown_ban`; 500 `storage_failed` |
 | `POST /device/topology` | start a mesh scan (or join the running one); 202 with the state object | 409 `busy` (`mode <MODE>`, an update or radio job running, `a capture stream is already running` while a capture stream holds the pcap slot, `mesh diagnostics are in use`); 503 `busy` (`OpenThread is busy, retry`, or `topology scan unavailable` when the scan component failed to start at boot); 500 `no_memory` |
 | `GET /device/topology` | the scan state, progress and the last result (no mesh traffic); in a build with TREL, a link of this board's router carries `transport` when OpenThread knows that neighbour's radios: `{"ieee802154": 0..255\|null, "trel": 0..255\|null}` (OpenThread's preference per radio, `null` for a radio it does not use); no `transport` on this board's link means its radios are unknown, and other routers' links never have it; the result carries service records from every SRP server, see [Service records](#service-records-in-the-topology-scan) | |
 | `GET /device/routing` | routing settings and status, see [Routing](#routing) | 503 `not_started` |
@@ -146,6 +149,50 @@ While the scan runs, `progress.info` counts the answers.
          "vendor_model": "OpenThread Border Router",
          "thread_stack_version": "OPENTHREAD/cb18e0f; POSIX; Oct  6 2026 20:28:48"}
 ```
+
+### Keeping a device from routing
+
+Some Thread devices are bad routers: they drop or delay the traffic they forward, and the devices behind them suffer.
+Thread has no standard way to stop a device from becoming a router, but the [leader](glossary.md) hands out the
+[router IDs](glossary.md), so a leader that refuses chosen devices keeps them as children. The router ban list is a
+list of up to 16 devices, each by its [extended address](glossary.md), that this board refuses a router ID while it is
+the leader. The list is stored in flash, survives a reboot and `net reset`, and can be read and changed in every mode.
+To make this board the leader, see [Choosing the leader](thread-network.md#choosing-the-leader).
+
+The list only works while this board is the leader and the mode is running. `GET` shows it: `active` is `true` while
+the list is in force, otherwise `reason` says why. If another device takes over the leader role (for example after
+this board was off for about two minutes), the list does nothing until the board is made leader again; only `active`
+shows that.
+
+```
+curl http://<board>/device/thread/router_bans
+curl -X POST -d '{"ext_address": "f4ce36a1b2c3d4e5", "release": true}' http://<board>/device/thread/router_bans
+curl -X DELETE http://<board>/device/thread/router_bans/f4ce36a1b2c3d4e5
+```
+
+`refused` counts how often this board refused the device a router ID since boot, and `last_refused_s` is how many
+seconds ago the last refusal was. A banned OpenThread device asks again about every minute or two, so `refused` grows
+slowly; a much higher rate marks a device that retries hard. Only OpenThread's reaction to a refusal is known.
+
+`release` is optional and runs once, only when the request is made. A device that is a router now holds its router ID
+and asks for none while it stays attached, so without `release` it stays a router until it next attaches again (or
+until this board takes over the leader role, when every router asks again). `router_id` in `GET` shows a listed device
+that still holds a router ID. With `release` this board takes the ID away at once, from the ID the router table holds
+for the address or, when it holds none, from `router_id`; the released device keeps its children until its next
+request is refused, up to about two minutes later.
+
+Warnings:
+
+- If a banned device is the only router in reach of some devices, those devices lose the network. This board cannot
+  know that.
+- A release moves the router's children, up to two minutes later: they attach elsewhere, and traffic to them can drop
+  meanwhile.
+- A wrong `router_id` (for example from an old topology scan) can name an ID that now belongs to another router whose
+  address this board does not know. That router is released, attaches again and asks for an ID within two minutes; its
+  children may move once.
+- The list is by extended address. A device that is factory-reset can get a new address and is no longer listed.
+- A ban is not silent: while the network has fewer than 16 routers, the device asks again every minute or two for
+  good, one small request and reply each time.
 
 ### Routing
 

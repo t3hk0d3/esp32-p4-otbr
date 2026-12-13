@@ -501,7 +501,12 @@ configure, and that component overrides ESP-IDF's `openthread` (`EXTRA_COMPONENT
 `components/openthread` (v6.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
 `p4/ot_port/mux_spinel_interface.cpp`, `mux_spinel_interface.hpp`, `mux_gone_answer.{c,h}` (the answers after GONE,
 host-tested in `p4/ot_port/test_host`), `esp_openthread_mux.h` and radio_mux's header-only
-`radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and two patched copies.
+`radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and three patched copies.
+`src/port` also links `p4/ot_port/ot_port_solicit_filter.c` and `include` links `ot_port_solicit_filter.h` (the address
+solicit filter of the router ban list, host-tested in `p4/ot_port/test_host`). `openthread`, `openthread/src`,
+`openthread/src/core` and `openthread/src/core/thread` are real directories with symlinks to IDF's entries except the
+next one on the path (and `mle_ftd.cpp` in the last). A build directory from before, where `openthread` is one symlink
+into IDF, has that link removed before the directory is made, so nothing is ever written through it into IDF's tree.
 Each replaced text is looked up with `string(FIND)` first; a text that is not there any more (an IDF update) stops the
 configure with a `FATAL_ERROR` naming the IDF file. Kconfig stays `CONFIG_OPENTHREAD_RADIO_SPINEL_SPI`; the IDF tree is
 not touched. Upstream path: a runtime "custom spinel interface" radio mode with per-interface caps (spec section 5).
@@ -524,7 +529,19 @@ not touched. Upstream path: a runtime "custom spinel interface" radio mode with 
      C6 to a CC2652P would fail `CheckRadioCapabilities`.
 - `CMakeLists.txt`: the `git rev-parse` for `IDF_VERSION_FOR_OPENTHREAD_PACKAGE` runs in IDF's component directory
   instead of `${CMAKE_CURRENT_SOURCE_DIR}` (the generated directory lies in this repository, so the package version
-  would show this repository's commit).
+  would show this repository's commit), and the one for `OPENTHREAD_VERSION` runs in IDF's `openthread` directory
+  instead of `${CMAKE_CURRENT_SOURCE_DIR}/openthread` (a real directory in the build tree now, not IDF's git).
+- `openthread/src/core/thread/mle_ftd.cpp` (router ban list):
+  1. After the file's own `#include "mle.hpp"`: `#include "ot_port_solicit_filter.h"`.
+  2. In `Mle::ProcessAddressSolicit`, before `aInfo.mRouter = mRouterTable.FindRouter(aInfo.mExtAddress);`:
+     `VerifyOrExit(!ot_port_address_solicit_refused(aInfo.mExtAddress.m8));`. A refused device leaves with the
+     default answer set at the top of the function (no address available, status 1, no router), for every request
+     reason and also when it already holds a router ID; the router table is not changed. With no filter registered
+     the call returns false and upstream's path runs.
+
+A build directory that this version or a later one has configured cannot build an older commit until its
+`ot_port_components` is deleted (`rm -rf p4/build/ot_port_components`): the older script cannot replace the now-real
+`openthread` directory by its symlink.
 
 `tools/cache_arbitration_patch.cmake` (P4 v3.x L1 D-cache livelock, 2026-11-25) generates
 `<build dir>/idf_patch_components/hal` at every configure in the same way, and that component overrides ESP-IDF's `hal`
@@ -776,6 +793,13 @@ the sequence above.
    failed registration. (docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md section 5.7)
    Updated (maintenance jumper setting, Task 12, 2026-12-08): 47 -> 48 for `PUT /device/radio/jumper` (43
    registrations, the catch-all, `/zigbee` and three slots of headroom). (same spec, section 5.12)
+
+57. Applied (router ban list, 2026-12-13). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 48 -> 51, for the three
+   `device_api` routes `GET` and `POST /device/thread/router_bans` and `DELETE /device/thread/router_bans/{ext_address}`
+   (46 registrations, the catch-all, `/zigbee` and three slots of headroom). Reason: without them the slack of
+   `max_uri_handlers` (+30) would hide a shortfall as before (running out silently drops the later registrations).
+   Host test: none (a constant); `device_api_register` logs a failed registration.
+   (docs/superpowers/specs/2026-12-11-router-ban-design.md section 5, the routes)
 
 ## Known upstream behaviour (not patches)
 

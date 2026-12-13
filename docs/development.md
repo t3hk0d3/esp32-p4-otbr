@@ -42,6 +42,10 @@ at configure time (symlinks to IDF's files plus patched copies), listed under "G
 `tools/cache_arbitration_patch.cmake` makes `hal` set round-robin L1 D-cache arbitration (the P4 v3.x first-boot
 panic, [known issues](known-issues.md)).
 
+A build directory (such as `p4/build`) that a commit with the router ban list or later has built cannot build an older
+commit until `p4/build/ot_port_components` is deleted: the older script cannot replace the now-real `openthread`
+directory by its symlink.
+
 ## sdkconfig
 
 `p4/sdkconfig` (like the C6 projects' `sdkconfig`) is generated from `sdkconfig.defaults` and not tracked.
@@ -363,6 +367,27 @@ results here, and commit them as `docs: part B on-board results`.
   the jumper (the C6 base is rewritten once at boot, then stable across a reboot) and once without (the Status page
   shows the expected base; `c6_rcp.bin` of this build installs through the old updater).
 - A C6 kit on the same build: `builtin-c6`, ROM recovery, the factory handover as before.
+
+### Router ban list
+
+Run in one pass, with the peer (ot_cli on the C6 DevKit) on Thread channel 26 (`p4/pytest/test_router_ban.py`). The
+host tests cover the list, the JSON bodies and the release decision; these need a board.
+
+1. The board forms the network and leads; the peer joins and becomes a router. `GET /device/thread/router_bans`:
+   `active` true, empty list.
+2. `POST` the peer's address with `release`: `released` true. The peer is a child within about a minute; within about 3
+   more minutes `refused` is above 0 without any command on the peer, and the peer is still a child. `state router`
+   on the peer leaves it a child.
+3. Reboot the board: the list is still there, and the peer is still a child once the board leads again. On this
+   two-device rig the peer is a direct neighbour, so the far-router case of `router_id` is not covered here.
+4. `DELETE`: 204; `state router` on the peer succeeds.
+5. With the peer as leader and the board as router: `GET` says `active` false, `not_leader`; a `POST` with `release`
+   stores the entry and answers `released` false, `not leader`.
+6. The error replies of [the API](api.md#keeping-a-device-from-routing): bad address, own address, `release` not a
+   boolean, bad or own `router_id` (with `release`), a body that is not an object, an address with an escaped zero character, a body over 128 bytes, a
+   seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`); a mixed-case address is accepted
+   and listed in lower case.
+7. With an empty list the existing Thread tests pass unchanged.
 
 ### Soak test
 

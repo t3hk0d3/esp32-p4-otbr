@@ -1,6 +1,6 @@
 if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the pure helpers only (JSON, query parsing, operation arbiter, error mapping).
-    idf_component_register(SRCS "json_out.c" "json_err.c" "query.c" "long_op.c" "limits.c" "status_json.c" "names_json.c" "thread_json.c" "console_json.c" "topology.c" "channels_json.c" "zigbee_json.c" "update_json.c" "logging_json.c" "time_json.c" "usbip_json.c" "usb_json.c" "pins_json.c"
+    idf_component_register(SRCS "json_out.c" "json_err.c" "query.c" "long_op.c" "limits.c" "status_json.c" "names_json.c" "thread_json.c" "console_json.c" "topology.c" "channels_json.c" "zigbee_json.c" "update_json.c" "logging_json.c" "time_json.c" "usbip_json.c" "usb_json.c" "pins_json.c" "router_bans_json.c"
                            INCLUDE_DIRS "include" "."
                            PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/../br_core/include" "${CMAKE_CURRENT_LIST_DIR}/../esp_br_http_ota/include"
                            PRIV_REQUIRES log rcp_sync netnames br_core espressif__cjson routing self_update # routing: routing_types.h (status_json.c)
@@ -12,7 +12,7 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-idf_component_register(SRCS "device_api.c" "console_ws.c" "logs_ws.c" "diag_handler.c" "json_out.c" "json_err.c" "query.c" "long_op.c" "limits.c" "status_json.c" "names_json.c" "thread_json.c" "console_json.c" "topology.c" "channels_json.c" "zigbee_json.c" "update_json.c" "logging_json.c" "time_json.c" "usbip_json.c" "usb_json.c" "pins_json.c"
+idf_component_register(SRCS "device_api.c" "console_ws.c" "logs_ws.c" "diag_handler.c" "json_out.c" "json_err.c" "query.c" "long_op.c" "limits.c" "status_json.c" "names_json.c" "thread_json.c" "console_json.c" "topology.c" "channels_json.c" "zigbee_json.c" "update_json.c" "logging_json.c" "time_json.c" "usbip_json.c" "usb_json.c" "pins_json.c" "router_bans_json.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
                        REQUIRES esp_http_server

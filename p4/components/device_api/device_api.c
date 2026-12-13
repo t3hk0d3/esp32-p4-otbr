@@ -52,6 +52,7 @@
 #include "logging_json.h"
 #include "logs_ws.h"
 #include "ot_console.h"
+#include "router_bans_json.h"
 #include "thread_json.h"
 #include "zigbee.h"
 #include "zigbee_json.h"
@@ -2377,6 +2378,126 @@ static esp_err_t thread_put_handler(httpd_req_t *req)
     return send_json(req, body);
 }
 
+/* ---- /device/thread/router_bans (spec 2026-12-11 router ban list, section 5) ---- */
+
+#define ROUTER_BANS_BODY_MAX 128
+#define ROUTER_BANS_JSON_MAX 2048
+
+// The 400 reply of a bad body or path, built like the /device/thread one.
+static esp_err_t send_router_bans_invalid(httpd_req_t *req, const char *field)
+{
+    char error[256];
+    const char *reason = "a JSON object with ext_address and optionally release and router_id, no \\u0000"; // field "body"
+
+    if (strcmp(field, "ext_address") == 0) {
+        reason = "16 hex digits, not this board's own address";
+    } else if (strcmp(field, "release") == 0) {
+        reason = "true or false";
+    } else if (strcmp(field, "router_id") == 0) {
+        reason = "an integer from 0 to 62, not this board's own";
+    }
+    if (device_api_names_error_json(error, sizeof(error), field, reason) < 0) {
+        return send_error(req, 400, "invalid_config", field, false);
+    }
+    httpd_resp_set_status(req, device_api_status_line(400));
+    return send_json(req, error);
+}
+
+// The list as JSON, with the POST fields when `reply` is not NULL; `status` 200 or 201. The 2048-byte buffer and the
+// snapshot are on the heap, not on the HTTP task's stack.
+static esp_err_t send_router_bans(httpd_req_t *req, int status, const device_api_router_bans_reply_t *reply)
+{
+    char *body = malloc(ROUTER_BANS_JSON_MAX);
+    br_core_router_ban_snapshot_t *snapshot = malloc(sizeof(*snapshot));
+
+    if (!body || !snapshot) {
+        free(body);
+        free(snapshot);
+        return send_error(req, 500, "no_memory", "out of memory", false);
+    }
+    br_core_router_ban_read(snapshot);
+    esp_err_t err;
+
+    if (device_api_router_bans_json(body, ROUTER_BANS_JSON_MAX, snapshot, reply) < 0) {
+        err = send_error(req, 500, "internal", "the reply does not fit its buffer", false);
+    } else {
+        httpd_resp_set_status(req, device_api_status_line(status));
+        err = send_json(req, body);
+    }
+    free(snapshot);
+    free(body);
+    return err;
+}
+
+static esp_err_t router_bans_get_handler(httpd_req_t *req)
+{
+    return send_router_bans(req, 200, NULL);
+}
+
+static esp_err_t router_bans_post_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, ROUTER_BANS_BODY_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the address as a JSON body of at most 128 bytes", true);
+    }
+    char *raw = read_small_body(req);
+
+    if (!raw) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    device_api_router_bans_post_t post;
+    const char *field = NULL;
+    const esp_err_t parse_err = device_api_router_bans_parse(raw, &post, &field);
+
+    free(raw);
+    if (parse_err != ESP_OK) {
+        return send_router_bans_invalid(req, field);
+    }
+    br_core_router_ban_add_result_t result;
+    const esp_err_t err = br_core_router_ban_add(post.ext, post.release, post.router_id, &result);
+
+    if (err == ESP_ERR_INVALID_ARG) {
+        // The parser has checked the shape, so this is this board's own address or (with release) router ID.
+        const bool own_address = result.invalid == BR_CORE_ROUTER_BAN_INVALID_OWN_ADDRESS;
+
+        return send_router_bans_invalid(req, own_address ? "ext_address" : "router_id");
+    }
+    if (err == ESP_ERR_NO_MEM && result.full) { // storage can run out of memory too: that is a 500 below
+        return send_error(req, 409, "list_full", "the list holds 16 devices; remove one first", false);
+    }
+    if (err != ESP_OK) { // ESP_ERR_INVALID_STATE (storage degraded) or an NVS error
+        return send_error(req, 500, "storage_failed", "the router ban list could not be stored", false);
+    }
+    const device_api_router_bans_reply_t reply = {
+        .has_released = post.release,
+        .released = result.release == BR_CORE_ROUTER_BAN_RELEASE_DONE,
+        .detail = device_api_router_bans_release_detail(&result),
+    };
+
+    return send_router_bans(req, result.added ? 201 : 200, &reply);
+}
+
+static esp_err_t router_bans_delete_handler(httpd_req_t *req)
+{
+    uint8_t ext[8];
+
+    if (device_api_router_bans_path(req->uri, ext) != ESP_OK) {
+        return send_router_bans_invalid(req, "ext_address");
+    }
+    const esp_err_t err = br_core_router_ban_remove(ext);
+
+    if (err == ESP_ERR_NOT_FOUND) {
+        return send_error(req, 404, "unknown_ban", "that address is not on the list", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the router ban list could not be stored", false);
+    }
+    httpd_resp_set_status(req, device_api_status_line(204));
+    return httpd_resp_send(req, NULL, 0);
+}
+
 /* ---- /device/channels (spec 2026-11-06 radio channel mux, section API) ---- */
 
 #define CHANNELS_PREFIX "/device/channels/"
@@ -2898,6 +3019,8 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/time", HTTP_PUT, time_put_handler},
         {"/device/thread", HTTP_GET, thread_get_handler},
         {"/device/thread", HTTP_PUT, thread_put_handler},
+        {"/device/thread/router_bans", HTTP_GET, router_bans_get_handler},
+        {"/device/thread/router_bans", HTTP_POST, router_bans_post_handler},
         {"/device/topology", HTTP_POST, topology_post_handler},
         {"/device/topology", HTTP_GET, topology_get_handler},
         {"/device/routing", HTTP_GET, routing_get_handler},
@@ -2912,6 +3035,7 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/radio/jumper", HTTP_PUT, radio_jumper_put_handler},
         {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler},
         {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
+        {DEVICE_API_ROUTER_BANS_PREFIX "*", HTTP_DELETE, router_bans_delete_handler},
         {"/metrics", HTTP_GET, metrics_get_handler},
     };
 

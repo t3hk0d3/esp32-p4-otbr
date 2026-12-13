@@ -27,6 +27,10 @@
 **ESP-Hosted**
 :   Espressif's factory firmware on the board's C6, which this project replaces once at the first install.
 
+**Extended address**
+:   The 8-byte (16 hex digits) address that identifies one Thread device; it does not change when the device joins
+    another network, but a factory reset can give the device a new one.
+
 **Firmware target**
 :   A board and a chip the firmware is built for, named `<board_id>_<chip_id>`, for example
     `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3`. From v0.6.0 on, each release has an update file (`.ota`) and a full
@@ -69,6 +73,10 @@
 **RCP proxy**
 :   A mode in which the board hands a radio's serial line to another computer over the network. See
     [Radios](radios.md#rcp-proxy).
+
+**Router ID**
+:   A number from 0 to 62 that the Thread leader gives to a device when it becomes a router. A device with no router ID
+    stays a child of a router.
 
 **Spinel**
 :   The protocol between an OpenThread host and its RCP. A dongle that answers spinel runs OpenThread RCP firmware.
