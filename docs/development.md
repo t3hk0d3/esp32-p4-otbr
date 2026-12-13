@@ -382,8 +382,7 @@ host tests cover the list, the JSON bodies and the release decision; these need 
    two-device rig the peer is a direct neighbour, so the far-router case of `router_id` is not covered here.
 4. `DELETE`: 204; `state router` on the peer succeeds.
 5. With the peer as leader and the board as router: `GET` says `active` false, `not_leader`; a `POST` with `release`
-   stores the entry and answers `released` false, `not leader`. Afterwards the board takes the leader role back, so
-   later modules start with the board leading.
+   stores the entry and answers `released` false, `not leader`.
 6. The error replies of [the API](api.md#keeping-a-device-from-routing): bad address, own address, `release` not a
    boolean, bad or own `router_id` (with `release`), a body that is not an object, an address with an escaped zero character, a body over 128 bytes, a
    seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`); a mixed-case address is accepted

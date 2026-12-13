@@ -20,8 +20,7 @@ from test_latency import thread_peer_address  # noqa: F401  (pytest fixture)
 PEER_DEFAULT_WEIGHT = (
     64  # OpenThread's default; the CLI setting lives in RAM and outlasts `thread stop`
 )
-PEER_WEIGHT = 66  # just above the board's 65: the peer takes the leader role from it, and the board takes it back at
-# 67, below the 70 test_leader.py's peer takes over with
+PEER_WEIGHT = 70  # as in test_leader.py: above the board's 65, OpenThread only takes over from a strictly lower weight
 POLL_S = 2
 ROUTER_WAIT_S = 150  # a peer asking for a router ID, to its answer
 LEADER_WAIT_S = 90  # the board leading again after a reboot
@@ -45,9 +44,10 @@ def base_url(board_ip):
 @pytest.fixture
 def ban_rig(thread_peer_address, base_url, peer):  # noqa: F811  (a fixture argument; orders the rig first)
     """Yield a rig with `url` (the board's base URL; a test sets it again after a reboot, the address may change).
-    Afterwards delete every listed address (failures ignored: the board may be mid-reboot), put the leader weight
-    adjustment back to 0 and the peer's weight back to the default. When the peer leads (check 5), the board first takes
-    the leader role back as test_leader.py does, so later modules start with the board leading."""
+    Afterwards delete every listed address (failures ignored: the board may be mid-reboot) and put the peer's weight
+    back to the default, which the CLI keeps in RAM. Nothing else needs restoring, the leader role after check 5
+    included: every test starts on fresh NVS with a newly formed network (stored_dataset), and the peer fixture stops
+    the peer's Thread before and after each test."""
     rig = SimpleNamespace(url=base_url)
     yield rig
     try:
@@ -60,46 +60,6 @@ def ban_rig(thread_peer_address, base_url, peer):  # noqa: F811  (a fixture argu
     except (requests.RequestException, KeyError, ValueError):
         pass
     peer.command(f"leaderweight {PEER_DEFAULT_WEIGHT}")
-    try:
-        board_takes_leader_back(rig.url, peer)
-    finally:
-        try:
-            requests.put(
-                f"{rig.url}/device/thread",
-                json={"leader_weight_adjustment": 0},
-                timeout=10,
-            )
-        except requests.RequestException:
-            pass
-
-
-def board_takes_leader_back(base_url, peer):
-    """When the board does not lead: raise its weight adjustment just above the partition's leader weight (OpenThread
-    only takes over from a strictly lower one), PUT become_leader, and wait until the board leads and the peer has moved
-    over. The caller puts the adjustment back to 0; the partition keeps the weight the board took over with."""
-    if (
-        wait_board_state(base_url, {"leader", "router", "child"}, PARTITION_WAIT_S)
-        == "leader"
-    ):
-        return
-    weighting = requests.get(f"{base_url}/node", timeout=10).json()["leaderData"][
-        "weighting"
-    ]
-    base = requests.get(f"{base_url}/device/thread", timeout=10).json()[
-        "leader_weight_base"
-    ]
-    started = requests.put(
-        f"{base_url}/device/thread",
-        json={"leader_weight_adjustment": weighting - base + 1, "become_leader": True},
-        timeout=10,
-    )
-    assert started.status_code == 200, started.text
-    assert started.json()["become_leader"] == "started"
-    wait_board_state(base_url, {"leader"}, TAKE_OVER_WAIT_S)
-    assert peer.wait_state({"router", "child"}, PARTITION_WAIT_S) in (
-        "router",
-        "child",
-    )
 
 
 def get_bans(base_url):
@@ -257,8 +217,8 @@ class TestRouterBans:
         self, ban_rig, peer
     ):
         # Check 5: with the peer leader and the board a router, GET says not_leader; a POST with release stores the
-        # entry and answers released false, "not leader". The fixture puts the peer's weight back and has the board
-        # take the leader role back.
+        # entry and answers released false, "not leader". The fixture puts the peer's weight back; the next test
+        # forms a new network.
         address = peer_ext_address(peer)
         peer.command(f"leaderweight {PEER_WEIGHT}")
         peer.command("state leader")
