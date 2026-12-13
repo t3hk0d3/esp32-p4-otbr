@@ -628,6 +628,7 @@ void br_core_note_storage_init(esp_err_t storage_init_err)
         return;
     }
     load_leader_adjustment();
+    core_router_ban_load();
 }
 
 esp_err_t br_core_start(esp_netif_t *backbone)

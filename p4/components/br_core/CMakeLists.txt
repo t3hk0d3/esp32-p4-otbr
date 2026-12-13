@@ -9,8 +9,8 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-set(srcs "br_core.c" "br_core_radio.c" "mode_fsm.c" "validity.c" "leader.c" "trel_peers.c" "vendor_info.c" "otbr_probe.c"
-         "ot_log.c" "ot_log_map.c" "router_ban.c")
+set(srcs "br_core.c" "br_core_radio.c" "br_core_router_ban.c" "mode_fsm.c" "validity.c" "leader.c" "trel_peers.c"
+         "vendor_info.c" "otbr_probe.c" "ot_log.c" "ot_log_map.c" "router_ban.c")
 if(OTBR_TEST_BUILD)
     list(APPEND srcs "br_core_test.c")
 endif()

@@ -85,6 +85,12 @@ bool core_backbone_has_ip6(void);
 // The C6's rcp.compatible verdict (known from now on), whatever channel OpenThread runs on.
 void core_set_c6_compatible(bool compatible);
 
+/* ---- br_core_router_ban.c ---- */
+
+// Loads the stored router ban list into RAM and registers the filter when it is not empty (br_core_note_storage_init,
+// before OpenThread starts). Nothing is read when storage is degraded.
+void core_router_ban_load(void);
+
 /* ---- br_core_radio.c ---- */
 
 // The channel OpenThread runs on (NULL when stopped), and whether it went (detached or GONE).
