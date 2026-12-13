@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CopyButton } from '../../../src/pages/topology/copy_button';
+import { CopyAddress } from '../../../src/pages/topology/copy_address';
 
 type ExecDoc = Document & { execCommand?: (cmd: string) => boolean };
 
@@ -48,33 +48,45 @@ afterEach(() => {
   Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
 });
 
-describe('CopyButton', () => {
+const ADDR = '2001:db8:4a2:1::1';
+const link = () => screen.getByRole('button', { name: ADDR });
+const status = () => screen.queryByRole('status')?.textContent ?? null;
+
+describe('CopyAddress', () => {
+  describe('On an address', () => {
+    it('is a button that reads the address, with the tooltip "Click to copy" and no status', () => {
+      render(<CopyAddress text={ADDR} />);
+      expect(link().textContent).toBe(ADDR);
+      expect(link().getAttribute('title')).toBe('Click to copy');
+      expect(status()).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+    });
+  });
+
   describe('On a click with a working clipboard', () => {
-    it('writes the text, reads "Copied", and "Copy" again after 2000 ms', async () => {
+    it('writes the address, says "Copied" beside it for 2000 ms, and still reads the address', async () => {
       clipboard('ok');
-      render(<CopyButton text="2001:db8:4a2:1::1" />);
-      const button = screen.getByRole('button', { name: 'Copy' });
-      await click(button);
-      expect(written).toEqual(['2001:db8:4a2:1::1']);
-      expect(button.textContent).toBe('Copied');
+      render(<CopyAddress text={ADDR} />);
+      await click(link());
+      expect(written).toEqual([ADDR]);
+      expect([link().textContent, status()]).toEqual([ADDR, 'Copied']);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1999);
       });
-      expect(button.textContent).toBe('Copied');
+      expect(status()).toBe('Copied');
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
       });
-      expect(button.textContent).toBe('Copy');
+      expect([link().textContent, status()]).toEqual([ADDR, null]);
     });
   });
 
   describe('On a clipboard that refuses and no selection fallback', () => {
-    it('reads "Select and copy"', async () => {
+    it('says "Select and copy"', async () => {
       clipboard('refuses');
-      render(<CopyButton text="x" />);
-      const button = screen.getByRole('button', { name: 'Copy' });
-      await click(button);
-      expect(button.textContent).toBe('Select and copy');
+      render(<CopyAddress text={ADDR} />);
+      await click(link());
+      expect(status()).toBe('Select and copy');
     });
   });
 
@@ -84,10 +96,10 @@ describe('CopyButton', () => {
       const parents = selectionCopy();
       render(
         <dialog open>
-          <CopyButton text="x" />
+          <CopyAddress text={ADDR} />
         </dialog>,
       );
-      await click(screen.getByRole('button', { name: 'Copy' }));
+      await click(link());
       expect(parents).toEqual([document.querySelector('dialog')]);
     });
   });
@@ -96,8 +108,8 @@ describe('CopyButton', () => {
     it('the hidden field goes into the body', async () => {
       clipboard('none');
       const parents = selectionCopy();
-      render(<CopyButton text="x" />);
-      await click(screen.getByRole('button', { name: 'Copy' }));
+      render(<CopyAddress text={ADDR} />);
+      await click(link());
       expect(parents).toEqual([document.body]);
     });
   });

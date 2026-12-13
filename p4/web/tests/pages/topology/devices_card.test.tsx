@@ -215,7 +215,7 @@ describe('DevicesCard', () => {
     });
   });
 
-  describe('On "Copy" beside an address', () => {
+  describe('On a click on an address', () => {
     it('puts that address on the clipboard', async () => {
       Object.defineProperty(navigator, 'clipboard', {
         value: {
@@ -226,7 +226,8 @@ describe('DevicesCard', () => {
         configurable: true,
       });
       await showResult(R);
-      fireEvent.click(within(rowOf('r34')).getByRole('button', { name: 'Copy' }));
+      expect(within(rowOf('r34')).queryByRole('button', { name: 'Copy' })).toBeNull();
+      fireEvent.click(within(rowOf('r34')).getByRole('button', { name: '2001:db8:4a2:1::1' }));
       await advance();
       expect(written).toEqual(['2001:db8:4a2:1::1']);
     });

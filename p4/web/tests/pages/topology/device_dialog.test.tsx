@@ -439,7 +439,7 @@ describe('DeviceDialog', () => {
     });
   });
 
-  describe('On "Copy" beside an address', () => {
+  describe('On a click on an address', () => {
     it('copies it with the dialog as the host of the fallback', async () => {
       Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
       const hosts: (Element | null)[] = [];
@@ -452,8 +452,8 @@ describe('DeviceDialog', () => {
       };
       await showResult(R);
       await openFromTable('r34');
-      const line = inDialog().getByText('2001:db8:4a2:1::1').parentElement as HTMLElement;
-      fireEvent.click(within(line).getByRole('button', { name: 'Copy' }));
+      expect(inDialog().queryByRole('button', { name: 'Copy' })).toBeNull();
+      fireEvent.click(inDialog().getByRole('button', { name: '2001:db8:4a2:1::1' }));
       await advance();
       expect(copied).toEqual(['2001:db8:4a2:1::1']);
       expect(hosts).toEqual([dialogEl()]);

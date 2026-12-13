@@ -122,10 +122,6 @@
   margin-bottom: 2px;
 }
 
-.addrText {
-  overflow-wrap: anywhere;
-}
-
 .tag {
   min-width: 5.5rem;
   font-size: var(--text-xs);

@@ -1,7 +1,7 @@
 import { useId } from 'preact/hooks';
 import { Chip } from '../../ui/chip';
 import { Panel } from '../../ui/panel';
-import { CopyButton } from './copy_button';
+import { CopyAddress } from './copy_address';
 import styles from './devices_card.module.css';
 import type { Tone } from './model';
 import { rows } from './names';
@@ -67,8 +67,7 @@ function Row({ v, selected }: { v: RowView; selected: boolean }) {
           // A device may list one address twice: the place, not the text, keys the line.
           <div key={i} class={styles.addr}>
             <span class={styles.tag}>{a.tag}</span>
-            <span class={`${styles.mono} ${styles.addrText}`}>{a.addr}</span>
-            <CopyButton text={a.addr} />
+            <CopyAddress text={a.addr} />
           </div>
         ))}
         {v.addressNote && <span class={TONE[v.addressNote.tone]}>{v.addressNote.text}</span>}
