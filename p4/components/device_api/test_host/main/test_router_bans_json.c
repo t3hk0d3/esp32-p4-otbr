@@ -409,7 +409,8 @@ TEST_CASE("Router bans json 16 entries with every field: fits 2048 bytes and par
 {
     br_core_router_ban_snapshot_t s;
     const device_api_router_bans_reply_t reply = {.has_released = true, .released = false,
-                                                  .detail = "router id belongs to another device"};
+                                                  .detail = "router id belongs to another device"
+                                                 };
     char buf[2048];
 
     memset(&s, 0, sizeof(s));
