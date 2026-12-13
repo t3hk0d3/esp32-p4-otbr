@@ -645,7 +645,7 @@ describe('topology_state', () => {
     describe('On a "done" whose result cannot become a model, as the POST\'s own reply and by polling', () => {
       async function expectUntouched(store: ReturnType<typeof storageWith>, gets: number) {
         expect(s.view.value).toBe('start');
-        expect(s.note.value).toBe('');
+        expect(s.note.value).toBe("The board's scan result could not be read. Load again.");
         expect(store.items.get(LAST_KEY)).toBe(savedJson(R, AT_9_41));
         await advance(10_000);
         expect(board.count(GET)).toBe(gets);
@@ -653,7 +653,7 @@ describe('topology_state', () => {
         expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
       }
 
-      it('shows the start view with an empty note, saves nothing and keeps the saved result (POST reply)', async () => {
+      it('shows the start view with the note that it could not be read, saves nothing and keeps the saved result (POST reply)', async () => {
         const store = storageWith(R);
         await openPage();
         board.queue(POST, done(unreadable));
@@ -661,7 +661,7 @@ describe('topology_state', () => {
         await expectUntouched(store, 1);
       });
 
-      it('shows the start view with an empty note, saves nothing and keeps the saved result (polled)', async () => {
+      it('shows the start view with the note that it could not be read, saves nothing and keeps the saved result (polled)', async () => {
         const store = storageWith(R);
         await startScan();
         board.queue(GET, done(unreadable));

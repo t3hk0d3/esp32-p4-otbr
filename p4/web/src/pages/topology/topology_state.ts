@@ -34,6 +34,7 @@ import {
   savedResult,
   saveName,
   saveResult,
+  UNREADABLE_TEXT,
 } from './scan_logic';
 
 // The Topology page's state and actions (B 1.3, decisions 3 to 5). Module state: leaving the page keeps the shown
@@ -244,7 +245,7 @@ function followState(state: DeviceTopology, fromPost: boolean): void {
   }
   // A result that cannot become a model is no result: the saved one stays (the damaged-result rule).
   if (!usable(f.stored)) {
-    toStart('');
+    toStart(UNREADABLE_TEXT);
     return;
   }
   scanning = false;

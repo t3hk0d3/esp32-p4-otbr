@@ -26,6 +26,7 @@ export type Followed =
   | { kind: 'start'; note: string };
 
 export const INTERRUPTED_TEXT = 'The scan was interrupted (the board restarted). Load again.';
+export const UNREADABLE_TEXT = "The board's scan result could not be read. Load again.";
 export const GAVE_UP_TEXT = "The board stopped answering. Load again when it's back.";
 const NO_SAVED_TEXT = 'No saved result in this browser yet.';
 
