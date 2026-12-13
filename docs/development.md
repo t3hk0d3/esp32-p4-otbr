@@ -364,6 +364,26 @@ results here, and commit them as `docs: part B on-board results`.
   shows the expected base; `c6_rcp.bin` of this build installs through the old updater).
 - A C6 kit on the same build: `builtin-c6`, ROM recovery, the factory handover as before.
 
+### Router ban list
+
+Run in one pass, with the peer (ot_cli on the C6 DevKit) on Thread channel 26 (`p4/pytest/test_router_ban.py`). The
+host tests cover the list, the JSON bodies and the release decision; these need a board.
+
+1. The board forms the network and leads; the peer joins and becomes a router. `GET /device/thread/router_bans`:
+   `active` true, empty list.
+2. `POST` the peer's address with `release`: `released` true. The peer is a child within about a minute; within about 3
+   more minutes `refused` is above 0 without any command on the peer, and the peer is still a child. `state router`
+   on the peer leaves it a child.
+3. Reboot the board: the list is still there, and the peer is still a child once the board leads again. On this
+   two-device rig the peer is a direct neighbour, so the far-router case of `router_id` is not covered here.
+4. `DELETE`: 204; `state router` on the peer succeeds.
+5. With the peer as leader and the board as router: `GET` says `active` false, `not_leader`; a `POST` with `release`
+   stores the entry and answers `released` false, `not leader`.
+6. The error replies of [the API](api.md#keeping-a-device-from-routing): bad address, own address, `release` not a
+   boolean, bad or own `router_id`, a body that is not an object, a body over 128 bytes, no `Content-Length`, a
+   seventeenth entry (`list_full`), `DELETE` of an unlisted address (`unknown_ban`).
+7. With an empty list the existing Thread tests pass unchanged.
+
 ### Soak test
 
 **Soak run 2026-12-03 (plan Task 24), thresholds fixed before the start.** Build `20261203T012417Z-d2b85b6` (radio

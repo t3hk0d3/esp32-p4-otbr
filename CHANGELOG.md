@@ -7,6 +7,12 @@ release's `versions.txt`.
 
 ## [Unreleased]
 
+### Added
+
+- Router ban list (`GET`/`POST /device/thread/router_bans`, `DELETE /device/thread/router_bans/{ext_address}`): while
+  this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
+  device holds. No web UI yet.
+
 ### Changed
 
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
