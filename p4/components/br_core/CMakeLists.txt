@@ -2,6 +2,7 @@ if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the mode state machine, the leader weight logic (leader.c), the TREL peer sorter and the vendor
     # version helper and the RCP probe's frames; they need nothing from OpenThread but a few types (stubbed).
     idf_component_register(SRCS "mode_fsm.c" "leader.c" "trel_peers.c" "vendor_info.c" "otbr_probe.c" "ot_log_map.c"
+                           "router_ban.c"
                            INCLUDE_DIRS "include" "." "test_host/stubs"
                            REQUIRES rcp_sync
                            PRIV_REQUIRES log radio_mux) # radio_mux: radio_mux_spinel_uint.h (otbr_probe.c)
@@ -9,7 +10,7 @@ if(IDF_TARGET STREQUAL "linux")
 endif()
 
 set(srcs "br_core.c" "br_core_radio.c" "mode_fsm.c" "validity.c" "leader.c" "trel_peers.c" "vendor_info.c" "otbr_probe.c"
-         "ot_log.c" "ot_log_map.c")
+         "ot_log.c" "ot_log_map.c" "router_ban.c")
 if(OTBR_TEST_BUILD)
     list(APPEND srcs "br_core_test.c")
 endif()
