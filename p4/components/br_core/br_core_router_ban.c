@@ -180,8 +180,11 @@ esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_
     ESP_RETURN_ON_FALSE(ext && result, ESP_ERR_INVALID_ARG, TAG, "no address or result output");
     memset(result, 0, sizeof(*result));
     result->release = BR_CORE_ROUTER_BAN_RELEASE_NOT_ASKED;
-    ESP_RETURN_ON_FALSE(router_id >= -1 && router_id <= ROUTER_ID_MAX, ESP_ERR_INVALID_ARG, TAG,
-                        "router id %d out of range", router_id);
+    if (router_id < -1 || router_id > ROUTER_ID_MAX) {
+        result->invalid = BR_CORE_ROUTER_BAN_INVALID_ROUTER_ID;
+        ESP_LOGE(TAG, "router id %d out of range", router_id);
+        return ESP_ERR_INVALID_ARG;
+    }
     ESP_RETURN_ON_FALSE(!g_storage_degraded, ESP_ERR_INVALID_STATE, TAG, "storage is unavailable");
     ESP_RETURN_ON_FALSE(s_store_mutex, ESP_ERR_INVALID_STATE, TAG, "br_core_note_storage_init was not called");
 
@@ -194,12 +197,15 @@ esp_err_t br_core_router_ban_add(const uint8_t ext[8], bool release, int router_
         role = otThreadGetDeviceRole(instance);
         if (memcmp(otLinkGetExtendedAddress(instance)->m8, ext, 8) == 0) {
             core_ot_unlock();
+            result->invalid = BR_CORE_ROUTER_BAN_INVALID_OWN_ADDRESS;
             ESP_LOGW(TAG, "router ban: this board's own address cannot be listed");
             return ESP_ERR_INVALID_ARG;
         }
-        if (router_id >= 0 && (role == OT_DEVICE_ROLE_ROUTER || role == OT_DEVICE_ROLE_LEADER) &&
+        // router_id is only read with release (spec section 5), so only then can it be this board's own.
+        if (release && router_id >= 0 && (role == OT_DEVICE_ROLE_ROUTER || role == OT_DEVICE_ROLE_LEADER) &&
                 router_id == (int)(otThreadGetRloc16(instance) >> 10)) {
             core_ot_unlock();
+            result->invalid = BR_CORE_ROUTER_BAN_INVALID_ROUTER_ID;
             ESP_LOGW(TAG, "router ban: router id %d is this board's own", router_id);
             return ESP_ERR_INVALID_ARG;
         }

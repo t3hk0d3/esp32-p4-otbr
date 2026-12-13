@@ -2459,9 +2459,10 @@ static esp_err_t router_bans_post_handler(httpd_req_t *req)
     const esp_err_t err = br_core_router_ban_add(post.ext, post.release, post.router_id, &result);
 
     if (err == ESP_ERR_INVALID_ARG) {
-        // The parser has checked the shape, so this is this board's own address or router ID. The handler cannot tell
-        // them apart: a router_id sent with release is reported as the router_id, otherwise the address.
-        return send_router_bans_invalid(req, post.release && post.router_id >= 0 ? "router_id" : "ext_address");
+        // The parser has checked the shape, so this is this board's own address or (with release) router ID.
+        const bool own_address = result.invalid == BR_CORE_ROUTER_BAN_INVALID_OWN_ADDRESS;
+
+        return send_router_bans_invalid(req, own_address ? "ext_address" : "router_id");
     }
     if (err == ESP_ERR_NO_MEM) {
         return send_error(req, 409, "list_full", "the list holds 16 devices; remove one first", false);

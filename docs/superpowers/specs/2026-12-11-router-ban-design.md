@@ -253,7 +253,7 @@ br_core (br_core.c)
             - nothing released; result "router id belongs to another device"; the entry is stored
         Release asked, router_id given, that ID is not allocated
             - nothing released; result "router id not in use"; the entry is stored
-        router_id is this board's own
+        Release asked, router_id is this board's own
             - returns ESP_ERR_INVALID_ARG; nothing stored
         Release asked, this board is not the leader, or not BR_RUNNING
             - nothing released; result "not leader"; the entry is stored

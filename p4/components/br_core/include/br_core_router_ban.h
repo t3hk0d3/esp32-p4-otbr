@@ -67,10 +67,18 @@ typedef struct {
     int64_t now_us;
 } br_core_router_ban_snapshot_t;
 
+/** Which check refused an add with ESP_ERR_INVALID_ARG. */
+typedef enum {
+    BR_CORE_ROUTER_BAN_INVALID_NONE,
+    BR_CORE_ROUTER_BAN_INVALID_OWN_ADDRESS, /**< This board's own extended address. */
+    BR_CORE_ROUTER_BAN_INVALID_ROUTER_ID,   /**< A router ID outside -1..62, or this board's own one with release. */
+} br_core_router_ban_invalid_t;
+
 typedef struct {
     bool added; /**< False: already listed. */
     br_core_router_ban_release_t release;
-    char release_error[24]; /**< The OpenThread error name when release is FAILED. */
+    char release_error[24];               /**< The OpenThread error name when release is FAILED. */
+    br_core_router_ban_invalid_t invalid; /**< Set whenever the add returns ESP_ERR_INVALID_ARG, else NONE. */
 } br_core_router_ban_add_result_t;
 
 /** Parses 16 hex digits (either case) of exactly @p len characters. ESP_ERR_INVALID_ARG otherwise; @p out is then

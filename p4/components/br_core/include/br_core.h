@@ -281,16 +281,18 @@ esp_err_t br_core_become_leader(br_core_leader_refusal_t *refusal, uint8_t *weig
  * List `ext` as a banned router (NVS namespace `thread`, key `router_bans`; written only when the list changes, NVS
  * first, then RAM; `net reset` keeps it). While this board is the leader in BR_RUNNING, OpenThread refuses the address a
  * router ID (status 1); the filter is registered while the list is not empty. With the OpenThread lock (1 s wait) this
- * board's own address and router ID are refused; without it the entry is stored unchecked. Safe to call from several
- * tasks: a mutex serialises the NVS write and the RAM update.
+ * board's own address is refused, and with `release` its own router ID; without the lock the entry is stored
+ * unchecked. Safe to call from several tasks: a mutex serialises the NVS write and the RAM update.
  * @param release release the device's router ID once (the one the router table holds for `ext`, else `router_id` when
  *        its table entry carries no other known address); never repeated
- * @param router_id 0..62, -1 when not given
+ * @param router_id 0..62, -1 when not given; only read with `release` (a value outside -1..62 is refused either way)
  * @param result `added` false when already listed (nothing written); `release` says what the release did (NOT_ASKED,
  *        DONE, NOT_LEADER, ID_UNKNOWN, ID_NOT_IN_USE, ID_OTHER_DEVICE, BUSY, or FAILED with the OpenThread error name
- *        in `release_error`)
- * @return ESP_OK stored or already listed, ESP_ERR_INVALID_ARG for this board's own address or router ID, a router_id
- *         outside -1..62 or NULL arguments (nothing stored), ESP_ERR_NO_MEM when the list is full, ESP_ERR_INVALID_STATE
+ *        in `release_error`); `invalid` says which check refused it with ESP_ERR_INVALID_ARG (ROUTER_ID for a
+ *        router_id outside -1..62, OWN_ADDRESS, then ROUTER_ID for the own router ID with `release`), NONE otherwise
+ * @return ESP_OK stored or already listed, ESP_ERR_INVALID_ARG for this board's own address, its own router ID with
+ *         `release`, a router_id outside -1..62 or NULL arguments (nothing stored; with NULL `ext` or `result`,
+ *         `result` is left untouched), ESP_ERR_NO_MEM when the list is full, ESP_ERR_INVALID_STATE
  *         when storage is degraded or br_core_note_storage_init was not called, the NVS error when the write fails (RAM
  *         unchanged)
  */

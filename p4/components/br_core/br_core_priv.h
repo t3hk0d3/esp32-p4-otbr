@@ -21,7 +21,7 @@
 #define SESSION_DRAIN_MS 45000
 #define BRINGUP_WAIT_MS 60000
 #define STATUS_LOCK_MS 100
-#define LEADER_LOCK_MS 1000 // the PUT /device/thread wait for the OpenThread lock
+#define LEADER_LOCK_MS 1000 // the PUT /device/thread and br_core_router_ban_add wait for the OpenThread lock
 
 typedef struct {
     StaticSemaphore_t mutex_storage;
