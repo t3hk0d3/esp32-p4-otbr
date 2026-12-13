@@ -20,6 +20,8 @@
 // REST flag going off, so this only bounds a session held by slow HTTP I/O or a stuck OpenThread call.
 #define SESSION_DRAIN_MS 45000
 #define BRINGUP_WAIT_MS 60000
+#define STATUS_LOCK_MS 100
+#define LEADER_LOCK_MS 1000 // the PUT /device/thread wait for the OpenThread lock
 
 typedef struct {
     StaticSemaphore_t mutex_storage;
@@ -65,6 +67,15 @@ void core_teardown_openthread(void);
 // After ot_ready was cleared: false when sessions stay open longer than `wait_ms`.
 bool core_wait_sessions_closed(uint32_t wait_ms);
 bool core_ot_ready_now(void);
+// OpenThread takes calls (every mode but RADIO_FAULT) / OpenThread is ready and the mode is BR_RUNNING.
+bool core_ot_usable(void);
+bool core_br_running(void);
+// Opens an OpenThread session and takes the OpenThread lock within `wait_ms` while `usable()` holds (before and after
+// the wait). ESP_ERR_INVALID_STATE when it does not hold or no session opens, ESP_ERR_TIMEOUT when the lock was not
+// free in time; nothing stays open on either. On ESP_OK the caller ends with core_ot_unlock.
+esp_err_t core_ot_lock_while(bool (*usable)(void), uint32_t wait_ms);
+// Releases the OpenThread lock taken by core_ot_lock_while and ends its session.
+void core_ot_unlock(void);
 esp_err_t core_start_ot_task(void);
 // ot_log.c / br_core.c: OpenThread's log level follows the OPENTHREAD component level.
 void br_core_ot_log_start(void);        // registers the level listener (br_core_start)
