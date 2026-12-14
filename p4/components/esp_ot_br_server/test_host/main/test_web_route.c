@@ -295,10 +295,24 @@ TEST_CASE("On a path outside /ui that is no old name: NOT_FOUND", "[web_route]")
     assert_not_found("/ui.html");
 }
 
+static bool no_file_exists(const char *file, void *ctx)
+{
+    (void)file;
+    (void)ctx;
+    return false;
+}
+
 TEST_CASE("On no file in the image: / is still REDIRECT, /ui/ is APP_INDEX", "[web_route]")
 {
-    assert_redirect("/", "/ui/");
-    assert_app_index("/ui/");
+    esp_br_web_route_t r;
+    memset(&r, 0x5a, sizeof(r));
+    esp_br_web_route("/", no_file_exists, NULL, &r);
+    TEST_ASSERT_EQUAL(ESP_BR_WEB_ROUTE_REDIRECT, r.kind);
+    TEST_ASSERT_EQUAL_STRING("/ui/", r.location);
+    memset(&r, 0x5a, sizeof(r));
+    esp_br_web_route("/ui/", no_file_exists, NULL, &r);
+    TEST_ASSERT_EQUAL(ESP_BR_WEB_ROUTE_APP_INDEX, r.kind);
+    TEST_ASSERT_EQUAL_STRING("/ui/index.html", r.file);
 }
 
 TEST_CASE("On a redirect: exists is not asked", "[web_route]")
