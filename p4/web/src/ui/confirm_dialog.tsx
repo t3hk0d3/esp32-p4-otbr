@@ -9,6 +9,8 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** The action runs: both buttons are off, so a second click sends nothing. */
+  busy?: boolean;
   children?: ComponentChildren;
 };
 
@@ -22,6 +24,7 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   onCancel,
+  busy = false,
   children,
 }: ConfirmDialogProps) {
   return (
@@ -31,8 +34,10 @@ export function ConfirmDialog({
       onClose={onCancel}
       footer={
         <>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button variant="primary" onClick={onConfirm}>
+          <Button disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>

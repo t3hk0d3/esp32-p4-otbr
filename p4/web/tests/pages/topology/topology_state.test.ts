@@ -8,6 +8,7 @@ import { LAST_KEY, NAMES_KEY, progressView } from '../../../src/pages/topology/s
 import {
   clearKept,
   closeDevice,
+  currentVisit,
   dialog,
   leavePage,
   lit,
@@ -508,7 +509,22 @@ describe('topology_state', () => {
         await openPage();
         board.queue(POST, done(R, age));
         await load();
-        expect(s.shown.value).toEqual({ stored: { savedAt: NOW - age * 1000, result: R }, live });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: NOW - age * 1000, result: R },
+          live,
+          visit: currentVisit(),
+        });
+      });
+
+      it('stamps the result with the visit it was shown in; leaving the page makes it another visit', async () => {
+        await openPage();
+        board.queue(POST, done(R, 0));
+        await load();
+        expect(s.shown.value?.visit).toBe(currentVisit());
+        const seen = s.shown.value?.visit;
+        leavePage();
+        expect(currentVisit()).not.toBe(seen);
+        expect(s.shown.value?.visit).toBe(seen);
       });
     });
 
@@ -650,7 +666,11 @@ describe('topology_state', () => {
         await advance(10_000);
         expect(board.count(GET)).toBe(gets);
         showLast();
-        expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: AT_9_41, result: R },
+          live: false,
+          visit: currentVisit(),
+        });
       }
 
       it('shows the start view with the note that it could not be read, saves nothing and keeps the saved result (POST reply)', async () => {
@@ -973,7 +993,11 @@ describe('topology_state', () => {
         const sent = board.log.length;
         showLast();
         expect(s.view.value).toBe('loaded');
-        expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: AT_9_41, result: R },
+          live: false,
+          visit: currentVisit(),
+        });
         expect(board.log.length).toBe(sent);
       });
     });

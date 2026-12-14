@@ -508,7 +508,9 @@ describe('DeviceDialog', () => {
       const line = inDialog().getByText('2001:db8:4a2:1::1').parentElement as HTMLElement;
       fireEvent.click(within(line).getByRole('button', { name: 'Ping' }));
       await advance();
-      const out = inDialog().getByRole('status');
+      const out = inDialog()
+        .getByText('ping 2001:db8:4a2:1::1')
+        .closest('[role="status"]') as HTMLElement;
       const head = within(out).getByText('ping 2001:db8:4a2:1::1');
       expect(cls(head)).toContain('mono');
       expect(out.textContent).toContain('Pinging…');

@@ -24,13 +24,15 @@ const CHILDREN =
 /** The address whose request finished last: its line (the state's own) shows in the dialog. */
 const reported = signal<string | null>(null);
 
-/** The line of the request this dialog made for `ext`; nothing before one, so a line of another page never shows. */
+/** The line of the request this dialog made for `ext`; empty before one, so a line of another page never shows. */
 export function BanLine({ ext }: { ext: string | null }) {
   // Opening the dialog again starts without the line of the last visit.
   useEffect(() => {
     reported.value = null;
   }, []);
-  if (ext === null || reported.value !== ext) return null;
+  if (ext === null) return null;
+  // The status element is always there (empty before a report), so a screen reader announces the text that arrives.
+  if (reported.value !== ext) return <MessageLine text="" tone="plain" />;
   const line = bansState.line.value;
   return <MessageLine text={line.text} tone={line.tone} />;
 }
@@ -94,6 +96,7 @@ export function BanAction({ device }: { device: Device }) {
         open={asking}
         title="Ban as router?"
         confirmLabel="Ban as router"
+        busy={sending}
         onConfirm={ban}
         onCancel={() => !sending && setAsking(false)}
       >

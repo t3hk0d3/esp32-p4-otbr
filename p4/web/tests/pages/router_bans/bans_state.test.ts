@@ -229,6 +229,26 @@ describe('router_bans/bans_state', () => {
       });
     });
 
+    describe('On a poll answer older than the remove', () => {
+      it('the answer is dropped and the removed entry does not come back', async () => {
+        await loadBans();
+        let release: (r: Response) => void = () => {};
+        getAnswer = () => new Promise<Response>((resolve) => (release = resolve));
+        const polling = loadBans();
+        await vi.waitFor(() => expect(calls('GET')).toHaveLength(2));
+        const afterRemove: RouterBans = { ...IN_FORCE, bans: IN_FORCE.bans.slice(1) };
+        // The remove's own read answers at once with the list without the entry.
+        const pollRelease = release;
+        getAnswer = () => json(afterRemove);
+        await removeBan(ADDR);
+        expect(bansState.list.value).toEqual(afterRemove);
+        // The old poll answers late with the entry still in it.
+        pollRelease(json(IN_FORCE));
+        expect(await polling).toBe(true);
+        expect(bansState.list.value).toEqual(afterRemove);
+      });
+    });
+
     describe('On 404 unknown_ban', () => {
       it('the list is read again; no error line', async () => {
         await loadBans();

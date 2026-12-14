@@ -394,6 +394,60 @@ describe('BanAction', () => {
     });
   });
 
+  describe('On the status line of the ban action', () => {
+    it('is in the dialog before any request, empty, and holds the text after one', async () => {
+      board.queue(POST, added());
+      await showSaved();
+      await openDevice('r9');
+      const status = () => dialogEl().querySelector('p[role="status"][data-tone]');
+      const before = status();
+      expect(before).toBeTruthy();
+      expect(before?.textContent).toBe('');
+      fireEvent.click(banButton() as HTMLElement);
+      await advance();
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance();
+      // The same element: a live region that exists before its text arrives is announced.
+      expect(status()).toBe(before);
+      expect(status()?.textContent).toBe('Banned.');
+    });
+  });
+
+  describe('On a confirmed ban that is being sent', () => {
+    const SLOW = 2000;
+
+    async function sending(): Promise<void> {
+      board.queue(POST, { ...added(), delayMs: SLOW });
+      await showSaved();
+      await askToBan('r9');
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance(10);
+    }
+
+    it('disables the confirm button', async () => {
+      await sending();
+      const confirm = inConfirm().getByRole('button', { name: 'Ban as router' });
+      expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      await advance(SLOW);
+    });
+
+    it('sends nothing more on a second click', async () => {
+      await sending();
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance(SLOW);
+      expect(board.count(POST)).toBe(1);
+    });
+
+    it('keeps the confirmation open on Escape', async () => {
+      await sending();
+      confirmEl().dispatchEvent(new Event('cancel', { cancelable: true }));
+      await advance(10);
+      expect(confirmOpen()).toBe(true);
+      await advance(SLOW);
+      expect(confirmOpen()).toBe(false);
+    });
+  });
+
   describe('On another operation running', () => {
     it('disables the button', async () => {
       await showSaved();
