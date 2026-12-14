@@ -32,7 +32,9 @@ addresses.
 - **Devices:** a table with search and filters: type, what it connects through, link quality and routable addresses.
 - **Device details:** its neighbours or children, its addresses, what the device says it is (vendor, model, firmware,
   when it answers), the services it registered (Matter, HomeKit, ESPHome and others) and a ping. **Rename** gives it a
-  name kept in this browser only.
+  name kept in this browser only. **Ban as router** (or **Remove router ban** for a banned device) keeps a device from
+  becoming a router; a banned device shows a **Banned** chip in the table, and a link to the list on **Thread > Mesh
+  tools** ([how it works](thread-network.md#keeping-a-device-from-routing)).
 
 The scan's API is `POST /device/topology` / `GET /device/topology` ([HTTP API](api.md#device-api)).
 

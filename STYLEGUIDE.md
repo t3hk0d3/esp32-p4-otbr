@@ -104,7 +104,9 @@ see `.pre-commit-config.yaml`).
 - **Lazy pages:** the Thread and Zigbee pages are imported only through `pages/thread_pages.ts`, and Topology only
   through `pages/topology_chunk.ts`: the two lazy chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
   entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them. What two lazy chunks share lives in
-  the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own.
+  the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own. The router ban list's
+  state (`pages/router_bans/`), `CopyAddress` and the nickname reader are shared this way: they are in
+  `SHARED_WITH_LAZY_CHUNKS` (`shell/lazy_pages.ts`) and stay in the entry chunk.
 - **Thread calls:** Thread web GUI calls go through `api/thread.ts` (`guiRequest`, `threadErrorMessage`); Thread REST
   calls (`/node/...`) through `request()`.
 - **Errors:** the API client never throws for HTTP or network failures and returns `ApiResult<T>`. Messages for people
