@@ -165,7 +165,7 @@ describe('RouterBansSection', () => {
 
     it('drops the pending focus when the remove fails', async () => {
       await open();
-      fetchMock.mockImplementation(async (path: string, init?: RequestInit) =>
+      fetchMock.mockImplementation(async (_path: string, init?: RequestInit) =>
         init?.method === 'DELETE' ? json({ error: 'boom' }, 500) : json(list),
       );
       fireEvent.click(row(0).getByRole('button', { name: /^Remove router ban of/ }));
