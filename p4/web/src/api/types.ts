@@ -712,3 +712,28 @@ export interface PingResult {
 export interface GetProperties {
   result?: Record<string, string>;
 }
+
+/** One entry of GET /device/thread/router_bans. */
+export interface RouterBan {
+  /** 16 lower-case hex digits. */
+  ext_address: string;
+  /** Only while the list is in force and the router table holds one for the address. */
+  router_id?: number;
+  /** Refusals since boot. */
+  refused: number;
+  /** Absent when never refused. */
+  last_refused_s?: number;
+}
+
+/** GET /device/thread/router_bans. `partial` comes with no `active` and no `router_id`. */
+export interface RouterBans {
+  active?: boolean;
+  /** When `active` is false: `not_leader`, `not_attached` or `not_running`. */
+  reason?: string;
+  partial?: boolean;
+  capacity: number;
+  bans: RouterBan[];
+}
+
+/** The answer of POST /device/thread/router_bans: the list plus the outcome of `release`. */
+export type RouterBanReply = RouterBans & { released?: boolean; detail?: string };
