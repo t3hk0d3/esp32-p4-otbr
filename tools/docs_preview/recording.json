@@ -44,6 +44,11 @@
   "status": 200,
   "type": "application/json"
  },
+ "/device/thread/router_bans": {
+  "body": "eyJhY3RpdmUiOiB0cnVlLCAiY2FwYWNpdHkiOiAxNiwgImJhbnMiOiBbeyJleHRfYWRkcmVzcyI6ICJkNjFhN2MwM2Y0ZTJiOTE4IiwgInJlZnVzZWQiOiA3LCAibGFzdF9yZWZ1c2VkX3MiOiA0Mn0sIHsiZXh0X2FkZHJlc3MiOiAiZjRjZTM2YTFiMmMzZDRlNSIsICJyZWZ1c2VkIjogMH1dfQ==",
+  "status": 200,
+  "type": "application/json"
+ },
  "/device/time": {
   "body": "eyJlbmFibGVkIjogdHJ1ZSwgIm1vZGUiOiAiYXV0byIsICJzZXJ2ZXIiOiAiMTkyLjE2OC4xMC4xOTgiLCAic3RhdGUiOiAic3luY2VkIiwgIm5vdyI6IDE3OTY2OTEzOTQsICJzeW5jZWRfYWdlX3MiOiAxMjgsICJzb3VyY2UiOiAiZGVmYXVsdCIsICJzZXJ2ZXJzIjogW3siYWRkcmVzcyI6ICJwb29sLm50cC5vcmciLCAiYW5zd2VyZWQiOiB0cnVlfV0sICJkaGNwX3NlcnZlcnMiOiBbXSwgImRoY3BfaWZhY2UiOiBudWxsfQ==",
   "status": 200,

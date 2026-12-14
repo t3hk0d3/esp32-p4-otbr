@@ -3,8 +3,8 @@
 
 Serves the built UI (p4/web/dist/ui, after `make web-build`) under /ui/ and answers the board's API as
 tools/docs_preview.py does (its route rules and recording), except: GET and POST /device/topology answer the committed
-sample scan (tools/topology_preview/sample.json), POST /ping a canned ping result and GET /device/names the host name
-"otbr-preview". With --running N the scan answers `running`, with growing progress, to the POST and the next N GETs,
+sample scan (tools/topology_preview/sample.json), POST /ping a canned ping result, GET /device/names the host name
+"otbr-preview" and GET /device/thread/router_bans a list with one router of the sample banned. With --running N the scan answers `running`, with growing progress, to the POST and the next N GETs,
 then `done`; the last GETs show the child address step. Every POST starts it over.
 
     python3 tools/topology_preview.py --port 8765               # then open http://localhost:8765/ui/thread/topology
@@ -23,6 +23,19 @@ from docs_preview import Handler as DocsHandler
 
 SAMPLE = Path(__file__).resolve().parent / "topology_preview" / "sample.json"
 NAMES = {"hostname": "otbr-preview", "hostname_live": "otbr-preview"}
+# The router ban list: one router of the sample (r23, not this board) is banned and holds its router ID.
+BANS = {
+    "active": True,
+    "capacity": 16,
+    "bans": [
+        {
+            "ext_address": "aa00000000005c00",
+            "router_id": 23,
+            "refused": 3,
+            "last_refused_s": 95,
+        }
+    ],
+}
 PING = {
     "error": 0,
     "message": "OK",
@@ -115,6 +128,8 @@ class Handler(DocsHandler):
             self.reply(200, self.scan.state(restart=False))
         elif path == "/device/names":
             self.reply(200, NAMES)
+        elif path == "/device/thread/router_bans":
+            self.reply(200, BANS)
         else:
             super().do_GET()
 

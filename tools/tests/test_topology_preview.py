@@ -166,3 +166,22 @@ class TestHandlerRecordedGet:
     def test_answers_from_the_docs_previews_recording(self, ask):
         status, _, body = ask("GET", "/device/status")
         assert (status, json.loads(body)) == (200, STATUS)
+
+
+class TestHandlerRouterBans:
+    """topology_preview.Handler: on GET /device/thread/router_bans"""
+
+    def test_lists_one_router_of_the_sample_as_banned_and_in_force(self, ask, sample):
+        status, _, body = ask("GET", "/device/thread/router_bans")
+        list_ = json.loads(body)
+        assert status == 200
+        assert list_["active"] is True
+        assert list_["capacity"] == 16
+        assert len(list_["bans"]) == 1
+        ban = list_["bans"][0]
+        routers = {
+            r["ext_address"]: r for r in sample["routers"] if "ext_address" in r
+        }
+        assert ban["ext_address"] in routers
+        assert ban["router_id"] == routers[ban["ext_address"]]["router_id"]
+        assert routers[ban["ext_address"]]["this_device"] is False
