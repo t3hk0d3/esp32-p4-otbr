@@ -17,13 +17,13 @@ import {
 } from './dialog_logic';
 import { layout, type MapLayout } from './layout';
 import { ALL_LIT, type LitView, litId, litView } from './map_logic';
+import { readNicknames } from '../../lib/nicknames';
 import { boardName, buildModel, type Filter, type Model, mapLabels } from './names';
 import {
   conflictText,
   elapsedText,
   follow,
   GAVE_UP_TEXT,
-  loadNames,
   POLL_GIVE_UP,
   POLL_MS,
   pickLast,
@@ -313,7 +313,7 @@ export async function openPage(): Promise<void> {
   }
   const local = store();
   s.storageOk.value = probeStorage(local);
-  s.names.value = loadNames(local);
+  s.names.value = readNicknames(local);
   const saved = usable(savedResult(local));
   const names = readNames(mine);
   const state = stateOf(await getState());

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceTopology, TopologyResult } from '../../../src/api/types';
+import { readNicknames } from '../../../src/lib/nicknames';
 import {
   agoText,
   clockText,
@@ -12,7 +13,6 @@ import {
   isResult,
   LAST_KEY,
   lastLine,
-  loadNames,
   NAMES_KEY,
   pickLast,
   pillView,
@@ -147,44 +147,19 @@ describe('scan_logic', () => {
     });
   });
 
-  describe('loadNames', () => {
-    describe('On a stored nickname', () => {
-      it('gives {ext: nickname}', () => {
-        const store = memoryStore({
-          [NAMES_KEY]: JSON.stringify({ d61a7c03f4e2b918: 'Hall light' }),
-        }).store;
-        expect(loadNames(store)).toEqual({ d61a7c03f4e2b918: 'Hall light' });
-      });
-    });
-    describe('On empty values and values that are no strings', () => {
-      it('leaves them out', () => {
-        const raw = JSON.stringify({ a: '', b: 5, c: null, d: ['x'], e: 'Lamp' });
-        expect(loadNames(memoryStore({ [NAMES_KEY]: raw }).store)).toEqual({ e: 'Lamp' });
-      });
-    });
-    describe('On an empty storage, garbage, a JSON array, a throwing storage', () => {
-      it('is {}', () => {
-        expect(loadNames(memoryStore().store)).toEqual({});
-        expect(loadNames(memoryStore({ [NAMES_KEY]: '{oops' }).store)).toEqual({});
-        expect(loadNames(memoryStore({ [NAMES_KEY]: '["a"]' }).store)).toEqual({});
-        expect(loadNames(throwing)).toEqual({});
-      });
-    });
-  });
-
   describe('saveName', () => {
     describe('On " Hall light "', () => {
       it('stores "Hall light" under the ext address and is true', () => {
         const { store } = memoryStore();
         expect(saveName(store, 'aa', ' Hall light ')).toBe(true);
-        expect(loadNames(store)).toEqual({ aa: 'Hall light' });
+        expect(readNicknames(store)).toEqual({ aa: 'Hall light' });
       });
     });
     describe('On an empty name', () => {
       it('removes that nickname only', () => {
         const { store } = memoryStore({ [NAMES_KEY]: JSON.stringify({ aa: 'A', bb: 'B' }) });
         saveName(store, 'aa', '  ');
-        expect(loadNames(store)).toEqual({ bb: 'B' });
+        expect(readNicknames(store)).toEqual({ bb: 'B' });
       });
     });
     describe('On the last nickname removed', () => {

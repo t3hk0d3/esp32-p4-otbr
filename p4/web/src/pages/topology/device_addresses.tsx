@@ -1,5 +1,5 @@
 import { Button } from '../../ui/button';
-import { CopyAddress } from './copy_address';
+import { CopyAddress } from '../../ui/copy_address';
 import styles from './device_dialog.module.css';
 import { TONE } from './device_facts';
 import { addressView } from './dialog_logic';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type CopyResult, copyMessage, copyText } from '../../lib/copy';
+import { type CopyResult, copyMessage, copyText } from '../lib/copy';
 import styles from './copy_address.module.css';
 
 /** How long the result of a copy shows beside the address. */

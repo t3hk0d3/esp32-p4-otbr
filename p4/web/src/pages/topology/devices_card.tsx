@@ -1,7 +1,7 @@
 import { useId } from 'preact/hooks';
 import { Chip } from '../../ui/chip';
 import { Panel } from '../../ui/panel';
-import { CopyAddress } from './copy_address';
+import { CopyAddress } from '../../ui/copy_address';
 import styles from './devices_card.module.css';
 import type { Tone } from './model';
 import { rows } from './names';
