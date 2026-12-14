@@ -24,6 +24,30 @@ static const struct {
     {".txt", "text/plain; charset=utf-8"},
 };
 
+/* The old page addresses and where they go. One row per line, plain string literals: tools/tests reads this table. */
+static const struct {
+    const char *old_path;
+    const char *target;
+} REDIRECTS[] = {
+    {"/", "/ui/"},
+    {"/index.html", "/ui/"},
+    {"/diagnostics.html", "/ui/board"},
+    {"/network.html", "/ui/thread/network"},
+    {"/topology.html", "/ui/thread/topology"},
+    {"/routing.html", "/ui/thread/routing"},
+    {"/commission.html", "/ui/thread/tools"},
+    {"/addresses.html", "/ui/thread/tools"},
+    {"/tools.html", "/ui/thread/tools"},
+    {"/console.html", "/ui/thread/console"},
+    {"/radios.html", "/ui/radios"},
+    {"/ethernet.html", "/ui/ethernet"},
+    {"/usbip.html", "/ui/usbip"},
+    {"/firmware.html", "/ui/firmware"},
+    {"/logs.html", "/ui/logs"},
+    {"/capture.html", "/ui/capture"},
+    {"/about.html", "/ui/about"},
+};
+
 static const char *content_type_of(const char *path)
 {
     size_t len = strlen(path);
@@ -42,6 +66,7 @@ static void not_found(esp_br_web_route_t *out)
     out->file[0] = '\0';
     out->content_type = NULL;
     out->cache_control = NULL;
+    out->location = NULL;
 }
 
 static void app_index(esp_br_web_route_t *out)
@@ -85,6 +110,14 @@ void esp_br_web_route(const char *uri, bool (*exists)(const char *file, void *ct
     char path[ESP_BR_WEB_ROUTE_PATH_MAX];
     memcpy(path, uri, len);
     path[len] = '\0';
+
+    for (size_t i = 0; i < sizeof(REDIRECTS) / sizeof(REDIRECTS[0]); i++) {
+        if (strcmp(path, REDIRECTS[i].old_path) == 0) {
+            out->kind = ESP_BR_WEB_ROUTE_REDIRECT;
+            out->location = REDIRECTS[i].target;
+            return;
+        }
+    }
 
     bool is_ui = strcmp(path, UI_PREFIX) == 0 || strncmp(path, UI_PREFIX "/", sizeof(UI_PREFIX)) == 0;
     if (!is_ui || has_dotdot_segment(path)) {

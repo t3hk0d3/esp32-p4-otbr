@@ -15,6 +15,7 @@ extern "C" {
 typedef enum {
     ESP_BR_WEB_ROUTE_FILE,      /**< send `file` with `content_type` and `cache_control` */
     ESP_BR_WEB_ROUTE_APP_INDEX, /**< send /ui/index.html (an app route, the client router resolves it) */
+    ESP_BR_WEB_ROUTE_REDIRECT,  /**< 302 to `location` (the old page names and "/") */
     ESP_BR_WEB_ROUTE_NOT_FOUND, /**< 404 */
 } esp_br_web_route_kind_t;
 
@@ -23,6 +24,7 @@ typedef struct {
     char file[ESP_BR_WEB_ROUTE_PATH_MAX]; /**< relative to the SPIFFS base path, e.g. /ui/a/3f9c2b1d.js; empty on NOT_FOUND */
     const char *content_type;             /**< NULL on NOT_FOUND */
     const char *cache_control;            /**< NULL on NOT_FOUND */
+    const char *location;                 /**< a path, valid for the life of the program; NULL unless kind is REDIRECT */
 } esp_br_web_route_t;
 
 /**

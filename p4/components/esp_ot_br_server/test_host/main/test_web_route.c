@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "unity.h"
 #include "unity_test_runner.h"
@@ -164,8 +165,6 @@ TEST_CASE("On a path that only starts with the letters ui: kind NOT_FOUND", "[we
 {
     assert_not_found("/uix");
     assert_not_found("/ui-old.html");
-    assert_not_found("/");
-    assert_not_found("/index.html");
     assert_not_found("");
 }
 
@@ -175,4 +174,137 @@ TEST_CASE("On a missing asset: asks exists for the file and for the file with .g
     esp_br_web_route_t r;
     esp_br_web_route("/ui/a/deadbeef.js", fake_exists, &calls, &r);
     TEST_ASSERT_EQUAL(2, calls);
+}
+
+/* The redirect table of the switch-over plan, written out again so a change of the table must change a test. */
+static const struct {
+    const char *old_path;
+    const char *target;
+} EXPECTED_REDIRECTS[] = {
+    {"/", "/ui/"},
+    {"/index.html", "/ui/"},
+    {"/diagnostics.html", "/ui/board"},
+    {"/network.html", "/ui/thread/network"},
+    {"/topology.html", "/ui/thread/topology"},
+    {"/routing.html", "/ui/thread/routing"},
+    {"/commission.html", "/ui/thread/tools"},
+    {"/addresses.html", "/ui/thread/tools"},
+    {"/tools.html", "/ui/thread/tools"},
+    {"/console.html", "/ui/thread/console"},
+    {"/radios.html", "/ui/radios"},
+    {"/ethernet.html", "/ui/ethernet"},
+    {"/usbip.html", "/ui/usbip"},
+    {"/firmware.html", "/ui/firmware"},
+    {"/logs.html", "/ui/logs"},
+    {"/capture.html", "/ui/capture"},
+    {"/about.html", "/ui/about"},
+};
+#define EXPECTED_COUNT (sizeof(EXPECTED_REDIRECTS) / sizeof(EXPECTED_REDIRECTS[0]))
+
+static void assert_redirect(const char *uri, const char *location)
+{
+    esp_br_web_route_t r = route(uri);
+    TEST_ASSERT_EQUAL_MESSAGE(ESP_BR_WEB_ROUTE_REDIRECT, r.kind, uri);
+    TEST_ASSERT_NOT_NULL_MESSAGE(r.location, uri);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(location, r.location, uri);
+}
+
+TEST_CASE("On \"/\": kind REDIRECT, location /ui/", "[web_route]")
+{
+    assert_redirect("/", "/ui/");
+}
+
+TEST_CASE("On each old name of the table: kind REDIRECT, location as in the table", "[web_route]")
+{
+    TEST_ASSERT_EQUAL(17, EXPECTED_COUNT);
+    for (size_t i = 0; i < EXPECTED_COUNT; i++) {
+        assert_redirect(EXPECTED_REDIRECTS[i].old_path, EXPECTED_REDIRECTS[i].target);
+    }
+}
+
+TEST_CASE("On an old name with a query or a fragment: kind REDIRECT, the same location without the query", "[web_route]")
+{
+    for (size_t i = 0; i < EXPECTED_COUNT; i++) {
+        char uri[ESP_BR_WEB_ROUTE_PATH_MAX * 2];
+        snprintf(uri, sizeof(uri), "%s?x=1&y=/ui/board", EXPECTED_REDIRECTS[i].old_path);
+        assert_redirect(uri, EXPECTED_REDIRECTS[i].target);
+        snprintf(uri, sizeof(uri), "%s#top", EXPECTED_REDIRECTS[i].old_path);
+        assert_redirect(uri, EXPECTED_REDIRECTS[i].target);
+    }
+    assert_redirect("/ethernet.html?x=1", "/ui/ethernet");
+    assert_redirect("/?x=1", "/ui/");
+}
+
+TEST_CASE("On a redirect: the file is empty, no content type, no cache control", "[web_route]")
+{
+    esp_br_web_route_t r = route("/about.html");
+    TEST_ASSERT_EQUAL_STRING("", r.file);
+    TEST_ASSERT_NULL(r.content_type);
+    TEST_ASSERT_NULL(r.cache_control);
+}
+
+TEST_CASE("On every target of the table: the result is not REDIRECT", "[web_route]")
+{
+    for (size_t i = 0; i < EXPECTED_COUNT; i++) {
+        esp_br_web_route_t r = route(EXPECTED_REDIRECTS[i].target);
+        TEST_ASSERT_NOT_EQUAL_MESSAGE(ESP_BR_WEB_ROUTE_REDIRECT, r.kind, EXPECTED_REDIRECTS[i].target);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_BR_WEB_ROUTE_APP_INDEX, r.kind, EXPECTED_REDIRECTS[i].target);
+    }
+}
+
+TEST_CASE("On a kind other than REDIRECT: location is NULL", "[web_route]")
+{
+    TEST_ASSERT_NULL(route("/ui/").location);
+    TEST_ASSERT_NULL(route("/ui/a/3f9c2b1d.css").location);
+    TEST_ASSERT_NULL(route("/ui/missing.png").location);
+    TEST_ASSERT_NULL(route("/nope").location);
+}
+
+TEST_CASE("On a name that differs by case, a trailing slash, a doubled slash or an extra character: NOT_FOUND", "[web_route]")
+{
+    assert_not_found("/index.html/");
+    assert_not_found("/INDEX.HTML");
+    assert_not_found("/Index.html");
+    assert_not_found("/index.htmlx");
+    assert_not_found("/index.htm");
+    assert_not_found("//index.html");
+    assert_not_found("//");
+    assert_not_found("/ /");
+    assert_not_found("/ethernet.html/");
+    assert_not_found("/Ethernet.html");
+    assert_not_found("/ethernet.htmlx");
+    assert_not_found("//ethernet.html");
+    assert_not_found("ethernet.html");
+    assert_not_found("/ethernet");
+    assert_not_found("/about.html.gz");
+    assert_not_found("/about.html%00");
+}
+
+TEST_CASE("On a name of the old frontend that is no page of the UI: NOT_FOUND", "[web_route]")
+{
+    assert_not_found("/wifi_configuration.html");
+    assert_not_found("/static/api.js");
+    assert_not_found("/static/style.css");
+}
+
+TEST_CASE("On a path outside /ui that is no old name: NOT_FOUND", "[web_route]")
+{
+    assert_not_found("/favicon.ico");
+    assert_not_found("/api/node");
+    assert_not_found("/nope");
+    assert_not_found("/ui.html");
+}
+
+TEST_CASE("On no file in the image: / is still REDIRECT, /ui/ is APP_INDEX", "[web_route]")
+{
+    assert_redirect("/", "/ui/");
+    assert_app_index("/ui/");
+}
+
+TEST_CASE("On a redirect: exists is not asked", "[web_route]")
+{
+    int calls = 0;
+    esp_br_web_route_t r;
+    esp_br_web_route("/index.html", fake_exists, &calls, &r);
+    TEST_ASSERT_EQUAL(0, calls);
 }
