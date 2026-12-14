@@ -3,9 +3,10 @@
 // text: a part becomes a link only for an http(s) app URL or the Open link of an IPv6 address with a numeric port, and
 // a button only for a device of the model.
 
-import type { PingResult, RadioPreference, SrpHost } from '../../api/types';
+import type { PingResult, RadioPreference, RouterBans, SrpHost } from '../../api/types';
 import { durationText, hex16 } from '../../lib/format';
 import { radioPref } from '../../lib/radio_pref';
+import { isBanned } from '../router_bans/logic';
 import {
   type AddressClass,
   badgeText,
@@ -492,6 +493,36 @@ export function addressView(model: Model, d: Device, showInternal: boolean): Add
 /** A nickname is kept by ext address: a device without one cannot get one. */
 export function canRename(d: Device): boolean {
   return !!d.ext;
+}
+
+/* ---- router ban ---- */
+
+/**
+ * The ban action the dialog offers: "ban" for a device with an extended address that is not this board, not a sleepy
+ * end device (it never routes) and not listed; "remove" for a listed one; null otherwise, and always null on a board
+ * without the route or while the list is unread.
+ */
+export function banChoice(
+  d: Device,
+  list: RouterBans | null,
+  missing: boolean,
+): 'ban' | 'remove' | null {
+  if (missing || list === null || !d.ext) return null;
+  if (isBanned(list, d.ext)) return 'remove';
+  return d.thisBoard || d.sleepy ? null : 'ban';
+}
+
+/** A router of the shown result is one with no parent; an end device is a child of one. */
+export function isRouter(d: Device): boolean {
+  return d.parentId === null;
+}
+
+/**
+ * The router ID that goes with `release`: the device's own, only for a router of a result from a scan of this visit.
+ * A saved result may name an ID that now belongs to another device, so then `release` goes alone.
+ */
+export function banRouterId(d: Device, live: boolean): number | undefined {
+  return live && isRouter(d) ? d.routerId : undefined;
 }
 
 /* ---- ping ---- */

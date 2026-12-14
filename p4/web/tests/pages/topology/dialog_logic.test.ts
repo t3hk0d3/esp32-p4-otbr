@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { SrpHost, TopologyResult, TopologyRouter } from '../../../src/api/types';
+import type { RouterBans, SrpHost, TopologyResult, TopologyRouter } from '../../../src/api/types';
 import {
   addressView,
+  banChoice,
+  banRouterId,
   canRename,
   chips,
   detailNote,
@@ -904,6 +906,91 @@ describe('dialog_logic', () => {
           '2 of 2 replies',
         ]);
       });
+    });
+  });
+});
+
+describe('banChoice', () => {
+  const listed = (ext: string): RouterBans => ({
+    active: true,
+    capacity: 16,
+    bans: [{ ext_address: ext, refused: 0 }],
+  });
+  const EMPTY: RouterBans = { active: true, capacity: 16, bans: [] };
+  const device = (id: string) => open(R, id).d;
+
+  describe('On a router that is not this board and not listed', () => {
+    it('is "ban"', () => {
+      expect(banChoice(device('r9'), EMPTY, false)).toBe('ban');
+    });
+  });
+
+  describe('On an awake end device that is not listed', () => {
+    it('is "ban"', () => {
+      expect(banChoice(device('c34817'), EMPTY, false)).toBe('ban');
+    });
+  });
+
+  describe('On a listed device', () => {
+    it('is "remove"', () => {
+      expect(banChoice(device('r9'), listed('d61a7c03f4e2b918'), false)).toBe('remove');
+    });
+
+    it('is "remove" when the list spells the address in upper case', () => {
+      expect(banChoice(device('r9'), listed('D61A7C03F4E2B918'), false)).toBe('remove');
+    });
+  });
+
+  describe('On this board', () => {
+    it('is null', () => {
+      expect(banChoice(device('r34'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a sleepy end device', () => {
+    it('is null', () => {
+      expect(banChoice(device('c9217'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a device without an extended address', () => {
+    it('is null', () => {
+      expect(banChoice(device('c23554'), EMPTY, false)).toBeNull();
+      expect(banChoice(device('r55'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a board without the route', () => {
+    it('is null, even for a device on a list', () => {
+      expect(banChoice(device('r9'), listed('d61a7c03f4e2b918'), true)).toBeNull();
+      expect(banChoice(device('r9'), EMPTY, true)).toBeNull();
+    });
+  });
+
+  describe('On a list that was not read', () => {
+    it('is null', () => {
+      expect(banChoice(device('r9'), null, false)).toBeNull();
+    });
+  });
+});
+
+describe('banRouterId', () => {
+  describe('On a router of a live result', () => {
+    it('is its router ID', () => {
+      expect(banRouterId(open(R, 'r9').d, true)).toBe(9);
+    });
+  });
+
+  describe('On a router of a saved result', () => {
+    it('is undefined', () => {
+      expect(banRouterId(open(R, 'r9').d, false)).toBeUndefined();
+    });
+  });
+
+  describe('On an end device', () => {
+    it('is undefined, live or not', () => {
+      expect(banRouterId(open(R, 'c34817').d, true)).toBeUndefined();
+      expect(banRouterId(open(R, 'c34817').d, false)).toBeUndefined();
     });
   });
 });

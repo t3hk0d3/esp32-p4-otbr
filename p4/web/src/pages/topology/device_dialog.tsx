@@ -5,6 +5,7 @@ import { Field } from '../../ui/field';
 import { Modal } from '../../ui/modal';
 import { bansState } from '../router_bans/bans_state';
 import { isBanned } from '../router_bans/logic';
+import { BanAction, BanLine } from './ban_action';
 import { DeviceAddresses } from './device_addresses';
 import styles from './device_dialog.module.css';
 import { DeviceFacts } from './device_facts';
@@ -75,6 +76,7 @@ function Body({ m, d }: { m: Model; d: Device }) {
           </Chip>
         ))}
       </div>
+      <BanLine key={d.id} ext={d.ext} />
       <DeviceFacts m={m} d={d} />
       <RawRecords m={m} d={d} />
       {note && <p class={`${styles.note} ${styles.muted}`}>{note}</p>}
@@ -115,6 +117,7 @@ export function DeviceDialog() {
       footer={
         <>
           <Button onClick={showOnMap}>Show on map</Button>
+          {d && <BanAction device={d} />}
           <Button variant="primary" onClick={closeDevice}>
             Close
           </Button>
