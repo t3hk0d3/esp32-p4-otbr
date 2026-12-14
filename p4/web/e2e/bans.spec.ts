@@ -204,8 +204,12 @@ for (const { name, size } of WIDTHS) {
       }) => {
         await stubBans(page, freshList(), writes);
         const dialog = await openDevice(page, 'Nanoleaf Essentials A19');
-        await expect(main(page).getByRole('region', { name: 'Router bans' })).toHaveCount(0);
+        // The list has been read on this page (the dialog offers the remove), and still the page shows no list.
         await expect(dialog.getByRole('button', { name: 'Remove router ban' })).toBeVisible();
+        await expect(page.locator('main #router-bans')).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Router bans' })).toHaveCount(0);
+        await expect(page.getByText(/\d+ of 16/)).toHaveCount(0);
+        await expect(page.getByRole('columnheader', { name: 'Refusals' })).toHaveCount(0);
         await dialog.getByRole('link', { name: 'Router bans' }).click();
         await expect(page).toHaveURL(new RegExp(`${TOOLS}#router-bans$`));
         await expect(
@@ -232,7 +236,19 @@ for (const { name, size } of WIDTHS) {
         writes,
       }) => {
         await stubBans(page, freshList(), writes, { missing: true });
+        const answered404 = () =>
+          page.waitForResponse(
+            (r) => r.url().endsWith('/device/thread/router_bans') && r.status() === 404,
+          );
+        // After the answer, two frames: the page has drawn what it made of it.
+        const drawn = () =>
+          page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+          );
+        let answer = answered404();
         await page.goto(TOOLS);
+        await answer;
+        await drawn();
         await expect(
           main(page).getByRole('heading', { name: 'Mesh tools', exact: true }),
         ).toHaveCount(1);
@@ -240,11 +256,14 @@ for (const { name, size } of WIDTHS) {
         await expect(page.locator('main #router-bans')).toHaveCount(0);
         await expect(main(page).getByText('Router bans', { exact: true })).toHaveCount(0);
         await stubTopology(page);
+        answer = answered404();
         await page.goto(TOPOLOGY);
+        await answer;
         await main(page).getByRole('button', { name: 'Load topology' }).click();
         await deviceButton(page, 'Unknown 0xa000').click();
         const dialog = page.getByRole('dialog', { name: 'Unknown 0xa000' });
         await expect(dialog).toBeVisible();
+        await drawn();
         await expect(page.getByText('Router bans')).toHaveCount(0);
         await expect(dialog.getByRole('button', { name: 'Ban as router' })).toHaveCount(0);
         expect(writes).toEqual([]);
