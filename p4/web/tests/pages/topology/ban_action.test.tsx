@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TopologyResult } from '../../../src/api/types';
 import { statusLine } from '../../../src/pages/router_bans/logic';
@@ -263,6 +263,45 @@ describe('BanAction', () => {
     it("sends release and the device's router ID", async () => {
       board.queue(POST, added(true));
       await showLive();
+      await askToBan('r9');
+      fireEvent.click(inConfirm().getByRole('checkbox', { name: 'Demote it now' }));
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance();
+      expect(postBody()).toEqual({ ext_address: R9, release: true, router_id: 9 });
+    });
+  });
+
+  describe('On a live result left and returned to', () => {
+    it('sends release and no router ID', async () => {
+      board.queue(POST, added(true));
+      await showLive();
+      // Leave the page (it unmounts) and come back: the result on screen is kept.
+      act(() => cleanup());
+      await openTopology();
+      await askToBan('r9');
+      fireEvent.click(inConfirm().getByRole('checkbox', { name: 'Demote it now' }));
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance();
+      expect(postBody()).toEqual({ ext_address: R9, release: true });
+    });
+  });
+
+  describe('On a live result older than 5 minutes', () => {
+    it('sends release and no router ID', async () => {
+      board.queue(POST, added(true));
+      await showLive();
+      await advance(5 * 60 * 1000 + 1000);
+      await askToBan('r9');
+      fireEvent.click(inConfirm().getByRole('checkbox', { name: 'Demote it now' }));
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance();
+      expect(postBody()).toEqual({ ext_address: R9, release: true });
+    });
+
+    it('still sends the router ID just inside 5 minutes', async () => {
+      board.queue(POST, added(true));
+      await showLive();
+      await advance(5 * 60 * 1000 - 1000);
       await askToBan('r9');
       fireEvent.click(inConfirm().getByRole('checkbox', { name: 'Demote it now' }));
       fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));

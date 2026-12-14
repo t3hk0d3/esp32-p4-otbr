@@ -517,9 +517,28 @@ export function isRouter(d: Device): boolean {
   return d.parentId === null;
 }
 
+/** How old a scan may be, at most, for its router IDs to be sent with `release`. */
+export const LIVE_SCAN_MAX_AGE_MS = 5 * 60 * 1000;
+
 /**
- * The router ID that goes with `release`: the device's own, only for a router of a result from a scan of this visit.
- * A saved result may name an ID that now belongs to another device, so then `release` goes alone.
+ * Whether the shown result may name router IDs: it came from a scan that ended in the current visit of the page and
+ * no more than `LIVE_SCAN_MAX_AGE_MS` ago. A saved result, one kept from an earlier visit, or an old scan may name an ID
+ * that now belongs to another device.
+ */
+export function isLiveScan(
+  shown: { live: boolean; visit: number } | null,
+  currentVisit: number,
+  endedMs: number,
+  nowMs: number,
+): boolean {
+  if (shown === null || !shown.live || shown.visit !== currentVisit) return false;
+  const age = nowMs - endedMs;
+  return age >= 0 && age <= LIVE_SCAN_MAX_AGE_MS;
+}
+
+/**
+ * The router ID that goes with `release`: the device's own, only for a router of a live scan (`isLiveScan`). Otherwise
+ * `release` goes alone.
  */
 export function banRouterId(d: Device, live: boolean): number | undefined {
   return live && isRouter(d) ? d.routerId : undefined;

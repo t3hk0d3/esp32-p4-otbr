@@ -9,6 +9,8 @@ import {
   detailNote,
   type Fact,
   facts,
+  isLiveScan,
+  LIVE_SCAN_MAX_AGE_MS,
   NO_TXT,
   NO_VALUE,
   type Part,
@@ -992,5 +994,53 @@ describe('banRouterId', () => {
       expect(banRouterId(open(R, 'c34817').d, true)).toBeUndefined();
       expect(banRouterId(open(R, 'c34817').d, false)).toBeUndefined();
     });
+  });
+});
+
+describe('isLiveScan', () => {
+  const NOW = 1_000_000_000;
+  const fresh = { live: true, visit: 3 };
+
+  describe('On a scan of this visit that ended a moment ago', () => {
+    it('is live', () => {
+      expect(isLiveScan(fresh, 3, NOW - 1000, NOW)).toBe(true);
+    });
+    it('is live at exactly the age limit', () => {
+      expect(isLiveScan(fresh, 3, NOW - LIVE_SCAN_MAX_AGE_MS, NOW)).toBe(true);
+    });
+  });
+
+  describe('On a scan older than the age limit', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 3, NOW - LIVE_SCAN_MAX_AGE_MS - 1, NOW)).toBe(false);
+    });
+  });
+
+  describe('On a scan of an earlier visit', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 4, NOW - 1000, NOW)).toBe(false);
+    });
+  });
+
+  describe('On a saved result', () => {
+    it('is not live', () => {
+      expect(isLiveScan({ live: false, visit: 3 }, 3, NOW - 1000, NOW)).toBe(false);
+    });
+  });
+
+  describe('On no result', () => {
+    it('is not live', () => {
+      expect(isLiveScan(null, 3, NOW, NOW)).toBe(false);
+    });
+  });
+
+  describe('On an end time in the future (the clock moved back)', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 3, NOW + 1000, NOW)).toBe(false);
+    });
+  });
+
+  it('names the limit as 5 minutes', () => {
+    expect(LIVE_SCAN_MAX_AGE_MS).toBe(300_000);
   });
 });

@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { wallMs } from '../../lib/clock';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
@@ -7,10 +8,10 @@ import { MessageLine } from '../../ui/message_line';
 import { addBan, bansState, removeBan } from '../router_bans/bans_state';
 import { statusLine } from '../router_bans/logic';
 import styles from './ban_action.module.css';
-import { banChoice, banRouterId, isRouter } from './dialog_logic';
+import { banChoice, banRouterId, isLiveScan, isRouter } from './dialog_logic';
 import type { Device } from './model';
 import { nameOf } from './names';
-import { model, topologyState } from './topology_state';
+import { currentVisit, model, topologyState } from './topology_state';
 
 /** Where the Mesh tools page lists the bans: the router's own links keep the hash. */
 export const BANS_LINK = '/ui/thread/tools#router-bans';
@@ -63,9 +64,9 @@ export function BanAction({ device }: { device: Device }) {
   };
 
   const ban = () => {
-    const routerId = demote
-      ? banRouterId(device, topologyState.shown.value?.live === true)
-      : undefined;
+    const shown = topologyState.shown.value;
+    const live = isLiveScan(shown, currentVisit(), shown?.stored.savedAt ?? 0, wallMs());
+    const routerId = demote ? banRouterId(device, live) : undefined;
     void finish(() => addBan(device.ext as string, demote ? { release: true, routerId } : {}));
   };
 

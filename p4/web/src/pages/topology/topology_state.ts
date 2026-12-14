@@ -50,8 +50,11 @@ export const topologyState = {
   note: signal(''),
   /** The last result: saved in this browser, or the board's newer one. */
   last: signal<Stored | null>(null),
-  /** The result on screen; `live` for a fresh scan, else it shows as a saved result. */
-  shown: signal<{ stored: Stored; live: boolean } | null>(null),
+  /**
+   * The result on screen; `live` for a fresh scan, else it shows as a saved result. `visit` is the page visit in
+   * which the result was shown (see `currentVisit`).
+   */
+  shown: signal<{ stored: Stored; live: boolean; visit: number } | null>(null),
   progress: signal<TopologyProgress | undefined>(undefined),
   /** `Elapsed: N s`, worked out again on every poll answer and failure. */
   elapsed: signal(''),
@@ -124,6 +127,10 @@ let startedMs = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 /** Counts page visits: an answer to a request of an earlier visit is dropped. */
 let visit = 0;
+/** The count of page visits now; a result shown with another count was shown before the page was left or reopened. */
+export function currentVisit(): number {
+  return visit;
+}
 /** Between openPage and leavePage: a second openPage then changes nothing (it would start a second poll). */
 let pageOpen = false;
 
@@ -214,7 +221,7 @@ function toStart(note: string): void {
 function show(stored: Stored, live: boolean): void {
   s.hover.value = null;
   s.focused.value = null;
-  s.shown.value = { stored, live };
+  s.shown.value = { stored, live, visit };
   setView('loaded');
   const byId = model.value?.byId;
   if (s.selected.value !== null && !byId?.has(s.selected.value)) {
