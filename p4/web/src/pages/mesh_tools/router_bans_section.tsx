@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { readNicknames, type Store } from '../../lib/nicknames';
 import { operation } from '../../state/operation';
 import { usePagePoller } from '../../state/use_page_poller';
@@ -30,7 +30,22 @@ export function RouterBansSection() {
   const [names] = useState(() => readNicknames(storage()));
   const [address, setAddress] = useState('');
   const [demote, setDemote] = useState(false);
+  /** The entry just removed and the address whose Remove button gets the focus (null: the address field). */
+  const refocus = useRef<{ gone: string; next: string | null } | null>(null);
+  const table = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   usePagePoller(loadBans, POLL_MS);
+
+  // After a remove the row is gone and the focus with it: it goes to a neighbour, or to the form when none is left.
+  useEffect(() => {
+    const r = refocus.current;
+    if (r === null || bansState.list.value?.bans.some((b) => b.ext_address === r.gone)) return;
+    refocus.current = null;
+    const next = r.next
+      ? table.current?.querySelector<HTMLElement>(`button[data-ban="${r.next}"]`)
+      : null;
+    (next ?? field.current)?.focus();
+  });
 
   const s = bansState;
   if (s.missing.value) return null;
@@ -38,20 +53,30 @@ export function RouterBansSection() {
   const list = s.list.value;
   const view = list ? bansView(list) : null;
 
+  const remove = (index: number) => {
+    const bans = view?.bans ?? [];
+    const gone = (bans[index] as { ext_address: string }).ext_address;
+    const neighbour = bans[index + 1] ?? bans[index - 1];
+    refocus.current = { gone, next: neighbour?.ext_address ?? null };
+    void removeBan(gone).then((ok) => {
+      if (!ok) refocus.current = null;
+    });
+  };
+
   const add = () => {
     void addBan(address, { release: demote }).then((ok) => {
-      if (ok) setAddress('');
+      if (ok) {
+        setAddress('');
+        setDemote(false);
+      }
     });
   };
 
   return (
     <>
-      <p class={styles.text}>
-        Devices this board refuses as routers, so they cannot take a router ID on the network.
-      </p>
-      {view === null ? (
-        s.readError.value && <p class={styles.problem}>The ban list could not be read.</p>
-      ) : (
+      <p class={styles.text}>Devices this board refuses as routers while it leads the network.</p>
+      {s.readError.value && <p class={styles.problem}>The ban list could not be read.</p>}
+      {view !== null && (
         <>
           <p class={styles.head}>
             <strong>{view.countText}</strong>
@@ -60,7 +85,7 @@ export function RouterBansSection() {
           {view.bans.length === 0 ? (
             <p class={styles.muted}>No device is banned.</p>
           ) : (
-            <div class={styles.scroll}>
+            <div class={styles.scroll} ref={table}>
               <table class={styles.table}>
                 <thead>
                   <tr>
@@ -74,7 +99,7 @@ export function RouterBansSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {view.bans.map((ban) => {
+                  {view.bans.map((ban, index) => {
                     const row = rowView(ban, names[ban.ext_address] ?? null);
                     return (
                       <tr key={ban.ext_address}>
@@ -88,7 +113,12 @@ export function RouterBansSection() {
                         <td data-label="Refusals">{row.refused}</td>
                         <td data-label="Last refusal">{row.last}</td>
                         <td>
-                          <Button disabled={locked} onClick={() => void removeBan(ban.ext_address)}>
+                          <Button
+                            disabled={locked}
+                            data-ban={ban.ext_address}
+                            aria-label={`Remove router ban of ${row.name} (${ban.ext_address})`}
+                            onClick={() => remove(index)}
+                          >
                             Remove
                           </Button>
                         </td>
@@ -113,6 +143,7 @@ export function RouterBansSection() {
               <input
                 type="text"
                 class={styles.mono}
+                ref={field}
                 autocomplete="off"
                 spellcheck={false}
                 placeholder="e.g. f4ce36a1b2c3d4e5"

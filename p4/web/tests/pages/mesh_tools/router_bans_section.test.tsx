@@ -105,10 +105,67 @@ describe('RouterBansSection', () => {
     });
   });
 
+  describe('On the intro sentence', () => {
+    it('says the devices are refused while this board leads the network', async () => {
+      await open();
+      expect(
+        screen.getByText('Devices this board refuses as routers while it leads the network.'),
+      ).toBeTruthy();
+    });
+  });
+
+  describe('On the Remove buttons', () => {
+    it('name the row: its name and address, with the visible text "Remove"', async () => {
+      localStorage.setItem(NAMES_KEY, JSON.stringify({ [ADDR]: 'Hall light' }));
+      await open();
+      const first = screen.getByRole('button', {
+        name: `Remove router ban of Hall light (${ADDR})`,
+      });
+      expect(first.textContent).toBe('Remove');
+      expect(
+        screen.getByRole('button', { name: 'Remove router ban of Unknown (0011223344556677)' }),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    });
+  });
+
+  describe('On a remove that worked', () => {
+    it('moves focus to the Remove button of the next row', async () => {
+      await open();
+      const first = row(0).getByRole('button', { name: /^Remove router ban of/ });
+      first.focus();
+      list = { ...IN_FORCE, bans: IN_FORCE.bans.slice(1) };
+      fireEvent.click(first);
+      await settle();
+      const left = screen.getByRole('button', { name: /^Remove router ban of/ });
+      expect(left.getAttribute('aria-label')).toContain('0011223344556677');
+      expect(document.activeElement).toBe(left);
+    });
+
+    it('moves focus to the previous row when the last row went', async () => {
+      await open();
+      list = { ...IN_FORCE, bans: IN_FORCE.bans.slice(0, 1) };
+      fireEvent.click(row(1).getByRole('button', { name: /^Remove router ban of/ }));
+      await settle();
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: new RegExp(`\\(${ADDR}\\)$`) }),
+      );
+    });
+
+    it('moves focus to the address field when no row is left', async () => {
+      list = { ...IN_FORCE, bans: IN_FORCE.bans.slice(0, 1) };
+      await open();
+      list = EMPTY;
+      fireEvent.click(screen.getByRole('button', { name: /^Remove router ban of/ }));
+      await settle();
+      expect(document.activeElement).toBe(screen.getByLabelText('Extended address'));
+    });
+  });
+
   describe('On a click on Remove', () => {
     it("calls removeBan with that row's address", async () => {
       await open();
-      fireEvent.click(row(1).getByRole('button', { name: 'Remove' }));
+      fireEvent.click(row(1).getByRole('button', { name: /^Remove router ban of/ }));
       await settle();
       expect(urls('DELETE')).toEqual([`${PATH}/0011223344556677`]);
     });
@@ -123,6 +180,33 @@ describe('RouterBansSection', () => {
       fireEvent.click(addButton());
       await settle();
       expect(postBodies()).toEqual([{ ext_address: 'aabbccddeeff0011', release: true }]);
+    });
+
+    it('clears the address and the tick box after a good add', async () => {
+      list = EMPTY;
+      await open();
+      type(screen.getByLabelText('Extended address'), 'aabbccddeeff0011');
+      fireEvent.click(screen.getByLabelText('Demote it now'));
+      fireEvent.click(addButton());
+      await settle();
+      expect((screen.getByLabelText('Extended address') as HTMLInputElement).value).toBe('');
+      expect((screen.getByLabelText('Demote it now') as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('keeps the address and the tick box after a refused add', async () => {
+      list = EMPTY;
+      await open();
+      fetchMock.mockImplementation(async (path: string, init?: RequestInit) =>
+        path === PATH && init?.method === 'POST' ? json({ error: 'list_full' }, 409) : json(list),
+      );
+      type(screen.getByLabelText('Extended address'), 'aabbccddeeff0011');
+      fireEvent.click(screen.getByLabelText('Demote it now'));
+      fireEvent.click(addButton());
+      await settle();
+      expect((screen.getByLabelText('Extended address') as HTMLInputElement).value).toBe(
+        'aabbccddeeff0011',
+      );
+      expect((screen.getByLabelText('Demote it now') as HTMLInputElement).checked).toBe(true);
     });
 
     it('without the tick box sends no release', async () => {
@@ -152,7 +236,9 @@ describe('RouterBansSection', () => {
       });
       await settle();
       expect(addButton().disabled).toBe(true);
-      const removes = screen.getAllByRole('button', { name: 'Remove' }) as HTMLButtonElement[];
+      const removes = screen.getAllByRole('button', {
+        name: /^Remove router ban of/,
+      }) as HTMLButtonElement[];
       expect(removes).toHaveLength(2);
       for (const b of removes) expect(b.disabled).toBe(true);
     });
@@ -165,6 +251,29 @@ describe('RouterBansSection', () => {
       expect(screen.getByText('The ban list could not be read.')).toBeTruthy();
       expect(screen.queryByLabelText('Extended address')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    });
+  });
+
+  describe('On readError after a good read', () => {
+    it('shows "The ban list could not be read." next to the kept list and form', async () => {
+      await open();
+      getAnswer = () => json({ error: 'boom' }, 500);
+      await settle(10000);
+      expect(bansState.readError.value).toBe(true);
+      expect(screen.getByText('The ban list could not be read.')).toBeTruthy();
+      expect(screen.getByText('2 of 16')).toBeTruthy();
+      expect(screen.getByLabelText('Extended address')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
+    });
+
+    it('drops the line when a read works again', async () => {
+      await open();
+      getAnswer = () => json({ error: 'boom' }, 500);
+      await settle(10000);
+      getAnswer = () => json(list);
+      // A failed poll waits longer before the next one.
+      await settle(120000);
+      expect(screen.queryByText('The ban list could not be read.')).toBeNull();
     });
   });
 

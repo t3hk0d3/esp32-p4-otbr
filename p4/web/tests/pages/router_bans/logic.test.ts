@@ -211,14 +211,14 @@ describe('router_bans/logic', () => {
         ['not leader', 'this board does not lead the network'],
         [
           'router id not known',
-          'the board does not know its router ID. Load the topology and try from there',
+          'the board does not know its router ID. Remove the ban, load the topology and ban it again from there',
         ],
         ['router id not in use', 'it is no router now'],
         [
           'router id belongs to another device',
           'the router ID belongs to another device now. Load the topology again',
         ],
-        ['busy', 'the board was busy. Add it again to retry'],
+        ['busy', 'the board was busy. Remove the ban and add it again to retry'],
       ])('gives the sentence for "%s"', (detail, sentence) => {
         expect(addedText(reply({ released: false, detail }))).toBe(
           `Banned. Not demoted: ${sentence}`,

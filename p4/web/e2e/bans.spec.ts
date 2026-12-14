@@ -124,7 +124,7 @@ for (const { name, size } of WIDTHS) {
         await page.goto(TOOLS);
         const section = await bansSection(page);
         const row = section.getByRole('row').filter({ hasText: OTHER });
-        await row.getByRole('button', { name: 'Remove' }).click();
+        await row.getByRole('button', { name: /^Remove router ban of/ }).click();
         await expect(section.getByText(OTHER)).toHaveCount(0);
         await expect(section.getByText('1 of 16')).toBeVisible();
         expect(writes).toEqual([
