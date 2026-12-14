@@ -526,7 +526,7 @@ export const LIVE_SCAN_MAX_AGE_MS = 5 * 60 * 1000;
  * that now belongs to another device.
  */
 export function isLiveScan(
-  shown: { live: boolean; visit: number } | null,
+  shown: { live: boolean; visit: number | null } | null,
   currentVisit: number,
   endedMs: number,
   nowMs: number,

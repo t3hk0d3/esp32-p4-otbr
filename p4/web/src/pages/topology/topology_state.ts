@@ -52,9 +52,9 @@ export const topologyState = {
   last: signal<Stored | null>(null),
   /**
    * The result on screen; `live` for a fresh scan, else it shows as a saved result. `visit` is the page visit in
-   * which the result was shown (see `currentVisit`).
+   * which its scan ended (see `currentVisit`); null for a scan that ended while the page was away.
    */
-  shown: signal<{ stored: Stored; live: boolean; visit: number } | null>(null),
+  shown: signal<{ stored: Stored; live: boolean; visit: number | null } | null>(null),
   progress: signal<TopologyProgress | undefined>(undefined),
   /** `Elapsed: N s`, worked out again on every poll answer and failure. */
   elapsed: signal(''),
@@ -131,6 +131,8 @@ let visit = 0;
 export function currentVisit(): number {
   return visit;
 }
+/** The next poll is the first one after the page came back to a scan it was following. */
+let rejoined = false;
 /** Between openPage and leavePage: a second openPage then changes nothing (it would start a second poll). */
 let pageOpen = false;
 
@@ -166,6 +168,7 @@ const getState = () =>
 /** Back to the state before the first visit; for tests. */
 export function resetTopology(): void {
   pageOpen = false;
+  rejoined = false;
   stopPoll();
   visit += 1;
   scanning = false;
@@ -218,10 +221,10 @@ function toStart(note: string): void {
 }
 
 /** Shows a result; a selected or kept device that is not in it is forgotten, and so are hover and focus lighting. */
-function show(stored: Stored, live: boolean): void {
+function show(stored: Stored, live: boolean, endedIn: number | null = visit): void {
   s.hover.value = null;
   s.focused.value = null;
-  s.shown.value = { stored, live, visit };
+  s.shown.value = { stored, live, visit: endedIn };
   setView('loaded');
   const byId = model.value?.byId;
   if (s.selected.value !== null && !byId?.has(s.selected.value)) {
@@ -237,7 +240,7 @@ function schedule(ms: number): void {
 }
 
 /** Acts on a scan state. `fromPost`: it is the POST's own reply. */
-function followState(state: DeviceTopology, fromPost: boolean): void {
+function followState(state: DeviceTopology, fromPost: boolean, unseen = false): void {
   const f = follow(state, fromPost, scanning, wallMs());
   if (f.kind === 'running') {
     s.progress.value = state.progress;
@@ -259,19 +262,21 @@ function followState(state: DeviceTopology, fromPost: boolean): void {
   stopPoll();
   s.last.value = f.stored;
   saveResult(store(), f.stored.result, f.stored.savedAt);
-  show(f.stored, f.live);
+  show(f.stored, f.live, unseen ? null : visit);
 }
 
 async function poll(): Promise<void> {
   pollTimer = undefined;
   const mine = visit;
+  const unseen = rejoined;
+  rejoined = false;
   const r = await getState();
   if (mine !== visit || !scanning) return;
   s.elapsed.value = elapsedText(startedMs, monotonicMs());
   const state = stateOf(r);
   if (state) {
     failures = 0;
-    followState(state, false);
+    followState(state, false, unseen);
     return;
   }
   failures += 1;
@@ -297,6 +302,7 @@ async function readNames(mine: number): Promise<void> {
 export async function openPage(): Promise<void> {
   if (pageOpen) return;
   pageOpen = true;
+  rejoined = false;
   stopPoll();
   visit += 1;
   const mine = visit;
@@ -304,6 +310,8 @@ export async function openPage(): Promise<void> {
     if (scanning) {
       // The scan followed before leaving: the next answer tells how it went while the page was away.
       failures = 0;
+      // A `done` this first answer brings ended while the page was away.
+      rejoined = true;
       await poll();
       return;
     }
@@ -346,6 +354,7 @@ function usableBoard(state: DeviceTopology): DeviceTopology | null {
 /** Leaves the page: the poll stops, answers still on their way are dropped, an open dialog closes. */
 export function leavePage(): void {
   pageOpen = false;
+  rejoined = false;
   stopPoll();
   visit += 1;
   // The map goes away without a pointerleave or a blur: nothing may stay lit by them on return.

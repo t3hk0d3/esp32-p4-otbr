@@ -286,6 +286,24 @@ describe('BanAction', () => {
     });
   });
 
+  describe('On a scan that ended while the page was away', () => {
+    it('sends release and no router ID', async () => {
+      board.queue(POST, added(true));
+      board.queue('POST /device/topology', scan({ state: 'running', progress: {} }));
+      await openTopology();
+      fireEvent.click(screen.getByRole('button', { name: 'Load topology' }));
+      await advance();
+      act(() => cleanup());
+      board.answer('GET /device/topology', scan({ state: 'done', age_s: 5, result: R }));
+      await openTopology();
+      await askToBan('r9');
+      fireEvent.click(inConfirm().getByRole('checkbox', { name: 'Demote it now' }));
+      fireEvent.click(inConfirm().getByRole('button', { name: 'Ban as router' }));
+      await advance();
+      expect(postBody()).toEqual({ ext_address: R9, release: true });
+    });
+  });
+
   describe('On a live result older than 5 minutes', () => {
     it('sends release and no router ID', async () => {
       board.queue(POST, added(true));

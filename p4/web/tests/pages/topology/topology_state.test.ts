@@ -325,7 +325,7 @@ describe('topology_state', () => {
     });
 
     describe('On a second visit after the scan it left has ended ("done")', () => {
-      it('saves the result and shows it live, as a polled result', async () => {
+      it('saves the result and shows it as a polled result, but not as a scan of this visit', async () => {
         const store = installStorage();
         await startScan();
         leavePage();
@@ -334,7 +334,20 @@ describe('topology_state', () => {
         await openPage();
         expect(s.view.value).toBe('loaded');
         expect(s.shown.value?.live).toBe(true);
+        // It ended while the page was away: no visit owns it, so it never names router IDs.
+        expect(s.shown.value?.visit).toBeNull();
         expect(store.items.get(LAST_KEY)).toBe(savedJson(R, NOW + 5_000 - 300_000));
+      });
+
+      it('stamps a scan that ends while this visit follows it with the visit', async () => {
+        await startScan();
+        leavePage();
+        board.queue(GET, scan({ state: 'running', progress: {} }));
+        await openPage();
+        board.answer(GET, done(R, 0));
+        await advance(2_000);
+        expect(s.view.value).toBe('loaded');
+        expect(s.shown.value?.visit).toBe(currentVisit());
       });
     });
 
