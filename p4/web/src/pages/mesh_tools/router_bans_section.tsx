@@ -37,9 +37,11 @@ export function RouterBansSection() {
   usePagePoller(loadBans, POLL_MS);
 
   // After a remove the row is gone and the focus with it: it goes to a neighbour, or to the form when none is left.
+  // Only once the operation's lock is released: until then every button is disabled and cannot take focus.
   useEffect(() => {
     const r = refocus.current;
-    if (r === null || bansState.list.value?.bans.some((b) => b.ext_address === r.gone)) return;
+    if (r === null || operation.value !== null) return;
+    if (bansState.list.value?.bans.some((b) => b.ext_address === r.gone)) return;
     refocus.current = null;
     const next = r.next
       ? table.current?.querySelector<HTMLElement>(`button[data-ban="${r.next}"]`)

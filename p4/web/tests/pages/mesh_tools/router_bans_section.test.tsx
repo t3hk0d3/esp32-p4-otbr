@@ -142,6 +142,38 @@ describe('RouterBansSection', () => {
       expect(document.activeElement).toBe(left);
     });
 
+    it('waits for a late re-read and the lock, then focuses the next row', async () => {
+      await open();
+      const first = row(0).getByRole('button', { name: /^Remove router ban of/ });
+      first.focus();
+      list = { ...IN_FORCE, bans: IN_FORCE.bans.slice(1) };
+      let answer: () => void = () => {};
+      getAnswer = () => new Promise<Response>((resolve) => (answer = () => resolve(json(list))));
+      fireEvent.click(first);
+      await settle();
+      // The entry is gone from the list, but the operation still holds the lock: the buttons are off.
+      expect(screen.getAllByRole('button', { name: /^Remove router ban of/ })).toHaveLength(1);
+      expect(document.activeElement).not.toBe(
+        screen.getByRole('button', { name: /^Remove router ban of/ }),
+      );
+      answer();
+      await settle();
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: /^Remove router ban of/ }),
+      );
+    });
+
+    it('drops the pending focus when the remove fails', async () => {
+      await open();
+      fetchMock.mockImplementation(async (path: string, init?: RequestInit) =>
+        init?.method === 'DELETE' ? json({ error: 'boom' }, 500) : json(list),
+      );
+      fireEvent.click(row(0).getByRole('button', { name: /^Remove router ban of/ }));
+      await settle();
+      expect(screen.getAllByRole('button', { name: /^Remove router ban of/ })).toHaveLength(2);
+      expect(document.activeElement).toBe(document.body);
+    });
+
     it('moves focus to the previous row when the last row went', async () => {
       await open();
       list = { ...IN_FORCE, bans: IN_FORCE.bans.slice(0, 1) };
