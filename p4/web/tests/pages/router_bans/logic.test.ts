@@ -139,6 +139,13 @@ describe('router_bans/logic', () => {
         );
       });
     });
+    describe('On a reason that is a name on Object.prototype', () => {
+      it('says only "Stored, but not in force."', () => {
+        for (const reason of ['constructor', 'toString', '__proto__']) {
+          expect(statusLine({ ...NOT_LEADER, reason })).toBe('Stored, but not in force.');
+        }
+      });
+    });
     describe('On partial true', () => {
       it('says it is not known whether the list is in force', () => {
         expect(statusLine(PARTIAL)).toBe(
@@ -223,6 +230,15 @@ describe('router_bans/logic', () => {
         expect(addedText(reply({ released: false, detail: 'InvalidState' }))).toBe(
           'Banned. Not demoted: InvalidState',
         );
+      });
+    });
+    describe('On a detail that is a name on Object.prototype', () => {
+      it("gives the board's text as it is", () => {
+        for (const detail of ['constructor', 'toString', '__proto__']) {
+          expect(addedText(reply({ released: false, detail }))).toBe(
+            `Banned. Not demoted: ${detail}`,
+          );
+        }
       });
     });
   });

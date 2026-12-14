@@ -49,17 +49,19 @@ export function bansView(body: unknown): BansView | null {
   };
 }
 
-const NOT_IN_FORCE: Record<string, string> = {
-  not_leader: 'Stored, but not in force: another device leads the network.',
-  not_attached: 'Stored, but not in force: this board is not attached to a network.',
-  not_running: 'Stored, but not in force: Thread does not run on this board.',
-};
+const NOT_IN_FORCE = new Map<string, string>(
+  Object.entries({
+    not_leader: 'Stored, but not in force: another device leads the network.',
+    not_attached: 'Stored, but not in force: this board is not attached to a network.',
+    not_running: 'Stored, but not in force: Thread does not run on this board.',
+  }),
+);
 
 /** Whether the list is in force, in words. */
 export function statusLine(list: RouterBans): string {
   if (list.partial) return 'The board was busy, so it is not known whether the list is in force.';
   if (list.active) return 'In force: this board leads the network.';
-  return NOT_IN_FORCE[list.reason ?? ''] ?? 'Stored, but not in force.';
+  return NOT_IN_FORCE.get(list.reason ?? '') ?? 'Stored, but not in force.';
 }
 
 export type RowView = {
@@ -83,22 +85,24 @@ export function rowView(ban: RouterBan, name: string | null): RowView {
   };
 }
 
-const NOT_DEMOTED: Record<string, string> = {
-  'not leader': 'this board does not lead the network',
-  'router id not known':
-    'the board does not know its router ID. Load the topology and try from there',
-  'router id not in use': 'it is no router now',
-  'router id belongs to another device':
-    'the router ID belongs to another device now. Load the topology again',
-  busy: 'the board was busy. Add it again to retry',
-};
+const NOT_DEMOTED = new Map<string, string>(
+  Object.entries({
+    'not leader': 'this board does not lead the network',
+    'router id not known':
+      'the board does not know its router ID. Load the topology and try from there',
+    'router id not in use': 'it is no router now',
+    'router id belongs to another device':
+      'the router ID belongs to another device now. Load the topology again',
+    busy: 'the board was busy. Add it again to retry',
+  }),
+);
 
 /** What the page says after an add (201 or 200). */
 export function addedText(reply: RouterBanReply): string {
   if (reply.released === undefined) return 'Banned.';
   if (reply.released) return 'Banned and demoted.';
   const detail = reply.detail ?? '';
-  return `Banned. Not demoted: ${NOT_DEMOTED[detail] ?? detail}`;
+  return `Banned. Not demoted: ${NOT_DEMOTED.get(detail) ?? detail}`;
 }
 
 /** What the page says when an add is refused; `capacity` is the one the list gave. */
