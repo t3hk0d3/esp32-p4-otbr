@@ -84,13 +84,14 @@ a Thread network.
 
 - **Ban as router** asks first. It names the device and warns that devices with no other router in reach lose the
   network. For a router it offers **Demote it now**: its children move to other routers within about
-  two minutes, and traffic to them can drop meanwhile. The page then says "Banned." or "Banned and demoted.".
+  two minutes, and traffic to them can drop meanwhile. The page then says "Banned.", "Banned and demoted." or
+  "Banned. Not demoted: ..." with the reason.
 - A banned device shows **Remove router ban** instead, and a link **Router bans** to the list on the Mesh tools page.
 - A banned device carries a **Banned** chip in the Devices table and in its details.
 
-Demoting after a scan works best: with a result from a scan made in this visit, the page also tells the board the
-router's ID. The buttons are not offered for this board, for sleepy end devices (they never route) or on a board whose
-firmware has no router ban list.
+Demoting after a scan works best: with a result from a scan made in this visit and not older than 5 minutes, the page
+also tells the board the router's ID. **Ban as router** is not offered for this board or for sleepy end devices (they
+never route); neither button is offered on a board whose firmware has no router ban list.
 
 The same list through the REST API, with `curl` examples, the answers and all the warnings:
 [Keeping a device from routing](api.md#keeping-a-device-from-routing).
