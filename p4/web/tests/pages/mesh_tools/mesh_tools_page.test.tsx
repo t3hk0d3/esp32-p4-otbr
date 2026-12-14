@@ -407,6 +407,17 @@ describe('MeshToolsPage', () => {
     });
   });
 
+  describe('On missing, on a phone (the section is a closed fold, so it never reads the list itself)', () => {
+    it('the page reads the list once and then has no "Router bans" fold', async () => {
+      viewport({ phone: true });
+      await open();
+      await settle();
+      expect(calls('/device/thread/router_bans').length).toBeGreaterThan(0);
+      expect(bansState.missing.value).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Router bans' })).toBeNull();
+    });
+  });
+
   describe('On the address /ui/thread/tools#router-bans', () => {
     let scroll: ReturnType<typeof vi.fn>;
     let scrolled: Element[];

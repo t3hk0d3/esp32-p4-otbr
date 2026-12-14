@@ -1,7 +1,7 @@
 import { useEffect } from 'preact/hooks';
 import { type PageSection, PageSections } from '../../ui/page_sections';
 import { ThreadGate } from '../../ui/thread_gate';
-import { bansState } from '../router_bans/bans_state';
+import { bansState, loadBans } from '../router_bans/bans_state';
 import { AddressesSection } from './addresses_section';
 import { CommissionSection } from './commission_section';
 import styles from './mesh_tools_page.module.css';
@@ -13,6 +13,11 @@ import { toolsState } from './tools_state';
 /** The tools; they mount (and read) only while the board is on a Thread network. */
 function Tools() {
   const s = toolsState;
+  // On a phone the section's fold starts closed and reads nothing: one read here tells a board without the route, so
+  // its title never shows.
+  useEffect(() => {
+    void loadBans();
+  }, []);
   // A device code does not outlive the visit.
   useEffect(
     () => () => {
