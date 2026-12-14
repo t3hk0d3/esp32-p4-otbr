@@ -123,7 +123,7 @@ describe('dialog_logic', () => {
     describe('On a router, another border router, this board, a leader', () => {
       it('is ["Router"], ["Border router"], ["Border router", "This board"], ["Router", "Leader"]', () => {
         const m = modelOf(R);
-        const of = (id: string) => chips(m, m.byId.get(id) as Device);
+        const of = (id: string) => chips(m, m.byId.get(id) as Device, false);
         expect(of('r23')).toEqual(['Router']);
         expect(of('r53')).toEqual(['Border router']);
         expect(of('r34')).toEqual(['Border router', 'This board']);
@@ -131,11 +131,21 @@ describe('dialog_logic', () => {
       });
     });
 
+    describe('On a listed device', () => {
+      it('ends with "Banned"', () => {
+        const m = modelOf(R);
+        const d = m.byId.get('r23') as Device;
+        expect(chips(m, d, true)).toEqual(['Router', 'Banned']);
+        const leader = m.byId.get('r9') as Device;
+        expect(chips(m, leader, true)).toEqual(['Router', 'Leader', 'Banned']);
+      });
+    });
+
     describe('On an ESPHome, a Matter, a HomeKit device and a border router with records', () => {
       it('adds "ESPHome", "Matter", "HomeKit", "Border router" (once)', () => {
         const of = (result: TopologyResult, id: string) => {
           const { m, d } = open(result, id);
-          return chips(m, d);
+          return chips(m, d, false);
         };
         expect(of(SV, 'r25')).toEqual(['Router', 'ESPHome']);
         expect(of(SV, 'r12')).toEqual(['Router', 'Matter']);

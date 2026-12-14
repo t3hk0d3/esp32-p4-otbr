@@ -57,6 +57,18 @@ const type = async (text: string) => {
   fireEvent.input(search(), { target: { value: text } });
   await advance();
 };
+const BANS = 'GET /device/thread/router_bans';
+/** The ban list with the leader r9 of R on it. */
+const LISTED_R9 = {
+  status: 200,
+  body: {
+    active: true,
+    capacity: 16,
+    bans: [{ ext_address: 'D61A7C03F4E2B918', refused: 3 }],
+  },
+};
+/** The "Banned" chips of the table. */
+const bannedChips = () => within(card()).queryAllByText('Banned');
 const cls = (el: Element) => el.getAttribute('class') ?? '';
 
 /** SV with service records as older firmware sent them: no TXT data, and no srp_servers. */
@@ -85,6 +97,62 @@ afterEach(() => {
 });
 
 describe('DevicesCard', () => {
+  describe('On a listed device', () => {
+    it('shows a plain "Banned" chip in its row and in no other', async () => {
+      board.answer(BANS, LISTED_R9);
+      await showResult(R);
+      expect(bannedChips()).toHaveLength(1);
+      const chip = within(rowOf('r9')).getByText('Banned');
+      expect(chip.getAttribute('data-tone')).toBe('plain');
+    });
+
+    it('shows the chip when the list arrives after the result, without rebuilding the model or calling layout()', async () => {
+      await showResult(R);
+      expect(bannedChips()).toHaveLength(0);
+      vi.mocked(buildModel).mockClear();
+      vi.mocked(layout).mockClear();
+      board.answer(BANS, LISTED_R9);
+      await advance(10_000);
+      expect(bannedChips()).toHaveLength(1);
+      expect(buildModel).not.toHaveBeenCalled();
+      expect(layout).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('On a device not listed, or no list read', () => {
+    it('shows no "Banned" chip when the list is empty', async () => {
+      await showResult(R);
+      expect(bannedChips()).toHaveLength(0);
+    });
+
+    it('shows no "Banned" chip when the list lists another address', async () => {
+      board.answer(BANS, {
+        status: 200,
+        body: {
+          active: true,
+          capacity: 16,
+          bans: [{ ext_address: '0011223344556677', refused: 0 }],
+        },
+      });
+      await showResult(R);
+      expect(bannedChips()).toHaveLength(0);
+    });
+
+    it('shows no "Banned" chip when the read failed', async () => {
+      board.answer(BANS, { status: 500, body: { error: 'x' } });
+      await showResult(R);
+      expect(bannedChips()).toHaveLength(0);
+    });
+
+    it('shows no "Banned" chip on a 404 and asks no more', async () => {
+      board.answer(BANS, { status: 404, body: { error: 'not_found' } });
+      await showResult(R);
+      await advance(30_000);
+      expect(bannedChips()).toHaveLength(0);
+      expect(board.count(BANS)).toBe(1);
+    });
+  });
+
   describe('On fixture R', () => {
     it('shows the headers Device, Type, Connected via, LQI, Routable addresses and 13 rows in the order of rows()', async () => {
       await showResult(R);

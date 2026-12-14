@@ -3,6 +3,8 @@ import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { Field } from '../../ui/field';
 import { Modal } from '../../ui/modal';
+import { bansState } from '../router_bans/bans_state';
+import { isBanned } from '../router_bans/logic';
 import { DeviceAddresses } from './device_addresses';
 import styles from './device_dialog.module.css';
 import { DeviceFacts } from './device_facts';
@@ -67,7 +69,7 @@ function Body({ m, d }: { m: Model; d: Device }) {
         )
       )}
       <div class={styles.chips}>
-        {chips(m, d).map((c) => (
+        {chips(m, d, isBanned(bansState.list.value, d.ext)).map((c) => (
           <Chip key={c} tone="plain">
             {c}
           </Chip>

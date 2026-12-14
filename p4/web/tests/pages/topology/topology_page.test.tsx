@@ -17,6 +17,7 @@ import {
 
 const GET = 'GET /device/topology';
 const POST = 'POST /device/topology';
+const BANS = 'GET /device/thread/router_bans';
 const START_TEXT =
   'Loading asks every router about its neighbors, children and addresses. It takes a few seconds and adds a little delay to Thread traffic while it runs.';
 
@@ -213,6 +214,64 @@ describe('TopologyPage', () => {
       status.value = DETACHED;
       await advance();
       expect(button('Load again').disabled).toBe(true);
+    });
+  });
+
+  describe('On every view (start, loading, loaded)', () => {
+    it('reads the ban list at once and every 10 s on the start view', async () => {
+      await openTopology();
+      expect(buttonNames()).toEqual(['Load topology']);
+      expect(board.count(BANS)).toBe(1);
+      await advance(10_000);
+      expect(board.count(BANS)).toBe(2);
+      await advance(10_000);
+      expect(board.count(BANS)).toBe(3);
+    });
+
+    it('reads the ban list at once and every 10 s on the loading view', async () => {
+      board.queue(POST, scan({ state: 'running', progress: {} }));
+      await openTopology();
+      board.answer(GET, scan({ state: 'running', progress: { routers: 5, queried: 2 } }));
+      await click('Load topology');
+      expect(screen.getByRole('region', { name: 'Loading topology' })).toBeTruthy();
+      expect(board.count(BANS)).toBe(1);
+      await advance(10_000);
+      expect(board.count(BANS)).toBe(2);
+    });
+
+    it('reads the ban list at once and every 10 s on the loaded view', async () => {
+      storageWith({ ...R, partial: false });
+      await openTopology();
+      await click('Show last result');
+      expect(screen.getByRole('region', { name: 'Devices' })).toBeTruthy();
+      expect(board.count(BANS)).toBe(1);
+      await advance(10_000);
+      expect(board.count(BANS)).toBe(2);
+    });
+
+    it('shows no "Router bans" list', async () => {
+      board.answer(BANS, {
+        status: 200,
+        body: {
+          active: true,
+          capacity: 16,
+          bans: [{ ext_address: 'd61a7c03f4e2b918', refused: 3 }],
+        },
+      });
+      storageWith({ ...R, partial: false });
+      await openTopology();
+      await click('Show last result');
+      expect(screen.queryByText(/Router bans/i)).toBeNull();
+      expect(screen.queryByRole('table', { name: /ban/i })).toBeNull();
+    });
+  });
+
+  describe('On a board without the route (404)', () => {
+    it('asks once and not again', async () => {
+      board.answer(BANS, { status: 404, body: { error: 'not_found' } });
+      await openTopology();
+      await advance(30_000);
+      expect(board.count(BANS)).toBe(1);
     });
   });
 

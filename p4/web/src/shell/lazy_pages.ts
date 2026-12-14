@@ -1,6 +1,8 @@
 import type { ComponentType } from 'preact';
 import { guiRequest, threadErrorMessage } from '../api/thread';
 import { readNicknames } from '../lib/nicknames';
+import { bansState, loadBans } from '../pages/router_bans/bans_state';
+import { isBanned } from '../pages/router_bans/logic';
 import { threadGate } from '../state/thread_gate';
 import { afterStatus } from '../ui/after_status';
 import { CopyAddress } from '../ui/copy_address';
@@ -33,6 +35,9 @@ export const LAZY_PAGE_IDS: readonly string[] = LAZY_CHUNKS.flatMap((chunk) => c
  */
 export const SHARED_WITH_LAZY_CHUNKS: readonly unknown[] = Object.freeze([
   afterStatus,
+  bansState,
+  isBanned,
+  loadBans,
   CopyAddress,
   guiRequest,
   readNicknames,

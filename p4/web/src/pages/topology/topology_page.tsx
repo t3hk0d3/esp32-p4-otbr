@@ -1,5 +1,7 @@
 import { useEffect } from 'preact/hooks';
+import { usePagePoller } from '../../state/use_page_poller';
 import { ThreadGate } from '../../ui/thread_gate';
+import { loadBans } from '../router_bans/bans_state';
 import { DeviceDialog, MAP_CARD_ID } from './device_dialog';
 import { DevicesCard } from './devices_card';
 import { LoadingView } from './loading_view';
@@ -9,11 +11,15 @@ import { StartView } from './start_view';
 import styles from './topology_page.module.css';
 import { leavePage, openPage, topologyState } from './topology_state';
 
+/** How often the router ban list is read while the page is open. */
+const BANS_POLL_MS = 10_000;
+
 /**
  * Topology: every Thread device the border router can see, how they connect, and their addresses. The gate line
  * says when Thread cannot scan; a saved result can still be shown then.
  */
 export function TopologyPage() {
+  usePagePoller(loadBans, BANS_POLL_MS);
   useEffect(() => {
     void openPage();
     return leavePage;

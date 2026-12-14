@@ -132,13 +132,17 @@ function deviceButton(model: Model, d: Device): Part {
 
 /* ---- chips ---- */
 
-/** The type, "This board" or "Leader", and the service kind of the device's records (never a second "Border router"). */
-export function chips(model: Model, d: Device): string[] {
+/**
+ * The type, "This board" or "Leader", the service kind of the device's records (never a second "Border router"), and
+ * "Banned" for a device on the router ban list.
+ */
+export function chips(model: Model, d: Device, banned: boolean): string[] {
   const out = [typeText(d)];
   const badge = badgeText(d);
   if (badge) out.push(badge);
   const kind = summaryOf(model, d)?.kind;
   if (kind && !out.includes(kind)) out.push(kind);
+  if (banned) out.push('Banned');
   return out;
 }
 
