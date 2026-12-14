@@ -13,16 +13,28 @@ export type PageSection = {
   attention?: boolean;
 };
 
+/** The id the address names (`#id`) when one of the sections has it, else null. */
+function hashedSection(sections: PageSection[]): string | null {
+  try {
+    const id = decodeURIComponent((globalThis.location?.hash ?? '').slice(1));
+    return id !== '' && sections.some((s) => s.id === id) ? id : null;
+  } catch {
+    return null; // a malformed escape in the address
+  }
+}
+
 /**
  * The spec's rule for long pages. Tablet and wide: every section open, with an "On this page" index of in-page links.
  * Phone: each section is a Fold, closed except the first.
  */
 export function PageSections({ sections }: { sections: PageSection[] }) {
   const phone = useMedia(PHONE_QUERY);
+  const hashed = hashedSection(sections);
   const [openIds, setOpenIds] = useState<Set<string>>(
     () =>
       new Set([
         ...(sections[0] ? [sections[0].id] : []),
+        ...(hashed ? [hashed] : []),
         ...sections.filter((s) => s.attention).map((s) => s.id),
       ]),
   );
@@ -35,6 +47,12 @@ export function PageSections({ sections }: { sections: PageSection[] }) {
     asking.current = now;
     if (rising.length) setOpenIds((prev) => new Set([...prev, ...rising]));
   }, [attentionKey]);
+
+  // An address with `#section-id` (a link from another page): scroll to that section. The router has put the page
+  // at the top by now and nothing else scrolls, so this runs after it.
+  useEffect(() => {
+    if (hashed !== null) document.getElementById(hashed)?.scrollIntoView();
+  }, []);
 
   if (phone) {
     const toggle = (id: string) =>

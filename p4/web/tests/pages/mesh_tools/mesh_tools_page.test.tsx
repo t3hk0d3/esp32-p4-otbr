@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceStatus } from '../../../src/api/types';
 import { MeshToolsPage } from '../../../src/pages/mesh_tools/mesh_tools_page';
 import { resetTools, toolsState } from '../../../src/pages/mesh_tools/tools_state';
+import { bansState, resetBans } from '../../../src/pages/router_bans/bans_state';
 import { status } from '../../../src/state/board';
 import { resetOperation } from '../../../src/state/operation';
-import { stubDialog } from '../../ui/dialog_stub';
+import { stubDialog, viewport } from '../../ui/dialog_stub';
+import { IN_FORCE } from '../router_bans/fixtures';
 
 type Route = (init?: RequestInit) => Response | Promise<Response>;
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code });
@@ -34,6 +36,7 @@ const PING = {
   statistics: { sent: 1, received: 1, loss_percent: 0, rtt_min: 12, rtt_avg: 12, rtt_max: 12 },
 };
 
+const realMatchMedia = window.matchMedia;
 let routes: Record<string, Route>;
 let commissioner: string;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -63,6 +66,7 @@ beforeEach(() => {
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   stubDialog();
   resetTools();
+  resetBans();
   resetOperation();
   status.value = STATUS;
   commissioner = 'disabled';
@@ -90,6 +94,8 @@ afterEach(() => {
   act(() => cleanup());
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  history.replaceState(null, '', '/');
+  window.matchMedia = realMatchMedia;
 });
 
 describe('MeshToolsPage', () => {
@@ -341,6 +347,99 @@ describe('MeshToolsPage', () => {
     });
   });
 
+  describe('On the board on a Thread network with the ban route', () => {
+    const NAMES = [
+      'Commission a device',
+      'Thread addresses',
+      'On-mesh prefix',
+      'Router bans',
+      'Ping',
+    ];
+
+    beforeEach(() => {
+      routes['/device/thread/router_bans'] = () => json(IN_FORCE);
+    });
+
+    it('the sections are Commission a device, Thread addresses, On-mesh prefix, Router bans, Ping', async () => {
+      viewport({ phone: false });
+      await open();
+      const index = screen.getByRole('navigation', { name: 'On this page' });
+      expect([...index.querySelectorAll('a')].map((a) => a.textContent)).toEqual(NAMES);
+      expect(section('Router bans').getByText('2 of 16')).toBeTruthy();
+      expect(document.getElementById('router-bans')).not.toBeNull();
+    });
+
+    it('the "Router bans" section is marked for attention while it has a result line', async () => {
+      viewport({ phone: true });
+      await open();
+      const toggle = () => screen.getByRole('button', { name: 'Router bans' });
+      expect(toggle().getAttribute('aria-expanded')).toBe('false');
+      act(() => {
+        bansState.line.value = { text: 'Removed.', tone: 'plain' };
+      });
+      await settle();
+      expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+
+  describe('On the board not on a Thread network', () => {
+    it('the page shows the gate line and no "Router bans" section, and the list is not read', async () => {
+      status.value = { ...STATUS, thread: { ...STATUS.thread, role: 'detached' } } as DeviceStatus;
+      routes['/device/thread/router_bans'] = () => json(IN_FORCE);
+      await open();
+      expect(screen.getByText(/not on a Thread network yet/)).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'Router bans' })).toBeNull();
+      expect(calls('/device/thread/router_bans')).toHaveLength(0);
+    });
+  });
+
+  describe('On missing', () => {
+    it('the page has no "Router bans" section', async () => {
+      viewport({ phone: false });
+      await open();
+      expect(bansState.missing.value).toBe(true);
+      expect(screen.queryByRole('region', { name: 'Router bans' })).toBeNull();
+      expect(document.getElementById('router-bans')).toBeNull();
+      const index = screen.getByRole('navigation', { name: 'On this page' });
+      expect([...index.querySelectorAll('a')].map((a) => a.textContent)).not.toContain(
+        'Router bans',
+      );
+    });
+  });
+
+  describe('On the address /ui/thread/tools#router-bans', () => {
+    let scroll: ReturnType<typeof vi.fn>;
+    let scrolled: Element[];
+    beforeEach(() => {
+      routes['/device/thread/router_bans'] = () => json(IN_FORCE);
+      scrolled = [];
+      scroll = vi.fn(function (this: Element) {
+        scrolled.push(this);
+      });
+      Element.prototype.scrollIntoView =
+        scroll as unknown as typeof Element.prototype.scrollIntoView;
+      history.replaceState(null, '', '/ui/thread/tools#router-bans');
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('the section is scrolled into view', async () => {
+      viewport({ phone: false });
+      await open();
+      expect(scrolled.map((el) => el.id)).toEqual(['router-bans']);
+    });
+
+    it('on a phone the section is open as well', async () => {
+      viewport({ phone: true });
+      await open();
+      expect(
+        screen.getByRole('button', { name: 'Router bans' }).getAttribute('aria-expanded'),
+      ).toBe('true');
+      expect(scrolled.map((el) => el.id)).toEqual(['router-bans']);
+    });
+  });
+
   describe('On the gate (not on a network, capture, fault)', () => {
     it.each([
       [
@@ -354,6 +453,7 @@ describe('MeshToolsPage', () => {
       await open();
       expect(screen.getByText(text)).toBeTruthy();
       expect(screen.queryByRole('region', { name: 'Ping' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Router bans' })).toBeNull();
       await settle(20000);
       expect(fetchMock).not.toHaveBeenCalled();
     });

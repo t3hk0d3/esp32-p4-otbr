@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PageSections } from '../../src/ui/page_sections';
 import { viewport } from './dialog_stub';
 
 const realMatchMedia = window.matchMedia;
 afterEach(() => {
   cleanup();
+  history.replaceState(null, '', '/');
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   window.matchMedia = realMatchMedia;
 });
 
@@ -66,6 +68,29 @@ describe('PageSections', () => {
       expect(screen.getByText('b body')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /^B/ }));
       expect(screen.queryByText('b body')).toBeNull();
+    });
+  });
+
+  describe('on an address with #section-id', () => {
+    it.each([false, true])('opens that section and scrolls it into view (phone %s)', (phone) => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      history.replaceState(null, '', '/page#time');
+      viewport({ phone });
+      render(<PageSections sections={SECTIONS} />);
+      expect(screen.getByText('time body')).toBeTruthy();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect((scroll.mock.contexts[0] as Element).id).toBe('time');
+    });
+
+    it.each(['#elsewhere', '#%E0%A4%A'])('does nothing for %s, which is no section', (hash) => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      history.replaceState(null, '', `/page${hash}`);
+      viewport({ phone: true });
+      render(<PageSections sections={SECTIONS} />);
+      expect(screen.queryByText('time body')).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
     });
   });
 });

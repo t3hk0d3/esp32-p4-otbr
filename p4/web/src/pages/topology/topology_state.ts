@@ -4,6 +4,7 @@ import { guiRequest, threadErrorMessage } from '../../api/thread';
 import type { DeviceTopology, PingResult, TopologyProgress } from '../../api/types';
 import { monotonicMs, wallMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
+import { readNicknames } from '../../lib/nicknames';
 import { refreshStatus, status } from '../../state/board';
 import { nextDelay } from '../../state/poller';
 import { threadGate } from '../../state/thread_gate';
@@ -17,7 +18,6 @@ import {
 } from './dialog_logic';
 import { layout, type MapLayout } from './layout';
 import { ALL_LIT, type LitView, litId, litView } from './map_logic';
-import { readNicknames } from '../../lib/nicknames';
 import { boardName, buildModel, type Filter, type Model, mapLabels } from './names';
 import {
   conflictText,
