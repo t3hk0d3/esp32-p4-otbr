@@ -3,7 +3,7 @@ import { stubZigbee } from './board';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-const GREETING = '# Connected to esp-otbr-d2cafc (OpenThread x, leader 0x7800)';
+const GREETING = '# Connected to esp-otbr-a1b2c3 (OpenThread x, leader 0x7800)';
 
 test.describe('Lazy page chunk', () => {
   test('On the page chunk request failing: the load-error text and Reload are shown; the sidebar still navigates', async ({
@@ -37,7 +37,7 @@ test.describe('Thread network', () => {
     await expect(ha.getByText(/^http:\/\//)).toBeVisible();
     await expect(ha.getByRole('button', { name: 'Copy' })).toBeVisible();
     const net = main.getByRole('region', { name: 'Thread network' });
-    await expect(net.getByText('ha-thread-bbc1')).toBeVisible();
+    await expect(net.getByText('ha-thread-7c42')).toBeVisible();
     const leader = main.getByRole('region', { name: 'Leader' });
     await expect(leader.getByRole('slider')).toBeVisible();
     await expect(leader.getByRole('button', { name: 'Become leader', exact: true })).toBeVisible();

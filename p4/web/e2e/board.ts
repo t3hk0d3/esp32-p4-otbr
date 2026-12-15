@@ -31,7 +31,7 @@ export const ZIGBEE = {
     channel: 20,
     pan_id: 10484,
     short_address: 0,
-    extended_address: 'd885acfffef9cb4c',
+    extended_address: 'd885acfffea1b2c4',
     tx_power_dbm: 8,
   },
   counters: {
