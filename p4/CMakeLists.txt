@@ -57,7 +57,9 @@ add_custom_target(web_app
     WORKING_DIRECTORY "${web_app_dir}"
     COMMENT "Building the web UI (p4/web)"
     VERBATIM)
+# The web image is the whole UI: stop before packing when the build left no ui/index.html.
 add_custom_target(web_ui
+    COMMAND ${CMAKE_COMMAND} -DDIR=${web_app_dir}/dist -P "${CMAKE_CURRENT_LIST_DIR}/web/require_ui_index.cmake"
     COMMAND ${python} "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_web.py" "${web_app_dir}/dist" "${web_stage}"
     COMMENT "Packing the web UI"
     VERBATIM)
