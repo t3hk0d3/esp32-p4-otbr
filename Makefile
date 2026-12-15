@@ -158,7 +158,7 @@ test: test-host test-tools test-vendored ## All host-side tests (no board)
 test-host: ## Component host tests on the ESP-IDF linux target
 	$(IDF) tools/run_host_tests.sh
 
-test-tools: ## Tests of the tools and the device page script (needs node)
+test-tools: ## Tests of the tools, the flasher script and the web GUI locking (needs node)
 	$(IDF) $(PYTEST) tools/tests -q
 
 test-vendored: ## Upstream esp_ot_br_server REST tests (needs clang++ and a p4 build for its managed components)
