@@ -47,7 +47,7 @@ board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g
 
 .PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
 	status zigbee-test-device docs flash-outlines icons docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
-	case-board case case-test web-install web-dev web-lint web-test web-build web-size web-e2e
+	case-board case case-test web-install web-dev web-lint web-test web-build web-size web-e2e docs-screenshots
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -209,6 +209,9 @@ web-size: ## Check the built web UI against its size budget (after web-build)
 
 web-e2e: ## End-to-end tests of the built web UI in Chromium, against the docs preview's recording (after web-build)
 	cd p4/web && npm run e2e
+
+docs-screenshots: ## Retake the docs' web UI screenshots into docs/images/ from the recording (after web-build); IMAGE=<file> for one, e.g. IMAGE=leader.png
+	cd p4/web && OTBR_DOCS_SHOTS=$(CURDIR)/docs/images OTBR_DOCS_IMAGE=$(IMAGE) npm run e2e -- docs_shots
 
 routing-vectors: ## Regenerate the routing host-test vectors (vectors.h) with scapy
 	uv run --no-project --with scapy==2.6.1 python tools/routing_vectors.py \

@@ -4,12 +4,17 @@ import { defineConfig } from '@playwright/test';
 const PORT = 8767;
 /** Set to a directory to also save the screenshots of e2e/screenshots.spec.ts there (never in `make web-e2e`). */
 const SHOTS_DIR = process.env.OTBR_SHOTS_DIR;
+/** Set to a directory to write the documentation images of e2e/docs_shots.spec.ts there (`make docs-screenshots`). */
+const DOCS_SHOTS = process.env.OTBR_DOCS_SHOTS;
 
 // End-to-end tests against the built UI (make web-build) served by tools/docs_preview.py, which replays the committed
 // recording of a real board. Chromium only.
 export default defineConfig({
   testDir: 'e2e',
-  testIgnore: SHOTS_DIR ? [] : ['screenshots.spec.ts'],
+  testIgnore: [
+    ...(SHOTS_DIR ? [] : ['screenshots.spec.ts']),
+    ...(DOCS_SHOTS ? [] : ['docs_shots.spec.ts']),
+  ],
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: 'list',
