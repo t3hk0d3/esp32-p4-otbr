@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Preview server for documentation screenshots: the web UI of this checkout with recorded board answers.
 
-Serves the frontend directory on localhost, and the new UI (p4/web/dist/ui, as `make web-build` leaves it, unpacked)
-under /ui/ with the board's route rules (esp_br_web_route.c). Every other GET is answered from a recording
-(tools/docs_preview/recording.json). With --record URL the GETs are first passed to that board and recorded; only GETs
+Serves the new UI (p4/web/dist/ui, as `make web-build` leaves it, unpacked) under /ui/ with the board's route rules
+(esp_br_web_route.c): / and the old page names answer 302 to the new routes, and any other path outside /ui/ that is
+not in the recording is 404. Every other GET is answered from a recording (tools/docs_preview/recording.json). With --record URL the GETs are first passed to that board and recorded; only GETs
 reach the board, GET /device/update is passed without `check`, and the GETs that start a capture or open a
 WebSocket are never passed, so recording changes nothing on the board. Other
 methods answer 409 `preview` (or the canned answers below), so pressing a button changes nothing.
@@ -13,8 +13,8 @@ a fixed dummy key; global IPv6 addresses move into the documentation prefix 2001
 existing recording the same way.
 
     python3 tools/docs_preview.py --record http://192.168.1.117   # record while clicking through the pages
-    python3 tools/docs_preview.py                                  # replay: http://localhost:8766/
-    python3 tools/docs_preview.py --port 8767                      # the new UI: http://localhost:8767/ui/
+    python3 tools/docs_preview.py                                  # replay: http://localhost:8766/ui/
+    python3 tools/docs_preview.py --port 8767                      # another port: http://localhost:8767/ui/
 """
 
 import argparse
@@ -25,11 +25,10 @@ import threading
 import urllib.error
 import urllib.request
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FRONTEND = REPO / "p4" / "components" / "esp_ot_br_server" / "frontend"
 RECORDING = REPO / "tools" / "docs_preview" / "recording.json"
 UI_DIST = REPO / "p4" / "web" / "dist" / "ui"
 DUMMY_KEY = "00112233445566778899aabbccddeeff"
@@ -53,6 +52,28 @@ PING = {
             "rtt_max": 22,
         },
     },
+}
+
+
+# The old page names and where they go; the board's table is REDIRECTS[] in esp_br_web_route.c (a test compares them).
+REDIRECTS = {
+    "/": "/ui/",
+    "/index.html": "/ui/",
+    "/diagnostics.html": "/ui/board",
+    "/network.html": "/ui/thread/network",
+    "/topology.html": "/ui/thread/topology",
+    "/routing.html": "/ui/thread/routing",
+    "/commission.html": "/ui/thread/tools",
+    "/addresses.html": "/ui/thread/tools",
+    "/tools.html": "/ui/thread/tools",
+    "/console.html": "/ui/thread/console",
+    "/radios.html": "/ui/radios",
+    "/ethernet.html": "/ui/ethernet",
+    "/usbip.html": "/ui/usbip",
+    "/firmware.html": "/ui/firmware",
+    "/logs.html": "/ui/logs",
+    "/capture.html": "/ui/capture",
+    "/about.html": "/ui/about",
 }
 
 
@@ -182,12 +203,12 @@ def request_key(path):
     return base + ("?" + "&".join(keep) if keep else "")
 
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     def __init__(self, *args, recording, board, ui_dir=UI_DIST, **kwargs):
         self.recording = recording
         self.board = board
         self.ui_dir = Path(ui_dir)
-        super().__init__(*args, directory=str(FRONTEND), **kwargs)
+        super().__init__(*args, **kwargs)
 
     def log_message(self, *args):
         pass
@@ -217,16 +238,26 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self.send(200, ctype, body, cache)
 
-    def is_static(self, path):
-        return path == "/" or (FRONTEND / path.lstrip("/")).is_file()
+    def redirect_target(self):
+        """The new route of an old page name, as the board matches it: the path of the request line as sent (the
+        server's own normalisation of a leading // is undone), cut at ? or #, exact and case-sensitive."""
+        parts = self.requestline.split()
+        raw = parts[1] if len(parts) == 3 else self.path
+        path = re.split(r"[?#]", raw, maxsplit=1)[0]
+        return REDIRECTS.get(path) if len(path) < UI_PATH_MAX else None
 
     def do_GET(self):
+        target = self.redirect_target()
+        if target is not None:
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", UI_CACHE_NONE)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         path = self.path.split("?", 1)[0]
         if path == "/ui" or path.startswith("/ui/"):
             self.send_ui()
-            return
-        if self.is_static(path):
-            super().do_GET()
             return
         key = request_key(self.path)
         if path in NEVER_FORWARD:
@@ -312,7 +343,7 @@ def main():
     )
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
     print(
-        f"http://localhost:{args.port}/ (new UI: /ui/)"
+        f"http://localhost:{args.port}/ui/"
         + (f" (recording {args.record})" if args.record else ""),
         flush=True,
     )

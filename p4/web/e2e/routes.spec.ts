@@ -161,6 +161,59 @@ test.describe('routes', () => {
   });
 });
 
+/** The old page names of the board's firmware and the route each lands on (esp_br_web_route.c). */
+const OLD_PAGES: [string, string][] = [
+  ['/', '/ui/'],
+  ['/index.html', '/ui/'],
+  ['/diagnostics.html', '/ui/board'],
+  ['/network.html', '/ui/thread/network'],
+  ['/topology.html', '/ui/thread/topology'],
+  ['/routing.html', '/ui/thread/routing'],
+  ['/commission.html', '/ui/thread/tools'],
+  ['/addresses.html', '/ui/thread/tools'],
+  ['/tools.html', '/ui/thread/tools'],
+  ['/console.html', '/ui/thread/console'],
+  ['/radios.html', '/ui/radios'],
+  ['/ethernet.html', '/ui/ethernet'],
+  ['/usbip.html', '/ui/usbip'],
+  ['/firmware.html', '/ui/firmware'],
+  ['/logs.html', '/ui/logs'],
+  ['/capture.html', '/ui/capture'],
+  ['/about.html', '/ui/about'],
+];
+
+test.describe('On an old page name', () => {
+  test.use({ viewport: WIDE });
+
+  for (const [old, route] of OLD_PAGES) {
+    test(`GET ${old} lands on ${route} and its page shows`, async ({ page }) => {
+      const item = ITEMS.find((i) => i.route === route) as (typeof ITEMS)[number];
+      await page.goto(old);
+      await expect(page).toHaveURL(new RegExp(`${route}$`));
+      await expect(
+        page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+      ).toHaveCount(1);
+    });
+  }
+
+  test('the answer is a 302 with the new path in Location, no-cache and an empty body', async ({
+    page,
+  }) => {
+    const res = await page.request.get('/network.html?x=1', { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    expect(res.headers().location).toBe('/ui/thread/network');
+    expect(res.headers()['cache-control']).toBe('no-cache');
+    expect(await res.text()).toBe('');
+  });
+});
+
+test.describe('On /static/api.js', () => {
+  test('the answer is 404', async ({ page }) => {
+    const res = await page.request.get('/static/api.js');
+    expect(res.status()).toBe(404);
+  });
+});
+
 test.describe('Board page Reboot', () => {
   test.use({ viewport: WIDE });
 

@@ -1,7 +1,8 @@
-"""tools/docs_preview.py: the new UI under /ui/ with the board's route rules, the old frontend at /."""
+"""tools/docs_preview.py: the new UI under /ui/ and the redirects of the old page names, with the board's route rules."""
 
 import http.client
 import importlib.util
+import re
 import threading
 from functools import partial
 from http.server import ThreadingHTTPServer
@@ -10,7 +11,14 @@ from pathlib import Path
 import pytest
 
 TOOLS = Path(__file__).resolve().parent.parent
-FRONTEND = TOOLS.parent / "p4" / "components" / "esp_ot_br_server" / "frontend"
+ROUTE_C = (
+    TOOLS.parent
+    / "p4"
+    / "components"
+    / "esp_ot_br_server"
+    / "src"
+    / "esp_br_web_route.c"
+)
 INDEX = b"<!doctype html><title>new ui</title>"
 ASSET_CACHE = "public, max-age=31536000, immutable"
 
@@ -125,11 +133,76 @@ class TestUiDotDot:
         assert get(path)[0] == 404
 
 
-class TestOldFrontend:
-    """docs_preview: on / and /index.html"""
+class TestRedirectTable:
+    """docs_preview: REDIRECTS"""
 
-    @pytest.mark.parametrize("path", ["/", "/index.html"])
-    def test_answers_the_old_frontend_as_today(self, get, path):
-        status, headers, body = get(path)
-        assert (status, body) == (200, (FRONTEND / "index.html").read_bytes())
-        assert headers["Content-Type"] == "text/html"
+    def test_equals_the_boards_table_in_esp_br_web_route_c(self, docs_preview):
+        rows = re.findall(
+            r'^\s*\{"(/[^"]*)", "(/ui/[^"]*)"\},$', ROUTE_C.read_text(), re.MULTILINE
+        )
+        assert len(rows) == 17
+        assert dict(rows) == docs_preview.REDIRECTS
+
+
+class TestRedirect:
+    """docs_preview: on / and the old page names"""
+
+    @pytest.fixture
+    def table(self, docs_preview):
+        return list(docs_preview.REDIRECTS.items())
+
+    def test_every_row_answers_302_to_its_target(self, get, table):
+        for old, target in table:
+            status, headers, body = get(old)
+            assert (old, status, headers["Location"], body) == (old, 302, target, b"")
+            assert headers["Cache-Control"] == "no-cache"
+
+    @pytest.mark.parametrize("suffix", ["?a=1", "#frag", "?a=1#frag"])
+    def test_a_query_or_fragment_is_dropped_before_matching(self, get, suffix):
+        status, headers, _ = get("/network.html" + suffix)
+        assert (status, headers["Location"]) == (302, "/ui/thread/network")
+
+
+class TestNearMiss:
+    """docs_preview: on a near miss of an old page name"""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/index.html/",
+            "/INDEX.HTML",
+            "/index.htmlx",
+            "//index.html",
+            "/static/api.js",
+            "/css/style.css",
+            "/nothing",
+        ],
+    )
+    def test_answers_404(self, get, path):
+        assert get(path)[0] == 404
+
+
+class TestApiPath:
+    """docs_preview: on a path of the recording"""
+
+    def test_answers_from_the_recording(self, docs_preview, ui_dir, tmp_path):
+        recording = docs_preview.Recording(tmp_path / "rec.json")
+        recording.put("/device/status", 200, "application/json", b'{"a":1}')
+        handler = partial(
+            docs_preview.Handler, recording=recording, board="", ui_dir=ui_dir
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection(
+                "127.0.0.1", server.server_address[1], timeout=5
+            )
+            conn.request("GET", "/device/status")
+            r = conn.getresponse()
+            assert (r.status, r.read()) == (200, b'{"a":1}')
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
