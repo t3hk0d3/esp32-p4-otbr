@@ -16,24 +16,29 @@ describe('nav', () => {
       expect(new Set(ids).size).toBe(ids.length);
     });
 
-    it("every item's oldPage is the one in the spec's route table; zigbee has none", () => {
-      expect(items.map((i) => [i.id, i.route, i.oldPage])).toEqual([
-        ['overview', '/ui/', 'index.html'],
-        ['board', '/ui/board', 'diagnostics.html'],
-        ['thread-network', '/ui/thread/network', 'network.html'],
-        ['topology', '/ui/thread/topology', 'topology.html'],
-        ['routing', '/ui/thread/routing', 'routing.html'],
-        ['mesh-tools', '/ui/thread/tools', 'commission.html'],
-        ['console', '/ui/thread/console', 'console.html'],
-        ['zigbee', '/ui/zigbee', null],
-        ['radios', '/ui/radios', 'radios.html'],
-        ['ethernet', '/ui/ethernet', 'ethernet.html'],
-        ['usbip', '/ui/usbip', 'usbip.html'],
-        ['firmware', '/ui/firmware', 'firmware.html'],
-        ['logs', '/ui/logs', 'logs.html'],
-        ['capture', '/ui/capture', 'capture.html'],
-        ['about', '/ui/about', 'about.html'],
+    it("every item's id and route are the ones in the spec's route table", () => {
+      expect(items.map((i) => [i.id, i.route])).toEqual([
+        ['overview', '/ui/'],
+        ['board', '/ui/board'],
+        ['thread-network', '/ui/thread/network'],
+        ['topology', '/ui/thread/topology'],
+        ['routing', '/ui/thread/routing'],
+        ['mesh-tools', '/ui/thread/tools'],
+        ['console', '/ui/thread/console'],
+        ['zigbee', '/ui/zigbee'],
+        ['radios', '/ui/radios'],
+        ['ethernet', '/ui/ethernet'],
+        ['usbip', '/ui/usbip'],
+        ['firmware', '/ui/firmware'],
+        ['logs', '/ui/logs'],
+        ['capture', '/ui/capture'],
+        ['about', '/ui/about'],
       ]);
+    });
+
+    it('no item has an old page', () => {
+      for (const i of items)
+        expect(Object.keys(i).sort()).toEqual(['id', 'keywords', 'label', 'route']);
     });
 
     it('group order is top, thread, zigbee, hardware, system', () => {

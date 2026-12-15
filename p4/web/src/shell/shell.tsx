@@ -13,12 +13,11 @@ import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
 import { reachable, status, update, zigbee } from '../state/board';
-import { CHUNK_LOAD_MAX_MS, LAZY_PAGE_IDS, loadLazyPages, withTimeLimit } from './lazy_pages';
+import { CHUNK_LOAD_MAX_MS, loadLazyPages, withTimeLimit } from './lazy_pages';
 import { hrefFor, itemForPath, NAV, type NavItem } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
 import { PageLoadError } from './page_load_error';
-import { PlaceholderPage } from './placeholder_page';
 import styles from './shell.module.css';
 import { Sidebar } from './sidebar';
 import { stripSegments } from './status_logic';
@@ -26,7 +25,7 @@ import { StatusStrip } from './status_strip';
 import { TopBar } from './top_bar';
 import { TrialBanner } from './trial_banner';
 
-/** The pages that are built, by NAV item id; every other NAV route shows its placeholder. */
+/** The pages that are built, by NAV item id; every other NAV page is in a lazy chunk. */
 const PAGES: Partial<Record<string, ComponentType>> = {
   overview: OverviewPage,
   board: BoardPage,
@@ -67,7 +66,7 @@ function lazyFrame(item: NavItem): ComponentType {
     withTimeLimit(loadLazyPages(item.id), CHUNK_LOAD_MAX_MS).then(
       (pages) => {
         const Page = pages[item.id];
-        return Page ? framed(Page, {}) : framed(PlaceholderPage, { item });
+        return Page ? framed(Page, {}) : framed<{ reload?: () => void }>(PageLoadError, {});
       },
       () => framed<{ reload?: () => void }>(PageLoadError, {}),
     ),
@@ -76,8 +75,7 @@ function lazyFrame(item: NavItem): ComponentType {
 
 function frameFor(item: NavItem): ComponentType {
   const Page = PAGES[item.id];
-  if (Page) return framed(Page, {});
-  return LAZY_PAGE_IDS.includes(item.id) ? lazyFrame(item) : framed(PlaceholderPage, { item });
+  return Page ? framed(Page, {}) : lazyFrame(item);
 }
 
 const ROUTES = [
