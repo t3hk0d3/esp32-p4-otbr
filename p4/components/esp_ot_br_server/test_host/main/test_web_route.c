@@ -222,7 +222,8 @@ TEST_CASE("On each old name of the table: kind REDIRECT, location as in the tabl
     }
 }
 
-TEST_CASE("On an old name with a query or a fragment: kind REDIRECT, the same location without the query", "[web_route]")
+TEST_CASE("On an old name with a query or a fragment: kind REDIRECT, the same location without the query",
+          "[web_route]")
 {
     for (size_t i = 0; i < EXPECTED_COUNT; i++) {
         char uri[ESP_BR_WEB_ROUTE_PATH_MAX * 2];
@@ -260,7 +261,8 @@ TEST_CASE("On a kind other than REDIRECT: location is NULL", "[web_route]")
     TEST_ASSERT_NULL(route("/nope").location);
 }
 
-TEST_CASE("On a name that differs by case, a trailing slash, a doubled slash or an extra character: NOT_FOUND", "[web_route]")
+TEST_CASE("On a name that differs by case, a trailing slash, a doubled slash or an extra character: NOT_FOUND",
+          "[web_route]")
 {
     assert_not_found("/index.html/");
     assert_not_found("/INDEX.HTML");

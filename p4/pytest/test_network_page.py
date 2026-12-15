@@ -1,10 +1,11 @@
 """Join with dataset TLVs (PATCHES.md items 14 and 15) on the board. Hardware-gated: written with the feature, run in
-the batched hardware pass after review. The page logic is covered on the host by tools/tests/test_network_page.py, the
+the batched hardware pass after review. The page logic is covered on the host by p4/web/tests/pages/network/ (unit) and p4/web/e2e (browser), the
 REST handler by esp_ot_br_server/tests/test_rest.c.
 
 Manual check list (browser, board in BR_RUNNING as leader, a second dataset at hand, e.g. from `ot dataset init new` +
 `ot dataset tlvs` on another device):
-  1. Open http://<board>/ui/thread/network: the "Join with Dataset" card sits between Discover and Form; Join is disabled.
+  1. Open http://<board>/ui/thread/network: under "Join another network" the sub-heading "Join with dataset"
+     follows Discover; Join is disabled.
   2. Paste garbage: the preview names the error ("Not a hex string"), Join stays disabled. Paste a dataset without the
      network key: "Not a complete active dataset: missing Network Key".
   3. Paste the second dataset split over several lines in upper case: the preview shows "Network: <name> (channel <n>,

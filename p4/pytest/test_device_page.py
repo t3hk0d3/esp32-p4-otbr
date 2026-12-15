@@ -3,6 +3,7 @@ Hardware-gated: runs in the batched hardware pass. The routing decision itself i
 p4/components/esp_ot_br_server/test_host and tools/tests; the web UI is checked in the browser by its own tests.
 """
 
+import json
 import os
 import re
 from pathlib import Path
@@ -154,6 +155,10 @@ class TestServing:
         )
         assert response.status_code == requests.codes.not_found
         assert "Location" not in response.headers
+        # The board's JSON 404 body (confirmed on a board for /static/api.js); /api/... answers with another body.
+        body = json.loads(response.text)
+        assert body["ErrorCode"] == "404"
+        assert body["ErrorMessage"] == "404 Not Found"
 
     @pytest.mark.parametrize("path", ["/favicon.ico", "/favicon.ico?v=1"])
     def test_favicon_is_served(self, base_url, path):
