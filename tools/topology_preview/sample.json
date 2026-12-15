@@ -288,7 +288,7 @@
    "children": [
     {
      "rloc16": 40961,
-     "ext_address": "fef6e5e01729ff7f",
+     "ext_address": "7a41c2d95e08b3f6",
      "mode": {
       "rx_on_when_idle": false,
       "full_thread_device": false,
@@ -334,7 +334,7 @@
    "version": 5,
    "info": {
     "state": "answered",
-    "eui64": "8c73dafffe952cfb",
+    "eui64": "0a1b2cfffe3d4e5f",
     "vendor_name": "Home Assistant",
     "vendor_model": "OpenThread Border Router",
     "thread_stack_version": "OPENTHREAD/cb18e0f; POSIX; Oct  6 2026 20:28:48",
@@ -448,7 +448,7 @@
    ]
   },
   {
-   "name": "FEF6E5E01729FF7F",
+   "name": "7A41C2D95E08B3F6",
    "addresses": [
     "fd6b:2c90:e415:1:69d5:55aa:6eff:e014"
    ],
@@ -456,7 +456,7 @@
    "ttl_s": 2940,
    "services": [
     {
-     "instance": "CAC23A5DA6E7644C-000000000F4B0B5F",
+     "instance": "5B8E21C4F07A93D6-0000000000A7C3E1",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 4096,
@@ -464,7 +464,7 @@
      "txt_truncated": false
     },
     {
-     "instance": "3E5D425037C4F971-0000000000000003",
+     "instance": "92A6D1E83F5C04B7-0000000000000003",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 4096,
@@ -527,7 +527,7 @@
    "lease_s": 100,
    "services": [
     {
-     "instance": "CAC23A5DA6E7644C-0000000000000009",
+     "instance": "5B8E21C4F07A93D6-0000000000000009",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 26624,

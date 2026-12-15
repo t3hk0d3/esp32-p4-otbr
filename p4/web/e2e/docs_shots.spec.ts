@@ -10,7 +10,7 @@
 // | File                       | Route               | State                                         | Crop               |
 // | -------------------------- | ------------------- | --------------------------------------------- | ------------------ |
 // | dashboard.png              | /ui/                | recording                                     | full page          |
-// | dashboard-zigbee.png (1)   | /ui/zigbee          | Zigbee on the C6, ZHA connected (as stubZigbee)| full page          |
+// | dashboard-zigbee.png (1)   | /ui/zigbee          | NO_RADIO, Zigbee on the C6, ZHA connected     | full page          |
 // | dashboard-radio-fault.png  | /ui/                | RADIO_FAULT, rcp incompatible                 | full page          |
 // | diagnostics.png (2)        | /ui/board           | recording                                     | full page          |
 // | firmware.png               | /ui/firmware        | recording (up to date)                        | full page          |
@@ -22,7 +22,7 @@
 // | leader-confirm.png         | /ui/thread/network  | as leader.png, Become leader pressed          | the dialog         |
 // | topology.png               | /ui/thread/topology | the topology preview's sample, loaded         | the map panel      |
 // | topology-ban.png (new)     | /ui/thread/topology | sample loaded, router Unknown 0xa000 opened   | the dialog         |
-// | router-bans.png (new)      | /ui/thread/tools    | recording (two bans)                          | #router-bans       |
+// | router-bans.png (new)      | /ui/thread/tools    | this board leader, two bans in force          | #router-bans       |
 // | console.png                | /ui/thread/console  | console on, `state` and `router table` run    | full page          |
 // | routing.png                | /ui/thread/routing  | recording                                     | full page          |
 // | radios.png                 | /ui/radios          | USB dongle plugged in, off                    | full page          |
@@ -40,7 +40,7 @@
 // | ethernet-hostname.png      | /ui/ethernet        | recording                                     | #hostname          |
 // | ethernet-time.png          | /ui/ethernet        | recording                                     | #time              |
 // | overview-phone.png (new)   | /ui/ (375 px)       | recording                                     | full page          |
-// | menu-phone.png (new) (3)   | /ui/ (375 px)       | page search open, empty: every page           | viewport           |
+// | menu-phone.png (new) (3)   | /ui/ (375x1400)     | page search open, empty: all 15 pages         | the search dialog  |
 // | overview-dark.png (new)    | /ui/ (dark)         | recording                                     | full page          |
 // | home/dashboard.webp        | /ui/                | recording                                     | viewport 1280x900  |
 // | home/topology.webp         | /ui/thread/topology | sample loaded                                 | viewport 1280x900  |
@@ -73,6 +73,8 @@ const MARGIN = 12;
 const SIZES = {
   wide: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 },
+  /** A phone tall enough for page search to list every page (the list is at most half the screen high). */
+  phoneTall: { viewport: { width: 375, height: 1400 }, deviceScaleFactor: 1 },
   home: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25 },
 } as const;
 
@@ -126,13 +128,63 @@ function answer<T = Record<string, unknown>>(
   );
 }
 
-/** A board whose built-in radio runs Zigbee (board.ts stubZigbee, from the recording). */
+/**
+ * A board whose built-in radio runs Zigbee and no radio runs Thread: mode NO_RADIO, no `otbr_channel`, `thread` null
+ * (docs/api.md), the C6 in `ziggurat` on the Radios list, and /device/zigbee as board.ts ZIGBEE.
+ */
 async function zigbee(page: Page): Promise<void> {
-  await answer(page, '/device/status', (s) => ({ ...s, zigbee_channel: 'builtin-c6' }));
+  await answer(page, '/device/status', (s) => ({
+    ...s,
+    mode: 'NO_RADIO',
+    otbr_channel: null,
+    zigbee_channel: 'builtin-c6',
+    thread: null,
+  }));
+  await answer<{ channels: Record<string, unknown>[] }>(page, '/device/channels', (list) => ({
+    ...list,
+    channels: list.channels.map((c) =>
+      c.kind === 'builtin' ? { ...c, mode: 'ziggurat', stored_mode: 'ziggurat' } : c,
+    ),
+    modes: [
+      {
+        mode: 'otbr',
+        channel: null,
+        state: 'idle',
+        reason: 'no channel in otbr',
+        reboot_on_change: false,
+      },
+      {
+        mode: 'ziggurat',
+        channel: 'builtin-c6',
+        state: 'running',
+        reason: null,
+        reboot_on_change: true,
+      },
+    ],
+  }));
   await page.route(
     (url) => url.pathname === '/device/zigbee',
     (route) => route.fulfill({ json: ZIGBEE }),
   );
+}
+
+/** This board is the leader: the status, /node and the properties say so (the ban list is then in force). */
+async function leader(page: Page): Promise<void> {
+  await answer<{ thread: Record<string, unknown> }>(page, '/device/status', (st) => ({
+    ...st,
+    thread: { ...st.thread, role: 'leader' },
+  }));
+  await answer<{ leaderData: Record<string, unknown> }>(page, '/node', (n) => ({
+    ...n,
+    state: 'leader',
+    leaderData: { ...n.leaderData, leaderRouterId: 15 },
+  }));
+  await answer(page, '/node/state', () => 'leader');
+  await answer<{ result: Record<string, unknown> }>(page, '/get_properties', (r) => ({
+    ...r,
+    result: { ...r.result, 'Thread:Role': 'leader' },
+  }));
+  await answer(page, '/device/thread/router_bans', (b) => ({ ...b, active: true }));
 }
 
 /** GET /device/topology: the scan of the topology preview's sample, done two minutes ago (the Overview's mesh size). */
@@ -476,6 +528,7 @@ const SHOTS: Shot[] = [
   {
     file: 'router-bans.png',
     route: '/ui/thread/tools',
+    stub: leader,
     open: (p) =>
       expect(
         section(p, 'router-bans').getByText('Devices this board refuses as routers'),
@@ -633,15 +686,13 @@ const SHOTS: Shot[] = [
     file: 'menu-phone.png',
     route: '/ui/',
     stub: scanned,
-    size: 'phone',
+    size: 'phoneTall',
     open: async (p) => {
       await expect(main(p).getByText('192.168.1.50')).toBeVisible();
       await p.getByRole('button', { name: 'Search pages' }).click();
-      await expect(p.getByRole('listbox', { name: 'Pages' }).getByRole('option')).not.toHaveCount(
-        0,
-      );
+      await expect(p.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveCount(15);
     },
-    target: () => 'viewport',
+    target: (p) => p.getByRole('listbox', { name: 'Pages' }).locator('xpath=ancestor::dialog'),
   },
   {
     file: 'overview-dark.png',
