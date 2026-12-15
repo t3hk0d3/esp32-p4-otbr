@@ -192,7 +192,7 @@ b = ""
 b += box(30, 40, 230, 70, "1. Flash the P4", "browser flasher, over USB-C", "air")
 b += '  <path class="arrow" d="M260 75 H300"/>\n'
 b += box(
-    300, 40, 260, 70, "Open the board's web page", "the Dashboard says what's missing"
+    300, 40, 260, 70, "Open the board's web page", "the Overview says what's missing"
 )
 b += '  <path class="arrow" d="M430 110 V150"/>\n'
 b += text(430, 172, "2. Put the radio firmware on the C6: pick one way", "t3", "middle")

@@ -6,7 +6,7 @@ The board has one log stream. Every part of the firmware (the ESP-IDF components
 chasing on its own, without flooding the rest. The board keeps no log history: for the full history, send it to a
 syslog server.
 
-Settings are stored and survive a reboot. Change them on the **Device → Logs** page, with the console command `log`
+Settings are stored and survive a reboot. Change them on the **System › Logs** page, with the console command `log`
 (for when the network is down), or over the API (`GET`/`PUT /device/logging`, see [HTTP API](api.md#logging)).
 
 ## Levels

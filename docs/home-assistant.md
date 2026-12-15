@@ -8,10 +8,10 @@ devices on the board's Thread network reach Home Assistant through it.
 
 - **Firmware v0.2.0 or later.** Older versions refuse a new network while Thread runs (409), so **Add to preferred
   network** fails.
-- **The border router runs.** The Dashboard says "Border router running", not "Radio fault" (see
-  [First install](first-install.md)).
+- **The border router runs.** The status strip's Thread light names the board's role ("Thread leader", "Thread
+  router", or "Thread disabled" on a board without a network), not "Radio fault" (see [First install](first-install.md)).
 - **A fixed address.** The integration stores the URL you type. Give the board a DHCP reservation, or a static address
-  on the Ethernet page.
+  on the **Hardware › Ethernet** page.
 - **Home Assistant reaches the board.** Home Assistant must reach port 80 for the REST API.
 - **The board and Home Assistant are on the same network.** Home Assistant finds border routers by [mDNS](glossary.md): the board
   announces itself as `_meshcop._udp`. mDNS is multicast and does not cross routers or VLANs, so the board must be on
@@ -24,7 +24,8 @@ devices on the board's Thread network reach Home Assistant through it.
 ## Add the integration
 
 1. In Home Assistant, open **Settings > Devices & services > Add integration** and pick **OpenThread Border Router**.
-2. Enter `http://<board>`, for example `http://192.168.1.117`.
+2. Enter `http://<board>`, for example `http://192.168.1.117`. The board's Overview and **Thread › Network** show
+   this URL under **URL to enter**, with a **Copy** button.
 
 What happens next depends on whether the board is already on a Thread network:
 
@@ -55,14 +56,14 @@ Open the Thread panel: **Settings > Devices & services > Thread > Configure**.
 </table>
 
 1. Find the board under **Other networks**. The board is listed by its Home Assistant name, which follows its mDNS
-   hostname, `esp-otbr-<last six hex digits of the MAC>`, unless you set one in the **mDNS** section of the Ethernet page (see
+   hostname, `esp-otbr-<last six hex digits of the MAC>`, unless you set one in the **mDNS** section of **Hardware › Ethernet** (see
    [Networking](networking.md#mdns)).
 2. Open its ⋮ menu (it offers **Reset border router**, **Change channel** and **Add to preferred network**), choose
    **Add to preferred network**, and confirm **Reconfigure border router?** with **OK**.
    Home Assistant writes the preferred network's dataset to the board. The board stops Thread, stores the new network,
    deletes any pending dataset of its old network, and starts Thread on the new one.
-3. The board attaches within a minute or so. It moves to **Preferred network**, and the Dashboard shows the new network
-   name.
+3. The board attaches within a minute or so. It moves to **Preferred network**, and the board's status strip and **Thread ›
+   Network** show the new network name.
 
 Devices that were joined to the board's old network do not follow: they stay on the old network and have to be
 re-joined.
@@ -93,7 +94,8 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 ## Troubleshooting
 
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
-  In split mode, use the `thread_bb` address. If the Dashboard is not "Border router running", the REST API answers 503.
+  In split mode, use the `thread_bb` address. If the status strip's Thread light says "Radio fault", "Thread starting" or "No Thread radio", the REST API answers
+  503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
   the same network as the board (`thread_bb` in split mode), or behind a gateway that reflects mDNS.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a

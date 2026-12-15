@@ -45,18 +45,18 @@ the board checks it again.
 
 ## The Radios page
 
-Open **Device > Radios** (`http://<board>/radios.html`).
+Open **Hardware › Radios** (`http://<board>/ui/radios`).
 
-- The **table** lists every radio the board knows, with its firmware, mode, state and traffic. An unplugged dongle stays
+- The **table** lists every radio the board knows, with its firmware, mode, state and activity. An unplugged dongle stays
   listed, greyed out, with its settings, and gets them back when you plug it in again. The heading says which radio
   Thread runs on.
 - **Configure** opens a radio's settings: the mode cards, the proxy settings and, for a dongle, the serial speed
   (**Baud**) and **Hardware flow control** (CP210x only). **Save** stores the settings, then switches the mode.
 - **Forget this radio** (in the dialog of an unplugged dongle) removes it and its settings.
 
-<img src="images/radios.png" width="640" alt="Radios page: Thread runs on ESP32-C6 (built-in); the table lists the ESP32-C6 with spinel firmware in Thread border router mode, Running, and a USB2.0-Serial dongle (usb-1a86-7523) with spinel 1.4.0 firmware on a CC13XX_CC26XX chip, Off and Idle, each with a Configure button">
+<img src="images/radios.png" width="640" alt="Hardware › Radios page: Thread runs on ESP32-C6 (built-in); the table lists the ESP32-C6 (builtin-c6) with spinel firmware in Thread border router mode, Running, and a USB2.0-Serial dongle (usb-1a86-7523) with spinel 1.4.0 firmware on a CC13XX_CC26XX chip, Off and Idle, each with Configure; below, USB port speed with High-Speed picked">
 
-<img src="images/radios-configure.png" width="480" alt="Configure dialog of the USB dongle: the mode cards Off (selected), Thread border router, RCP proxy and Zigbee in a carousel, the serial line with Baud 460800 and Hardware flow control (not supported by this USB bridge), Cancel and Save">
+<img src="images/radios-configure.png" width="480" alt="Configure dialog of the USB dongle: the mode cards Off (picked), Thread border router, RCP proxy and Zigbee (Ziggurat); the serial line with Baud 460800 and Hardware flow control, not supported by this USB bridge; Cancel and Save">
 
 ## Several dongles
 
@@ -101,7 +101,7 @@ add one.
   settings; see [Wired radios](wired-radios.md#the-maintenance-jumpers-pins).
 - [USB/IP](usbip.md) leaves a wired radio alone.
 - The list order is: the built-in radio, the wired radios, the USB dongles.
-- Add one on the Radios page of the new web UI (`http://<board>/ui/radios`, **Add a wired radio**) or over the API:
+- Add one on the Radios page (**Add a wired radio**) or over the API:
   see [Wired radios](wired-radios.md#add-a-wired-radio).
 - Before you go back to an older release, set the wired radios off ([Wired radios](wired-radios.md#going-back-to-an-older-release)).
 
@@ -112,7 +112,7 @@ devices. A High-Speed USB hub cannot pass them on to the board: a dongle behind 
 the port, and a hub on it, run at 12 Mbit/s, which they can use.
 
 - On the **Radios** page, **USB port speed** picks **High-Speed** or **Full-Speed**, and says what it costs. A
-  change applies after a restart; the page offers the restart button.
+  change applies after a restart; the page offers **Restart now**.
 - The ESP32-P4-WIFI6-DEV-KIT and ESP32-P4-Module-DEV-KIT start at Full-Speed, since their USB port can sit behind
   a hub. The other boards start at High-Speed.
 - **The cost:** everything on the port runs at 12 Mbit/s, and a High-Speed device exported over [USB/IP](usbip.md), a
@@ -158,7 +158,7 @@ pick **Thread border router** and press **Move Thread here**.
   the reboot Thread runs on the new radio, Zigbee is stopped and the old radio is **Off**. Thread devices lose the
   border router for about 20 s.
 
-<img src="images/radios-move.png" width="480" alt="Configure dialog of the USB dongle with Thread border router picked: a note says saving moves Thread from ESP32-C6 (built-in) to this radio, devices lose the border router for a few seconds, the network stays; the button reads Move Thread here">
+<img src="images/radios-move.png" width="480" alt="Configure dialog of the USB dongle with Thread border router picked: a note says saving moves Thread from ESP32-C6 (built-in) to this radio, Thread devices lose the border router for a few seconds, the network and its settings stay the same; Cancel and Move Thread here">
 
 The same way, picking **Thread border router** on a radio while no radio runs it starts Thread there, and picking another
 mode on the Thread radio stops Thread.
