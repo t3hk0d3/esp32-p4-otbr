@@ -42,7 +42,6 @@
 #include "esp_openthread_netif_glue.h"
 #include "esp_spiffs.h"
 #include "esp_vfs.h"
-#include "http_parser.h"
 #include "netcfg.h"
 #include "reboot_gate.h"
 #include "mdns.h"
@@ -114,17 +113,10 @@ void esp_br_web_set_extra_handlers(esp_err_t (*cb)(httpd_handle_t server))
 }
 
 /**
- * @brief The basic parameter definition for parsing url
+ * @brief The size of a file path in the web image (patch 59: the url parsing and its request_url_t are gone)
  */
-#define PROTLOCOL_MAX_SIZE 12
 #define FILENAME_MAX_SIZE 64
 #define FILEPATH_MAX_SIZE (FILENAME_MAX_SIZE + ESP_VFS_PATH_MAX)
-typedef struct request_url {
-    char protocol[PROTLOCOL_MAX_SIZE];
-    uint16_t port;
-    char file_name[FILENAME_MAX_SIZE];
-    char file_path[FILEPATH_MAX_SIZE];
-} request_url_t;
 
 /*-----------------------------------------------------
 Note: Http Server Thread REST API
@@ -1432,46 +1424,7 @@ static esp_err_t httpd_resp_send_spiffs_file(httpd_req_t *req, char *path)
     return fclose(fp) == 0 ? ESP_OK : ESP_FAIL;
 }
 
-/**
- * @brief Provide the index.html for GUI,when the client login the web.
- *
- * @param[in] req is the request from client's browser.
- * @param[in] path points to the index.hrml path.
- * @return
- *      -   ESP_OK : On success
- *      -   ESP_ERR_INVALID_ARG : Null request pointer
- *      -   ESP_ERR_HTTPD_RESP_HDR    : Essential headers are too large for internal buffer
- *      -   ESP_ERR_HTTPD_RESP_SEND   : Error in raw send
- *      -   ESP_ERR_HTTPD_INVALID_REQ : Invalid request
- */
-static esp_err_t index_html_get_handler(httpd_req_t *req, char *path)
-{
-    httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=600");
-    ESP_RETURN_ON_ERROR(httpd_resp_send_spiffs_file(req, path), WEB_TAG, "Failed to send index html file");
-    ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(req, NULL), WEB_TAG, "Failed to send http string chunk");
-    return ESP_OK;
-}
-
-static esp_err_t style_css_get_handler(httpd_req_t *req, char *path)
-{
-    ESP_RETURN_ON_ERROR(httpd_resp_set_type(req, "text/css"), WEB_TAG, "Failed to set http text/css type");
-    httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=600");
-    ESP_RETURN_ON_ERROR(httpd_resp_send_spiffs_file(req, path), WEB_TAG, "Failed to send css file");
-    ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(req, NULL), WEB_TAG, "Failed to send http string chunk");
-    return ESP_OK;
-}
-
-static esp_err_t script_js_get_handler(httpd_req_t *req, char *path)
-{
-    ESP_RETURN_ON_ERROR(httpd_resp_set_type(req, "application/javascript"), WEB_TAG,
-                        "Failed to set http application/javascript type");
-    httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=600");
-    ESP_RETURN_ON_ERROR(httpd_resp_send_spiffs_file(req, path), WEB_TAG, "Failed to send js file");
-    ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(req, NULL), WEB_TAG, "Failed to send http string chunk");
-    return ESP_OK;
-}
-
-/* Patch 34: the new UI under /ui/ (esp_br_web_route.c decides, this sends). */
+/* Patch 58: the new UI under /ui/ (esp_br_web_route.c decides, this sends). */
 static bool web_route_file_exists(const char *file, void *ctx)
 {
     char path[FILEPATH_MAX_SIZE];
@@ -1480,12 +1433,24 @@ static bool web_route_file_exists(const char *file, void *ctx)
     return stat(path, &st) == 0;
 }
 
+/* Patch 59: every path but /favicon.ico comes here; the old page names and "/" get a redirect to the new UI. */
 static esp_err_t ui_get_handler(httpd_req_t *req)
 {
     const char *base_path = ((http_server_data_t *)req->user_ctx)->base_path;
     esp_br_web_route_t route;
     esp_br_web_route(req->uri, web_route_file_exists, (void *)base_path, &route);
-    if (route.kind == ESP_BR_WEB_ROUTE_NOT_FOUND) {
+    if (route.kind == ESP_BR_WEB_ROUTE_REDIRECT) {
+        httpd_resp_set_status(req, "302 Found");
+        httpd_resp_set_hdr(req, "Location", route.location);
+        httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+        return httpd_resp_send(req, NULL, 0);
+    }
+    /* Patch 59: the route decision does not ask for /ui/index.html; an image without it answers 404 too. */
+    char gz_file[ESP_BR_WEB_ROUTE_PATH_MAX + sizeof(".gz")];
+    snprintf(gz_file, sizeof(gz_file), "%s.gz", route.file);
+    if (route.kind == ESP_BR_WEB_ROUTE_NOT_FOUND ||
+        (route.kind == ESP_BR_WEB_ROUTE_APP_INDEX && !web_route_file_exists(route.file, (void *)base_path) &&
+         !web_route_file_exists(gz_file, (void *)base_path))) {
         httpd_resp_set_status(req, HTTPD_404); // upstream's handler alone answers 200 with a "404" body
         return NOT_FOUND_handler(req);
     }
@@ -1499,53 +1464,9 @@ static esp_err_t ui_get_handler(httpd_req_t *req)
 }
 
 /**
- * @brief Parse @param parse_url to obtain valid information for returning
- *
- * @param[in] uri       A pointer points the request uri from client
- * @param[in] parse_url A pointer points to the result structure for @function "http_parser_parse_url()".
- * @param[in] base_path A pointer points the base files path.
- * @return the valid information from @param parse_url
- */
-static request_url_t parse_request_url_information(const char *uri, const struct http_parser_url *parse_url,
-                                                   const char *base_path)
-{
-    request_url_t ret = {
-        .protocol = "http",
-        .port = 80,
-        .file_name = "",
-        .file_path = "",
-    };
-    ret.port = parse_url->port;
-    if ((parse_url->field_set & (1 << UF_SCHEMA)) != 0 && PROTLOCOL_MAX_SIZE > parse_url->field_data[UF_SCHEMA].len) {
-        memcpy(ret.protocol, uri + parse_url->field_data[UF_SCHEMA].off, parse_url->field_data[UF_SCHEMA].len);
-        ret.protocol[parse_url->field_data[UF_SCHEMA].len] = '\0';
-    }
-
-    if ((parse_url->field_set & (1 << UF_PATH)) != 0 && FILENAME_MAX_SIZE > parse_url->field_data[UF_PATH].len) {
-        memcpy(ret.file_name, uri + parse_url->field_data[UF_PATH].off, parse_url->field_data[UF_PATH].len);
-        ret.file_name[parse_url->field_data[UF_PATH].len] = '\0';
-        memcpy(ret.file_path, base_path, strlen(base_path));
-        strcat(ret.file_path, ret.file_name);
-    }
-    return ret;
-}
-
-/**
- * @brief Check if a string ends with the given suffix.
- */
-static bool str_ends_with(const char *str, const char *suffix)
-{
-    size_t str_len = strlen(str);
-    size_t suffix_len = strlen(suffix);
-    if (suffix_len > str_len) {
-        return false;
-    }
-    return strcmp(str + str_len - suffix_len, suffix) == 0;
-}
-
-/**
  * @brief Verify and handle the client's default request, return corresponding file to client.
- *        Routes files by extension: .html, .css, .js are served from SPIFFS.
+ *        Patch 59: after the interface gate and the Wi-Fi setup check, /favicon.ico is served from the embedded binary
+ *        and every other path goes to ui_get_handler (esp_br_web_route decides: a file of /ui, a redirect, or 404).
  *
  * @param[in] req The request of http client.
  * @return
@@ -1563,51 +1484,13 @@ static esp_err_t default_urls_get_handler(httpd_req_t *req)
     }
 #endif
 
-    /* Patch 34: /ui and /ui/... belong to the new UI; everything else is routed as before. */
-    if (strcmp(req->uri, "/ui") == 0 || strncmp(req->uri, "/ui/", 4) == 0 || strncmp(req->uri, "/ui?", 4) == 0) {
-        return ui_get_handler(req);
-    }
-
-    struct http_parser_url url;
-    ESP_RETURN_ON_ERROR(http_parser_parse_url(req->uri, strlen(req->uri), 0, &url), WEB_TAG, "Failed to parse url");
-    request_url_t info =
-        parse_request_url_information(req->uri, &url, ((http_server_data_t *)req->user_ctx)->base_path);
-
-    ESP_LOGI(WEB_TAG, "-------------------------------------------");
-    ESP_LOGI(WEB_TAG, "%s", info.file_name);
-    if (!strcmp(info.file_name, "")) // check the filename.
-    {
-        ESP_LOGE(WEB_TAG, "Filename is too long or url error"); /* Respond with 500 Internal Server Error */
-        ESP_RETURN_ON_ERROR(
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Filename is too long or url error"), WEB_TAG,
-            "Failed to send error code");
-        return ESP_FAIL;
-    }
-
-    /* Root path: serve index.html */
-    if (strcmp(info.file_name, "/") == 0) {
-        char index_path[FILEPATH_MAX_SIZE];
-        strcpy(index_path, ((http_server_data_t *)req->user_ctx)->base_path);
-        strcat(index_path, "/index.html");
-        return index_html_get_handler(req, index_path);
-    }
-
-    /* Favicon: served from embedded binary */
-    if (strcmp(info.file_name, "/favicon.ico") == 0) {
+    /* Favicon: served from embedded binary (query and fragment ignored, as the url parsing did) */
+    if (strcspn(req->uri, "?#") == strlen("/favicon.ico") &&
+        strncmp(req->uri, "/favicon.ico", strlen("/favicon.ico")) == 0) {
         return favicon_get_handler(req);
     }
 
-    /* Extension-based routing for SPIFFS files */
-    if (str_ends_with(info.file_name, ".html")) {
-        return index_html_get_handler(req, info.file_path);
-    } else if (str_ends_with(info.file_name, ".css")) {
-        return style_css_get_handler(req, info.file_path);
-    } else if (str_ends_with(info.file_name, ".js")) {
-        return script_js_get_handler(req, info.file_path);
-    }
-
-    ESP_LOGE(WEB_TAG, "Failed to stat file : %s", info.file_path); /* Respond with 404 Not Found */
-    return NOT_FOUND_handler(req);
+    return ui_get_handler(req);
 }
 
 #if CONFIG_SPIRAM
