@@ -204,7 +204,7 @@ class TestBootWithoutRcpFirmware:
             expect_all=True,
             timeout=BOOT_TIMEOUT_S,
         )
-        response = requests.get(f"http://{ip.group(1).decode()}/index.html", timeout=10)
+        response = requests.get(f"http://{ip.group(1).decode()}/ui/", timeout=10)
         assert response.status_code == 200
 
 
@@ -270,7 +270,7 @@ class TestBootRadioFault:
             expect_all=True,
             timeout=BOOT_TIMEOUT_S,
         )
-        response = requests.get(f"http://{ip.group(1).decode()}/index.html", timeout=10)
+        response = requests.get(f"http://{ip.group(1).decode()}/ui/", timeout=10)
         assert (
             response.status_code == 200
         )  # the status log line stands in for /device/status (Task 15)
@@ -303,7 +303,7 @@ class TestBootRadioFault:
             ).status_code
         assert refused == {key: 503 for key in refused}
         # The board is still alive and serving.
-        assert requests.get(base + "/index.html", timeout=10).status_code == 200
+        assert requests.get(base + "/ui/", timeout=10).status_code == 200
         # /device/* is not behind the guard: the topology state (no mesh traffic) is served in RADIO_FAULT too.
         assert requests.get(base + "/device/topology", timeout=10).status_code == 200
 

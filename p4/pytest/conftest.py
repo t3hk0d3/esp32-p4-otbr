@@ -81,7 +81,7 @@ class BoardSession(requests.Session):
 
 @pytest.fixture
 def http(board_ip):
-    """requests session for `http://<board_ip>`; pass paths such as `/web/index.html`."""
+    """requests session for `http://<board_ip>`; pass paths such as `/ui/`."""
     with BoardSession(f"http://{board_ip}") as session:
         yield session
 
