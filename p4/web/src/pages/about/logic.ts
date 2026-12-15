@@ -1,4 +1,4 @@
-// What the About page shows: ported from about.html's script. Status wins over the Thread GUI's properties for the
+// What the About page shows: ported from the old About page's script. Status wins over the Thread GUI's properties for the
 // fields both give; every missing value is "-".
 
 import type { DeviceNames, DeviceStatus, GetProperties } from '../../api/types';

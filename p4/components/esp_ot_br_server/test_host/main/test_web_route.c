@@ -280,7 +280,7 @@ TEST_CASE("On a name that differs by case, a trailing slash, a doubled slash or 
     assert_not_found("/about.html%00");
 }
 
-TEST_CASE("On a name of the old frontend that is no page of the UI: NOT_FOUND", "[web_route]")
+TEST_CASE("On a file name of earlier releases that is no page of the UI: NOT_FOUND", "[web_route]")
 {
     assert_not_found("/wifi_configuration.html");
     assert_not_found("/static/api.js");

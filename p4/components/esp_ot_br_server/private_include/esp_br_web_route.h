@@ -1,6 +1,6 @@
 #pragma once
 
-/* Patch 34: routing of the new web UI under /ui/ (Preact SPA, hashed assets under /ui/a/). Pure decision logic (host
+/* Patch 58: routing of the new web UI under /ui/ (Preact SPA, hashed assets under /ui/a/). Pure decision logic (host
  * tested): the handler asks it what to send and sends it. */
 
 #include <stdbool.h>
@@ -30,6 +30,7 @@ typedef struct {
 /**
  * Routes a request uri (query and fragment are ignored). `exists(file, ctx)` is asked for `file` and for `file` + ".gz"
  * (relative to the SPIFFS base path). A path outside /ui, longer than the buffer, or with a ".." segment is NOT_FOUND.
+ * Only "/" and the old page names ("/index.html", "/ethernet.html", ...) outside /ui are REDIRECT to their page.
  */
 void esp_br_web_route(const char *uri, bool (*exists)(const char *file, void *ctx), void *ctx, esp_br_web_route_t *out);
 
