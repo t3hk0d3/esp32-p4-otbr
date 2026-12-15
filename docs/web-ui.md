@@ -35,15 +35,16 @@ says why it cannot work and links the page that fixes it, mostly Radios.
 
 On a wide screen the menu is a sidebar, and the Overview shows the status strip, any problem rows, and panels:
 Home Assistant (the URL to enter, with **Copy**), Thread network, Hardware, Board, and Zigbee while a radio runs the
-coordinator. Each panel's **Open** goes to its page.
+coordinator. The Thread network, Board and Zigbee panels have an **Open** that goes to their page.
 
 <img src="images/dashboard.png" width="640" alt="Overview on a wide screen: sidebar with the menu groups; status strip with Board OK, up 3 min, Thread router of ha-thread-7c42 on channel 15, Zigbee off; panels for Home Assistant with the URL to enter and Copy, Thread network with PAN ID and mesh size, Hardware with the two radios and Ethernet, and Board with CPU and temperature">
 
 On a screen less than 700 px wide there is no sidebar. The Overview is a list of every page, grouped as in the menu,
-with each page's live value on the right. The Board row at the top shows the board's state, uptime and CPU. Tap a row
-to open the page; the arrow at the top left goes back to the Overview.
+with a live value on the right of the pages that have one (for example the mesh size, the IPv4 address or the CPU
+load). The Board row at the top shows the board's state, uptime and CPU. Tap a row to open the page;
+the arrow at the top left goes back to the Overview.
 
-<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Logs, Packet capture and About, each with its live value">
+<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Logs, Packet capture and About, with a live value on the rows that have one">
 
 A problem shows as a coloured row at the top of the Overview, with what is wrong and a link to the page that fixes it
 (see [Troubleshooting](troubleshooting.md)). An update on offer shows the same way, with **Update**.

@@ -165,7 +165,7 @@ mode on the Thread radio stops Thread.
 
 ### Unplugging the Thread dongle
 
-- The board does not reboot. Its Thread status becomes **No radio**, the Thread pages and Home Assistant's integration
+- The board does not reboot. Its Thread status becomes **No Thread radio**, the Thread pages and Home Assistant's integration
   get "no radio in OTBR mode", and everything else keeps working.
 - Plug the dongle back in: Thread starts on it again with the same network.
 - The board does not fall back to the built-in radio by itself. To use it, move Thread there.

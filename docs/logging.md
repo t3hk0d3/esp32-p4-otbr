@@ -58,7 +58,7 @@ hostname. The level is `off` by default and can't be raised until a target is se
   milliseconds:
 
   ```
-  <132>1 - esp-otbr-d2cafc zigbee - - - 813120 request timeout
+  <132>1 - esp-otbr-a1b2c3 zigbee - - - 813120 request timeout
   ```
 
 - A hostname is looked up again every 10 minutes and whenever you save the settings. If the lookup fails, the board

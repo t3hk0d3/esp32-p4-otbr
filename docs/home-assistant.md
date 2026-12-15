@@ -9,7 +9,8 @@ devices on the board's Thread network reach Home Assistant through it.
 - **Firmware v0.2.0 or later.** Older versions refuse a new network while Thread runs (409), so **Add to preferred
   network** fails.
 - **The border router runs.** The status strip's Thread light names the board's role ("Thread leader", "Thread
-  router", or "Thread disabled" on a board without a network), not "Radio fault" (see [First install](first-install.md)).
+  router", or "Thread disabled" on a board without a network), not "Radio fault" or "Thread cannot start" (see
+  [First install](first-install.md)).
 - **A fixed address.** The integration stores the URL you type. Give the board a DHCP reservation, or a static address
   on the **Hardware › Ethernet** page.
 - **Home Assistant reaches the board.** Home Assistant must reach port 80 for the REST API.
@@ -94,8 +95,8 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 ## Troubleshooting
 
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
-  In split mode, use the `thread_bb` address. If the status strip's Thread light says "Radio fault", "Thread starting" or "No Thread radio", the REST API answers
-  503.
+  In split mode, use the `thread_bb` address. If the status strip's Thread light says "Radio fault", "Thread cannot
+  start", "Thread starting" or "No Thread radio", the REST API answers 503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
   the same network as the board (`thread_bb` in split mode), or behind a gateway that reflects mDNS.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a
