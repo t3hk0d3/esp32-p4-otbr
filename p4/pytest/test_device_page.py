@@ -71,27 +71,31 @@ class TestServing:
     """default_urls_get_handler"""
 
     @pytest.mark.parametrize(
-        ("old", "target"), REDIRECTS, ids=[r[0] for r in REDIRECTS]
+        ("old", "location"), REDIRECTS, ids=[r[0] for r in REDIRECTS]
     )
-    def test_old_page_name_redirects_to_the_new_ui(self, base_url, old, target):
+    def test_old_page_name_redirects_to_the_new_ui(self, base_url, old, location):
         # On GET of an old page name or "/": 302, Location the table's path (no host), no-cache, an empty body.
         response = requests.get(
             f"{base_url}{old}", allow_redirects=False, timeout=REQUEST_TIMEOUT_S
         )
         assert response.status_code == requests.codes.found
-        assert response.headers["Location"] == target
+        assert response.headers["Location"] == location
         assert response.headers["Cache-Control"] == "no-cache"
         assert response.headers["Content-Length"] == "0"
         assert response.content == b""
 
-    @pytest.mark.parametrize(("old", "target"), [REDIRECTS[11]], ids=[REDIRECTS[11][0]])
-    def test_redirect_drops_the_query(self, base_url, old, target):
-        # On GET of an old page name with a query: 302 to the same target, without the query.
+    @pytest.mark.parametrize(
+        ("old", "location"),
+        [("/ethernet.html", "/ui/ethernet")],
+        ids=["/ethernet.html"],
+    )
+    def test_redirect_drops_the_query(self, base_url, old, location):
+        # On GET of an old page name with a query: 302 to the same location, without the query.
         response = requests.get(
             f"{base_url}{old}?x=1", allow_redirects=False, timeout=REQUEST_TIMEOUT_S
         )
         assert response.status_code == requests.codes.found
-        assert response.headers["Location"] == target
+        assert response.headers["Location"] == location
 
     def test_ui_index_is_served_as_html(self, base_url):
         # On GET /ui/: 200, text/html, gzip, not cached (the app shell changes with each image).
