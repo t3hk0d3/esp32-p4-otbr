@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 
 import pytest
-from device_js import REPO, needs_node
+from repo_paths import REPO, needs_node
 
 pytestmark = needs_node
 

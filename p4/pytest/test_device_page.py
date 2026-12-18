@@ -1,48 +1,46 @@
-"""Device pages served by the board (BDD: Pages, on-board; docs/superpowers/specs/2026-11-02-device-pages-design.md).
-Hardware-gated: runs in the batched hardware pass. The page logic itself is covered on the host by tools/tests
-(test_device_pages.py and one test_<page>_page.py per page).
-
-Manual check list (browser, board in BR_RUNNING, then repeat in SNIFFER and RADIO_FAULT):
-  1. Device menu: Ethernet, Firmware, Packet capture, Diagnostics; "Device" is highlighted on each of them and the menu
-     opens from the keyboard (Tab onto "Device"). "Dashboard" is highlighted on /.
-  2. Dashboard (/): the Thread network and Identifiers cards and the Thread address table fill in BR_RUNNING; the PSKc
-     shows only after Show; in SNIFFER the cards say they show while running. The banner says "Border router running" (green); in SNIFFER "Capturing packets" with a link to Packet
-     capture; in RADIO_FAULT "Radio fault" with a link to Firmware. Tiles show versions, addresses and load.
-  3. Switch to another tab for 10 s: /device/* requests stop (browser network tab) and resume on return.
-  4. Firmware: jumper removed: the recovery card explains the jumper; fitted: Recover and Show C6 console, the log fills
-     the box. Fault "no rcp firmware" (c6_erase): the radio card is outlined with the hint. Drop a file on a drop zone:
-     its name shows. Upload a garbage file as bundle: "...: <detail>" and the board keeps running.
-  5. Packet capture: empty channel, 30 s: the browser saves sniffer.pcap; the page switches to the running card with
-     time left and frames; Stop ends it. The Wireshark command streams with curl -N into wireshark -k -i -.
-  6. Ethernet: pick Split, enter VLAN 10 and 20, Review changes: the table lists Setup and both interfaces, the VLAN
-     checkbox gates Apply. Apply on the VLAN rig: the board reboots; at the management address every device page shows
-     the trial banner with a countdown; Keep new settings clears it. Discard brings back the running settings.
-  7. Diagnostics: per-core bars, memory, lock table, tasks busiest first, refreshing every 2 s.
-  8. A task name or log text with markup characters appears literally (nothing is interpreted as HTML).
+"""Default URL handler and device API served by the board (BDD: default_urls_get_handler, on a board; docs/superpowers/plans/2026-12-14-webui-switch-over.md).
+Hardware-gated: runs in the batched hardware pass. The routing decision itself is covered on the host by
+p4/components/esp_ot_br_server/test_host and tools/tests; the web UI is checked in the browser by its own tests.
 """
 
+import json
 import os
+import re
 from pathlib import Path
 
 import pytest
 import requests
 
 REPO = Path(__file__).resolve().parents[2]
-FRONTEND = REPO / "p4" / "components" / "esp_ot_br_server" / "frontend"
-ENDPOINTS = [
-    "/device/status",
-    "/device/diag",
-    "/device/network",
-    "/device/network/confirm",
-    "/device/sniffer.pcap",
-    "/device/sniffer",
-    "/device/ota",
-    "/device/ota/url",
-    "/device/radio/firmware",
-    "/device/radio/recover",
-    "/device/radio/log",
-    "/device/reboot",
+# The board's redirect table (REDIRECTS[] in esp_br_web_route.c), written out here: it is the check of the board.
+REDIRECTS = [
+    ("/", "/ui/"),
+    ("/index.html", "/ui/"),
+    ("/diagnostics.html", "/ui/board"),
+    ("/network.html", "/ui/thread/network"),
+    ("/topology.html", "/ui/thread/topology"),
+    ("/routing.html", "/ui/thread/routing"),
+    ("/commission.html", "/ui/thread/tools"),
+    ("/addresses.html", "/ui/thread/tools"),
+    ("/tools.html", "/ui/thread/tools"),
+    ("/console.html", "/ui/thread/console"),
+    ("/radios.html", "/ui/radios"),
+    ("/ethernet.html", "/ui/ethernet"),
+    ("/usbip.html", "/ui/usbip"),
+    ("/firmware.html", "/ui/firmware"),
+    ("/logs.html", "/ui/logs"),
+    ("/capture.html", "/ui/capture"),
+    ("/about.html", "/ui/about"),
 ]
+ASSET_CACHE = "public, max-age=31536000, immutable"
+GZIPPED_SUFFIXES = (
+    ".html",
+    ".css",
+    ".js",
+    ".svg",
+    ".txt",
+)  # tools/pack_web.py stores these as <name>.gz
+UI_FILE = re.compile(r"""(?:src|href)=["'](/ui/[^"'?#]+)["']""")
 REQUEST_TIMEOUT_S = 10
 UPLOAD_TIMEOUT_S = 240
 GARBAGE_BYTES = 8192
@@ -63,49 +61,112 @@ def rcp_image():
     return path.read_bytes()
 
 
-PAGES = {
-    "index": "status",
-    "ethernet": "ethernet",
-    "firmware": "firmware",
-    "capture": "capture",
-    "diagnostics": "diagnostics",
-}
+def ui_files(base_url):
+    """The files /ui/ names in its index.html (script and stylesheet URLs under /ui/), in page order."""
+    response = requests.get(f"{base_url}/ui/", timeout=REQUEST_TIMEOUT_S)
+    assert response.status_code == requests.codes.ok
+    return list(dict.fromkeys(UI_FILE.findall(response.text)))
 
 
 class TestServing:
-    """GET each device page and each script"""
+    """default_urls_get_handler"""
 
-    @pytest.mark.parametrize("name", sorted(PAGES))
-    def test_page_is_served_from_web_as_html(self, base_url, name):
-        # On GET /<page>.html: 200, text/html, and the file content of the frontend directory.
-        response = requests.get(f"{base_url}/{name}.html", timeout=REQUEST_TIMEOUT_S)
+    @pytest.mark.parametrize(
+        ("old", "location"), REDIRECTS, ids=[r[0] for r in REDIRECTS]
+    )
+    def test_old_page_name_redirects_to_the_new_ui(self, base_url, old, location):
+        # On GET of an old page name or "/": 302, Location the table's path (no host), no-cache, an empty body.
+        response = requests.get(
+            f"{base_url}{old}", allow_redirects=False, timeout=REQUEST_TIMEOUT_S
+        )
+        assert response.status_code == requests.codes.found
+        assert response.headers["Location"] == location
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["Content-Length"] == "0"
+        assert response.content == b""
+
+    @pytest.mark.parametrize(
+        ("old", "location"),
+        [("/ethernet.html", "/ui/ethernet")],
+        ids=["/ethernet.html"],
+    )
+    def test_redirect_drops_the_query(self, base_url, old, location):
+        # On GET of an old page name with a query: 302 to the same location, without the query.
+        response = requests.get(
+            f"{base_url}{old}?x=1", allow_redirects=False, timeout=REQUEST_TIMEOUT_S
+        )
+        assert response.status_code == requests.codes.found
+        assert response.headers["Location"] == location
+
+    def test_ui_index_is_served_as_html(self, base_url):
+        # On GET /ui/: 200, text/html, gzip, not cached (the app shell changes with each image).
+        response = requests.get(f"{base_url}/ui/", timeout=REQUEST_TIMEOUT_S)
         assert response.status_code == requests.codes.ok
         assert response.headers["Content-Type"].startswith("text/html")
-        # Bytes, not text: the board sends no charset, so requests would decode UTF-8 (the en dash) as Latin-1.
-        assert response.content == (FRONTEND / f"{name}.html").read_bytes()
+        assert response.headers["Content-Encoding"] == "gzip"
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert "<script" in response.text
 
-    @pytest.mark.parametrize("script", sorted(set(PAGES.values()) | {"device_common"}))
-    def test_script_is_served_from_web_as_javascript(self, base_url, script):
-        # On GET /static/<script>.js: 200, a JavaScript content type, and the file content.
+    def test_ui_index_names_a_script_and_a_stylesheet_under_assets(self, base_url):
+        # On the index.html of /ui/: at least one .js and one .css under /ui/a/.
+        names = [n for n in ui_files(base_url) if n.startswith("/ui/a/")]
+        assert any(n.endswith(".js") for n in names), names
+        assert any(n.endswith(".css") for n in names), names
+
+    def test_every_file_the_index_names_is_served(self, base_url):
+        # On GET of each /ui/ URL named in index.html: 200, gzip for text files, immutable cache for hashed assets.
+        names = ui_files(base_url)
+        assert names
+        for name in names:
+            response = requests.get(
+                f"{base_url}{name}",
+                headers={"Accept-Encoding": "gzip"},
+                timeout=REQUEST_TIMEOUT_S,
+            )
+            assert response.status_code == requests.codes.ok, name
+            if name.endswith(GZIPPED_SUFFIXES):
+                assert response.headers["Content-Encoding"] == "gzip", name
+            if name.startswith("/ui/a/"):
+                assert response.headers["Cache-Control"] == ASSET_CACHE, name
+            assert response.content, name
+
+    def test_app_route_without_extension_serves_the_app(self, base_url):
+        # On GET /ui/thread/network (an app route): 200 text/html, the same shell as /ui/.
         response = requests.get(
-            f"{base_url}/static/{script}.js", timeout=REQUEST_TIMEOUT_S
+            f"{base_url}/ui/thread/network", timeout=REQUEST_TIMEOUT_S
         )
         assert response.status_code == requests.codes.ok
-        assert "javascript" in response.headers["Content-Type"]
-        assert response.content == (FRONTEND / "static" / f"{script}.js").read_bytes()
+        assert response.headers["Content-Type"].startswith("text/html")
 
-    def test_scripts_reference_each_device_endpoint(self, base_url):
-        # On the served scripts together: every endpoint of the API appears in one of them.
-        text = "".join(
-            requests.get(f"{base_url}/static/{s}.js", timeout=REQUEST_TIMEOUT_S).text
-            for s in set(PAGES.values()) | {"device_common"}
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/static/api.js",
+            "/wifi_configuration.html",
+            "/no-such-page",
+            "/ui/a/deadbeef.js",
+            "/ui/missing.png",
+        ],
+    )
+    def test_unknown_path_is_a_404_status(self, base_url, path):
+        # On GET of a path that is no redirect and no file of the UI: status 404 (not 200 with a "404" body).
+        response = requests.get(
+            f"{base_url}{path}", allow_redirects=False, timeout=REQUEST_TIMEOUT_S
         )
-        assert all(endpoint in text for endpoint in ENDPOINTS)
+        assert response.status_code == requests.codes.not_found
+        assert "Location" not in response.headers
+        # The board's JSON 404 body (confirmed on a board for /static/api.js); /api/... answers with another body.
+        body = json.loads(response.text)
+        assert body["ErrorCode"] == "404"
+        assert body["ErrorMessage"] == "404 Not Found"
 
-    def test_nav_script_links_every_device_page(self, base_url):
-        # On the served api.js: an entry for each of the five pages.
-        text = requests.get(f"{base_url}/static/api.js", timeout=REQUEST_TIMEOUT_S).text
-        assert all(f"/{name}.html" in text for name in PAGES)
+    @pytest.mark.parametrize("path", ["/favicon.ico", "/favicon.ico?v=1"])
+    def test_favicon_is_served(self, base_url, path):
+        # On GET /favicon.ico with or without a query: 200, image/x-icon, a body.
+        response = requests.get(f"{base_url}{path}", timeout=REQUEST_TIMEOUT_S)
+        assert response.status_code == requests.codes.ok
+        assert response.headers["Content-Type"] == "image/x-icon"
+        assert response.content
 
 
 class TestEndpointsTheSamePathsAsThePage:

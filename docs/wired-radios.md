@@ -5,11 +5,9 @@ with four wires or more, a serial line. It works like a USB dongle: it is listed
 checks its firmware, and it runs one [mode](radios.md). Use it when you have no free USB port, or a module that has no
 USB: an nRF52840 board running OpenThread RCP firmware, an EFR32 module, a CC2652P board.
 
-!!! note "In the new web UI"
-    The Radios page of the new web UI (`http://<board>/ui/radios`) adds, rewires, renames and deletes a wired radio
-    and sets its speed and flow control: see [On the Radios page](#on-the-radios-page). The old Radios page lists a
-    wired radio and sets its mode and proxy settings only. Everything also works over the
-    [HTTP API](api.md#radio-channels), as the `curl` examples below show.
+The **Hardware › Radios** page adds, rewires, renames and deletes a wired radio and sets its mode, speed and flow
+control: see [On the Radios page](#on-the-radios-page). Everything also works over the
+[HTTP API](api.md#radio-channels), as the `curl` examples below show.
 
 - At most **2** wired radios. The first one is `uart-1` (the P4's UART2), the second `uart-2` (UART3). A deleted id is
   free for the next one you add.
@@ -89,12 +87,12 @@ the module's firmware: some firmware stays in whatever state it was. A reset pin
 
 ### On the Radios page
 
-In the new web UI (`http://<board>/ui/radios`):
+On **Hardware › Radios** (`http://<board>/ui/radios`):
 
 1. Press **Add a wired radio**. The button is greyed when the board already has two.
 2. Give the radio a name, and pick the header pins for **Board TX → radio RX** and **Board RX ← radio TX**. The lists
    show the pins by their number on the header and their GPIO. A pin you cannot use is greyed, with the reason.
-3. Pick a **Reset** pin and the **RTS / CTS** pins if you wired them. They are optional; RTS and CTS go together.
+3. Pick a **Reset (active low)** pin and the **RTS / CTS** pins if you wired them. They are optional; RTS and CTS go together.
 4. Press **Add radio**. The radio's row says "Checking…" and then shows the firmware the board found (about 3 s). A
    row that says "no answer" means nothing answered on the pins: check that TX and RX cross, and the speed.
 5. Press **Configure** on its row to pick a mode.
@@ -198,7 +196,7 @@ settings by default (also after an update from an older release), and then a wir
 one or rewiring one onto them is refused (409 `pin_unavailable`, `pins.tx: GPIO 4 is used by the maintenance jumper (on in
 settings)`). With the jumper off the board never listens on or drives them, and a wired radio may use them.
 
-The setting is changed in the new web UI (Radios page, **Configure** on the built-in radio, **Maintenance jumper**)
+The setting is changed on the Radios page (**Configure** on the built-in radio, **Maintenance jumper**)
 or with `PUT /device/radio/jumper`, and applies at the next restart; the answer
 says `restart_required` and lists, when you turn it on, the wired radios the next restart will switch off in `disables`. `GET /device/pins` shows the
 three pins as not usable while the jumper is on now or will be after the restart.

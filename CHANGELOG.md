@@ -11,10 +11,17 @@ release's `versions.txt`.
 
 - Router ban list (`GET`/`POST /device/thread/router_bans`, `DELETE /device/thread/router_bans/{ext_address}`): while
   this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
-  device holds. No web UI yet.
+  device holds. In the web UI: the Router bans section of Thread › Mesh tools, and Ban as router in a device's details
+  on Thread › Topology.
 
 ### Changed
 
+- A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
+  Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
+  strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.
+  Mesh tools replaces the Commissioner, Addresses and Tools pages; Board replaces Diagnostics. The old pages are gone:
+  `/` and their addresses (`/index.html`, `/network.html`, `/firmware.html` and the others) answer 302 to the new
+  page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
 

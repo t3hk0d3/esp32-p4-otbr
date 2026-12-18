@@ -10,6 +10,8 @@ no-wires first install through ESP-Hosted).
 - `p4/`: the ESP32-P4 firmware (components `br_core`, `device_api`, `netcfg`, `netnames` (mDNS and DHCP names),
   `sniffer`, `diag`, `metrics`, `rcp_sync`, `radio_hosted` (just enough of the ESP-Hosted protocol to send
   `c6_installer.bin` or `c5_installer.bin` to a factory radio), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
+- `p4/web/`: the web UI, a Preact single-page app built with Vite into `p4/web/dist/ui` and packed into the web image
+  (see [Web UI](#web-ui)).
 - `radio_updater/`: the small, frozen radio program (one build per radio chip, C6 and C5) that receives the RCP firmware from the P4 and writes it to flash.
 - `radio_installer/`: the one-time app sent through ESP-Hosted on a factory radio; it writes the updater's bootloader,
   partition table and updater, then restarts into the updater (`c6_installer.bin`, `c5_installer.bin`).
@@ -69,7 +71,7 @@ make lint            # formatting and lint (pre-commit)
 
 - `make test-host`: the component host tests on the ESP-IDF linux target. Projects build and run `HOST_TEST_JOBS` at
   a time (default 4); a failing project's output is printed at the end, after all projects have run.
-- `make test-tools`: tests of the tools and of the device page scripts (needs `node`).
+- `make test-tools`: tests of the tools, the browser flasher's script and the web GUI locking (needs `node`).
 - `make test-vendored`: the upstream esp_ot_br_server REST tests (needs `clang++` and a `make build` for the managed
   components).
 - `python3 tools/topology_preview.py --port 8765`: serves the built web UI (`make web-build` first) on localhost with
@@ -78,6 +80,24 @@ make lint            # formatting and lint (pre-commit)
   running for N polls, to see the loading view.
 - `make case-test`: the case model's tests and fit checks (downloads the vendor board model once; not part of
   `make test` or CI).
+
+### Web UI
+
+The web UI's tests run outside `make test`; they need Node 22 and `make web-install` once.
+
+```
+make web-lint web-test        # Biome and TypeScript checks, Vitest unit tests (p4/web/tests/)
+make web-build web-size       # build into p4/web/dist/ui, check it against the size budget
+make web-e2e                  # Playwright end-to-end tests (p4/web/e2e/) in Chromium, after web-build
+```
+
+- `make web-dev` starts Vite's dev server, which reloads on every change. It has no board behind it, so the API calls
+  fail.
+- For pages with data, `make web-build`, then `python3 tools/docs_preview.py`: it serves the built UI on
+  `http://localhost:8766/ui/` with the board answers recorded in `tools/docs_preview/recording.json`, and the board's
+  route rules (`/` and the old page addresses redirect, other unknown paths outside `/ui/` answer 404). Buttons that
+  change something answer 409 `preview`. The end-to-end tests run against it.
+- The styleguide's "Web UI" section has the layout and the rules of `p4/web/`.
 
 On-board tests need the board with the Thread peer (an ESP32-C6 or H2 devkit running `ot_cli` on a second serial port) and
 run against a test build, which the fixtures flash themselves:
@@ -571,7 +591,7 @@ The on-board tests are in `p4/pytest/test_logging.py` (the board alone, as a bor
 syslog test needs the test host reachable from the board over UDP, the `403` test the VLAN rig, `-m vlan_switch`). They
 put the logging settings and the Thread console's setting back as they found them and never erase NVS. The host tests
 are in `p4/components/logging/test_host/` and `p4/components/device_api/test_host/` (`test_logging_json.c`); the
-Logs page's in `tools/tests/test_logs_page.py`. The rules they check are in
+Logs page's in `p4/web/tests/pages/logs/` and `p4/web/e2e/logs.spec.ts`. The rules they check are in
 [Internals](reference/internals.md#logging). Not run on hardware yet; beyond the tests, check on the board:
 
 - `stack_free_min_bytes` of `log_out` (5120) and of the short-lived `log_dns` (4096) in `/device/diag` after a syslog
@@ -623,7 +643,8 @@ core dump over USB with `idf.py -C p4 coredump-info`.
 ## CI and releases
 
 `.github/workflows/build.yml` runs on every push to `master` and every pull request, in the `espressif/idf` container of
-`IDF_VERSION`: `make test-host`, `make test-tools`, `make build-release`, `make test-vendored` and `make package`. The workflow keeps
+`IDF_VERSION`: `make test-host`, `make test-tools`, `make build-release`, `make test-vendored` and `make package`. A `web` job
+runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
 the packaged files as the `firmware` artifact of the run. No board is involved; the on-board tests stay on the bench.
 A pull request that changes only documentation (Markdown files, `docs/` except `docs/assets/flasher.js` and
 `docs/overrides/flash.html`, `mkdocs.yml`, `tools/docs_hooks.py`, the docs workflow) skips the tests and the build; the
@@ -672,12 +693,13 @@ Diagrams and screenshots are made by scripts, so they can be retaken after a UI 
   `docs/images/`) from the project icon, `docs/images/icon.svg`, and puts the same file into the preview's recording
   (`/favicon.ico` in `tools/docs_preview/recording.json`). It needs `rsvg-convert` (librsvg); run it only after the
   icon changed.
-- `python3 tools/docs_preview.py` serves this checkout's web UI on `http://localhost:8766/` with the board answers
-  recorded in `tools/docs_preview/recording.json` (`--record http://<board>` records new ones: only GETs reach the
-  board, and network keys and global IPv6 addresses are scrubbed). With it running,
-  `uv run --with playwright tools/docs_screenshots.py [name ...]` takes the screenshots into `docs/images/`, with the
-  board shown as `esp-otbr-a1b2c3.local`. Screenshots that need state the recording doesn't have (a radio fault, a
-  network trial, Home Assistant's own dialogs) are taken by hand.
+- `make docs-screenshots` (after `make web-build`) takes every web UI screenshot into `docs/images/`, and
+  `make docs-screenshots IMAGE=leader.png` only that one. It runs the Playwright spec `p4/web/e2e/docs_shots.spec.ts`
+  against the docs preview (`tools/docs_preview.py`, the recording in `tools/docs_preview/recording.json`; its
+  `--record http://<board>` records new answers: only GETs reach the board, and network keys and global IPv6 addresses
+  are scrubbed). The board is shown as `esp-otbr-a1b2c3.local`. States the recording doesn't have (a radio fault, a
+  network trial) come from stubs in the spec; the table at the top of the spec says which state each image shows.
+  Home Assistant's own dialogs are taken by hand.
 
 `.github/workflows/docs.yml` builds the site on pull requests that touch the docs and publishes it from `master` and
 after every successful `v*` build. Before publishing, `make docs-firmware` unpacks the P4 images of each target of the

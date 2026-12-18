@@ -32,7 +32,7 @@ The P4 build embeds the C6 updater, bootloader and partition table (used by the 
 | File | What |
 | --- | --- |
 | `p4/build/p4.bin` | P4 application image |
-| `p4/build/web_0.bin` | web UI image (the vendored `frontend/` directory) |
+| `p4/build/web_0.bin` | web UI image (built from `p4/web`) |
 | `radio_rcp/build/c6_rcp.bin` | C6 radio firmware, a separate release artifact |
 | `radio_updater/build/` | C6 bootloader, partition table and updater (only needed for the USB-UART first install) |
 | `radio_installer/build/c6_installer.bin` | one-time C6 installer for a factory C6 (ESP-Hosted): carries the three `c6_updater` images; its version is the C6 base version |

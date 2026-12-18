@@ -402,18 +402,18 @@
   </div>
   <div class="screens">
     <div class="shot-tabs" role="tablist" aria-label="Web UI pages">
-      <button role="tab" aria-selected="true">Dashboard</button>
+      <button role="tab" aria-selected="true">Overview</button>
       <button role="tab" aria-selected="false">Topology</button>
-      <button role="tab" aria-selected="false">Diagnostics</button>
+      <button role="tab" aria-selected="false">Board</button>
       <button role="tab" aria-selected="false">Ethernet</button>
     </div>
     <div class="browser">
-      <div class="chrome"><i></i><i></i><i></i><span id="shot-url">esp-otbr-a1b2c3.local/</span></div>
+      <div class="chrome"><i></i><i></i><i></i><span id="shot-url">esp-otbr-a1b2c3.local/ui/</span></div>
       <div class="shots">
-        <img class="on" data-url="esp-otbr-a1b2c3.local/" alt="Dashboard: the Device and network section with Board OK, the Radios card (ESP32-C6 (built-in) runs Zigbee, USB radio off), Ethernet and board firmware" src="{{ 'images/home/dashboard.webp' | url }}">
-        <img data-url="esp-otbr-a1b2c3.local/topology.html" alt="Topology: map of the Thread mesh with routers, end devices and link quality" src="{{ 'images/home/topology.webp' | url }}" loading="lazy">
-        <img data-url="esp-otbr-a1b2c3.local/diagnostics.html" alt="Diagnostics: CPU load per core, memory, OpenThread lock and tasks" src="{{ 'images/home/diagnostics.webp' | url }}" loading="lazy">
-        <img data-url="esp-otbr-a1b2c3.local/ethernet.html" alt="Ethernet: single port setup and Thread over Ethernet with two peers" src="{{ 'images/home/ethernet.webp' | url }}" loading="lazy">
+        <img class="on" data-url="esp-otbr-a1b2c3.local/ui/" alt="Overview: the status strip with Board OK, Thread router and Zigbee off, and panels for Home Assistant, the Thread network, the hardware and the board" src="{{ 'images/home/dashboard.webp' | url }}">
+        <img data-url="esp-otbr-a1b2c3.local/ui/thread/topology" alt="Topology: the network, device count, leader and routable prefixes, and the map of the Thread mesh with routers, end devices and link quality" src="{{ 'images/home/topology.webp' | url }}" loading="lazy">
+        <img data-url="esp-otbr-a1b2c3.local/ui/board" alt="Board: status with uptime and Reboot, CPU load per core, memory, chip temperature and tasks" src="{{ 'images/home/diagnostics.webp' | url }}" loading="lazy">
+        <img data-url="esp-otbr-a1b2c3.local/ui/ethernet" alt="Ethernet: single port setup with the Ethernet port's addresses, and the start of Thread over Ethernet" src="{{ 'images/home/ethernet.webp' | url }}" loading="lazy">
       </div>
     </div>
   </div>

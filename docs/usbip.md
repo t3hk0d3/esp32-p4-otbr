@@ -15,7 +15,7 @@ on (see [Radios and USB/IP](#radios-and-usbip)).
 
 ## Turning it on
 
-On the **USB/IP** page (Device menu) use the switch, or `PUT /device/usbip` with `{"enabled": true}`
+On **Hardware › USB/IP** use the **Export the USB port** switch, or `PUT /device/usbip` with `{"enabled": true}`
 ([API](api.md#usbip)). Turning it on or off **reboots the board**: flip the switch, then press **Save and Reboot**.
 
 Turning it on is refused with 409 `usb_channel_in_use` while a USB channel's stored mode is `otbr` or `ziggurat`
@@ -153,16 +153,16 @@ JetFlash, 2026-11-10; writes not tried).
 
 ## The USB/IP page
 
-`/usbip.html`, in the Device menu.
+**Hardware › USB/IP** (`http://<board>/ui/usbip`).
 
-- The **switch** only stages the change: **Save and Reboot** appears next to it, says what the reboot does, stores the
+- The **Export the USB port** switch only stages the change: **Save and Reboot** appears next to it, says what the reboot does, stores the
   value and follows the reboot. Flipping the switch back drops the change. A refused switch-on (409
   `usb_channel_in_use`) links to the Radios page.
-- The **device card** shows the product, ids, speed and state, with the reason when `unsupported` or `blocked`.
-- The **client card** shows the address and since when, with a **Kick** button that ends the session.
-- Four tiles show **Sessions**, **Transfers**, **From device** and **Buffers in use**. The numbers count since boot;
+- **Device on the port** shows the product, ids, speed and state, with the reason when `unsupported` or `blocked`.
+- **Client** shows the computer's address and since when, with a **Kick** button that ends the session.
+- **Since boot** shows **Sessions**, **Transfers**, **From device** and **Buffers in use**. The numbers count since boot;
   the API has the full set.
-- **How to attach** shows the client commands with the board's address.
+- **How to attach** shows the client commands for Linux or Windows with the board's address.
 
 ## Radios and USB/IP
 

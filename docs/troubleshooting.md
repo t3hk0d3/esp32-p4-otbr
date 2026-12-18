@@ -1,28 +1,30 @@
 # Troubleshooting
 
-Start at the Dashboard. A problem shows in red, with what to do and a link to the page that fixes it. A problem of the
-whole board shows on the **Device and network** line; a radio problem of Thread shows in the **Thread** section:
+Start at the Overview. A problem shows as a red row at the top, with what to do and a link to the page that fixes
+it. The status strip shows it too: a problem of the whole board on the Board light, a radio problem of Thread on the
+Thread light:
 
-<img src="images/dashboard-radio-fault.png" width="640" alt="Dashboard in RADIO_FAULT with fault_reason rcp incompatible: Device and network still says Board OK and the Radios card lists the ESP32-C6 (built-in) as Unavailable; the Thread section shows Radio fault in red, the radio firmware does not match this build, install the c6_rcp.bin of the same release, with a link to the Firmware page; the Thread cards are empty">
+<img src="images/dashboard-radio-fault.png" width="640" alt="Overview in RADIO_FAULT with fault_reason rcp incompatible: the status strip says Board OK and Radio fault; a red row Radio fault says the radio firmware does not match this build, so the Thread network cannot start, install the c6_rcp.bin of the same release, with Open firmware; the Thread panel says Thread is not running, with Open Radios">
 
-The Device pages (Radios, Ethernet, Firmware, Diagnostics) keep working in every fault, so you can always update or
-repair the board from the browser.
+The rescue pages (Overview, Board, Radios, Ethernet, Firmware, Logs) keep working in every fault, so you can always
+update or repair the board from the browser.
 
 ## Radio faults
 
-The Dashboard names the reason (`fault_reason` in `GET /device/status`):
+The Overview says in words what is wrong and what to do. The reasons, as `fault_reason` in `GET /device/status` names
+them:
 
 | Reason | What it means | What to do |
 | --- | --- | --- |
 | **no rcp firmware** | The C6 has no radio firmware (new board, or after a repair). | Upload `c6_rcp.bin` on the Firmware page. |
-| **esp-hosted firmware** | The radio still runs its factory firmware. | Press **Install** on the Updates from GitHub card, or upload `c6_installer.bin`, then `c6_rcp.bin`, both from the board's release ([First install](first-install.md#a-no-wires)). |
+| **esp-hosted firmware** | The radio still runs its factory firmware. | Press the install button under **Updates from GitHub** on the Firmware page, or upload `c6_installer.bin`, then `c6_rcp.bin`, both from the board's release ([First install](first-install.md#a-no-wires)). |
 | **rcp incompatible** | The radio firmware doesn't match the board's firmware, or the radio doesn't answer. | Upload `c6_rcp.bin` from the same release as the board's firmware. |
 | **rom recovery failed** | The C6 didn't answer and the repair over the maintenance jumper failed. | Check the jumper wires, then **Recover radio** on the Firmware page. Without a jumper: [First install](first-install.md#c-usb-uart-adapter), way C. |
 | **resetting the RCP failed** | The radio stopped answering and the board's automatic recovery failed. It tries up to three times in 10 minutes, then waits. | Check the antenna. Reboot the board, or upload `c6_rcp.bin` again. |
 | **radio boot timed out**, **OpenThread main loop ended** | The radio didn't come up, or Thread stopped. The board does not retry these by itself. | Check the antenna, then reboot the board. If it comes back, upload `c6_rcp.bin` again. |
 | **storage unavailable** | The board's settings storage didn't start. The board runs without Thread rather than restart in a loop. | Update the firmware. If that doesn't help, erase the settings: `esptool --chip esp32p4 -p /dev/ttyACM0 erase-region 0x9000 0x10000` over USB-C, then reboot; the Thread network and network settings have to be set up again. |
 
-With a dongle running Thread, **No radio** means it is unplugged: plug it back in, or move Thread to another radio
+With a dongle running Thread, **No Thread radio** means it is unplugged: plug it back in, or move Thread to another radio
 ([Radios](radios.md#unplugging-the-thread-dongle)).
 
 ## Common problems
@@ -32,18 +34,18 @@ With a dongle running Thread, **No radio** means it is unplugged: plug it back i
   the board goes back to one port with DHCP and reboots.
 - **No IP address.** Check the cable and the switch port (and its VLANs in split mode). The console command `net show`
   prints the interfaces and their addresses.
-- **Dates show "clock not set".** The board has not reached a time server since it was powered up. On **Device >
+- **Dates show "clock not set".** The board has not reached a time server since it was powered up. On **Hardware ›
   Ethernet**, the Time section says why: **Off** (sync is turned off), or **Server not answering** (the server is
   wrong or unreachable; with a static address, Automatic also needs a DNS server to find `pool.ntp.org`). See
   [Time](networking.md#time).
-- **The Dashboard warns that Thread and Zigbee share a channel.** Both networks are on the same 802.15.4 channel: they
+- **The Overview warns "Thread and Zigbee on the same channel".** Both networks are on the same 802.15.4 channel: they
   work, but each slows the other under load. Move Thread with Home Assistant's **Change channel**, which keeps the
   same network ([how](home-assistant.md#move-the-board-onto-home-assistants-preferred-network); some devices may need
   to be re-joined). Don't form a new Thread or Zigbee network for this: devices stay on the old one and must be paired
   again. See [Thread and Zigbee together](zigbee.md#thread-and-zigbee-together).
 - **Home Assistant can't connect, or doesn't list the board.** See [Home Assistant](home-assistant.md#troubleshooting).
-- **The Thread pages say "radio not available"** (or Home Assistant gets 503): the radio is in fault, see above.
-  **"sniffer active"**: a packet capture is running; stop it on the Packet capture page.
+- **The Thread pages say "The radio is not working ..., so the Thread network cannot run"** (or Home Assistant gets
+  503): the radio is in fault, see above. **"A packet capture is running"**: stop it on the Packet capture page.
 - **The board rebooted by itself** and the console showed `supervisor: ... is stuck` or `supervisor: stuck in ...`: the
   board caught a hang and
   restarted. Please [report it](https://github.com/t3hk0d3/esp32-p4-otbr/issues), with the console log if you have it.
@@ -54,7 +56,7 @@ With a dongle running Thread, **No radio** means it is unplugged: plug it back i
 
 - **The C6 is broken** (its firmware or base image damaged): with the [maintenance jumper](maintenance-jumper.md), press
   **Recover radio** on the Firmware page (the board also tries by itself at boot), then upload `c6_rcp.bin` if the
-  Dashboard asks for it. Without the jumper: [First install](first-install.md#c-usb-uart-adapter), way C.
+  Overview asks for it. Without the jumper: [First install](first-install.md#c-usb-uart-adapter), way C.
 - **The P4 is broken** (a bad update that didn't roll back): flash it again over USB-C with the
   [browser flasher](flash.md), letting it erase first. This deletes the stored Thread network and network settings. If
   the P4 won't enter download mode, hold BOOT while you press RESET.

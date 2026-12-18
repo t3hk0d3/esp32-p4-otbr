@@ -49,10 +49,10 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
   stored network, without a reboot. Unplug its dongle and the board stays up and waits; plug it back and Thread starts
   again.
 - **Zigbee coordinator (experimental).** A radio in Zigbee mode runs the Ziggurat stack on the P4 and serves Home
-  Assistant's ZHA over a WebSocket (`ws://<board>/zigbee`), with its own section on the Dashboard and metrics in
+  Assistant's ZHA over a WebSocket (`ws://<board>/zigbee`), with its own page in the web UI and metrics in
   `/metrics`. [Zigbee](docs/zigbee.md)
 - **Thread and Zigbee together.** Run the Thread border router on one radio and the Zigbee coordinator on the other,
-  in either order. The Dashboard warns when both networks sit on the same 802.15.4 channel.
+  in either order. The web UI warns when both networks sit on the same 802.15.4 channel.
   [Thread and Zigbee together](docs/zigbee.md#thread-and-zigbee-together)
 - **USB/IP server.** Use the device on the board's USB port from a Linux or Windows PC, as if it were plugged in there:
   a radio dongle, a serial adapter or a USB flash drive. Off by default. [USB/IP](docs/usbip.md)
@@ -78,7 +78,7 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
   Console runs OpenThread CLI commands on the board from the browser.
 - **Fixes its own radio.** With three optional jumper wires, the board repairs the built-in radio by itself and captures its
   console.
-- **Shows what it is doing.** The device pages and `/device/diag` report CPU load per core and task, memory, chip
+- **Shows what it is doing.** The web UI's Board page and `/device/diag` report CPU load per core and task, memory, chip
   temperature and OpenThread lock timings, and `/metrics` exports them with the Thread and Zigbee figures to
   Prometheus.
 - **Logs where you want them.** Levels per component, syslog to your server and a live log in the browser.
@@ -107,15 +107,15 @@ down, the others keep the network reachable.
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/images/dashboard.png" alt="Dashboard while the border router runs: Board OK with uptime and Reboot; cards for the radios (ESP32-C6 runs Thread, USB radio off), Ethernet, board firmware, load and memory; Border router running, router of ha-thread-bbc1 on channel 15, with cards for the Thread network, identifiers, the radio co-processor, Home Assistant, prefix delegation, packet capture and the Thread addresses; Zigbee not active"></td>
-    <td width="25%"><img src="docs/images/topology.png" alt="Topology page: the Thread mesh with its leader and routers"></td>
-    <td width="25%"><img src="docs/images/diagnostics.png" alt="Diagnostics: CPU load per core, memory, OpenThread lock timings and tasks"></td>
-    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: channel, length and a curl-to-Wireshark command"></td>
+    <td width="25%"><img src="docs/images/dashboard.png" alt="Overview: the status strip with Board OK, Thread router of ha-thread-7c42 on channel 15 and Zigbee off; panels for Home Assistant, the Thread network, the hardware and the board"></td>
+    <td width="25%"><img src="docs/images/topology.png" alt="Topology map: the Thread mesh with this border router, the leader, the routers and their end devices"></td>
+    <td width="25%"><img src="docs/images/diagnostics.png" alt="Board page: status, CPU load per core, memory, chip temperature, tasks and OpenThread lock timings"></td>
+    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: channel, length, Start capture and a curl-to-Wireshark command"></td>
   </tr>
   <tr>
-    <td align="center">Dashboard</td>
+    <td align="center">Overview</td>
     <td align="center">Thread mesh topology</td>
-    <td align="center">Live diagnostics</td>
+    <td align="center">Board status</td>
     <td align="center">Packet capture</td>
   </tr>
 </table>
@@ -129,11 +129,11 @@ connector, a USB-C cable for the first flash, and Ethernet.
    [browser flasher](https://t3hk0d3.github.io/esp32-p4-otbr/flash/): nothing to install. It reads the chip revision
    and picks the firmware built for it.
 2. Open the board's web page (`http://esp-otbr-<last six hex digits of the MAC>.local/`, or its IP address) and, on
-   the Firmware page, upload the radio firmware from the
+   System › Firmware, upload the radio firmware from the
    [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest): `c6_installer.bin` once on a new
    board, then `c6_rcp.bin` (`c5_installer.bin` and `c5_rcp.bin` on the NANO-WIFI6-DB).
 3. Add the board to Home Assistant's OpenThread Border Router integration ([how](docs/home-assistant.md)), or form a
-   network on its Network page.
+   network on its Thread › Network page.
 
 [First install](docs/first-install.md) walks through every step, including the other ways to set up the radio (the
 maintenance jumper, or a USB-UART adapter).
@@ -144,7 +144,7 @@ maintenance jumper, or a USB-UART adapter).
 
 The same pages are in [`docs/`](docs/README.md): start with [First install](docs/first-install.md),
 [Home Assistant](docs/home-assistant.md) and the [Web UI tour](docs/web-ui.md); [Troubleshooting](docs/troubleshooting.md)
-when something is red on the Dashboard. To build the firmware yourself, see [Building and flashing](docs/building.md)
+when something is red on the Overview. To build the firmware yourself, see [Building and flashing](docs/building.md)
 (`make help` lists the targets).
 
 > There is no authentication: anyone on the network can reconfigure or update the board. Put it on a trusted network.

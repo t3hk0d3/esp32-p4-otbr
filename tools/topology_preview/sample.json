@@ -1,14 +1,14 @@
 {
  "partial": false,
  "network": {
-  "name": "ha-thread-bbc1",
+  "name": "ha-thread-7c42",
   "channel": 15,
   "partition_id": 1243556871,
   "leader_router_id": 9,
   "mesh_local_prefix": "fdde:ad00:beef::/64",
   "this_rloc16": 34816,
   "omr_prefixes": [
-   "fd87:9b49:8264:1::/64"
+   "fd6b:2c90:e415:1::/64"
   ]
  },
  "routers": [
@@ -62,7 +62,7 @@
      "version": 4,
      "csl": false,
      "addresses": [
-      "fd87:9b49:8264:1::5001",
+      "fd6b:2c90:e415:1::5001",
       "fdde:ad00:beef::1c88:f02a:b4d6"
      ]
     }
@@ -168,7 +168,7 @@
    ],
    "addresses": [
     "fdde:ad00:beef::ff:fe00:8800",
-    "fd87:9b49:8264:1::6800"
+    "fd6b:2c90:e415:1::6800"
    ],
    "responded": true,
    "children_detail": true,
@@ -193,7 +193,7 @@
      "version": 4,
      "csl": false,
      "addresses": [
-      "fd87:9b49:8264:1:c158:979b:6560:a15f"
+      "fd6b:2c90:e415:1:c158:979b:6560:a15f"
      ],
      "info": {
       "state": "answered",
@@ -220,7 +220,7 @@
      "version": 4,
      "csl": false,
      "addresses": [
-      "fd87:9b49:8264:1::4c01"
+      "fd6b:2c90:e415:1::4c01"
      ],
      "info": {
       "state": "no_answer"
@@ -246,7 +246,7 @@
      "version": 4,
      "csl": false,
      "addresses": [
-      "fd87:9b49:8264:1::5002",
+      "fd6b:2c90:e415:1::5002",
       "fe80::1"
      ]
     }
@@ -288,7 +288,7 @@
    "children": [
     {
      "rloc16": 40961,
-     "ext_address": "fef6e5e01729ff7f",
+     "ext_address": "7a41c2d95e08b3f6",
      "mode": {
       "rx_on_when_idle": false,
       "full_thread_device": false,
@@ -306,7 +306,7 @@
      "version": 4,
      "csl": false,
      "addresses": [
-      "fd87:9b49:8264:1:69d5:55aa:6eff:e014"
+      "fd6b:2c90:e415:1:69d5:55aa:6eff:e014"
      ]
     }
    ]
@@ -314,7 +314,7 @@
   {
    "rloc16": 54272,
    "router_id": 53,
-   "ext_address": "7e287c8b8b140ee6",
+   "ext_address": "5a3c19d27e4b0ee6",
    "leader": false,
    "this_device": false,
    "border_router": true,
@@ -326,7 +326,7 @@
    ],
    "addresses": [
     "fdde:ad00:beef::ff:fe00:d400",
-    "fd87:9b49:8264:1:aaaa::1000"
+    "fd6b:2c90:e415:1:aaaa::1000"
    ],
    "responded": true,
    "children_detail": true,
@@ -334,7 +334,7 @@
    "version": 5,
    "info": {
     "state": "answered",
-    "eui64": "8c73dafffe952cfb",
+    "eui64": "0a1b2cfffe3d4e5f",
     "vendor_name": "Home Assistant",
     "vendor_model": "OpenThread Border Router",
     "thread_stack_version": "OPENTHREAD/cb18e0f; POSIX; Oct  6 2026 20:28:48",
@@ -416,7 +416,7 @@
      "type": "_meshcop._udp",
      "port": 49154,
      "source": 4096,
-     "txt": "BHJ2PTERbm49aGEtdGhyZWFkLWJiYzELeHA9WWW1fjDA3vQIdHY9MS40LjALeGE9fih8i4sUDuYHc2I9AAAJsRF2bj1Ib21lIEFzc2lzdGFudBttbj1PcGVuVGhyZWFkIEJvcmRlciBSb3V0ZXI=",
+     "txt": "BHJ2PTERbm49aGEtdGhyZWFkLTdjNDILeHA9L3xKkdA+a1gIdHY9MS40LjALeGE9WjwZ0n5LDuYHc2I9AAAJsRF2bj1Ib21lIEFzc2lzdGFudBttbj1PcGVuVGhyZWFkIEJvcmRlciBSb3V0ZXI=",
      "txt_truncated": false
     }
    ]
@@ -424,7 +424,7 @@
   {
    "name": "c6-thread-test",
    "addresses": [
-    "fd87:9b49:8264:1:c158:979b:6560:a15f"
+    "fd6b:2c90:e415:1:c158:979b:6560:a15f"
    ],
    "source": 26624,
    "lease_s": 7012,
@@ -434,7 +434,7 @@
      "type": "_esphomelib._tcp",
      "port": 6053,
      "source": 26624,
-     "txt": "HGZyaWVuZGx5X25hbWU9QzYgVGhyZWFkIFRlc3QQdmVyc2lvbj0yMDI2LjcuNA5wbGF0Zm9ybT1FU1AzMhhib2FyZD1lc3AzMi1jNi1kZXZraXRjLTEObmV0d29yaz10aHJlYWQQbWFjPWFjZWJlNjBiZmZhNCBwcm9qZWN0X25hbWU9ZXNwMzJvdGJyLnNycC1wcm9iZRNwcm9qZWN0X3ZlcnNpb249MC4xFGNvbmZpZ19oYXNoPWU4OWY4Y2QxM2FwaV9lbmNyeXB0aW9uPU5vaXNlX05OcHNrMF8yNTUxOV9DaGFDaGFQb2x5X1NIQTI1Ng==",
+     "txt": "HGZyaWVuZGx5X25hbWU9QzYgVGhyZWFkIFRlc3QQdmVyc2lvbj0yMDI2LjcuNA5wbGF0Zm9ybT1FU1AzMhhib2FyZD1lc3AzMi1jNi1kZXZraXRjLTEObmV0d29yaz10aHJlYWQQbWFjPWFjZWJlNjEyMzQ1NiBwcm9qZWN0X25hbWU9ZXNwMzJvdGJyLnNycC1wcm9iZRNwcm9qZWN0X3ZlcnNpb249MC4xFGNvbmZpZ19oYXNoPWU4OWY4Y2QxM2FwaV9lbmNyeXB0aW9uPU5vaXNlX05OcHNrMF8yNTUxOV9DaGFDaGFQb2x5X1NIQTI1Ng==",
      "txt_truncated": false
     },
     {
@@ -448,15 +448,15 @@
    ]
   },
   {
-   "name": "FEF6E5E01729FF7F",
+   "name": "7A41C2D95E08B3F6",
    "addresses": [
-    "fd87:9b49:8264:1:69d5:55aa:6eff:e014"
+    "fd6b:2c90:e415:1:69d5:55aa:6eff:e014"
    ],
    "source": 4096,
    "ttl_s": 2940,
    "services": [
     {
-     "instance": "CAC23A5DA6E7644C-000000000F4B0B5F",
+     "instance": "5B8E21C4F07A93D6-0000000000A7C3E1",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 4096,
@@ -464,7 +464,7 @@
      "txt_truncated": false
     },
     {
-     "instance": "3E5D425037C4F971-0000000000000003",
+     "instance": "92A6D1E83F5C04B7-0000000000000003",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 4096,
@@ -476,7 +476,7 @@
   {
    "name": "homeassistant-otbr",
    "addresses": [
-    "fd87:9b49:8264:1:aaaa::1000"
+    "fd6b:2c90:e415:1:aaaa::1000"
    ],
    "source": 26624,
    "lease_s": 5000,
@@ -485,7 +485,7 @@
   {
    "name": "eve-energy-1a2b",
    "addresses": [
-    "fd87:9b49:8264:1::4c01"
+    "fd6b:2c90:e415:1::4c01"
    ],
    "source": 26624,
    "lease_s": 5000,
@@ -503,7 +503,7 @@
   {
    "name": "0E1F2A3B4C5D6E7F",
    "addresses": [
-    "fd87:9b49:8264:1::5001"
+    "fd6b:2c90:e415:1::5001"
    ],
    "source": 26624,
    "lease_s": 100,
@@ -521,13 +521,13 @@
   {
    "name": "A1B2C3D4E5F60718",
    "addresses": [
-    "fd87:9b49:8264:1::5002"
+    "fd6b:2c90:e415:1::5002"
    ],
    "source": 26624,
    "lease_s": 100,
    "services": [
     {
-     "instance": "CAC23A5DA6E7644C-0000000000000009",
+     "instance": "5B8E21C4F07A93D6-0000000000000009",
      "type": "_matter._tcp",
      "port": 5540,
      "source": 26624,
@@ -539,7 +539,7 @@
   {
    "name": "printer",
    "addresses": [
-    "fd87:9b49:8264:1::7001"
+    "fd6b:2c90:e415:1::7001"
    ],
    "source": 26624,
    "lease_s": 100,
@@ -557,7 +557,7 @@
   {
    "name": "esp-otbr",
    "addresses": [
-    "fd87:9b49:8264:1::6800"
+    "fd6b:2c90:e415:1::6800"
    ],
    "source": 26624,
    "lease_s": 100,

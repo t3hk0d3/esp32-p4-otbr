@@ -65,7 +65,6 @@ describe('search', () => {
           id,
           label,
           route: `/ui/${id}`,
-          oldPage: null,
           keywords,
         });
         const nav: NavGroup[] = [

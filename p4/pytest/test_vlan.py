@@ -86,7 +86,8 @@ HTTP_SNIPPET = textwrap.dedent("""
             pass
         raw_head, _, payload = data.partition(b"\\r\\n\\r\\n")
         status = int(raw_head.split()[1]) if raw_head else None
-        print(json.dumps({"status": status, "closed": closed, "body": payload.decode(errors="replace")}))
+        location = [line for line in raw_head.decode(errors="replace").split("\\r\\n") if line.lower().startswith("location:")]
+        print(json.dumps({"status": status, "closed": closed, "body": payload.decode(errors="replace"), "location": location}))
     except OSError as error:
         print(json.dumps({"status": None, "closed": True, "body": str(error)}))
 """)
@@ -205,11 +206,17 @@ def docker_run(side, argv, setup="", timeout=90, wait=True, name=None):
     )
 
 
-def http_from(side, host, method, path, body=""):
-    """(status, connection_closed_by_board, body) of one request from the segment `side` to `host` (address with zone)."""
+def http_reply_from(side, host, method, path, body=""):
+    """The reply of one request from the segment `side` to `host` (address with zone): a dict with status,
+    closed (the board closed the connection), body and location (the Location header lines, normally none)."""
     result = docker_run(side, sh(HTTP_SNIPPET, host, method, path, body))
     assert result.returncode == 0, result.stderr
-    reply = json.loads(result.stdout.strip().splitlines()[-1])
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def http_from(side, host, method, path, body=""):
+    """(status, connection_closed_by_board, body) of one request from the segment `side` to `host` (address with zone)."""
+    reply = http_reply_from(side, host, method, path, body)
     return reply["status"], reply["closed"], reply["body"]
 
 
@@ -774,16 +781,21 @@ class TestSplitPolicy:
         # On /device/* or Web GUI request arriving on mgmt: is allowed.
         host = link_local(split_board, "mgmt")
         assert http_from("mgmt", host, "GET", "/device/status")[0] == requests.codes.ok
-        assert http_from("mgmt", host, "GET", "/index.html")[0] == requests.codes.ok
+        assert http_from("mgmt", host, "GET", "/ui/")[0] == requests.codes.ok
 
     def test_device_api_and_gui_are_refused_on_thread_bb_and_the_connection_closes(
         self, split_board
     ):
         # On /device/* or Web GUI request arriving on thread_bb: returns 403 and closes the connection.
         host = link_local(split_board, "thread_bb")
-        for path in ("/device/status", "/index.html"):
-            status, closed, _ = http_from("thread", host, "GET", path)
-            assert (status, closed) == (requests.codes.forbidden, True), path
+        # The UI paths are refused, not redirected: "/" must not answer 302 on an interface that does not serve the UI.
+        for path in ("/device/status", "/", "/ui/"):
+            reply = http_reply_from("thread", host, "GET", path)
+            assert (reply["status"], reply["closed"]) == (
+                requests.codes.forbidden,
+                True,
+            ), path
+            assert reply["location"] == [], path
 
     def test_dataset_write_is_refused_on_mgmt(self, split_board):
         # On PUT /node/dataset/active arriving on mgmt: returns 403.
@@ -837,7 +849,8 @@ class TestSingleModePolicy:
     def test_any_request_is_allowed(self, http):
         # On any request: is allowed.
         assert http.get("/device/status").status_code == requests.codes.ok
-        assert http.get("/index.html").status_code == requests.codes.ok
+        assert http.get("/ui/").status_code == requests.codes.ok
+        assert http.get("/", allow_redirects=False).status_code == requests.codes.found
         assert http.get("/node/state").status_code != requests.codes.forbidden
         assert (
             http.put("/node/dataset/active", data="{}").status_code

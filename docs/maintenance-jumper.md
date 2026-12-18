@@ -9,19 +9,19 @@ With them fitted, the board can repair its own radio chip and show what the radi
 - **Repair at boot.** When the radio doesn't answer, or a board update brings a new radio base image, the board rewrites the
   radio's bootloader and updater by itself, once per boot. On the C5 this takes about a minute: the board keeps the
   ROM loader at its default 115200 baud there, where it speeds a C6 up.
-- **Repair on demand.** **Recover radio** on the Firmware page's **Radio recovery** card does the same now. It takes a
+- **Repair on demand.** **Recover radio** in the **Radio recovery** section of **System › Firmware** does the same now. It takes a
   few seconds, up to two minutes over a poor wire.
 - **Radio console.** **Show radio console** shows what the radio prints, for debugging a radio that doesn't start.
 
-<img src="images/firmware-recovery.png" width="640" alt="Radio recovery card on the Firmware page with the jumper fitted: Recover C6 and Show C6 console">
+<img src="images/firmware-recovery.png" width="640" alt="Radio recovery section of the Firmware page with the jumper fitted: the Jumper fitted chip, what Recover does, and the buttons Recover radio and Show radio console">
 
-A repair keeps the radio firmware when it is intact. If the Dashboard asks for it afterwards, upload `c6_rcp.bin` (`c5_rcp.bin` on the NANO-WIFI6-DB)
+A repair keeps the radio firmware when it is intact. If the Overview or the Firmware page asks for it afterwards, upload `c6_rcp.bin` (`c5_rcp.bin` on the NANO-WIFI6-DB)
 ([Updates](updates.md#radio-firmware)).
 
 Keep the wires off the header pins that carry the P4's GPIO 6 and 54, the radio's control pins (on the NANO and the NANO-WIFI6-DB
 P2-12 and P2-13): the board then loses its radio.
 
-The board detects the jumper at boot. Without it, the **Radio recovery** card explains how to fit it, and the API calls
+The board detects the jumper at boot. Without it, the **Radio recovery** section explains how to fit it, and the API calls
 answer 412 `no_jumper`.
 
 ??? note "From the command line"
@@ -37,7 +37,7 @@ How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-r
 ## The setting
 
 The jumper is **on** in the settings by default, also after an update from an older release. Turn it off to use GPIO 4,
-5 and 22 for a [wired radio](wired-radios.md#the-maintenance-jumpers-pins). In the new web UI
+5 and 22 for a [wired radio](wired-radios.md#the-maintenance-jumpers-pins). On **Hardware › Radios**
 (`http://<board>/ui/radios`) the switch is in the built-in radio's **Configure** dialog, under **Maintenance jumper**.
 Over the API:
 

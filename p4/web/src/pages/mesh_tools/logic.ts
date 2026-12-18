@@ -2,7 +2,7 @@ import type { CommissionerState, PingResult } from '../../api/types';
 import { isIpv6Address } from '../../lib/ipv6';
 
 // What the Mesh tools page checks and shows: ported from MgmtLogic.checkPskd (static/mgmt.js) and the inline scripts
-// of commission.html and tools.html, with today's texts.
+// of the old Commissioner and Tools pages, with today's texts.
 
 /** Why `text` is no joiner credential (PSKd); null when it is one. Lower case is taken as upper case. */
 export function checkPskd(text: string): string | null {

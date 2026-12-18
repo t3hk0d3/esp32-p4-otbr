@@ -130,7 +130,7 @@ class TestRestGuard:
                 # The recovery reset "works" first (the hold only keeps the C6 down), the fault comes when it stays silent.
                 dut.expect(rb"br_core: radio fault: RCP did not answer", timeout=30)
             assert br_status(dut)["mode"] == mode
-            for path in (DISCOVERY, "/index.html"):
+            for path in (DISCOVERY, "/ui/"):
                 response = requests.get(base_url + path, timeout=10)
                 assert response.status_code == 200, (mode, path)
 

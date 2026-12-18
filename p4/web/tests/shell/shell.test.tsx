@@ -225,7 +225,7 @@ describe('Shell', () => {
   });
 
   describe('on /ui/thread/topology', () => {
-    it('shows the Topology page, not the placeholder', async () => {
+    it('shows the Topology page', async () => {
       const real = await vi.importActual<typeof import('../../src/shell/lazy_pages')>(
         '../../src/shell/lazy_pages',
       );
@@ -238,7 +238,6 @@ describe('Shell', () => {
         ),
       ).toBeTruthy();
       expect(within(main).getByRole('heading', { level: 1, name: 'Topology' })).toBeTruthy();
-      expect(within(main).queryByText('This page is not rebuilt yet.')).toBeNull();
     });
   });
 
@@ -276,22 +275,32 @@ describe('Shell', () => {
   });
 
   describe('on a lazy id the chunk does not have', () => {
-    it('renders the placeholder with the link to its old page', async () => {
+    it('shows the load-error panel, with no link to an old page', async () => {
       open('/ui/thread/console');
       const main = screen.getByRole('main');
-      expect(await within(main).findByText('This page is not rebuilt yet.')).toBeTruthy();
-      expect(within(main).getByRole('heading', { name: 'Console' })).toBeTruthy();
       expect(
-        within(main).getByRole('link', { name: 'Open the old Console page' }).getAttribute('href'),
-      ).toBe('/console.html');
+        await within(main).findByText(
+          'This page could not be loaded. The board may have new firmware, or it does not answer.',
+        ),
+      ).toBeTruthy();
+      expect(within(main).queryByRole('link', { name: /old/i })).toBeNull();
     });
+  });
 
-    it('a new page without an old one only says it is not rebuilt yet', async () => {
-      open('/ui/zigbee');
-      const main = screen.getByRole('main');
-      expect(await within(main).findByRole('heading', { name: 'Coordinator' })).toBeTruthy();
-      expect(within(main).queryByRole('link', { name: /old/ })).toBeNull();
-    });
+  describe('on the pages the shell tests already open', () => {
+    it.each(['/ui/', '/ui/board', '/ui/about'])(
+      '%s has no "old page" link and no "not rebuilt" text',
+      async (route) => {
+        open(route);
+        const main = screen.getByRole('main');
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(within(main).queryByRole('link', { name: /old .*page/i })).toBeNull();
+        expect(within(main).queryByText(/not rebuilt/i)).toBeNull();
+        expect(within(main).queryByRole('heading', { name: 'No such page' })).toBeNull();
+      },
+    );
   });
 
   describe('on the chunk failing to load', () => {
@@ -398,8 +407,8 @@ describe('Shell', () => {
   describe('on a route change on a wide viewport', () => {
     it('no slide-in class', () => {
       const { container } = open('/ui/board');
-      fireEvent.click(within(sidebar()).getByRole('link', { name: 'Console' }));
-      expect(screen.getByRole('main').textContent).toContain('Console');
+      fireEvent.click(within(sidebar()).getByRole('link', { name: 'About' }));
+      expect(screen.getByRole('main').textContent).toContain('About');
       expect((container.querySelector('[data-page]') as HTMLElement).className).not.toContain(
         'slideIn',
       );

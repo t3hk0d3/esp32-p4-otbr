@@ -37,9 +37,8 @@ if(NOT c6_version_old STREQUAL radio_updater_version)  # leave the file alone wh
 endif()
 
 # The RCP firmware is not part of the P4 image (R14): it is pushed to the C6 on request. The web UI -> web_0.
-# The old frontend and the new one (p4/web, built by Vite into dist/ui) are staged gzipped by tools/pack_web.py; the
-# web server sends the .gz files with Content-Encoding: gzip.
-set(web_src "${CMAKE_CURRENT_LIST_DIR}/components/esp_ot_br_server/frontend")
+# The web UI (p4/web, built by Vite into dist/ui) is staged gzipped by tools/pack_web.py; the web server sends the .gz
+# files with Content-Encoding: gzip. The image holds ui/... and nothing else.
 set(web_app_dir "${CMAKE_CURRENT_LIST_DIR}/web")
 set(web_stage "${CMAKE_BINARY_DIR}/web_ui")
 idf_build_get_property(python PYTHON)
@@ -58,9 +57,10 @@ add_custom_target(web_app
     WORKING_DIRECTORY "${web_app_dir}"
     COMMENT "Building the web UI (p4/web)"
     VERBATIM)
+# The web image is the whole UI: stop before packing when the build left no ui/index.html.
 add_custom_target(web_ui
-    COMMAND ${python} "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_web.py" "${web_src}" "${web_stage}"
-            --add "${web_app_dir}/dist"
+    COMMAND ${CMAKE_COMMAND} -DDIR=${web_app_dir}/dist -P "${CMAKE_CURRENT_LIST_DIR}/web/require_ui_index.cmake"
+    COMMAND ${python} "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_web.py" "${web_app_dir}/dist" "${web_stage}"
     COMMENT "Packing the web UI"
     VERBATIM)
 add_dependencies(web_ui web_app)

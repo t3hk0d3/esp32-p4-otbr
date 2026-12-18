@@ -74,7 +74,7 @@ then **Install**. The page reads the [chip revision](glossary.md) and picks the 
     - From a checkout: `make flash` (see [Building and flashing](building.md)).
 
 The board restarts and gets an address over Ethernet. Open its web page: `http://esp-otbr-<last six hex digits of the
-MAC>.local/`, or the IP address your router lists for `esp-otbr`. The Dashboard says what is missing next: on a new board,
+MAC>.local/`, or the IP address your router lists for `esp-otbr`. The Overview says what is missing next: on a new board,
 the radio firmware.
 
 ## 2. Put the radio firmware on the radio chip
@@ -116,30 +116,31 @@ messages mean: [Flash in the browser](flash.md#the-radio-firmware).
 
 **From the board's web page:**
 
-1. The Dashboard shows **Radio fault**: the radio still runs its factory firmware.
-2. Open **Device > Firmware**. On the **Updates from GitHub** card, press **Install**. The board downloads
+1. The Overview shows **Board fault**: the radio still runs its factory ESP-Hosted firmware.
+2. Open **System › Firmware**. Under **Updates from GitHub**, press the install button (**Install the radio firmware
+   of &lt;release&gt;**, or **Install &lt;release&gt; and reboot** when the board firmware is older). The board downloads
    `c6_installer.bin` from the latest release, installs it through the radio's factory firmware, then installs `c6_rcp.bin`
    (and the latest board firmware, with a reboot, when yours is older).
 3. Wait about 5 minutes until the page answers. **Don't power off the board meanwhile**: a power cut while the installer
    writes leaves a radio that only way B or C can repair.
-4. The Dashboard shows the border router running. You are done with this step; go on with
+4. The status strip shows Thread running. You are done with this step; go on with
    [Give the board a Thread network](#3-give-the-board-a-thread-network).
 
 The board needs internet access for this. Without it, or to use the files of another release, install the two files by
 hand:
 
-1. On the **Radio Co-Processor** card, choose `c6_installer.bin` and press **Install radio firmware**.
+1. In the **Radio Co-Processor** section, choose `c6_installer.bin` and press **Install radio firmware**.
 2. Wait about 4 minutes until the page answers, again without powering off the board.
-3. The Dashboard now says the radio has no firmware. Continue with [Upload the radio firmware](#upload-the-radio-firmware).
+3. The Overview now says the radio has no firmware. Continue with [Upload the radio firmware](#upload-the-radio-firmware).
 
-If the card says the release has no `c6_installer.bin`, the release is older than this way: install the files by hand.
+If the page says the release has no `c6_installer.bin`, the release is older than this way: install the files by hand.
 If the page says the installer did not finish, the radio may still be installing: wait about 5 minutes without powering
-off, reload, and press **Install** again if the Dashboard still says **esp-hosted firmware**.
+off, reload, and press the install button again if the Overview still says the radio runs its factory firmware.
 
 If the upload (or the browser flasher) reports an error: `invalid_image` means the file is not `c6_installer.bin`, or it comes from another release
 than the board's firmware. `install_failed` means the transfer failed or got no answer at its end. The radio may then still run its factory
-firmware, or it may already have taken the installer: wait a minute without powering off, then reload the Dashboard. If
-it still says **esp-hosted firmware**, upload the installer again; if it says the C6 has no radio firmware, the
+firmware, or it may already have taken the installer: wait a minute without powering off, then reload the Overview. If
+it still says the radio runs its factory firmware, upload the installer again; if it says the radio has no firmware, the
 installer finished, so continue with [Upload the radio firmware](#upload-the-radio-firmware).
 
 ### B: with the maintenance jumper
@@ -152,9 +153,9 @@ This needs the jumper on in the settings, which is the default ([Maintenance jum
 1. Fit the wires, then power the board (or press RESET).
 2. The board finds the radio not answering and rewrites it by itself. This takes a few seconds, about 20 s after power-on
    in all (on the C5 about a minute: its ROM loader stays at 115200 baud).
-3. The Dashboard says the radio has no firmware. Continue with [Upload the radio firmware](#upload-the-radio-firmware).
+3. The Overview says the radio has no firmware. Continue with [Upload the radio firmware](#upload-the-radio-firmware).
 
-If the Dashboard shows **rom recovery failed** instead: check the three wires, then press **Recover radio** on the
+If the Overview says rewriting the radio over the maintenance jumper failed (**rom recovery failed**) instead: check the three wires, then press **Recover radio** on the
 Firmware page (or reboot the board).
 
 ### C: USB-UART adapter
@@ -193,12 +194,12 @@ on the NANO-WIFI6-DB, whose bootloader sits at 0x2000; its `flash_args` says so)
 
 The browser flasher does this step by itself after the installer, and for a radio that already has the updater. Otherwise:
 
-Open **Device > Firmware**. While the radio has no firmware, the **Radio Co-Processor** card is highlighted:
+Open **System › Firmware**. While the radio has no firmware, the **Radio Co-Processor** section is outlined:
 
-<img src="images/firmware-radio-fault.png" width="640" alt="Firmware page in RADIO_FAULT: the Radio (ESP32-C6) card is outlined and says the radio has no valid radio firmware, install c6_rcp.bin below">
+<img src="images/firmware-radio-fault.png" width="640" alt="Firmware page in RADIO_FAULT: the status strip says Board fault, the radio has no firmware, and Thread cannot start; Updates from GitHub offers Install the radio firmware of v0.8.0; the Radio Co-Processor section is outlined and says the radio co-processor has no valid firmware, install c6_rcp.bin below">
 
-Choose `c6_rcp.bin` (`c5_rcp.bin`) and press **Install radio firmware**. It takes a few seconds. The Dashboard then shows the border
-router running, without a network yet.
+Choose `c6_rcp.bin` (`c5_rcp.bin`) and press **Install radio firmware**. It takes a few seconds. The status strip then shows Thread
+running ("Thread disabled": no network yet).
 
 ??? note "From the command line"
     `curl --data-binary @c6_rcp.bin http://<board>/device/radio/firmware`, or from a checkout `make radio BOARD=<board>`.
@@ -208,7 +209,7 @@ router running, without a network yet.
 The board never forms or joins a network by itself:
 
 - With Home Assistant: add the board to the OpenThread Border Router integration, see [Home Assistant](home-assistant.md).
-- Without: form or join a network on the Network page, see [Your Thread network](thread-network.md).
+- Without: form or join a network on **Thread › Network**, see [Your Thread network](thread-network.md).
 
 ## Maintenance jumper wiring
 
@@ -295,12 +296,12 @@ dimension lines removed and wiring drawn on.
 See [Troubleshooting](troubleshooting.md). The common first-install problems:
 
 - **Radio fault "esp-hosted firmware"** after way A: the installer was not installed yet, or it failed. Press
-  **Install** on the Updates from GitHub card again, or upload `c6_installer.bin` (`c5_installer.bin`) again.
+  the install button under **Updates from GitHub** again, or upload `c6_installer.bin` (`c5_installer.bin`) again.
 - **Radio fault "rcp incompatible"**: `c6_rcp.bin` comes from another release than the board's firmware. Upload the
   one from the same release.
 - **Radio fault "wrong radio chip"**, or a radio that never answers on a NANO-WIFI6-DB or a C6 board: the firmware is
   for the other radio chip. Check the board name printed on the PCB and install the right board's firmware from
-  [Flash in the browser](flash.md). The Status page names both chips.
+  [Flash in the browser](flash.md). The Overview names both chips.
 - **The radio is dead after wiring the jumper** on a NANO or a kit: a wire sits on a pin carrying GPIO 6 or 54. Check
   [the pins](#maintenance-jumper-wiring) again.
 - **The jumper is not detected** (the Firmware page offers no **Recover radio**): the IO9 (IO28) wire is loose, TXD and RXD

@@ -816,6 +816,35 @@ the sequence above.
    `CMakeLists.txt`: the linux (host test) branch also compiles `src/esp_br_web_route.c`. Spec:
    `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes". Host test:
    `test_host/main/test_web_route.c`; the handler itself is checked on a board in a batched pass.
+   Superseded in part by patch 59 (the old UI's routing is gone; `ui_get_handler` gets every path).
+
+59. Applied (web UI switch-over, Task 2, 2026-12-15). `src/esp_br_web.c` serves only the new UI; the old page names
+   and `/` answer with a redirect. `esp_br_web_route` (patch 58's files) gained the kind `ESP_BR_WEB_ROUTE_REDIRECT`,
+   the field `location` and the 17-row table `REDIRECTS[]` (`/` and `/index.html` -> `/ui/`, each old `.html` page
+   name -> its new route; a query is dropped, only the exact names match). Changed:
+   - `default_urls_get_handler`: the interface gate (patch 12) and the Wi-Fi setup check run first as before; then
+     `/favicon.ico` (path without query or fragment) keeps `favicon_get_handler`, and every other path goes to
+     `ui_get_handler`. The url parsing (`http_parser_parse_url`), its 500 answer for an empty or too long path, the
+     root branch (`/` served `index.html`) and the extension branches (`.html`, `.css`, `.js` served from SPIFFS) are
+     gone.
+   - `ui_get_handler`: one `esp_br_web_route` call per request, as before. REDIRECT answers `302 Found` with
+     `Location` set to the table's target (a path, no host), `Cache-Control: no-cache` and an empty body. APP_INDEX
+     whose `/ui/index.html` (and `.gz`) is not in the image answers 404 like NOT_FOUND (before, the failed open made the
+     handler fail and the server closed the connection without an answer). FILE and APP_INDEX are otherwise served as in
+     patch 58 (content type, cache header, `httpd_resp_send_spiffs_file` with its gzip preference). NOT_FOUND answers
+     404 with upstream's JSON body as in patch 58; a path outside `/ui` that is no old name (`/static/...`,
+     `/wifi_configuration.html`) is now 404 (before: an `.html`, `.css` or `.js` name was served from the image or, when missing, the
+     connection was closed without an answer; any other name got 200 with a "404" body).
+   - Removed (nothing else in `p4/` called them; the Thread web GUI's handlers do not use them):
+     `index_html_get_handler`, `style_css_get_handler`, `script_js_get_handler`, `parse_request_url_information`, its
+     type `request_url_t`, `str_ends_with`, the constant `PROTLOCOL_MAX_SIZE` and the include `http_parser.h`.
+     `FILENAME_MAX_SIZE` and `FILEPATH_MAX_SIZE` stay (file paths of the image).
+   - Unchanged: the API and WebSocket routes, `EXTRA_HANDLER_SLOTS` (no new registration), and the Wi-Fi setup
+     portal, which runs its own server (`esp_br_wifi_config.c`) and embeds `wifi_configuration.html`.
+   Spec: `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes"; plan
+   `docs/superpowers/plans/2026-12-14-webui-switch-over.md`. Host test: `test_host/main/test_web_route.c` (the route
+   decision, the redirect table row by row); the handler itself cannot be host tested and is checked on a board in the
+   plan's batched pass (an interface that does not serve the UI must refuse `/`, not redirect it).
 
 ## Known upstream behaviour (not patches)
 

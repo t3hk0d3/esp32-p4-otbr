@@ -1,6 +1,6 @@
 # Networking
 
-Everything on **Device > Ethernet**: how the board sits on your network, its names, its clock, and Thread over Ethernet.
+Everything on **Hardware › Ethernet**: how the board sits on your network, its names, its clock, and Thread over Ethernet.
 
 ## Single port or split VLANs
 
@@ -16,14 +16,14 @@ Everything on **Device > Ethernet**: how the board sits on your network, its nam
 
 ![Split mode: one tagged cable to a switch; the management VLAN for the browser and Prometheus, the Thread backbone VLAN for Home Assistant and other border routers](images/split-mode.svg)
 
-Change it on the Ethernet page: pick the setup, edit the interfaces (VLAN, DHCP or a static address), review the changes,
-then apply. The board reboots into the new settings on trial.
+Change it in the **Setup and interfaces** section of the Ethernet page: pick the setup, press **Edit** on each
+interface (VLAN, DHCP or a static address), press **Review changes**, then **Apply and reboot**. The board reboots into the new settings on trial.
 
 <table>
 <tr>
-<td width="33%"><img src="images/ethernet.png" alt="Ethernet page: the Single port and Split management and Thread setup cards, Split in use, and the Management (untagged) and Thread backbone (VLAN 49) interfaces with their addresses"></td>
-<td width="33%"><img src="images/ethernet-edit.png" alt="Ethernet page while editing: Split is picked, VLAN 10 for management and VLAN 20 with a static address for the Thread backbone, and the bar says how many changes are not applied yet"></td>
-<td width="33%"><img src="images/ethernet-review.png" alt="Review of the changes: a table of each setting now and after apply, the steps after the reboot, and the tick that the switch port carries VLAN 10 and 20 tagged"></td>
+<td width="33%"><img src="images/ethernet.png" alt="Setup and interfaces section: the Single port (in use now) and Split management and Thread setup cards, and the Ethernet port, untagged, link up, with its IPv4 address from DHCP, its IPv6 addresses and Edit"></td>
+<td width="33%"><img src="images/ethernet-edit.png" alt="Setup and interfaces while editing: Split is picked, Management tagged on VLAN 10 with DHCP and Thread backbone tagged on VLAN 20 with a static address and gateway; the bar says 5 changes not applied yet, with Discard changes and Review changes"></td>
+<td width="33%"><img src="images/ethernet-review.png" alt="Review and apply: a table of each setting now and after apply, what happens when you apply, the ticked box that the switch port carries VLAN 10 and VLAN 20 tagged, Back to editing and Apply and reboot"></td>
 </tr>
 <tr>
 <td>1. Pick the setup.</td>
@@ -38,10 +38,10 @@ API: `PUT /device/network` ([HTTP API](api.md#device-api)), for example
 ## Confirm-or-revert
 
 A wrong VLAN or address could lock you out of the board, so a network change is only a trial at first. After the reboot,
-every Device page shows a banner with a countdown: open the board at its new address and press **Keep new settings**
+every page shows a banner with a countdown: open the board at its new address and press **Keep new settings**
 within 5 minutes. If nobody does, the board goes back to the previous settings by itself.
 
-<img src="images/ethernet-trial.png" width="640" alt="Ethernet page after the reboot into split mode: a banner says these settings are on trial and the board goes back in 4:08 unless you keep them, with the Keep new settings button">
+<img src="images/ethernet-trial.png" width="640" alt="Ethernet page after the reboot into split mode: a banner above the page says New network settings are on trial, 4:08 left, the board goes back to the previous settings unless you keep them, with Keep new settings; Split management and Thread in use now, Management on VLAN 10 and Thread backbone on VLAN 20, both link up">
 
 Keep the settings from the management side: the single port, or `mgmt` in split mode.
 
@@ -50,13 +50,13 @@ the settings, `net reset` goes back to a single untagged port with DHCP and rebo
 
 ## mDNS and hostname
 
-Two sections at the end of the Ethernet page (or `GET`/`PUT /device/names`, see [API](api.md)) set how the board is
+The **mDNS** and **Hostname** sections of the Ethernet page (or `GET`/`PUT /device/names`, see [API](api.md)) set how the board is
 named on the network. Each has its own Save; a save takes effect at once: no reboot, no trial, and the IPv4 lease is
 kept.
 
 ### mDNS
 
-<img src="images/ethernet-mdns.png" width="640" alt="The mDNS section of the Ethernet page with an Announced chip: hostname kitchen with the .local suffix, Same as hostname ticked for the Home Assistant name, Advertise the web UI unticked, and the Discard and Save buttons">
+<img src="images/ethernet-mdns.png" width="640" alt="The mDNS section of the Ethernet page with an Announced chip: the hostname empty for the default esp-otbr-a1b2c3, Same as hostname ticked for the name in Home Assistant, Advertise the web UI unticked, and the Discard and Save buttons">
 
 | Setting | What it is | Default |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ lower case; empty means the default. The Home Assistant name: at most 63 bytes o
   shows a **Renamed** chip (**Announced** otherwise) and the name in use (`hostname_live`). Saving the same name again
   tries it again.
 
-  <img src="images/ethernet-mdns-conflict.png" width="640" alt="The mDNS section after a conflict: a Renamed chip and a banner saying another device already uses kitchen.local, so the board answers as kitchen-2.local; Save is enabled to try the name again">
+  <img src="images/ethernet-mdns-conflict.png" width="640" alt="The mDNS section after a conflict: a Renamed chip and a note saying another device already uses esp-otbr-a1b2c3.local, so the board answers as esp-otbr-a1b2c3-2.local; Save is enabled to try the name again">
 
 - **Moving to the new name:** a page opened at the old `.local` name moves to the new one after a save.
 - **Split mode:** the hostname resolves on `thread_bb` only (mDNS runs there), while the web UI is on `mgmt`: open the
@@ -98,7 +98,7 @@ the web UI shows times in your browser's time zone.
 The **Time** section at the end of the Ethernet page shows the board time, whether it is synced, when it last synced,
 and which server it asks:
 
-<img src="images/ethernet-time.png" width="640" alt="The Time section of the Ethernet page with a Synced chip: board time, last synced 2 minutes ago, server 162.159.200.1 with an answered chip, from your router (DHCP on Management); Set the clock from the network ticked, Automatic picked, and the Discard and Save buttons">
+<img src="images/ethernet-time.png" width="640" alt="The Time section of the Ethernet page with a Synced chip: board time, last synced 2 minutes ago, server pool.ntp.org with an answered chip, the default since your router names none; Set the clock from the network (NTP) ticked, Automatic picked, and the Discard and Save buttons">
 
 | Choice | Server used |
 | --- | --- |
@@ -143,11 +143,11 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
 - It needs a partner: another border router of the same Thread network on that link that speaks TREL (OpenThread
   border routers built with TREL, such as ot-br-posix with `OTBR_TREL`, or another ESP Thread border router). To see
   which ones do: `avahi-browse -rt _trel._udp` (macOS: `dns-sd -B _trel._udp`). Without one, TREL does nothing.
-- Switch it on the Ethernet page ("Thread over Ethernet": Off/On), or with `PUT /device/network` and only `trel` changed
+- Switch it in the **Thread over Ethernet** section of the Ethernet page (**Off**/**On**), or with `PUT /device/network` and only `trel` changed
   (send the active config with `trel` flipped). Such a change is applied at once and stored, without a trial or a
   reboot (`{"status":"applied"}`; `"saved"` when OpenThread was busy: it then applies at its next start). It is refused
   with 409 while a network trial runs. Changed together with interface settings, it goes through the trial with them.
-- State, peers and counters: `trel` in `GET /device/status`, the card on the Ethernet page, `br_trel_*` in
+- State, peers and counters: `trel` in `GET /device/status`, the TREL card on the Ethernet page, `br_trel_*` in
   [metrics](metrics.md).
 - TREL border routers of other Thread networks on the same link are found too, but never used. They are listed with
   their extended PAN ID and a red "other" chip and counted apart ("+ N peers of other networks", `peers_other`,
@@ -162,7 +162,7 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
   other routers don't show whether they use TREL: Thread doesn't report it.
 - In split mode UDP port 12390 (TREL) is dropped on `mgmt`.
 
-<img src="images/ethernet-trel.png" width="640" alt="TREL card on the Ethernet page: active on the Thread backbone, the Off/On switch on On, 1 peer, sent and received packet counters, and the peer table with its extended address, network (this), preference 15.4 100% and TREL 100%, and address">
+<img src="images/ethernet-trel.png" width="640" alt="Thread over Ethernet section: TREL active on the Ethernet port, the Off/On switch on On, 1 peer plus 2 peers of other networks, sent, received and send failure counters, and the peer table: one peer of this network with preference 15.4 100% and TREL 100%, two of another network with red other chips">
 
 ## USB/IP
 

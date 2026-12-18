@@ -37,7 +37,7 @@
   <path class="arrow" d="M260 75 H300"/>
   <rect class="box " x="300" y="40" width="260" height="70" rx="12"/>
   <text class="t1" x="316" y="71.0" text-anchor="start">Open the board's web page</text>
-  <text class="t2" x="316" y="91.0" text-anchor="start">the Dashboard says what's missing</text>
+  <text class="t2" x="316" y="91.0" text-anchor="start">the Overview says what's missing</text>
   <path class="arrow" d="M430 110 V150"/>
   <text class="t3" x="430" y="172" text-anchor="middle">2. Put the radio firmware on the C6: pick one way</text>
   <path class="arrow" d="M430 182 C 430 200, 165 190, 165 210"/>

@@ -12,20 +12,20 @@ updates and the diagnostics work as before.
 
 ## Choosing it
 
-On the **Radios** page set the mode of the radio to **Zigbee** (`ziggurat`), or `PUT /device/channels/<id>` with
+On **Hardware › Radios** set the mode of the radio to **Zigbee (Ziggurat)** (`ziggurat`), or `PUT /device/channels/<id>` with
 `{"mode": "ziggurat"}` (the C6 is `builtin-c6`, a USB dongle `usb-<vid>-<pid>[-<serial>]`). Changing into or out of Zigbee
-mode reboots the board. When the board is back, the Dashboard's **Zigbee** section shows the coordinator running.
+mode reboots the board. When the board is back, **Zigbee › Coordinator** and the status strip's Zigbee light show the coordinator running.
 
 A radio in Zigbee mode is not a Thread radio. When no other radio runs Thread (the C6 is the Zigbee radio and no
-dongle is set to `otbr`), Thread does not run on the board: the Thread menu entries are hidden and the Thread REST API
+dongle is set to `otbr`), Thread does not run on the board: the Thread menu group is dimmed, its pages say there is no Thread network, and the Thread REST API
 does not serve a network, so Home Assistant's OpenThread Border Router integration has nothing to talk to. Setting a
 radio to `otbr` (the C6 back, or a dongle) brings Thread back with the dataset the board had stored.
 
 ## Connecting Home Assistant
 
 1. Add the ZHA integration and choose to set it up manually.
-2. Radio type: **Ziggurat**. Serial device path: `ws://<board>/zigbee` (the Dashboard's Zigbee section shows the
-   exact address and a Copy button).
+2. Radio type: **Ziggurat**. Serial device path: `ws://<board>/zigbee` (**Zigbee › Coordinator**, under **Connect
+   Home Assistant**, shows the exact path with a **Copy** button; so does the Overview's Zigbee panel).
 3. ZHA forms a new network (the stack keeps no state of its own: ZHA's database holds the network settings) or
    restores one from a backup.
 
@@ -33,8 +33,8 @@ Other zigpy-based software works the same way if it has the Ziggurat adapter. Zi
 Ziggurat adapter: give it a USB dongle with Z-Stack or EZSP firmware in `rcp-proxy` mode instead (see
 [RCP proxy](radios.md#rcp-proxy)).
 
-One client at a time. A second client that connects takes the connection over: the first one is dropped. The Dashboard
-shows the current client and the last one.
+One client at a time. A second client that connects takes the connection over: the first one is dropped. The Coordinator
+page shows the current client and the last one.
 
 !!! warning "No login"
     Like the rest of the board's HTTP API, the WebSocket needs no password. Anyone who can reach the board can control
@@ -42,13 +42,14 @@ shows the current client and the last one.
     policy as the device API (`/device/`): on an interface where the device API is not allowed, the upgrade is refused
     with 403.
 
-## The Dashboard's Zigbee section
+## The Coordinator page
 
-While a radio runs Zigbee, the Dashboard's Zigbee section shows the state (starting, running, no radio, incompatible),
-the address for ZHA with a Copy button, the connected or last client, the network ZHA formed (Zigbee channel, PAN ID,
-transmit power), radio traffic, the memory the stack uses and the radio firmware. API: `GET /device/zigbee`.
+**Zigbee › Coordinator** shows the state (starting, running, no radio, incompatible) with the radio, since when it runs
+and its resets; the path for ZHA with a **Copy** button; the connected or last client; the network ZHA formed (Zigbee
+channel, PAN ID, transmit power); radio traffic; the memory the stack uses; and the radio firmware. While a radio runs
+Zigbee, the Overview has a Zigbee panel with the state, the client and the path. API: `GET /device/zigbee`.
 
-<img src="images/dashboard-zigbee.png" width="640" alt="Dashboard in three sections. Device and network: Board OK, the Radios card (ESP32-C6 (built-in) runs Zigbee, USB radio off), Ethernet, board firmware, load and memory. Thread: not active, with a link to the Radios page. Zigbee: Coordinator running on channel 25 on the ESP32-C6 (built-in), ZHA connected; cards for Connect Home Assistant (the ws:// path and a Copy button), the connected client, the network as ZHA set it, radio traffic, memory and the radio firmware">
+<img src="images/dashboard-zigbee.png" width="640" alt="Zigbee › Coordinator page with Thread off: Coordinator running on channel 20 on the ESP32-C6 (built-in), ZHA connected; Connect Home Assistant with the ws:// path and Copy; the connected client; the network as ZHA set it; radio traffic; the memory the coordinator uses; the radio firmware">
 
 ## Radio resets and loss
 
@@ -74,7 +75,7 @@ Thread and the Zigbee coordinator can run at the same time on separate radios: o
 - Setting Zigbee on the radio that runs Thread does not restart Thread: it stops, and its devices have no border router
   from this board until you set another radio to Thread.
 - Keep the two networks on different 802.15.4 channels. Thread's channel is its dataset's, Zigbee's is the one ZHA
-  formed on. When they are the same, the Dashboard's Zigbee section shows a warning: both work, but each slows the other
+  formed on. When they are the same, the Coordinator page and the Overview show a warning: both work, but each slows the other
   under load.
 - Before going back to a firmware older than this feature, turn Zigbee off (or Thread): older firmware never runs both
   and was not tested booting with both stored.

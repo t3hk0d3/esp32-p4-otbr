@@ -9,7 +9,7 @@ guard checks the mode under the lock and lets go before the call, as for scan an
 
 import re
 
-from device_js import REPO
+from repo_paths import REPO
 
 SRC = REPO / "p4" / "components" / "esp_ot_br_server" / "src"
 WEB = SRC / "esp_br_web.c"

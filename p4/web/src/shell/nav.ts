@@ -6,8 +6,6 @@ export type NavItem = {
   id: string;
   label: string;
   route: string;
-  /** The old page this one replaces, for the "not rebuilt yet" link; null for a new page. */
-  oldPage: string | null;
   /** Lowercase search words besides the label: the settings and things on the page. */
   keywords: string[];
 };
@@ -20,14 +18,8 @@ export type NavGroup = {
   items: NavItem[];
 };
 
-function item(
-  id: string,
-  label: string,
-  route: string,
-  oldPage: string | null,
-  keywords: string[],
-): NavItem {
-  return { id, label, route, oldPage, keywords };
+function item(id: string, label: string, route: string, keywords: string[]): NavItem {
+  return { id, label, route, keywords };
 }
 
 export const NAV: NavGroup[] = [
@@ -36,7 +28,7 @@ export const NAV: NavGroup[] = [
     label: null,
     stack: null,
     items: [
-      item('overview', 'Overview', '/ui/', 'index.html', [
+      item('overview', 'Overview', '/ui/', [
         'dashboard',
         'status',
         'uptime',
@@ -45,7 +37,7 @@ export const NAV: NavGroup[] = [
         'hardware',
         'home assistant',
       ]),
-      item('board', 'Board', '/ui/board', 'diagnostics.html', [
+      item('board', 'Board', '/ui/board', [
         'status',
         'uptime',
         'last reset',
@@ -67,7 +59,7 @@ export const NAV: NavGroup[] = [
     label: 'Thread',
     stack: 'thread',
     items: [
-      item('thread-network', 'Network', '/ui/thread/network', 'network.html', [
+      item('thread-network', 'Network', '/ui/thread/network', [
         'home assistant',
         'url',
         'copy',
@@ -82,7 +74,7 @@ export const NAV: NavGroup[] = [
         'network name',
         'addresses',
       ]),
-      item('topology', 'Topology', '/ui/thread/topology', 'topology.html', [
+      item('topology', 'Topology', '/ui/thread/topology', [
         'map',
         'devices',
         'routers',
@@ -91,7 +83,7 @@ export const NAV: NavGroup[] = [
         'addresses',
         'mesh',
       ]),
-      item('routing', 'Routing', '/ui/thread/routing', 'routing.html', [
+      item('routing', 'Routing', '/ui/thread/routing', [
         'omr',
         'prefix',
         'prefix delegation',
@@ -102,7 +94,7 @@ export const NAV: NavGroup[] = [
         'ipv6',
         'route',
       ]),
-      item('mesh-tools', 'Mesh tools', '/ui/thread/tools', 'commission.html', [
+      item('mesh-tools', 'Mesh tools', '/ui/thread/tools', [
         'commission',
         'commissioner',
         'joiner',
@@ -112,7 +104,7 @@ export const NAV: NavGroup[] = [
         'addresses',
         'ping',
       ]),
-      item('console', 'Console', '/ui/thread/console', 'console.html', [
+      item('console', 'Console', '/ui/thread/console', [
         'cli',
         'command',
         'commands',
@@ -127,7 +119,7 @@ export const NAV: NavGroup[] = [
     label: 'Zigbee',
     stack: 'zigbee',
     items: [
-      item('zigbee', 'Coordinator', '/ui/zigbee', null, [
+      item('zigbee', 'Coordinator', '/ui/zigbee', [
         'zigbee',
         'coordinator',
         'websocket',
@@ -146,7 +138,7 @@ export const NAV: NavGroup[] = [
     label: 'Hardware',
     stack: null,
     items: [
-      item('radios', 'Radios', '/ui/radios', 'radios.html', [
+      item('radios', 'Radios', '/ui/radios', [
         'radio',
         'rcp',
         'co-processor',
@@ -158,7 +150,7 @@ export const NAV: NavGroup[] = [
         'mode',
         'mux',
       ]),
-      item('ethernet', 'Ethernet', '/ui/ethernet', 'ethernet.html', [
+      item('ethernet', 'Ethernet', '/ui/ethernet', [
         'vlan',
         'ip',
         'dhcp',
@@ -169,7 +161,7 @@ export const NAV: NavGroup[] = [
         'ntp',
         'trel',
       ]),
-      item('usbip', 'USB/IP', '/ui/usbip', 'usbip.html', [
+      item('usbip', 'USB/IP', '/ui/usbip', [
         'usb',
         'ip',
         'usb/ip',
@@ -185,7 +177,7 @@ export const NAV: NavGroup[] = [
     label: 'System',
     stack: null,
     items: [
-      item('firmware', 'Firmware', '/ui/firmware', 'firmware.html', [
+      item('firmware', 'Firmware', '/ui/firmware', [
         'update',
         'updates',
         'github',
@@ -199,15 +191,8 @@ export const NAV: NavGroup[] = [
         'radio recovery',
         'flash',
       ]),
-      item('logs', 'Logs', '/ui/logs', 'logs.html', [
-        'log',
-        'live',
-        'level',
-        'tags',
-        'messages',
-        'debug',
-      ]),
-      item('capture', 'Packet capture', '/ui/capture', 'capture.html', [
+      item('logs', 'Logs', '/ui/logs', ['log', 'live', 'level', 'tags', 'messages', 'debug']),
+      item('capture', 'Packet capture', '/ui/capture', [
         'capture',
         'pcap',
         'wireshark',
@@ -217,7 +202,7 @@ export const NAV: NavGroup[] = [
         'live',
         'download',
       ]),
-      item('about', 'About', '/ui/about', 'about.html', [
+      item('about', 'About', '/ui/about', [
         'version',
         'build',
         'firmware information',

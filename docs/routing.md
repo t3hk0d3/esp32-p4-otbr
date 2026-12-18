@@ -16,7 +16,7 @@ with IPv6 do), the default, **DHCPv6 PD**, works by itself. Read on if:
 
 ## The Routing page
 
-**Thread > Routing** (`http://<board>/routing.html`). Changes apply when you press **Save**: no reboot, no trial. They
+**Thread › Routing** (`http://<board>/ui/thread/routing`). Changes apply when you press **Save**: no reboot, no trial. They
 are kept across reboots and updates.
 
 1. **How your router reaches the mesh:** pick a route method.
@@ -31,12 +31,12 @@ are kept across reboots and updates.
 2. **OMR prefix:** **Automatic** (the delegated prefix, or else the board's own ULA) or **Custom** (a /64 you route to
    the board). With RIPng or BGP and **Automatic**, also tick **Also use and announce the board's own ULA**: without
    it the board announces nothing.
-3. For BGP: this board's ASN and the peers (an IPv6 address and an ASN each).
+3. For BGP: this board's **Local ASN** and the peers (an IPv6 address and an ASN each).
 4. Save, then check **Sessions** (BGP) or the RIPng counters, and the router's routing table.
 
 The page shows the OMR prefix in use, the board's own ULA and what is announced, and refreshes every 5 seconds.
 
-<img src="images/routing.png" width="640" alt="Routing page: the route methods DHCPv6 PD (in use), RIPng, BGP and Off as cards; the OMR prefix Automatic (in use) or Custom; the box to also announce the board's own ULA; the OMR prefix in use, this router's prefix, the ULA and what is announced">
+<img src="images/routing.png" width="640" alt="Thread › Routing page: How your router reaches the mesh with the cards DHCPv6 PD (in use now), RIPng, BGP and Off, and the DHCPv6 client soliciting with no prefix delegated yet; OMR prefix Automatic (in use now) or Custom; the box Also use and announce the board's own ULA; the OMR prefix in use, the board's own ULA and what is announced">
 
 There is no password on BGP or RIPng. Limit what your router accepts from the board to the board's prefixes, as in the
 examples below.

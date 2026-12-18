@@ -3,12 +3,12 @@
 
 The web server sends <path>.gz with Content-Encoding: gzip when it exists, so the image holds about a third of the
 source bytes. Other files are copied as they are. The output is deterministic (no timestamps or names in the gzip
-headers), so an unchanged frontend gives the same image.
+headers), so an unchanged web UI gives the same image.
 
 Each --add tree is merged into the output at its own relative paths (p4/web/dist holds ui/...); a path in two trees is
 an error.
 
-Usage: pack_web.py <frontend dir> <output dir> [--add <dir>]...
+Usage: pack_web.py <web UI dir> <output dir> [--add <dir>]...
 """
 
 import gzip

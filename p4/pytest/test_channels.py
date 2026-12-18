@@ -400,7 +400,7 @@ def test_rest_503_in_no_radio(base_url, c6_in_otbr):
         assert socket_reply.status_code == 503, socket_reply.status_code
         assert socket_reply.json() == {"error": "no_radio", "detail": NO_RADIO_DETAIL}
         # What does not need OpenThread keeps answering.
-        assert requests.get(f"{base_url}/index.html", timeout=10).status_code == 200
+        assert requests.get(f"{base_url}/ui/", timeout=10).status_code == 200
         assert get_status(base_url)["mode"] == "NO_RADIO"
     finally:
         requests.put(

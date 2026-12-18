@@ -8,7 +8,7 @@ import type {
 import { describeNetwork } from './dataset_logic';
 
 // What the Thread network page shows and sends, apart from the Leader section and the dataset parser. Ported from
-// MgmtLogic (static/mgmt.js), StatusLogic (static/status.js) and the inline script of network.html.
+// MgmtLogic (mgmt.js), StatusLogic (status.js) and the inline script of the old Network page.
 
 export type LabelValue = { label: string; value: string };
 

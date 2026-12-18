@@ -11,10 +11,7 @@ import { ThreadGate } from '../ui/thread_gate';
 /** A lazy chunk's pages, by NAV id. */
 export type PageMap = Partial<Record<string, ComponentType>>;
 
-/**
- * The lazy chunks: the NAV ids of each one's pages and how to load it. An id a chunk does not have yet keeps its
- * placeholder.
- */
+/** The lazy chunks: the NAV ids of each one's pages and how to load it. */
 export const LAZY_CHUNKS: readonly { ids: readonly string[]; load: () => Promise<PageMap> }[] = [
   {
     ids: ['thread-network', 'routing', 'mesh-tools', 'console', 'zigbee'],
