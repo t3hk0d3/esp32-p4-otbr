@@ -119,6 +119,24 @@ def put_network(base_url, config):
     assert r.status_code == 200, r.text
 
 
+def split_config(saved, vlan):
+    """The split config to switch a board with the active config `saved` to, thread_bb on `vlan`: mgmt keeps the
+    single-mode addressing (so the board stays at the same address) and TREL its setting. None when the board is
+    already split on `vlan`; ValueError when it is split on another VLAN."""
+    if saved["mode"] == "split":
+        if saved["thread_bb"]["vlan"] != vlan:
+            raise ValueError(
+                f"the board is split with thread_bb on VLAN {saved['thread_bb']['vlan']}, not {vlan}"
+            )
+        return None
+    return {
+        "mode": "split",
+        "mgmt": {"vlan": saved["single"]["vlan"], "ipv4": saved["single"]["ipv4"]},
+        "thread_bb": {"vlan": vlan, "ipv4": {"dhcp": True}},
+        "trel": saved["trel"],
+    }
+
+
 @pytest.fixture
 def base_url(board_ip):
     return f"http://{board_ip}"
@@ -144,19 +162,14 @@ def split_mode(base_url):
     saved = requests.get(
         f"{base_url}/device/network", timeout=REQUEST_TIMEOUT_S
     ).json()["active"]
-    vlan = int(os.environ.get("RA_SPLIT_VLAN", "49"))
-    if saved["mode"] != "split":
-        put_network(
-            base_url,
-            {
-                "mode": "split",
-                "mgmt": {"vlan": 0, "ipv4": {"dhcp": True}},
-                "thread_bb": {"vlan": vlan, "ipv4": {"dhcp": True}},
-                "trel": True,
-            },
-        )
+    try:
+        config = split_config(saved, int(os.environ.get("RA_SPLIT_VLAN", "49")))
+    except ValueError as e:
+        pytest.skip(str(e))
+    if config:
+        put_network(base_url, config)
     yield parent
-    if saved["mode"] != "split":
+    if config:
         put_network(base_url, saved)
 
 
