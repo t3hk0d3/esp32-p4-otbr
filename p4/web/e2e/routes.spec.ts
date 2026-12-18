@@ -50,6 +50,23 @@ test.describe('routes', () => {
     });
   });
 
+  test.describe('On first load of /ui/thread/network (a page of the lazy chunk)', () => {
+    test.use({ viewport: WIDE });
+
+    test('at most 7 requests go to /ui/: the six of /ui/ and the page chunk', async ({ page }) => {
+      const seen = requests(page);
+      await page.goto('/ui/thread/network', { waitUntil: 'load' });
+      await expect(
+        page.getByRole('main').getByRole('heading', { name: 'Network', exact: true }),
+      ).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForLoadState('networkidle');
+      const ui = seen.map((r) => new URL(r.url()).pathname).filter((p) => /^\/ui(\/|$)/.test(p));
+      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(7);
+      expect(ui.filter((p) => p.endsWith('.css'))).toHaveLength(1);
+    });
+  });
+
   test.describe('On visiting every page', () => {
     test.use({ viewport: WIDE });
 
@@ -88,12 +105,23 @@ test.describe('routes', () => {
     });
   });
 
-  const NEW_ROUTES = ['radios', 'ethernet', 'usbip', 'firmware', 'logs', 'capture', 'about'].map(
-    (id) => ITEMS.find((i) => i.id === id) as (typeof ITEMS)[number],
-  );
+  const NEW_ROUTES = [
+    'radios',
+    'ethernet',
+    'usbip',
+    'firmware',
+    'logs',
+    'capture',
+    'about',
+    'thread-network',
+    'routing',
+    'mesh-tools',
+    'console',
+    'zigbee',
+  ].map((id) => ITEMS.find((i) => i.id === id) as (typeof ITEMS)[number]);
 
   for (const size of SIZES.filter((x) => x.name !== 'tablet')) {
-    test.describe(`On the hardware and system pages, ${size.name}`, () => {
+    test.describe(`On the hardware, system, Thread and Zigbee pages, ${size.name}`, () => {
       test.use({ viewport: { width: size.width, height: size.height } });
 
       for (const item of NEW_ROUTES) {
@@ -112,7 +140,7 @@ test.describe('routes', () => {
     });
   }
 
-  test.describe('On reloading a hardware or system page (deep link)', () => {
+  test.describe('On reloading a hardware, system, Thread or Zigbee page (deep link)', () => {
     for (const item of NEW_ROUTES) {
       test(`${item.route} renders after a reload`, async ({ page }) => {
         await page.goto(item.route);

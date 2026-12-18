@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     outDir: 'dist/ui',
     assetsDir: 'a',
+    // One CSS file for the entry and the lazy page chunk: a lazy page costs one more request, not two.
+    cssCodeSplit: false,
     rollupOptions: {
       output: {
         chunkFileNames: 'a/[hash:8].js',

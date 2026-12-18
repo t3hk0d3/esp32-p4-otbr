@@ -45,7 +45,7 @@ export function PageSections({ sections }: { sections: PageSection[] }) {
         return next;
       });
     return (
-      <div class={styles.sections}>
+      <div class={styles.folds}>
         {sections.map((s) => (
           <div key={s.id} id={s.id}>
             <Fold

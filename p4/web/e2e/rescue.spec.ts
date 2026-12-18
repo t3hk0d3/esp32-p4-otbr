@@ -192,3 +192,104 @@ test.describe('rescue', () => {
     });
   }
 });
+
+const GATED_PAGES = [
+  {
+    route: '/ui/thread/network',
+    heading: 'Network',
+    gate: 'The radio is not working (rcp timeout)',
+  },
+  {
+    route: '/ui/thread/routing',
+    heading: 'Routing',
+    gate: 'the radio that runs Thread is unavailable (rcp timeout)',
+  },
+  {
+    route: '/ui/thread/tools',
+    heading: 'Mesh tools',
+    gate: 'The radio is not working (rcp timeout)',
+  },
+  {
+    route: '/ui/thread/console',
+    heading: 'Console',
+    gate: 'the radio that runs Thread is unavailable (rcp timeout)',
+  },
+];
+
+test.describe('Thread pages while Thread does not run', () => {
+  test.describe('On RADIO_FAULT with every /node/ and Thread GUI request failing', () => {
+    test('each Thread page shows its gate line and sends no Thread request; Leader stays', async ({
+      page,
+    }) => {
+      await routeStatus(page, (s) => ({
+        ...s,
+        mode: 'RADIO_FAULT',
+        fault_reason: 'rcp timeout',
+        thread: null,
+      }));
+      await page.route(isThreadGui, (route) => route.abort());
+      const seen = requests(page);
+      const main = page.getByRole('main');
+      for (const p of GATED_PAGES) {
+        await page.goto(p.route);
+        await expect(main.getByRole('heading', { name: p.heading, exact: true })).toHaveCount(1);
+        await expect(main.getByRole('status').filter({ hasText: p.gate })).toBeVisible();
+        await page.waitForLoadState('networkidle');
+      }
+      await page.goto('/ui/thread/network');
+      await expect(
+        main.getByText('The radio is not working (rcp timeout), so the Thread network cannot run.'),
+      ).toBeVisible();
+      await expect(main.getByRole('link', { name: 'Open Firmware' })).toBeVisible();
+      await expect(main.getByRole('region', { name: 'Leader' }).getByRole('slider')).toBeVisible();
+      await expect(main.getByRole('region', { name: 'Home Assistant' })).toHaveCount(0);
+      await page.waitForLoadState('networkidle');
+
+      // Routing keeps answering after a radio fault: its form stays under the gate line.
+      await page.goto('/ui/thread/routing');
+      await expect(
+        main.getByRole('region', { name: 'How your router reaches the mesh' }),
+      ).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      await page.goto('/ui/zigbee');
+      await expect(main.getByText(/Zigbee is not active/)).toBeVisible();
+
+      const thread = seen.map((r) => new URL(r.url())).filter(isThreadGui);
+      expect(thread.map((u) => u.pathname)).toEqual([]);
+    });
+  });
+
+  test.describe('On a packet capture running', () => {
+    test('Network and Mesh tools show the capture line; Routing keeps its form; no Thread request', async ({
+      page,
+    }) => {
+      await routeStatus(page, (s) => ({ ...s, mode: 'SNIFFER', thread: null }));
+      await page.route(isThreadGui, (route) => route.abort());
+      const seen = requests(page);
+      const main = page.getByRole('main');
+      for (const route of ['/ui/thread/network', '/ui/thread/tools']) {
+        await page.goto(route);
+        await expect(
+          main.getByText(
+            'A packet capture is running: the Thread network is stopped until it ends.',
+          ),
+        ).toBeVisible();
+        await expect(main.getByRole('link', { name: 'Open Packet capture' })).toBeVisible();
+      }
+      await page.goto('/ui/thread/routing');
+      await expect(
+        main.getByRole('region', { name: 'How your router reaches the mesh' }),
+      ).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      await page.goto('/ui/thread/console');
+      await expect(main.getByRole('heading', { name: 'Console', exact: true })).toHaveCount(1);
+      await expect(main.getByLabel('Command', { exact: true })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+
+      const thread = seen.map((r) => new URL(r.url())).filter(isThreadGui);
+      expect(thread.map((u) => u.pathname)).toEqual([]);
+    });
+  });
+});

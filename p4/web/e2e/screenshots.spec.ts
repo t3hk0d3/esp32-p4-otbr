@@ -2,6 +2,7 @@
 // in `make web-e2e`:  OTBR_SHOTS_DIR=/tmp/shots npx playwright test screenshots
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { stubZigbee } from './board';
 
 const DIR = process.env.OTBR_SHOTS_DIR ?? '';
 const SIZES = [
@@ -19,6 +20,11 @@ const PAGES = [
   ['logs', '/ui/logs', 'Logs'],
   ['capture', '/ui/capture', 'Packet capture'],
   ['about', '/ui/about', 'About'],
+  ['network', '/ui/thread/network', 'Network'],
+  ['routing', '/ui/thread/routing', 'Routing'],
+  ['mesh-tools', '/ui/thread/tools', 'Mesh tools'],
+  ['console', '/ui/thread/console', 'Console'],
+  ['zigbee', '/ui/zigbee', 'Coordinator'],
 ] as const;
 
 for (const [width, height] of SIZES) {
@@ -28,11 +34,13 @@ for (const [width, height] of SIZES) {
 
       for (const [name, route, title] of PAGES) {
         test(name, async ({ page }) => {
+          if (name === 'zigbee') await stubZigbee(page);
           await page.goto(route);
           await expect(
             page.getByRole('main').getByRole('heading', { name: title, exact: true }),
           ).toHaveCount(1);
           await page.evaluate(() => document.fonts.ready);
+          await page.waitForLoadState('networkidle');
           await page.screenshot({
             path: join(DIR, `${name}-${width}x${height}-${scheme}.png`),
             fullPage: true,

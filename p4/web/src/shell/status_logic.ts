@@ -206,14 +206,14 @@ function threadSegment(s: DeviceStatus | null, reachable: boolean): StripSegment
 }
 
 /** The radio behind a mux channel id: "builtin-c6" is "ESP32-C6 (built-in)", "usb-..." a stick. */
-function radioName(channel: string | null | undefined): string {
+export function radioName(channel: string | null | undefined): string {
   if (channel?.startsWith('builtin-'))
     return `ESP32-${channel.slice('builtin-'.length).toUpperCase()} (built-in)`;
   return channel ? `USB radio ${channel}` : 'radio';
 }
 
 /** Today's Zigbee banner (zigbee.js heroFor); its info and idle tones are warnings here. */
-function zigbeeState(z: DeviceZigbee): { health: Health; title: string; line: string } {
+export function zigbeeState(z: DeviceZigbee): { health: Health; title: string; line: string } {
   const radio = radioName(z.channel);
   switch (z.state) {
     case 'starting':

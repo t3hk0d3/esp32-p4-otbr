@@ -24,6 +24,15 @@ vi.mock('preact-iso', async (importOriginal) => {
   };
 });
 
+/** What the lazy page chunk gives, per test: the pages by NAV id, or a rejection. */
+const lazyChunk = vi.hoisted(() => ({
+  load: (async () => ({})) as () => Promise<Record<string, unknown>>,
+}));
+vi.mock('../../src/shell/lazy_pages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shell/lazy_pages')>()),
+  loadLazyPages: () => lazyChunk.load(),
+}));
+
 const HEALTHY: DeviceStatus = {
   mode: 'BR_RUNNING',
   app: { version: '0.7.0', slot: 0 },
@@ -78,6 +87,7 @@ beforeEach(() => {
   update.value = null;
   network.value = null;
   reachable.value = true;
+  lazyChunk.load = async () => ({});
   fetchMock = vi.fn(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetchMock);
   viewport();
@@ -117,11 +127,12 @@ describe('Shell', () => {
     });
 
     it('marks the current route\'s item as current (aria-current="page")', () => {
-      open('/ui/thread/routing');
+      // Not Routing: the chunk-not-answering scenario needs that lazy route unopened.
+      open('/ui/zigbee');
       const current = within(sidebar())
         .getAllByRole('link')
         .filter((a) => a.getAttribute('aria-current') === 'page');
-      expect(current.map((a) => a.textContent)).toEqual(['Routing']);
+      expect(current.map((a) => a.textContent)).toEqual(['Coordinator']);
     });
 
     it('marks Overview as current at /ui/', () => {
@@ -215,20 +226,89 @@ describe('Shell', () => {
 
   describe('on a route that is in NAV but not built yet', () => {
     it('shows the item\'s label, "This page is not rebuilt yet." and a link to its oldPage', () => {
+      open('/ui/thread/topology');
+      const main = screen.getByRole('main');
+      expect(within(main).getByRole('heading', { name: 'Topology' })).toBeTruthy();
+      expect(within(main).getByText('This page is not rebuilt yet.')).toBeTruthy();
+      expect(
+        within(main).getByRole('link', { name: 'Open the old Topology page' }).getAttribute('href'),
+      ).toBe('/topology.html');
+    });
+  });
+
+  describe('on a route of the lazy chunk', () => {
+    it('renders the page once the chunk has loaded', async () => {
+      lazyChunk.load = async () => ({ 'mesh-tools': () => <p>Fake mesh tools page</p> });
+      open('/ui/thread/tools');
+      expect(
+        await within(screen.getByRole('main')).findByText('Fake mesh tools page'),
+      ).toBeTruthy();
+    });
+  });
+
+  describe('on a lazy id the chunk does not have', () => {
+    it('renders the placeholder with the link to its old page', async () => {
       open('/ui/thread/console');
       const main = screen.getByRole('main');
+      expect(await within(main).findByText('This page is not rebuilt yet.')).toBeTruthy();
       expect(within(main).getByRole('heading', { name: 'Console' })).toBeTruthy();
-      expect(within(main).getByText('This page is not rebuilt yet.')).toBeTruthy();
       expect(
         within(main).getByRole('link', { name: 'Open the old Console page' }).getAttribute('href'),
       ).toBe('/console.html');
     });
 
-    it('a new page without an old one only says it is not rebuilt yet', () => {
+    it('a new page without an old one only says it is not rebuilt yet', async () => {
       open('/ui/zigbee');
       const main = screen.getByRole('main');
-      expect(within(main).getByRole('heading', { name: 'Coordinator' })).toBeTruthy();
+      expect(await within(main).findByRole('heading', { name: 'Coordinator' })).toBeTruthy();
       expect(within(main).queryByRole('link', { name: /old/ })).toBeNull();
+    });
+  });
+
+  describe('on the chunk failing to load', () => {
+    it('shows the load-error text and a Reload button; the strip and the sidebar are still there', async () => {
+      lazyChunk.load = () =>
+        Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+      // A lazy route remembers its first load: no other test of this file opens this one.
+      open('/ui/thread/network');
+      const main = screen.getByRole('main');
+      expect(
+        await within(main).findByText(
+          'This page could not be loaded. The board may have new firmware, or it does not answer.',
+        ),
+      ).toBeTruthy();
+      expect(within(main).getByRole('button', { name: 'Reload' })).toBeTruthy();
+      expect(screen.getByRole('navigation', { name: 'Pages' })).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'Status' })).toBeTruthy();
+    });
+  });
+
+  describe('on the chunk not answering', () => {
+    it('shows the load-error text after 15 s instead of keeping the old page for ever', async () => {
+      vi.useFakeTimers();
+      try {
+        lazyChunk.load = () => new Promise(() => {});
+        // A lazy route remembers its first load: no other test of this file opens this one.
+        open('/ui/thread/routing');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(14000);
+        });
+        expect(screen.queryByText(/This page could not be loaded/)).toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        // The Router shows the entered page a render after its loader settles.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(
+          within(screen.getByRole('main')).getByText(
+            'This page could not be loaded. The board may have new firmware, or it does not answer.',
+          ),
+        ).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

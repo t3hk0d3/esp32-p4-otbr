@@ -1,6 +1,6 @@
 import { type ComponentType, createContext } from 'preact';
 import { useContext, useRef } from 'preact/hooks';
-import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
+import { LocationProvider, lazy, Route, Router, useLocation } from 'preact-iso';
 import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
 import { AboutPage } from '../pages/about/about_page';
@@ -13,9 +13,11 @@ import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
 import { reachable, status, update, zigbee } from '../state/board';
-import { hrefFor, itemForPath, NAV } from './nav';
+import { CHUNK_LOAD_MAX_MS, LAZY_PAGE_IDS, loadLazyPages, withTimeLimit } from './lazy_pages';
+import { hrefFor, itemForPath, NAV, type NavItem } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
+import { PageLoadError } from './page_load_error';
 import { PlaceholderPage } from './placeholder_page';
 import styles from './shell.module.css';
 import { Sidebar } from './sidebar';
@@ -55,12 +57,33 @@ function framed<P extends object>(Page: ComponentType<P>, props: P): ComponentTy
   };
 }
 
+/**
+ * A page of the lazy chunk. The loader never rejects and never waits for ever: a chunk that cannot be fetched, or
+ * that has not come after CHUNK_LOAD_MAX_MS, gives the load-error panel, so the Router does not keep the old route on
+ * screen.
+ */
+function lazyFrame(item: NavItem): ComponentType {
+  return lazy(() =>
+    withTimeLimit(loadLazyPages(), CHUNK_LOAD_MAX_MS).then(
+      (pages) => {
+        const Page = pages[item.id];
+        return Page ? framed(Page, {}) : framed(PlaceholderPage, { item });
+      },
+      () => framed<{ reload?: () => void }>(PageLoadError, {}),
+    ),
+  );
+}
+
+function frameFor(item: NavItem): ComponentType {
+  const Page = PAGES[item.id];
+  if (Page) return framed(Page, {});
+  return LAZY_PAGE_IDS.includes(item.id) ? lazyFrame(item) : framed(PlaceholderPage, { item });
+}
+
 const ROUTES = [
-  ...NAV.flatMap((g) => g.items).map((item) => {
-    const Page = PAGES[item.id];
-    const Frame = Page ? framed(Page, {}) : framed(PlaceholderPage, { item });
-    return <Route key={item.id} path={item.route} component={Frame} />;
-  }),
+  ...NAV.flatMap((g) => g.items).map((item) => (
+    <Route key={item.id} path={item.route} component={frameFor(item)} />
+  )),
   <Route key="not-found" default component={framed(NotFoundPage, {})} />,
 ];
 
