@@ -1,12 +1,12 @@
 if(IDF_TARGET STREQUAL "linux")
-    # Host tests cover the pure files: configuration, policy, confirm-or-revert state machine, VLAN frame demux.
-    idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c"
+    # Host tests cover the pure files: configuration, policy, confirm-or-revert state machine, VLAN frame demux, multicast group table.
+    idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c"
                            INCLUDE_DIRS "include" "."
                            REQUIRES esp_netif)
     return()
 endif()
 
-idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c"
+idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c"
                               "console.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
