@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { durationText } from '../../lib/format';
 import { stripSegments } from '../../shell/status_logic';
-import { reachable, refreshStatus, status } from '../../state/board';
+import { reachable, status } from '../../state/board';
+import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { Led } from '../../ui/led';
@@ -14,8 +15,6 @@ import {
   loadText,
   lockRows,
   memoryRows,
-  type RebootPhase,
-  reboot,
   rebootBusy,
   rebootText,
   taskRows,
@@ -23,34 +22,21 @@ import {
   untrackedText,
   uptimeSeconds,
 } from './logic';
+import { rebootPhase, startReboot } from './reboot_state';
 
 const DASH = '-';
 
 /** The Reboot button, its confirmation and the line that follows the reboot through to "Back". */
-function RebootControl({ baseline, onBack }: { baseline: number | null; onBack: () => void }) {
+function RebootControl({ onBack }: { onBack: () => void }) {
   const [asking, setAsking] = useState(false);
-  const [phase, setPhase] = useState<RebootPhase>({ kind: 'idle' });
-  const controller = useRef<AbortController | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
-
-  // A reboot flow still running when the page goes away stops probing.
-  useEffect(() => () => controller.current?.abort(), []);
-
-  const start = () => {
-    setAsking(false);
-    const c = new AbortController();
-    controller.current = c;
-    void reboot(baseline, c.signal, (p) => {
-      if (c.signal.aborted) return;
-      setPhase(p);
-      if (p.kind === 'back') onBack();
-    });
-  };
-
+  const phase = rebootPhase.value;
   const text = rebootText(phase);
   return (
     <div class={styles.reboot}>
-      <Button ref={button} disabled={rebootBusy(phase)} onClick={() => setAsking(true)}>
+      <Button
+        disabled={rebootBusy(phase) || operation.value !== null}
+        onClick={() => setAsking(true)}
+      >
         Reboot
       </Button>
       <p class={styles.rebootText} role="status">
@@ -60,7 +46,10 @@ function RebootControl({ baseline, onBack }: { baseline: number | null; onBack: 
         open={asking}
         title="Reboot the board"
         confirmLabel="Reboot"
-        onConfirm={start}
+        onConfirm={() => {
+          setAsking(false);
+          startReboot(onBack);
+        }}
         onCancel={() => setAsking(false)}
       >
         <p>Reboot the board now? It does not answer for a minute or so.</p>
@@ -110,13 +99,7 @@ export function BoardPage() {
           )}
           <Row label="Uptime" value={up === null ? DASH : durationText(up)} />
           <Row label="Last reset" value={diag?.reset_reason || DASH} />
-          <RebootControl
-            baseline={diag?.uptime_s ?? null}
-            onBack={() => {
-              void refreshStatus();
-              poller.current?.refreshNow();
-            }}
-          />
+          <RebootControl onBack={() => poller.current?.refreshNow()} />
         </Panel>
         <Panel title="Load">
           {(diag?.cpu ?? []).map((c) => (

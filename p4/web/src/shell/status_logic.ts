@@ -3,7 +3,7 @@
 
 import type { DeviceNetwork, DeviceStatus, DeviceUpdate, DeviceZigbee } from '../api/types';
 import { durationText, formatRemaining } from '../lib/format';
-import type { NavGroup } from './nav';
+import { hrefFor, type NavGroup } from './nav';
 
 export type Health = 'ok' | 'warn' | 'fault' | 'off' | 'unknown';
 
@@ -35,12 +35,12 @@ export const HEALTH_WORD: Record<Health, string> = {
   unknown: 'unknown',
 };
 
-const BOARD_HREF = '/ui/board';
-const THREAD_HREF = '/ui/thread/network';
-const ZIGBEE_HREF = '/ui/zigbee';
-const RADIOS_HREF = '/ui/radios';
-const FIRMWARE_HREF = '/ui/firmware';
-const CAPTURE_HREF = '/ui/capture';
+const BOARD_HREF = hrefFor('board');
+const THREAD_HREF = hrefFor('thread-network');
+const ZIGBEE_HREF = hrefFor('zigbee');
+const RADIOS_HREF = hrefFor('radios');
+const FIRMWARE_HREF = hrefFor('firmware');
+const CAPTURE_HREF = hrefFor('capture');
 
 const STORAGE_FAULT = 'storage unavailable';
 const WRONG_CHIP_FAULT = 'wrong radio chip';

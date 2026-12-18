@@ -14,7 +14,9 @@ import type {
   SnifferStats,
   ThreadIdentity,
 } from '../../api/types';
-import { NAV } from '../../shell/nav';
+import { pct } from '../../lib/format';
+import { MODE_SHORT } from '../../lib/words';
+import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
 
 export type OverviewData = {
@@ -66,17 +68,11 @@ export type BoardRowView = { health: Health; title: string; line: string; href: 
 export const STALE_TEXT = 'The board does not answer: these are the last values it sent.';
 
 const DASH = '-';
-const RADIOS_HREF = '/ui/radios';
+const RADIOS_HREF = hrefFor('radios');
 
-const MODE_WORDS: Record<string, string> = {
-  otbr: 'Thread',
-  ziggurat: 'Zigbee',
-  'rcp-proxy': 'RCP proxy',
-  off: 'Off',
-  unavailable: 'Unavailable',
-};
+const MODE_WORDS: Record<string, string> = { ...MODE_SHORT, unavailable: 'Unavailable' };
 /** Mode words that are names keep their capital inside a sentence. */
-const NAMES = new Set(['Thread', 'Zigbee', 'RCP proxy']);
+const NAMES = new Set([MODE_SHORT.otbr, MODE_SHORT.ziggurat, MODE_SHORT['rcp-proxy']]);
 
 const ROUTING_WORDS: Record<string, string> = { bgp: 'BGP', ripng: 'RIPng', off: 'Off' };
 
@@ -176,7 +172,7 @@ function cpuText(diag: DeviceDiag | null): string | null {
     .map((c) => c?.load_pct?.['10s'])
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   if (loads.length === 0) return null;
-  return `${(loads.reduce((a, b) => a + b, 0) / loads.length).toFixed(1)} %`;
+  return pct(loads.reduce((a, b) => a + b, 0) / loads.length);
 }
 
 function temperatureText(diag: DeviceDiag | null): string | null {
@@ -247,7 +243,7 @@ function threadPanel(d: OverviewData): PanelView {
       { label: 'PAN ID', value: text(t?.pan_id) ?? DASH },
       { label: 'Mesh', value: meshText(d.topology) ?? DASH },
     ],
-    { open: { href: '/ui/thread/network', label: 'Open' } },
+    { open: { href: hrefFor('thread-network'), label: 'Open' } },
   );
 }
 
@@ -267,7 +263,7 @@ function boardPanel(d: OverviewData): PanelView {
       { label: 'CPU', value: cpuText(d.diag) ?? DASH },
       { label: 'Temperature', value: temperatureText(d.diag) ?? DASH },
     ],
-    { open: { href: '/ui/board', label: 'Open' } },
+    { open: { href: hrefFor('board'), label: 'Open' } },
   );
 }
 
@@ -283,7 +279,7 @@ function zigbeePanel(d: OverviewData, host: string): PanelView {
       { label: 'Client', value: client },
     ],
     {
-      open: { href: '/ui/zigbee', label: 'Open' },
+      open: { href: hrefFor('zigbee'), label: 'Open' },
       copy: { label: 'URL for ZHA', value: `ws://${host}/zigbee` },
     },
   );

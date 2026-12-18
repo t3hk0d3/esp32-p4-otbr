@@ -3,10 +3,17 @@ import { useContext, useRef } from 'preact/hooks';
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso';
 import { PHONE_QUERY, REDUCED_MOTION_QUERY, useMedia } from '../lib/media';
 import type { Theme } from '../lib/theme';
+import { AboutPage } from '../pages/about/about_page';
 import { BoardPage } from '../pages/board/board_page';
+import { CapturePage } from '../pages/capture/capture_page';
+import { EthernetPage } from '../pages/ethernet/ethernet_page';
+import { FirmwarePage } from '../pages/firmware/firmware_page';
+import { LogsPage } from '../pages/logs/logs_page';
 import { OverviewPage } from '../pages/overview/overview_page';
+import { RadiosPage } from '../pages/radios/radios_page';
+import { UsbipPage } from '../pages/usbip/usbip_page';
 import { reachable, status, update, zigbee } from '../state/board';
-import { itemForPath, NAV } from './nav';
+import { hrefFor, itemForPath, NAV } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
 import { PlaceholderPage } from './placeholder_page';
@@ -21,6 +28,13 @@ import { TrialBanner } from './trial_banner';
 const PAGES: Partial<Record<string, ComponentType>> = {
   overview: OverviewPage,
   board: BoardPage,
+  usbip: UsbipPage,
+  capture: CapturePage,
+  logs: LogsPage,
+  radios: RadiosPage,
+  ethernet: EthernetPage,
+  firmware: FirmwarePage,
+  about: AboutPage,
 };
 
 /** Whether the page that enters now slides in (a phone route change without reduced motion). */
@@ -97,7 +111,7 @@ function Layout({ theme }: { theme: Theme }) {
 /** The whole UI: top bar, sidebar or phone view, status strip or tiny lights, trial banner and the page. */
 export function Shell({ theme }: { theme: Theme }) {
   return (
-    <LocationProvider scope="/ui/">
+    <LocationProvider scope={hrefFor('overview')}>
       <Layout theme={theme} />
     </LocationProvider>
   );

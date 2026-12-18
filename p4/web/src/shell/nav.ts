@@ -235,6 +235,14 @@ function trimmed(path: string): string {
   return path.replace(/\/+$/, '') || '/';
 }
 
+/** The route of the NAV item `id`; throws on an unknown id, so a typo fails the tests. */
+export function hrefFor(id: string): string {
+  for (const g of NAV) {
+    for (const i of g.items) if (i.id === id) return i.route;
+  }
+  throw new Error(`no page "${id}" in NAV`);
+}
+
 /** The NAV item whose route is `path` (with or without a trailing slash), or null. */
 export function itemForPath(path: string): NavItem | null {
   const p = trimmed(path);

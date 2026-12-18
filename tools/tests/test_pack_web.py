@@ -36,9 +36,9 @@ def test_pages_styles_and_scripts_are_stored_gzipped_and_decode_to_the_source(fr
 
 def test_other_files_are_copied_as_they_are(pack_web, tmp_path):
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "slot.txt").write_bytes(b"web_0")
+    (tmp_path / "src" / "slot.bin").write_bytes(b"web_0")
     pack_web.pack(tmp_path / "src", tmp_path / "out")
-    assert (tmp_path / "out" / "slot.txt").read_bytes() == b"web_0"
+    assert (tmp_path / "out" / "slot.bin").read_bytes() == b"web_0"
 
 
 def test_output_is_the_same_on_every_run(pack_web, tmp_path):
@@ -105,6 +105,14 @@ class TestSvgFile:
         pack_web.pack(src, tmp_path / "out")
         assert not (tmp_path / "out" / "ui" / "logo.svg").exists()
         assert gzip.decompress((tmp_path / "out" / "ui" / "logo.svg.gz").read_bytes()) == b"<svg/>"
+
+
+class TestTxtFile:
+    def test_it_is_stored_gzipped_and_decodes_to_the_source(self, pack_web, tmp_path):
+        src = tree(tmp_path / "src", {"ui/licenses.txt": b"MIT License"})
+        pack_web.pack(src, tmp_path / "out")
+        assert not (tmp_path / "out" / "ui" / "licenses.txt").exists()
+        assert gzip.decompress((tmp_path / "out" / "ui" / "licenses.txt.gz").read_bytes()) == b"MIT License"
 
 
 class TestWoff2File:

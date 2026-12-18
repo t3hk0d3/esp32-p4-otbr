@@ -1,0 +1,77 @@
+import type { ComponentChildren } from 'preact';
+import { useEffect, useId, useRef } from 'preact/hooks';
+import styles from './modal.module.css';
+
+type ModalProps = {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children?: ComponentChildren;
+  footer?: ComponentChildren;
+};
+
+/**
+ * A modal on the native <dialog> (showModal). Escape and a click on the backdrop call onClose; focus goes back to the
+ * element that had it when the modal opened.
+ */
+export function Modal({ open, title, onClose, children, footer }: ModalProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  // The element that had focus when the modal opened, taken while rendering: before any effect moves focus.
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
+  wasOpen.current = open;
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.hasAttribute('open')) {
+      dialog.showModal();
+    } else if (!open && dialog.hasAttribute('open')) {
+      dialog.close();
+    }
+    if (!open && opener.current) {
+      const target = opener.current;
+      opener.current = null;
+      if (target.isConnected) target.focus();
+    }
+  }, [open]);
+
+  // Shown only while asking: unmounting while open gives focus back too.
+  useEffect(
+    () => () => {
+      const target = opener.current;
+      opener.current = null;
+      if (target?.isConnected) target.focus();
+    },
+    [],
+  );
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is for the backdrop; Escape closes through the native cancel event
+    <dialog
+      ref={ref}
+      class={styles.dialog}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        // A click on the dialog element itself is on its backdrop: the content sits in the inner box.
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {open && (
+        <div class={styles.box}>
+          <h2 id={titleId} class={styles.title}>
+            {title}
+          </h2>
+          <div class={styles.body}>{children}</div>
+          {footer && <div class={styles.actions}>{footer}</div>}
+        </div>
+      )}
+    </dialog>
+  );
+}

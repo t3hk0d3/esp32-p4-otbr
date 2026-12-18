@@ -1,0 +1,30 @@
+.sections {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sections > div + div {
+  border-top: 1px solid var(--rule);
+}
+
+.index ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.index a {
+  color: var(--accent);
+}
+
+.section {
+  scroll-margin-top: var(--space-6);
+}
+
+.title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}

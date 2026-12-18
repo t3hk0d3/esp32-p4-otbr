@@ -1,14 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
-import { stubMissingAnswers } from './board';
 
 /** The dark page colour, #131B22. */
 const DARK_PAGE = 'rgb(19, 27, 34)';
 
 const themeButton = (page: Page) => page.getByRole('button', { name: /^Theme: / });
-
-test.beforeEach(async ({ page }) => {
-  await stubMissingAnswers(page);
-});
 
 test.describe('theme', () => {
   test.describe('On a stored dark choice', () => {

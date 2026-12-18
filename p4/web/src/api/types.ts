@@ -58,6 +58,8 @@ export interface SnifferStats {
   channel?: number;
   frames?: number;
   drops?: number;
+  elapsed_s?: number;
+  duration_s?: number;
   [key: string]: unknown;
 }
 
@@ -67,7 +69,14 @@ export interface DeviceStatus {
   zigbee_channel: string | null;
   otbr_channel?: string | null;
   rcp?: { installed: string | null; compatible?: boolean | null; [key: string]: unknown };
-  jumper?: boolean;
+  jumper?: {
+    present?: boolean;
+    recovery_failed?: boolean;
+    /** The radio base image the board sees, '' or null when it could not be read. */
+    base_installed?: string | null;
+    base_expected?: string | null;
+    [key: string]: unknown;
+  } | null;
   eth?: { ipv4?: string | null; ipv6?: string[]; [key: string]: unknown };
   /** Prefix delegation; with any routing method but `pd` its `state` is `disabled`. */
   pd?: { state: string | null; prefix: string | null } | null;
@@ -165,6 +174,8 @@ export interface DeviceUpdate {
   board_id: string;
   chip_id: string;
   bundle: string;
+  /** The board's radio chip, esp32c6 or esp32c5. */
+  radio_chip?: string | null;
   running: { app: string; rcp: string | null };
   app: 'newer' | 'same' | 'older' | 'unknown' | null;
   rcp_differs: boolean;
@@ -229,6 +240,23 @@ export interface DeviceNames {
   dhcp_name: string;
   dhcp_name_default: string;
   mode: string;
+  /** PUT replies only: false when a live step failed (`detail` says which). */
+  applied?: boolean;
+  detail?: string;
+}
+
+export interface DeviceTime {
+  enabled: boolean;
+  mode: 'auto' | 'custom' | string;
+  server: string;
+  state: 'off' | 'waiting' | 'synced' | 'unreachable' | string;
+  /** Epoch seconds, null while the clock is not set. */
+  now: number | null;
+  synced_age_s: number | null;
+  source: 'custom' | 'dhcp' | 'default' | null | string;
+  servers: { address: string; answered: boolean }[];
+  dhcp_servers: string[];
+  dhcp_iface: 'single' | 'mgmt' | 'thread_bb' | null | string;
 }
 
 export interface ChannelInfo {
@@ -245,12 +273,50 @@ export interface ChannelInfo {
   channel_reason: string | null;
   mode_state: string | null;
   mode_reason: string | null;
+  line?: { baud: number; flow_control: boolean };
+  /** Null for the built-in radio. */
+  usb?: { vid: string; pid: string; serial: string | null; driver: string | null } | null;
+  caps?: { firmware_update: boolean; hw_reset: boolean; flow_control: boolean };
+  /** Null when no proxy driver fits the adapter. */
+  rcp_proxy?: RcpProxy | null;
+  firmware?: RadioFirmware | null;
+  counters?: { frames_in: number; frames_out: number; drops: number; [key: string]: number };
   [key: string]: unknown;
 }
 
+export interface RcpProxy {
+  direction: 'listen' | 'connect' | string;
+  adapter: 'tcp' | 'udp' | string;
+  port: number;
+  host: string;
+  framing: 'hdlc' | 'raw' | string;
+  state: string | null;
+  peer: string | null;
+  last_error: string | null;
+}
+
+export interface RadioFirmware {
+  type: string | null;
+  version: string | null;
+  chip: string | null;
+  baud?: number | null;
+  source?: string | null;
+  at?: number | null;
+}
+
+export interface DeviceUsb {
+  speed: 'high' | 'full';
+  default: 'high' | 'full';
+  active: 'high' | 'full';
+  hub: boolean;
+}
+
 export interface DeviceChannels {
+  /** Older boards send no list: they run off, otbr and rcp-proxy. */
   available_modes: string[];
   usbip: boolean;
+  /** How many USB radios the board keeps open at once (1 when missing). */
+  usb_open_max?: number;
   channels: ChannelInfo[];
   modes: {
     mode: string;
@@ -302,4 +368,87 @@ export interface DeviceRouting {
     bgp: unknown;
     ripng: unknown;
   };
+}
+
+export type UsbipState =
+  | 'off'
+  | 'blocked'
+  | 'no_device'
+  | 'unsupported'
+  | 'exportable'
+  | 'attached';
+
+export interface UsbipDevice {
+  busid: string;
+  vid: string;
+  pid: string;
+  bcd_device?: string;
+  class?: string;
+  speed: string;
+  manufacturer: string;
+  product: string;
+  serial: string;
+  interfaces: number;
+  endpoints: number;
+}
+
+export interface DeviceUsbip {
+  enabled: boolean;
+  active: boolean;
+  pending_reboot: boolean;
+  state: UsbipState | string;
+  reason: string | null;
+  port: number;
+  interface: 'mgmt' | 'single' | string;
+  device: UsbipDevice | null;
+  client: { addr: string; since: number } | null;
+  counters: {
+    sessions: number;
+    refused: number;
+    submits: number;
+    completed: number;
+    errors: number;
+    unlinks: number;
+    bytes_in: number;
+    bytes_out: number;
+    sessions_ended_overload: number;
+  };
+  memory: {
+    inflight_bytes: number;
+    inflight_peak: number;
+    waiting_bytes: number;
+    waiting_peak: number;
+  };
+  last_error: string | null;
+}
+
+export type LogLevel = 'off' | 'error' | 'warning' | 'info' | 'debug' | 'verbose';
+
+export interface LoggingCounter {
+  sent: number;
+  dropped: number;
+}
+
+export interface DeviceLogging {
+  max_level: string;
+  channels: {
+    uart: { level: string };
+    jtag: { level: string; host: boolean };
+    syslog: { level: string; target: string; state: string };
+  };
+  /** One level per tag; "*" is the default. */
+  components: Record<string, string>;
+  known_tags: string[];
+  viewers: number;
+  counters: {
+    uart: LoggingCounter;
+    jtag: LoggingCounter;
+    syslog: LoggingCounter;
+    live: LoggingCounter;
+  };
+}
+
+/** GET /get_properties of the Thread web GUI (only while the border router runs). */
+export interface GetProperties {
+  result?: Record<string, string>;
 }

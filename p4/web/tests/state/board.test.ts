@@ -113,11 +113,12 @@ describe('board store', () => {
 
   describe('on a status answer', () => {
     it('sets reachable true and lastAnswerAt', async () => {
+      await vi.advanceTimersByTimeAsync(4321);
       vi.setSystemTime(1_700_000_000_000);
       stop = startBoardStore();
       await vi.advanceTimersByTimeAsync(0);
       expect(reachable.value).toBe(true);
-      expect(lastAnswerAt.value).toBe(1_700_000_000_000);
+      expect(lastAnswerAt.value).toBe(4321); // the monotonic clock, not the wall clock
       expect(status.value?.mode).toBe('BR_RUNNING');
     });
   });
