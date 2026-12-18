@@ -1,0 +1,115 @@
+.sidebar {
+  flex: none;
+  width: 216px;
+  padding: var(--space-2) 0 var(--space-3);
+  border-right: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.group + .group {
+  margin-top: var(--space-1);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.word {
+  font-weight: 400;
+}
+
+.offLine {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-5);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.item svg {
+  display: none;
+}
+
+.item:hover {
+  background: var(--selected);
+}
+
+.item[aria-current="page"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 600;
+}
+
+.dim {
+  color: var(--muted);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* Tablet: icons and lights only; the labels stay as accessible names and tooltips. */
+@media (max-width: 1099.98px) {
+  .sidebar {
+    width: 56px;
+  }
+
+  .head {
+    justify-content: center;
+    padding: var(--space-3) 0 var(--space-1);
+    min-height: 26px;
+  }
+
+  .headLabel,
+  .word,
+  .label,
+  .offLine {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .item {
+    position: relative;
+    justify-content: center;
+    padding: var(--space-2) 0;
+  }
+
+  .item svg {
+    display: block;
+  }
+
+  .dot {
+    position: absolute;
+    top: 6px;
+    right: 12px;
+  }
+}

@@ -41,6 +41,12 @@ p4/components/zigbee/ziggurat
     Built from source as a static library (tools/build_staticlib.sh) and linked into the P4 image; unmodified, apart from
     a copy of the radium 0.7 dependency that the build patches for riscv32imafc.
 
+p4/web (web UI sources and build dependencies)
+    Runtime dependencies bundled into the web UI: Preact, @preact/signals and preact-iso (MIT), and the IBM Plex Sans
+    fonts from @fontsource/ibm-plex-sans (Copyright 2019 IBM Corp., SIL Open Font License 1.1). Their licence texts
+    are in each npm package and, for a release, in third-party-licenses.zip (preact.txt, preact-signals.txt,
+    preact-iso.txt, ibm-plex-sans.txt).
+
 radio_rcp/main/esp_ot_rcp.c, radio_rcp/main/esp_ot_config.h and other files marked CC0-1.0 or Unlicense
     Derived from ESP-IDF examples, released into the public domain by Espressif Systems.
 
@@ -49,5 +55,7 @@ Third-party code in firmware images
 -----------------------------------
 
 Built images also contain ESP-IDF (Apache-2.0), OpenThread (BSD-3-Clause), lwIP (BSD-3-Clause), Mbed TLS
-(Apache-2.0), espressif/mdns (Apache-2.0), ziggurat (Apache-2.0) and Espressif's binary-only libraries (Espressif
-license). Their license texts ship with the respective source trees; a binary release must include their notices.
+(Apache-2.0), espressif/mdns (Apache-2.0), ziggurat (Apache-2.0), Espressif's binary-only libraries (Espressif
+license) and, in the web UI image, Preact, @preact/signals, preact-iso (MIT) and IBM Plex Sans (SIL OFL 1.1). Their
+license texts ship with the respective source trees; a binary release must include their notices, and
+tools/package_release.sh puts them into the release's third-party-licenses.zip.

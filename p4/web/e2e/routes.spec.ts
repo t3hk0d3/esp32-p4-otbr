@@ -1,0 +1,180 @@
+import { expect, test } from '@playwright/test';
+import { NAV } from '../src/shell/nav';
+import { consoleErrors, requests, stubMissingAnswers } from './board';
+
+const ITEMS = NAV.flatMap((g) => g.items);
+const SIZES = [
+  { name: 'phone', width: 375, height: 812 },
+  { name: 'tablet', width: 900, height: 1000 },
+  { name: 'wide', width: 1280, height: 800 },
+];
+const WIDE = { width: 1280, height: 800 };
+
+test.beforeEach(async ({ page }) => {
+  await stubMissingAnswers(page);
+});
+
+test.describe('routes', () => {
+  for (const size of SIZES) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test.describe(`For every NAV route, ${size.name} ${size.width}x${size.height}, ${scheme}`, () => {
+        test.use({ viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+
+        for (const item of ITEMS) {
+          test(`${item.route} renders its title with no console error`, async ({ page }) => {
+            const errors = consoleErrors(page);
+            await page.goto(item.route);
+            await expect(
+              page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+            ).toHaveCount(1);
+            await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+            // Every GET of the first round (pollers, the Overview's sequential reads) has answered.
+            await page.waitForLoadState('networkidle');
+            expect(errors).toEqual([]);
+          });
+        }
+      });
+    }
+  }
+
+  test.describe('On first load of /ui/', () => {
+    test.use({ viewport: WIDE });
+
+    test('at most 6 requests go to /ui/', async ({ page }) => {
+      const seen = requests(page);
+      await page.goto('/ui/', { waitUntil: 'load' });
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(
+        1,
+      );
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForLoadState('networkidle');
+      const ui = seen.map((r) => new URL(r.url()).pathname).filter((p) => /^\/ui(\/|$)/.test(p));
+      expect(ui[0]).toBe('/ui/');
+      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(6);
+    });
+  });
+
+  test.describe('On visiting every page', () => {
+    test.use({ viewport: WIDE });
+
+    test('no request leaves the preview origin and none asks for check=true', async ({
+      page,
+      baseURL,
+    }) => {
+      const seen = requests(page);
+      for (const item of ITEMS) {
+        await page.goto(item.route);
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+        ).toHaveCount(1);
+      }
+      expect(seen.length).toBeGreaterThan(0);
+      const origin = new URL(baseURL ?? '').origin;
+      const away = seen.map((r) => r.url()).filter((u) => new URL(u).origin !== origin);
+      expect(away).toEqual([]);
+      const check = seen
+        .map((r) => r.url())
+        .filter((u) => new URL(u).searchParams.get('check') === 'true');
+      expect(check).toEqual([]);
+    });
+  });
+
+  test.describe('On reloading /ui/board (deep link)', () => {
+    test('the Board page renders', async ({ page }) => {
+      await page.goto('/ui/board');
+      await page.reload();
+      await expect(
+        page.getByRole('main').getByRole('heading', { name: 'Board', exact: true }),
+      ).toHaveCount(1);
+      await expect(page.getByRole('region', { name: 'Board status' })).toBeVisible();
+    });
+  });
+
+  test.describe('On /ui/unknown', () => {
+    test('"No such page" renders', async ({ page }) => {
+      await page.goto('/ui/unknown');
+      await expect(page.getByRole('heading', { name: 'No such page' })).toBeVisible();
+    });
+  });
+});
+
+test.describe('Board page Reboot', () => {
+  test.use({ viewport: WIDE });
+
+  for (const close of ['Escape', 'Cancel'] as const) {
+    test(`On ${close}: the dialog closes, nothing is posted and focus returns to Reboot`, async ({
+      page,
+    }) => {
+      const seen = requests(page);
+      await page.goto('/ui/board');
+      const reboot = page.getByRole('button', { name: 'Reboot', exact: true });
+      await reboot.click();
+      const dialog = page.getByRole('dialog', { name: 'Reboot the board' });
+      await expect(dialog).toBeVisible();
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.closest('dialog') != null))
+        .toBe(true);
+
+      if (close === 'Escape') await page.keyboard.press('Escape');
+      else await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+      await expect(dialog).toBeHidden();
+      await expect(reboot).toBeFocused();
+      const posted = seen.filter(
+        (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/device/reboot',
+      );
+      expect(posted).toEqual([]);
+    });
+  }
+});
+
+test.describe('Page search', () => {
+  test.use({ viewport: WIDE });
+
+  test('On Ctrl+K: opens with focus in the input; ArrowDown and Enter go to the page', async ({
+    page,
+  }) => {
+    await page.goto('/ui/');
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(1);
+    await page.keyboard.press('Control+k');
+    const input = page.getByRole('combobox', { name: 'Search pages' });
+    await expect(input).toBeFocused();
+    // An empty query lists every page in NAV order: Overview, then Board.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/ui\/board$/);
+    await expect(
+      page.getByRole('main').getByRole('heading', { name: 'Board', exact: true }),
+    ).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: 'Search pages' })).toBeHidden();
+  });
+
+  test('On Escape: closes and focus returns to the element focused before', async ({ page }) => {
+    await page.goto('/ui/');
+    const link = page
+      .getByRole('navigation', { name: 'Pages' })
+      .getByRole('link', { name: 'Radios' });
+    await link.focus();
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('combobox', { name: 'Search pages' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Search pages' })).toBeHidden();
+    await expect(link).toBeFocused();
+  });
+});
+
+test.describe('Copy on plain http', () => {
+  test.use({ viewport: WIDE });
+
+  test('After clicking a Copy button on the Overview: focus stays on it', async ({ page }) => {
+    // The preview's 127.0.0.1 is a secure context; the board's http://<ip>/ is not and has no navigator.clipboard.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined });
+    });
+    await page.goto('/ui/');
+    const copy = page.getByRole('main').getByRole('button', { name: 'Copy' }).first();
+    await copy.click();
+    await expect(page.getByRole('main').getByRole('status').getByText('Copied')).toBeVisible();
+    await expect(copy).toBeFocused();
+  });
+});

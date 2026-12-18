@@ -1,0 +1,42 @@
+.led {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  --led-ok: var(--ok);
+  --led-warn: var(--warn);
+  --led-fault: var(--fault);
+  --led-off: var(--muted);
+}
+
+.onBar {
+  --led-ok: var(--bar-ok);
+  --led-warn: var(--bar-warn);
+  --led-fault: var(--bar-fault);
+  --led-off: var(--bar-muted);
+}
+
+.ok {
+  background: var(--led-ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--led-ok) 22%, transparent);
+}
+
+.warn {
+  background: var(--led-warn);
+}
+
+.fault {
+  background: var(--led-fault);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--led-fault) 22%, transparent);
+}
+
+.off {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--led-off);
+}
+
+.unknown {
+  background: var(--led-off);
+  opacity: 0.6;
+}

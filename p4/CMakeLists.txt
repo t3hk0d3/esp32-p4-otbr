@@ -37,13 +37,32 @@ if(NOT c6_version_old STREQUAL radio_updater_version)  # leave the file alone wh
 endif()
 
 # The RCP firmware is not part of the P4 image (R14): it is pushed to the C6 on request. The web UI -> web_0.
-# The frontend is staged gzipped (tools/pack_web.py); the web server sends the .gz files with Content-Encoding: gzip.
+# The old frontend and the new one (p4/web, built by Vite into dist/ui) are staged gzipped by tools/pack_web.py; the
+# web server sends the .gz files with Content-Encoding: gzip.
 set(web_src "${CMAKE_CURRENT_LIST_DIR}/components/esp_ot_br_server/frontend")
+set(web_app_dir "${CMAKE_CURRENT_LIST_DIR}/web")
 set(web_stage "${CMAKE_BINARY_DIR}/web_ui")
 idf_build_get_property(python PYTHON)
+
+set(node_major 0)  # a missing node leaves it 0; execute_process looks node up on PATH on every configure
+execute_process(COMMAND node -p "process.versions.node.split('.')[0]"
+    OUTPUT_VARIABLE node_major OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT node_major MATCHES "^[0-9]+$" OR node_major LESS 22)
+    message(FATAL_ERROR "Node 22 is required to build the web UI (p4/web)")
+endif()
+
+# npm ci only when the lockfile is newer than the installed tree, then the Vite build into web/dist/ui.
+add_custom_target(web_app
+    COMMAND ${CMAKE_COMMAND} -DDIR=${web_app_dir} -P "${CMAKE_CURRENT_LIST_DIR}/web/npm_ci_if_stale.cmake"
+    COMMAND npm run build
+    WORKING_DIRECTORY "${web_app_dir}"
+    COMMENT "Building the web UI (p4/web)"
+    VERBATIM)
 add_custom_target(web_ui
     COMMAND ${python} "${CMAKE_CURRENT_LIST_DIR}/../tools/pack_web.py" "${web_src}" "${web_stage}"
+            --add "${web_app_dir}/dist"
     COMMENT "Packing the web UI"
     VERBATIM)
+add_dependencies(web_ui web_app)
 spiffs_create_partition_image(web_0 "${web_stage}" FLASH_IN_PROJECT)
 add_dependencies(spiffs_web_0_bin web_ui)

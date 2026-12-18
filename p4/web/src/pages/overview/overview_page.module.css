@@ -1,0 +1,37 @@
+.overview {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Wide: two columns of panels; tablet loses a column. */
+.panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (max-width: 1099.98px) {
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.off {
+  margin: var(--space-1) 0 var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+}
+
+.stale {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Last values while the board does not answer: greyed, and the line above says so in words. */
+.overview[data-stale] .panels,
+.overview[data-stale] nav {
+  filter: grayscale(1);
+}
