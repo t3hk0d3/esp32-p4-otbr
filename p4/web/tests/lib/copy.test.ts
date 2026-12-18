@@ -80,6 +80,40 @@ describe('copy', () => {
       });
     });
 
+    describe('On no clipboard and a host element', () => {
+      it('puts the hidden field into the host, selects it, and removes it afterwards', async () => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const parents: (Element | null)[] = [];
+        const seen = execCommand(true);
+        const exec = (document as ExecDoc).execCommand;
+        (document as ExecDoc).execCommand = (cmd: string) => {
+          parents.push((document.activeElement as HTMLElement).parentElement);
+          return exec(cmd);
+        };
+        expect(await copyText('fd7a::1', document, nav('none'), host)).toBe('selection');
+        expect(parents).toEqual([host]);
+        expect(seen).toEqual([{ cmd: 'copy', selected: 'fd7a::1' }]);
+        expect(leftovers()).toBe(0);
+      });
+    });
+
+    describe('On no clipboard and no host', () => {
+      it('puts the hidden field into the body, selects it, and removes it afterwards (unchanged)', async () => {
+        const parents: (Element | null)[] = [];
+        const seen = execCommand(true);
+        const exec = (document as ExecDoc).execCommand;
+        (document as ExecDoc).execCommand = (cmd: string) => {
+          parents.push((document.activeElement as HTMLElement).parentElement);
+          return exec(cmd);
+        };
+        expect(await copyText('fd7a::1', document, nav('none'), null)).toBe('selection');
+        expect(parents).toEqual([document.body]);
+        expect(seen).toEqual([{ cmd: 'copy', selected: 'fd7a::1' }]);
+        expect(leftovers()).toBe(0);
+      });
+    });
+
     describe('on both failing', () => {
       it("returns 'failed' and leaves no hidden field behind", async () => {
         execCommand(false);

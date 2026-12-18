@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/check_size.mjs', import.meta.url));
@@ -17,7 +18,8 @@ const WITHIN: Tree = {
   'ui/index.html':
     '<!doctype html><script type="module" crossorigin src="/ui/a/app.js"></script>' +
     '<link rel="stylesheet" crossorigin href="/ui/a/app.css">',
-  'ui/a/app.js': 'console.log("otbr");'.repeat(50),
+  // The entry loads the two lazy chunks, in the two quoted forms of a dynamic import.
+  'ui/a/app.js': `${'console.log("otbr");'.repeat(50)}import("./name-fits-spiffs-ok.js");import('./topo.js');`,
   'ui/a/app.css':
     '@font-face{src:url(/ui/a/f1.woff2)}@font-face{src:url(/ui/a/f2.woff2)}' +
     '@font-face{src:url(/ui/a/f3.woff2)}',
@@ -25,7 +27,8 @@ const WITHIN: Tree = {
   'ui/a/f2.woff2': Buffer.alloc(10 * KB, 2),
   'ui/a/f3.woff2': Buffer.alloc(10 * KB, 3),
   // A lazy chunk whose packed name is exactly the longest SPIFFS takes (31 bytes).
-  'ui/a/name-fits-spiffs-ok.js': 'export {}',
+  'ui/a/name-fits-spiffs-ok.js': 'import{a}from"./app.js";export {}',
+  'ui/a/topo.js': 'import"./app.js";export {}',
 };
 
 const dirs: string[] = [];
@@ -56,7 +59,7 @@ describe('check_size', () => {
         const r = run(build(WITHIN));
         expect(r.code).toBe(0);
         expect(r.err).toBe('');
-        expect(r.out).toMatch(/packed UI: +[\d.]+ KB of 400\.0 KB \(7 files\)/);
+        expect(r.out).toMatch(/packed UI: +[\d.]+ KB of 400\.0 KB \(8 files\)/);
         expect(r.out).toMatch(/first screen: +[\d.]+ KB of 90\.0 KB gzipped JS \+ CSS/);
         expect(r.out).toMatch(/first load: +6 of 6 requests \(3 of 3 fonts\)/);
       });
@@ -100,6 +103,65 @@ describe('check_size', () => {
         const r = run(build({ ...WITHIN, ...padding }));
         expect(r.code).toBe(1);
         expect(r.err).toMatch(message);
+      });
+    });
+  });
+
+  describe('checkSize', () => {
+    describe('On a build whose lazy chunk statically imports a script outside the first screen', () => {
+      it('fails with "lazy chunk <file> needs 1 more script(s)"', () => {
+        const r = run(
+          build({
+            ...WITHIN,
+            'ui/a/topo.js': 'import{t}from"./shared.js";import"./app.js";export {}',
+            'ui/a/shared.js': 'import"./app.js";export const t=1',
+          }),
+        );
+        expect(r.code).toBe(1);
+        expect(r.err).toMatch(/over budget: lazy chunk ui\/a\/topo\.js needs 1 more script\(s\)/);
+      });
+    });
+
+    describe('On a build whose lazy chunks import only first-screen scripts', () => {
+      it('passes and reports the lazy figure as today', () => {
+        const tree: Tree = {
+          ...WITHIN,
+          'ui/a/name-fits-spiffs-ok.js': `import"./app.js";${randomBytes(3 * KB).toString('hex')}`,
+          'ui/a/topo.js': `import"./app.js";${randomBytes(2 * KB).toString('hex')}`,
+        };
+        const lazy = ['ui/a/name-fits-spiffs-ok.js', 'ui/a/topo.js']
+          .map((f) => gzipSync(tree[f] ?? '', { level: 9 }).length)
+          .reduce((a, b) => a + b, 0);
+        const r = run(build(tree));
+        expect(r.code).toBe(0);
+        expect(r.err).toBe('');
+        expect(r.out).toContain(`lazy page chunks: ${(lazy / KB).toFixed(1)} KB gzipped JS`);
+      });
+    });
+
+    describe("On a build whose entry loads its chunks with a backtick import (the fixture copies the real build's form)", () => {
+      it('finds both lazy chunks', () => {
+        const r = run(
+          build({
+            ...WITHIN,
+            'ui/a/app.js':
+              'async function qp(e){return e===`topology`?(await import(`./topo.js`)).pages:' +
+              '(await import(`./name-fits-spiffs-ok.js`)).pages}',
+          }),
+        );
+        expect(r.code).toBe(0);
+        expect(r.out).toMatch(/lazy page chunks: .* in 2 chunks/);
+      });
+    });
+
+    describe('On a build with one lazy chunk, and on one where no dynamic import is found', () => {
+      it.each([
+        ['one lazy chunk', 'import("./topo.js")', 1],
+        ['no dynamic import', 'console.log("otbr")', 0],
+      ])('fails with "expected 2 lazy chunks, found <n>": %s', (_case, entry, found) => {
+        const r = run(build({ ...WITHIN, 'ui/a/app.js': entry }));
+        expect(r.code).toBe(1);
+        expect(r.err).toContain(`over budget: expected 2 lazy chunks, found ${found}`);
       });
     });
   });

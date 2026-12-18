@@ -41,6 +41,9 @@
   --bar-ok: #34c47a;
   --bar-warn: #e0a526;
   --bar-fault: #f58277;
+  --map-router: #1f5f99;
+  --map-board: #b35c00;
+  --map-trel: #7b3fb5;
 }
 
 :root[data-theme="dark"] {
@@ -66,4 +69,7 @@
   --bar-ok: #34c47a;
   --bar-warn: #e0a526;
   --bar-fault: #f58277;
+  --map-router: #5ea1e0;
+  --map-board: #e8913f;
+  --map-trel: #b994f0;
 }

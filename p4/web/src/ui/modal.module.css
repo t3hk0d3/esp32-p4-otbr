@@ -8,6 +8,11 @@
   color: var(--ink);
 }
 
+.wide {
+  width: min(49rem, calc(100vw - 2 * var(--space-3)));
+  max-width: min(49rem, calc(100vw - 2 * var(--space-3)));
+}
+
 .dialog::backdrop {
   background: rgb(0 0 0 / 45%);
 }

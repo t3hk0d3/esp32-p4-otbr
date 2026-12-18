@@ -72,9 +72,10 @@ make lint            # formatting and lint (pre-commit)
 - `make test-tools`: tests of the tools and of the device page scripts (needs `node`).
 - `make test-vendored`: the upstream esp_ot_br_server REST tests (needs `clang++` and a `make build` for the managed
   components).
-- `python3 tools/topology_preview.py --port 8765`: serves the frontend on localhost with canned `/device/topology`
-  (the test fixture's result), `/ping` and `/device/status` answers, to look at the Topology page without a board
-  (needs `node`).
+- `python3 tools/topology_preview.py --port 8765`: serves the built web UI (`make web-build` first) on localhost with
+  the sample scan (`tools/topology_preview/sample.json`) as `/device/topology`, a canned `/ping` and the docs preview's
+  recording for everything else; open `http://localhost:8765/ui/thread/topology`. `--running N` keeps the scan
+  running for N polls, to see the loading view.
 - `make case-test`: the case model's tests and fit checks (downloads the vendor board model once; not part of
   `make test` or CI).
 

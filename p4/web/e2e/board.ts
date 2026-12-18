@@ -1,6 +1,8 @@
-// Shared pieces of the end-to-end specs: a changed /device/status, a board that runs Zigbee, and what the page logs
-// and requests.
+// Shared pieces of the end-to-end specs: a changed /device/status, a board that runs Zigbee, wired radios, a board that
+// scans the Topology sample, and what the page logs and requests.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Page, Request, Route } from '@playwright/test';
 
 const pathIs = (path: string) => (url: URL) => url.pathname === path;
@@ -260,4 +262,76 @@ export async function stubWired(
     return route.fulfill({ json: { ...HEADER_PINS, pins } });
   });
   return writes;
+}
+
+/* ---- topology: the preview's sample scan (tools/topology_preview/sample.json) ---- */
+
+/** The sample scan result of tools/topology_preview.py, read from the file as the preview does. */
+export const TOPOLOGY_SAMPLE: Record<string, unknown> = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../../tools/topology_preview/sample.json'), 'utf8'),
+);
+
+/** POST /ping's canned answer (tools/topology_preview.py, PING). */
+export const PING_REPLY = {
+  error: 0,
+  message: 'OK',
+  result: {
+    replies: [0, 1, 2].map((i) => ({ seq: i, size: 32, hlim: 64, rtt: 20 + i })),
+    statistics: {
+      sent: 4,
+      received: 3,
+      loss_percent: 25.0,
+      rtt_min: 20,
+      rtt_avg: 21,
+      rtt_max: 22,
+    },
+  },
+};
+
+/**
+ * A board that scans the sample: GET /device/topology is `idle` until a POST, then `running` (with growing progress)
+ * for the POST and the next `running` GETs, then `done` with the sample. POST /ping answers the canned ping. The POSTs
+ * are recorded in the returned list.
+ */
+export async function stubTopology(
+  page: Page,
+  opts: { running?: number } = {},
+): Promise<BoardWrite[]> {
+  const posts: BoardWrite[] = [];
+  const steps = opts.running ?? 0;
+  let started = false;
+  let left = steps;
+  const routers = (TOPOLOGY_SAMPLE.routers as unknown[]).length;
+  const state = () => {
+    if (!started) return { state: 'idle' };
+    if (left <= 0) return { state: 'done', age_s: 0, result: TOPOLOGY_SAMPLE };
+    const queried = Math.round(((steps - left) * routers) / steps);
+    return {
+      state: 'running',
+      progress: { routers, queried, children: { total: 0, queried: 0 } },
+    };
+  };
+  const bodyOf = (r: Request): unknown => {
+    const text = r.postData();
+    return text ? JSON.parse(text) : null;
+  };
+
+  await page.route(pathIs('/device/topology'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      posts.push({ method: 'POST', path: '/device/topology', body: bodyOf(request) });
+      started = true;
+      left = steps;
+      await route.fulfill({ status: 202, json: state() });
+      return;
+    }
+    const answer = state();
+    if (started && left > 0) left -= 1;
+    await route.fulfill({ json: answer });
+  });
+  await page.route(pathIs('/ping'), async (route) => {
+    posts.push({ method: 'POST', path: '/ping', body: bodyOf(route.request()) });
+    await route.fulfill({ json: PING_REPLY });
+  });
+  return posts;
 }

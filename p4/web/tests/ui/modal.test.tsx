@@ -62,6 +62,34 @@ describe('Modal', () => {
     });
   });
 
+  describe('On wide', () => {
+    it('has the wide class; without it the class is absent', () => {
+      // One tree: useId is unique only within a render root.
+      render(
+        <>
+          <Modal open={true} wide={true} title="Wide" onClose={() => {}} />
+          <Modal open={true} title="Plain" onClose={() => {}} />
+        </>,
+      );
+      expect(screen.getByRole('dialog', { name: 'Wide' }).className).toContain('wide');
+      expect(screen.getByRole('dialog', { name: 'Plain' }).className).not.toContain('wide');
+    });
+  });
+
+  describe('On a wide modal and on a plain one', () => {
+    it('close with Esc and a backdrop click as before', () => {
+      for (const wide of [true, false]) {
+        const onClose = vi.fn();
+        render(<Modal open={true} wide={wide} title="Configure" onClose={onClose} />);
+        const dialog = screen.getByRole('dialog');
+        fireEvent(dialog, new Event('cancel', { cancelable: true }));
+        fireEvent.click(dialog);
+        expect(onClose).toHaveBeenCalledTimes(2);
+        cleanup();
+      }
+    });
+  });
+
   describe('on unmounting while open', () => {
     it('gives focus back to the element that opened it', async () => {
       // Effects the earlier tests scheduled run first, so they cannot move focus later.

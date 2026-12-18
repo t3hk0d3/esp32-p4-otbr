@@ -9,7 +9,6 @@ import {
   maskValid,
   networkConfig,
   parseCidr,
-  preferenceParts,
   prefixToMask,
   reachText,
   requestBody,
@@ -382,7 +381,7 @@ describe('ethernet.logic', () => {
     });
   });
 
-  describe('trelPeerView and preferenceParts', () => {
+  describe('trelPeerView', () => {
     it('marks this network, another network and an unknown one', () => {
       const [a] = TREL.peer_list;
       expect(trelPeerView(a as never)).toMatchObject({
@@ -401,20 +400,6 @@ describe('ethernet.logic', () => {
         network: '-',
         tone: 'plain',
       });
-    });
-    it('reads both radios and marks a low TREL', () => {
-      expect(preferenceParts({ ieee802154: 230, trel: 55 })).toEqual([
-        { text: '15.4 90%', low: false },
-        { text: ' · ', low: false },
-        { text: 'TREL ', low: false },
-        { text: '22%', low: true },
-      ]);
-      expect(preferenceParts(null)).toEqual([]);
-      expect(
-        preferenceParts({ ieee802154: null, trel: 255 })
-          .map((p) => p.text)
-          .join(''),
-      ).toBe('TREL 100%');
     });
   });
 });

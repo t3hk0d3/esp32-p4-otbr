@@ -24,13 +24,13 @@ vi.mock('preact-iso', async (importOriginal) => {
   };
 });
 
-/** What the lazy page chunk gives, per test: the pages by NAV id, or a rejection. */
+/** What the lazy page chunks give, per test: the pages by NAV id, or a rejection. */
 const lazyChunk = vi.hoisted(() => ({
-  load: (async () => ({})) as () => Promise<Record<string, unknown>>,
+  load: (async () => ({})) as (id: string) => Promise<Record<string, unknown>>,
 }));
 vi.mock('../../src/shell/lazy_pages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shell/lazy_pages')>()),
-  loadLazyPages: () => lazyChunk.load(),
+  loadLazyPages: (id: string) => lazyChunk.load(id),
 }));
 
 const HEALTHY: DeviceStatus = {
@@ -224,15 +224,44 @@ describe('Shell', () => {
     });
   });
 
-  describe('on a route that is in NAV but not built yet', () => {
-    it('shows the item\'s label, "This page is not rebuilt yet." and a link to its oldPage', () => {
+  describe('on /ui/thread/topology', () => {
+    it('shows the Topology page, not the placeholder', async () => {
+      const real = await vi.importActual<typeof import('../../src/shell/lazy_pages')>(
+        '../../src/shell/lazy_pages',
+      );
+      lazyChunk.load = real.loadLazyPages;
       open('/ui/thread/topology');
       const main = screen.getByRole('main');
-      expect(within(main).getByRole('heading', { name: 'Topology' })).toBeTruthy();
-      expect(within(main).getByText('This page is not rebuilt yet.')).toBeTruthy();
       expect(
-        within(main).getByRole('link', { name: 'Open the old Topology page' }).getAttribute('href'),
-      ).toBe('/topology.html');
+        await within(main).findByText(
+          'Every Thread device this border router can see, how they connect, and their addresses.',
+        ),
+      ).toBeTruthy();
+      expect(within(main).getByRole('heading', { level: 1, name: 'Topology' })).toBeTruthy();
+      expect(within(main).queryByText('This page is not rebuilt yet.')).toBeNull();
+    });
+  });
+
+  describe('on the Topology chunk failing to load', () => {
+    it('shows the load-error panel with Reload', async () => {
+      // A lazy route remembers its first load, and the test above loaded Topology: this one gets a fresh shell.
+      vi.resetModules();
+      const fresh = await import('../../src/shell/shell');
+      const asked: string[] = [];
+      lazyChunk.load = (id) => {
+        asked.push(id);
+        return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+      };
+      window.history.replaceState(null, '', '/ui/thread/topology');
+      render(<fresh.Shell theme={theme()} />);
+      const main = screen.getByRole('main');
+      expect(
+        await within(main).findByText(
+          'This page could not be loaded. The board may have new firmware, or it does not answer.',
+        ),
+      ).toBeTruthy();
+      expect(within(main).getByRole('button', { name: 'Reload' })).toBeTruthy();
+      expect(asked).toEqual(['topology']);
     });
   });
 

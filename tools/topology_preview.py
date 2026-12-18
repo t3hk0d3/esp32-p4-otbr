@@ -1,31 +1,28 @@
 #!/usr/bin/env python3
-"""Dev preview of the Topology page without a board.
+"""Dev preview of the new UI's Topology page without a board.
 
-Serves the frontend directory on localhost and answers the page's requests with canned data:
-GET and POST /device/topology a "done" state with the result of the test fixture (tools/tests/test_topology_page.py,
-evaluated with node: it has another border router and a child that didn't report its addresses), POST /ping a ping
-result, GET /device/status BR_RUNNING and GET /device/network no trial.
-With --running N the scan answers `running`, with growing progress, to the POST and the next N GETs, then `done`;
-the last GETs show the child address step. Every POST starts it over.
+Serves the built UI (p4/web/dist/ui, after `make web-build`) under /ui/ and answers the board's API as
+tools/docs_preview.py does (its route rules and recording), except: GET and POST /device/topology answer the committed
+sample scan (tools/topology_preview/sample.json), POST /ping a canned ping result and GET /device/names the host name
+"otbr-preview". With --running N the scan answers `running`, with growing progress, to the POST and the next N GETs,
+then `done`; the last GETs show the child address step. Every POST starts it over.
 
-    python3 tools/topology_preview.py --port 8765                # then open http://localhost:8765/topology.html
-    python3 tools/topology_preview.py --port 8765 --running 8    # to see the loading view
+    python3 tools/topology_preview.py --port 8765               # then open http://localhost:8765/ui/thread/topology
+    python3 tools/topology_preview.py --port 8765 --running 8   # to see the loading view
 """
 
 import argparse
 import json
-import re
-import subprocess
 import threading
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-FRONTEND = REPO / "p4" / "components" / "esp_ot_br_server" / "frontend"
-TOPOLOGY_JS = FRONTEND / "static" / "topology.js"
-FIXTURE_FILE = REPO / "tools" / "tests" / "test_topology_page.py"
+from docs_preview import RECORDING, UI_DIST, Recording
+from docs_preview import Handler as DocsHandler
 
+SAMPLE = Path(__file__).resolve().parent / "topology_preview" / "sample.json"
+NAMES = {"hostname": "otbr-preview", "hostname_live": "otbr-preview"}
 PING = {
     "error": 0,
     "message": "OK",
@@ -45,16 +42,9 @@ PING = {
 }
 
 
-def fixture_result():
-    """The fixture's result object R, built by node from the JS literal in the test file."""
-    fixture = re.search(
-        r'FIXTURE = r"""(.*?)"""', FIXTURE_FILE.read_text(), re.DOTALL
-    ).group(1)
-    source = f"const L = require({json.dumps(str(TOPOLOGY_JS))});{fixture}process.stdout.write(JSON.stringify(R));"
-    out = subprocess.run(
-        ["node", "-e", source], capture_output=True, text=True, check=True, timeout=20
-    )
-    return json.loads(out.stdout)
+def load_sample():
+    """The sample scan result."""
+    return json.loads(SAMPLE.read_text())
 
 
 def asked_children(result):
@@ -109,36 +99,35 @@ class Scan:
         return {"state": "running", "progress": progress}
 
 
-class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, answers, scan, **kwargs):
-        self.answers = answers
+class Handler(DocsHandler):
+    """The docs preview's handler with the scan, the ping and the board's name answered here."""
+
+    def __init__(self, *args, scan, **kwargs):
         self.scan = scan
-        super().__init__(*args, directory=str(FRONTEND), **kwargs)
+        super().__init__(*args, **kwargs)
 
     def reply(self, status, body):
-        data = json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        self.send(status, "application/json", json.dumps(body).encode())
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/device/topology":
             self.reply(200, self.scan.state(restart=False))
-        elif ("GET", path) in self.answers:
-            self.reply(*self.answers[("GET", path)])
+        elif path == "/device/names":
+            self.reply(200, NAMES)
         else:
             super().do_GET()
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self.path.split("?", 1)[0]
+        if path not in ("/device/topology", "/ping"):
+            self.answer_other()
+            return
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if path == "/device/topology":
             self.reply(202, self.scan.state(restart=True))
-            return
-        self.reply(*self.answers.get(("POST", path), (404, {"error": "not_found"})))
+        else:
+            self.reply(200, PING)
 
 
 def main():
@@ -152,16 +141,15 @@ def main():
         help="answer `running` to the POST and the next N GETs before `done`",
     )
     args = parser.parse_args()
-    scan = Scan(args.running, fixture_result())
-    answers = {
-        ("POST", "/ping"): (200, PING),
-        ("GET", "/device/status"): (200, {"mode": "BR_RUNNING"}),
-        ("GET", "/device/network"): (200, {"trial": None}),
-    }
-    server = ThreadingHTTPServer(
-        ("127.0.0.1", args.port), partial(Handler, answers=answers, scan=scan)
+    handler = partial(
+        Handler,
+        recording=Recording(RECORDING),
+        board="",
+        ui_dir=UI_DIST,
+        scan=Scan(args.running, load_sample()),
     )
-    print(f"http://localhost:{args.port}/topology.html")
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
+    print(f"http://localhost:{args.port}/ui/thread/topology", flush=True)
     server.serve_forever()
 
 
