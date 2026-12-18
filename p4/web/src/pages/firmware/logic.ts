@@ -95,6 +95,21 @@ export function jumperPresent(status: DeviceStatus | null): boolean {
   return status?.jumper?.present === true;
 }
 
+/**
+ * The maintenance jumper setting runs off: stored off, and no restart pending (a board that was just told to turn it
+ * off still listens until its restart). Firmware without the setting: false.
+ */
+export function jumperOff(status: DeviceStatus | null): boolean {
+  const j = status?.jumper;
+  return j?.enabled === false && j.restart_required !== true;
+}
+
+/** The setting is stored on but the board still runs with it off: the jumper works after a restart. */
+export function jumperWaits(status: DeviceStatus | null): boolean {
+  const j = status?.jumper;
+  return j?.enabled === true && j.restart_required === true;
+}
+
 /** Confirm text before a manual install: `what` the file name or URL, `running` the Border Router version. */
 export function installQuestion(
   card: 'ota' | 'rcp',

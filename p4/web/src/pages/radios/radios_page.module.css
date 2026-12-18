@@ -17,6 +17,19 @@
   font-size: var(--text-xl);
 }
 
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.addHint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .lead {
   max-width: 70ch;
   margin: 0;
@@ -75,6 +88,7 @@
 
 .label {
   display: block;
+  overflow-wrap: anywhere;
 }
 
 .id,
@@ -87,6 +101,7 @@
 .id {
   font-family: var(--font-mono);
   font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .mode {

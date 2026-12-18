@@ -1,8 +1,24 @@
 // What the Radios page shows and sends: ported from RadiosLogic (static/radios.js) with today's texts.
 
-import type { ChannelInfo, DeviceChannels, DeviceStatus, DeviceUsb } from '../../api/types';
+import type {
+  ChannelInfo,
+  DeviceChannels,
+  DevicePins,
+  DeviceStatus,
+  DeviceUsb,
+  PinRole,
+} from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { MODE_NAMES } from '../../lib/words';
+import {
+  checkWiring,
+  isLocked,
+  isWired,
+  pinsBody,
+  pinsLine,
+  samePins,
+  type WiringDraft,
+} from './wired_logic';
 
 export const DASH = '—';
 export const BAUDS = [115200, 230400, 460800, 921600];
@@ -10,6 +26,9 @@ export const PORT_DEFAULT = 6638;
 export const USBIP_REASON = 'USB is exported over USB/IP';
 /** otbr on a standby dongle whose firmware was never detected: the board refuses it (409 undetected). */
 export const UNDETECTED_TEXT = 'Detect it first: set rcp-proxy, then otbr.';
+export const LOCKED_TEXT = 'Locked: it uses a pin of the maintenance jumper.';
+const WIRING_NOT_OFF =
+  "The wiring was not changed: the radio's mode is not Off any more. Set the mode to Off and save, then change the wiring.";
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'plain';
 export type ModeId = 'off' | 'otbr' | 'rcp-proxy' | 'ziggurat';
@@ -219,8 +238,22 @@ function firmwareUnknown(ch: ChannelInfo): boolean {
 /** Why a mode card of this channel can't be picked ('' when it can). */
 export function cardWhy(mode: string, ch: ChannelInfo, snapshot: DeviceChannels | null): string {
   if (external(snapshot, ch)) return 'USB/IP is on: turn it off to change the mode.';
+  if (isLocked(ch)) return mode === 'off' ? '' : LOCKED_TEXT;
   if (!modeAvailable(mode, snapshot)) return 'Not in this build';
-  if (!present(ch)) return mode === ch.stored_mode ? '' : 'Plug it in to change the mode.';
+  if (!present(ch)) {
+    if (mode === ch.stored_mode) return '';
+    // A wired radio is never unplugged: it is unavailable only while a rewire or a delete closes it.
+    return isWired(ch)
+      ? 'The radio is restarting: try again in a moment.'
+      : 'Plug it in to change the mode.';
+  }
+  if (isWired(ch) && (mode === 'otbr' || mode === 'ziggurat')) {
+    // While the board checks the firmware (after an add or a rewire) it refuses a start on the radio (409 busy).
+    if (ch.channel_state === 'reinit')
+      return 'The board is checking its firmware: try again in a moment.';
+    // The board refuses Thread and Zigbee on a wired radio whose firmware it did not detect (409 incompatible).
+    if (firmwareUnknown(ch)) return 'No firmware answered on its pins: check the wiring.';
+  }
   if (mode === 'otbr' && standby(ch) && firmwareUnknown(ch)) return UNDETECTED_TEXT;
   const needs = MODES.find((m) => m.id === mode)?.needs;
   const type = ch.firmware?.type;
@@ -271,12 +304,45 @@ export type RowView = {
   modeSub: string;
   fwText: string;
   fwSub: string;
+  /** Under the name: a wired radio's id and pins; '' for the other radios (the row then shows the id alone). */
+  idSub: string;
   state: { text: string; tone: Tone };
   activity: string;
 };
 
-/** Everything a table row shows. */
-export function rowView(ch: ChannelInfo, snapshot: DeviceChannels | null): RowView {
+/** A wired radio's row: it is never unplugged, it can be locked, and the board checks its firmware when asked. */
+function wiredRow(v: RowView, ch: ChannelInfo, table: DevicePins | null): RowView {
+  v.idSub = pinsLine(ch, table);
+  if (isLocked(ch)) {
+    v.state = { text: 'Locked', tone: 'bad' };
+    v.activity = ch.error || ch.channel_reason || '';
+  } else if (!present(ch)) {
+    v.gone = false;
+    v.icon = modeIcon(ch.stored_mode);
+    v.modeText = modeName(ch.stored_mode);
+    v.state = { text: 'Restarting', tone: 'warn' };
+    v.activity = '';
+  } else if (ch.channel_state === 'reinit') {
+    v.fwText = 'Checking…';
+    v.fwSub = '';
+  } else if (ch.mode === 'off' && ch.stored_mode === 'off' && ch.error) {
+    // Nothing answered on its pins; an earlier firmware record can still be there.
+    v.fwSub = ch.error;
+  }
+  return v;
+}
+
+/** Everything a table row shows. `table`: the board's pins, for a wired radio's header labels. */
+export function rowView(
+  ch: ChannelInfo,
+  snapshot: DeviceChannels | null,
+  table: DevicePins | null = null,
+): RowView {
+  if (isWired(ch)) return wiredRow(plainRow(ch, snapshot), ch, table);
+  return plainRow(ch, snapshot);
+}
+
+function plainRow(ch: ChannelInfo, snapshot: DeviceChannels | null): RowView {
   const gone = !present(ch);
   const fw = ch.firmware;
   const v: RowView = {
@@ -287,6 +353,7 @@ export function rowView(ch: ChannelInfo, snapshot: DeviceChannels | null): RowVi
     modeSub: '',
     fwText: fw ? `${fw.type || DASH} ${fw.version || DASH}` : DASH,
     fwSub: fw ? fw.chip || DASH : '',
+    idSub: '',
     state: stateView(ch),
     activity: activityText(ch),
   };
@@ -348,6 +415,8 @@ export type Draft = {
   port: string;
   baud: string;
   flow: boolean;
+  /** A wired radio's name and pins; null for the other radios. */
+  wiring: WiringDraft | null;
 };
 
 function wholeNumber(text: string, min: number, max: number): number | null {
@@ -360,19 +429,39 @@ function wholeNumber(text: string, min: number, max: number): number | null {
 /**
  * What Save sends: {error} or {requests, move}. Settings go first and the mode alone after them (the API refuses a
  * start, move or stop of Thread that carries settings); otbr on a radio that runs rcp-proxy sets it off first.
+ * A wired radio's name and new pins travel with the settings; the board takes new pins only while its stored mode is
+ * off. `field`: the wiring field an error is about.
  */
 export function plan(
   ch: ChannelInfo,
   snapshot: DeviceChannels | null,
   draft: Draft,
   status: DeviceStatus | null,
-): { error: string } | { requests: Record<string, unknown>[]; move: boolean } {
+):
+  | { error: string; field?: PinRole | 'name' }
+  | { requests: Record<string, unknown>[]; move: boolean } {
   const settings: Record<string, unknown> = {};
-  if (ch.usb) {
+  const wiring = isWired(ch) ? draft.wiring : null;
+  if (wiring) {
+    const problem = checkWiring(wiring);
+    if (problem) return { error: problem.text, field: problem.field };
+    const name = wiring.name.trim();
+    if (name !== ch.label) settings.label = name;
+    const pins = pinsBody(wiring);
+    if (!(ch.uart && samePins(pins, ch.uart.pins))) {
+      // The dialog only lets the pins change while the stored mode is off; it left Off since (another tab).
+      if (ch.stored_mode !== 'off') return { error: WIRING_NOT_OFF };
+      settings.pins = pins;
+    }
+  }
+  if (ch.usb || wiring) {
     const baud = wholeNumber(draft.baud, 1, 4000000);
     if (baud !== null && baud !== ch.line?.baud) settings.baud = baud;
-    if (ch.caps?.flow_control && !!draft.flow !== !!ch.line?.flow_control)
-      settings.flow_control = !!draft.flow;
+    // A wired radio has flow control only with RTS and CTS wired: dropping them switches it off in the same request
+    // (the board refuses the pins otherwise and never switches it off by itself).
+    const can = wiring ? wiring.rts !== '' && wiring.cts !== '' : !!ch.caps?.flow_control;
+    const flow = can && !!draft.flow;
+    if ((can || wiring) && flow !== !!ch.line?.flow_control) settings.flow_control = flow;
   }
   if (draft.pick === 'rcp-proxy') {
     const old = proxyOf(ch);
@@ -394,6 +483,8 @@ export function plan(
   if (Object.keys(settings).length) requests.push(settings);
   let move = false;
   if (present(ch) && draft.touched && draft.pick !== savedMode(ch)) {
+    // The cards of a locked radio are disabled; a pick made before it was locked is not sent either.
+    if (isLocked(ch) && draft.pick !== 'off') return { error: LOCKED_TEXT };
     if (draft.pick === 'otbr' && ch.mode === 'rcp-proxy') requests.push({ mode: 'off' });
     requests.push({ mode: draft.pick });
     move = draft.pick === 'otbr' && !!threadElsewhere(snapshot, ch, status);
@@ -412,6 +503,11 @@ const CODE_TEXT: Record<string, string> = {
   port_taken: "Another radio's proxy already listens on this port.",
   unknown_channel: 'This radio is no longer known to the board.',
   in_use: 'This radio is in use. Only an unplugged radio can be forgotten.',
+  pin_unavailable: 'A pin is not usable on this board.',
+  pin_taken: 'A pin is used by the other wired radio.',
+  no_free_port: 'The board takes 2 wired radios. Delete one first.',
+  no_free_channel:
+    'The board remembers 8 radios and all are used. Forget an unplugged USB radio first.',
   not_started: 'The radio service is not running yet. Try again in a moment.',
   undetected: UNDETECTED_TEXT,
 };
@@ -428,6 +524,8 @@ export function errorText(status: number, body: ErrorBody): string {
     return `The board is busy${detail ? `: ${detail}` : ''}. Try again in a moment.`;
   if (code === 'bad_value')
     return `Refused${detail ? `: ${detail}` : ' (a value is not accepted)'}.`;
+  if ((code === 'pin_unavailable' || code === 'pin_taken' || code === 'in_use') && detail)
+    return `Refused: ${detail}.`;
   if (code === 'port_taken') return CODE_TEXT.port_taken + (detail ? ` (${detail})` : '');
   if (code === 'failed') return `The change failed on the board${detail ? ` (${detail})` : ''}.`;
   if (CODE_TEXT[code]) return CODE_TEXT[code] as string;
