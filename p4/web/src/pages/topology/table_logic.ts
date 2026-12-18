@@ -50,6 +50,8 @@ export type RowView = {
   child: boolean;
   unnamed: boolean;
   badge: string;
+  /** The device is on the router ban list. */
+  banned: boolean;
   kind: string;
   sub: string;
   type: string;
@@ -95,7 +97,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-export function rowView(model: Model, d: Device): RowView {
+export function rowView(model: Model, d: Device, banned: boolean): RowView {
   const network = isObject(model.result.network) ? model.result.network : null;
   const addresses = deviceAddresses(d, network)
     .filter((x) => x.routable)
@@ -115,6 +117,7 @@ export function rowView(model: Model, d: Device): RowView {
     child: d.parentId !== null,
     unnamed: unnamed(model, d),
     badge: badgeText(d),
+    banned,
     kind: kindLine(summaryOf(model, d), d),
     sub: `${hex16(rlocOf(d))} · ${d.ext ?? NO_VALUE}`,
     type: typeText(d),

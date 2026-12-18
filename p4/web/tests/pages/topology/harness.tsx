@@ -7,6 +7,7 @@
 import { act, cleanup, render } from '@testing-library/preact';
 import { vi } from 'vitest';
 import type { DeviceStatus, ThreadIdentity, TopologyResult } from '../../../src/api/types';
+import { resetBans } from '../../../src/pages/router_bans/bans_state';
 import { LAST_KEY } from '../../../src/pages/topology/scan_logic';
 import { TopologyPage } from '../../../src/pages/topology/topology_page';
 import { resetTopology } from '../../../src/pages/topology/topology_state';
@@ -58,12 +59,16 @@ export interface FakeBoard {
   log: Route[];
 }
 
+/** The router ban list when nobody banned anything: in force, nothing listed. */
+export const EMPTY_BANS = { active: true, capacity: 16, bans: [] };
+
 /** The answers of a fake board that nobody changed; GET /device/status answers the board store's current status. */
 function defaults(): Map<Route, () => Answer> {
   return new Map<Route, () => Answer>([
     ['GET /device/topology', () => ({ status: 200, body: { state: 'idle' } })],
     ['POST /device/topology', () => ({ status: 202, body: { state: 'running', progress: {} } })],
     ['GET /device/names', () => ({ status: 200, body: { hostname: '' } })],
+    ['GET /device/thread/router_bans', () => ({ status: 200, body: EMPTY_BANS })],
     ['GET /device/status', () => ({ status: 200, body: status.value })],
     [
       'POST /ping',
@@ -209,6 +214,7 @@ export function startHarness(): FakeBoard {
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   status.value = ON_NETWORK;
   resetTopology();
+  resetBans();
   installStorage();
   return fakeBoard();
 }
@@ -217,6 +223,7 @@ export function startHarness(): FakeBoard {
 export function stopHarness(): void {
   act(() => cleanup());
   resetTopology();
+  resetBans();
   status.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();

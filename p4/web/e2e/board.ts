@@ -335,3 +335,64 @@ export async function stubTopology(
   });
   return posts;
 }
+
+/* ---- router bans: the recording answers GET only, so the writes are stubbed ---- */
+
+/** An entry of GET /device/thread/router_bans. */
+export type StubBan = {
+  ext_address: string;
+  router_id?: number;
+  refused: number;
+  last_refused_s?: number;
+};
+
+/** The list of GET /device/thread/router_bans, in force and with room for 16. */
+export type StubBans = { active: boolean; reason?: string; capacity: number; bans: StubBan[] };
+
+/**
+ * The router ban list of a board: GET answers the list, POST adds the address (201 with the new list, and `released`
+ * when `release` was sent) and DELETE removes it (204). Each write is recorded in `writes` (the DELETE with its path
+ * and no body). With `missing` the board has no such route (older firmware) and answers 404 to everything.
+ */
+export async function stubBans(
+  page: Page,
+  list: StubBans,
+  writes: BoardWrite[],
+  opts: { missing?: boolean } = {},
+): Promise<void> {
+  const path = '/device/thread/router_bans';
+  const bodyOf = (r: Request): Record<string, unknown> => {
+    const text = r.postData();
+    return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  };
+  await page.route(
+    (url) => url.pathname === path || url.pathname.startsWith(`${path}/`),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (opts.missing) {
+        await route.fulfill({ status: 404, json: { error: 'not_found' } });
+        return;
+      }
+      if (request.method() === 'GET') {
+        await route.fulfill({ json: list });
+        return;
+      }
+      const body = bodyOf(request);
+      writes.push({ method: request.method(), path: url.pathname, body });
+      if (request.method() === 'POST') {
+        const ext = String(body.ext_address).toLowerCase();
+        if (!list.bans.some((b) => b.ext_address === ext))
+          list.bans.push({ ext_address: ext, refused: 0 });
+        await route.fulfill({
+          status: 201,
+          json: { ...list, ...(body.release === true ? { released: true } : {}) },
+        });
+        return;
+      }
+      const ext = decodeURIComponent(url.pathname.slice(path.length + 1));
+      list.bans = list.bans.filter((b) => b.ext_address !== ext);
+      await route.fulfill({ status: 204 });
+    },
+  );
+}

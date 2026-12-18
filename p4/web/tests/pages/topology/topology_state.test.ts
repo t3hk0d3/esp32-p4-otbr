@@ -8,6 +8,7 @@ import { LAST_KEY, NAMES_KEY, progressView } from '../../../src/pages/topology/s
 import {
   clearKept,
   closeDevice,
+  currentVisit,
   dialog,
   leavePage,
   lit,
@@ -324,7 +325,7 @@ describe('topology_state', () => {
     });
 
     describe('On a second visit after the scan it left has ended ("done")', () => {
-      it('saves the result and shows it live, as a polled result', async () => {
+      it('saves the result and shows it as a polled result, but not as a scan of this visit', async () => {
         const store = installStorage();
         await startScan();
         leavePage();
@@ -333,7 +334,20 @@ describe('topology_state', () => {
         await openPage();
         expect(s.view.value).toBe('loaded');
         expect(s.shown.value?.live).toBe(true);
+        // It ended while the page was away: no visit owns it, so it never names router IDs.
+        expect(s.shown.value?.visit).toBeNull();
         expect(store.items.get(LAST_KEY)).toBe(savedJson(R, NOW + 5_000 - 300_000));
+      });
+
+      it('stamps a scan that ends while this visit follows it with the visit', async () => {
+        await startScan();
+        leavePage();
+        board.queue(GET, scan({ state: 'running', progress: {} }));
+        await openPage();
+        board.answer(GET, done(R, 0));
+        await advance(2_000);
+        expect(s.view.value).toBe('loaded');
+        expect(s.shown.value?.visit).toBe(currentVisit());
       });
     });
 
@@ -508,7 +522,22 @@ describe('topology_state', () => {
         await openPage();
         board.queue(POST, done(R, age));
         await load();
-        expect(s.shown.value).toEqual({ stored: { savedAt: NOW - age * 1000, result: R }, live });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: NOW - age * 1000, result: R },
+          live,
+          visit: currentVisit(),
+        });
+      });
+
+      it('stamps the result with the visit it was shown in; leaving the page makes it another visit', async () => {
+        await openPage();
+        board.queue(POST, done(R, 0));
+        await load();
+        expect(s.shown.value?.visit).toBe(currentVisit());
+        const seen = s.shown.value?.visit;
+        leavePage();
+        expect(currentVisit()).not.toBe(seen);
+        expect(s.shown.value?.visit).toBe(seen);
       });
     });
 
@@ -650,7 +679,11 @@ describe('topology_state', () => {
         await advance(10_000);
         expect(board.count(GET)).toBe(gets);
         showLast();
-        expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: AT_9_41, result: R },
+          live: false,
+          visit: currentVisit(),
+        });
       }
 
       it('shows the start view with the note that it could not be read, saves nothing and keeps the saved result (POST reply)', async () => {
@@ -973,7 +1006,11 @@ describe('topology_state', () => {
         const sent = board.log.length;
         showLast();
         expect(s.view.value).toBe('loaded');
-        expect(s.shown.value).toEqual({ stored: { savedAt: AT_9_41, result: R }, live: false });
+        expect(s.shown.value).toEqual({
+          stored: { savedAt: AT_9_41, result: R },
+          live: false,
+          visit: currentVisit(),
+        });
         expect(board.log.length).toBe(sent);
       });
     });

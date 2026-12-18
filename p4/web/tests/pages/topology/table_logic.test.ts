@@ -19,11 +19,16 @@ function modelOf(result: TopologyResult, names: Record<string, string> = {}): Mo
 }
 
 /** The row of device `id` in the model of `result`. */
-function row(result: TopologyResult, id: string, names: Record<string, string> = {}) {
+function row(
+  result: TopologyResult,
+  id: string,
+  names: Record<string, string> = {},
+  banned = false,
+) {
   const m = modelOf(result, names);
   const d = m.byId.get(id);
   if (!d) throw new Error(`no device ${id}`);
-  return rowView(m, d);
+  return rowView(m, d, banned);
 }
 
 /** R with `edit` applied to a fresh copy of its routers. */
@@ -46,6 +51,18 @@ describe('table_logic', () => {
   });
 
   describe('rowView', () => {
+    describe('On a listed device', () => {
+      it('has banned true', () => {
+        expect(row(R, 'r9', {}, true).banned).toBe(true);
+      });
+    });
+
+    describe('On a device not listed', () => {
+      it('has banned false', () => {
+        expect(row(R, 'r9').banned).toBe(false);
+      });
+    });
+
     describe('On this board as a router', () => {
       it('has badge "This board", type "Border router", via "3 router neighbors" (the paired links, not its own list), lqi "–" and the sub line "0x8800 · <ext address>"', () => {
         const v = row(R, 'r34');

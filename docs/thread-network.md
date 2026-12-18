@@ -61,7 +61,39 @@ stays leader. To make another board the leader:
 Only the weight is stored, not the role. If the board is offline for more than about two minutes, another router
 becomes leader and keeps the role; press **Become leader** again when the board is back.
 
-As the leader, the board can also keep chosen devices from becoming routers: see
+## Keeping a device from routing
+
+As the leader, the board can refuse chosen devices a router ID, so they stay end devices and do not forward traffic
+for others. Use it for a device that makes a bad router. The list is a *router ban list* of up to 16 devices; the board
+keeps it in flash. It is in force only while this board leads the network (see [Choosing the leader](#choosing-the-leader)).
+
+**On the Mesh tools page.** **Thread > Mesh tools** has a **Router bans** section. It shows only while the board is on
+a Thread network.
+
+- The head shows how many devices are listed ("2 of 16") and whether the list is in force: "In force: this board leads
+  the network", or "Stored, but not in force" with the reason.
+- Each row has the device's name, its extended address (click it to copy), how often the board refused it a router ID,
+  when it last did, and **Router now** if it still holds one. The names are the nicknames you gave devices on the
+  Topology page; a device without one shows as "Unknown".
+- To ban a device, type its extended address (16 hex digits; colons, dashes and spaces are fine) and press **Add**.
+  Tick **Demote it now** to also take its router ID away at once. Without it, a device that is a router now stays one
+  until it next attaches again.
+- **Remove** takes a device off the list. It asks nothing; add the address again to undo it.
+
+**On the Topology page.** Open a device's details:
+
+- **Ban as router** asks first. It names the device and warns that devices with no other router in reach lose the
+  network. For a router it offers **Demote it now**: its children move to other routers within about
+  two minutes, and traffic to them can drop meanwhile. The page then says "Banned.", "Banned and demoted." or
+  "Banned. Not demoted: ..." with the reason.
+- A banned device shows **Remove router ban** instead, and a link **Router bans** to the list on the Mesh tools page.
+- A banned device carries a **Banned** chip in the Devices table and in its details.
+
+Demoting after a scan works best: with a result from a scan made in this visit and not older than 5 minutes, the page
+also tells the board the router's ID. **Ban as router** is not offered for this board or for sleepy end devices (they
+never route); neither button is offered on a board whose firmware has no router ban list.
+
+The same list through the REST API, with `curl` examples, the answers and all the warnings:
 [Keeping a device from routing](api.md#keeping-a-device-from-routing).
 
 ## With the REST API

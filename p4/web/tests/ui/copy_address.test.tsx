@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CopyAddress } from '../../../src/pages/topology/copy_address';
+import { CopyAddress } from '../../src/ui/copy_address';
 
 type ExecDoc = Document & { execCommand?: (cmd: string) => boolean };
 

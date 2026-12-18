@@ -1,7 +1,9 @@
 import { useId } from 'preact/hooks';
 import { Chip } from '../../ui/chip';
+import { CopyAddress } from '../../ui/copy_address';
 import { Panel } from '../../ui/panel';
-import { CopyAddress } from './copy_address';
+import { bansState } from '../router_bans/bans_state';
+import { isBanned } from '../router_bans/logic';
 import styles from './devices_card.module.css';
 import type { Tone } from './model';
 import { rows } from './names';
@@ -41,6 +43,11 @@ function Row({ v, selected }: { v: RowView; selected: boolean }) {
         {v.badge && (
           <span class={styles.badge}>
             <Chip tone="plain">{v.badge}</Chip>
+          </span>
+        )}
+        {v.banned && (
+          <span class={styles.badge}>
+            <Chip tone="plain">Banned</Chip>
           </span>
         )}
         {v.kind && <div class={styles.kind}>{v.kind}</div>}
@@ -83,6 +90,7 @@ function Row({ v, selected }: { v: RowView; selected: boolean }) {
 export function DevicesCard() {
   const searchId = useId();
   const m = model.value;
+  const bans = bansState.list.value;
   if (!m) return null;
   const filter = topologyState.filter.value;
   const query = topologyState.query.value;
@@ -135,7 +143,11 @@ export function DevicesCard() {
           </thead>
           <tbody>
             {list.map((d) => (
-              <Row key={d.id} v={rowView(m, d)} selected={d.id === selected} />
+              <Row
+                key={d.id}
+                v={rowView(m, d, isBanned(bans, d.ext))}
+                selected={d.id === selected}
+              />
             ))}
           </tbody>
         </table>

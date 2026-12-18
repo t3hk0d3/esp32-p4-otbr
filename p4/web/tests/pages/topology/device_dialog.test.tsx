@@ -122,6 +122,37 @@ afterEach(() => {
 });
 
 describe('DeviceDialog', () => {
+  describe('On a listed device', () => {
+    it('shows a plain "Banned" chip', async () => {
+      board.answer('GET /device/thread/router_bans', {
+        status: 200,
+        body: {
+          active: true,
+          capacity: 16,
+          bans: [{ ext_address: 'D61A7C03F4E2B918', refused: 3 }],
+        },
+      });
+      await showResult(R);
+      await openFromTable('r9');
+      expect(inDialog().getByText('Banned').getAttribute('data-tone')).toBe('plain');
+    });
+  });
+
+  describe('On a device not listed, or no list read', () => {
+    it('shows no "Banned" chip', async () => {
+      await showResult(R);
+      await openFromTable('r9');
+      expect(inDialog().queryByText('Banned')).toBeNull();
+    });
+
+    it('shows no "Banned" chip on a 404', async () => {
+      board.answer('GET /device/thread/router_bans', { status: 404, body: { error: 'not_found' } });
+      await showResult(R);
+      await openFromTable('r9');
+      expect(inDialog().queryByText('Banned')).toBeNull();
+    });
+  });
+
   describe('On a device', () => {
     it('shows its name as the title, its chips, its facts and "Addresses"', async () => {
       await showResult(R);
@@ -131,7 +162,7 @@ describe('DeviceDialog', () => {
       if (!m || !d) throw new Error('no model');
       expect(isOpen()).toBe(true);
       expect(screen.getByRole('dialog', { name: nameOf(m, d) })).toBe(dialogEl());
-      for (const chip of chips(m, d)) expect(inDialog().getByText(chip)).toBeTruthy();
+      for (const chip of chips(m, d, false)) expect(inDialog().getByText(chip)).toBeTruthy();
       const labels = [...dialogEl().querySelectorAll('dt')].map((x) => x.textContent);
       expect(labels).toEqual(facts(m, d).map((f) => f.label));
       expect(inDialog().getByRole('heading', { name: 'Addresses' })).toBeTruthy();
@@ -147,8 +178,10 @@ describe('DeviceDialog', () => {
       expect(badged.map((d) => badgeText(d)).sort()).toEqual(['Leader', 'This board']);
       for (const d of badged) {
         await openFromTable(d.id);
-        const tones = chips(m, d).map((c) => inDialog().getByText(c).getAttribute('data-tone'));
-        expect(tones).toEqual(chips(m, d).map(() => 'plain'));
+        const tones = chips(m, d, false).map((c) =>
+          inDialog().getByText(c).getAttribute('data-tone'),
+        );
+        expect(tones).toEqual(chips(m, d, false).map(() => 'plain'));
         fireEvent.click(inDialog().getByRole('button', { name: 'Close' }));
         await advance();
       }
@@ -475,7 +508,9 @@ describe('DeviceDialog', () => {
       const line = inDialog().getByText('2001:db8:4a2:1::1').parentElement as HTMLElement;
       fireEvent.click(within(line).getByRole('button', { name: 'Ping' }));
       await advance();
-      const out = inDialog().getByRole('status');
+      const out = inDialog()
+        .getByText('ping 2001:db8:4a2:1::1')
+        .closest('[role="status"]') as HTMLElement;
       const head = within(out).getByText('ping 2001:db8:4a2:1::1');
       expect(cls(head)).toContain('mono');
       expect(out.textContent).toContain('Pinging…');

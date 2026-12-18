@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { SrpHost, TopologyResult, TopologyRouter } from '../../../src/api/types';
+import type { RouterBans, SrpHost, TopologyResult, TopologyRouter } from '../../../src/api/types';
 import {
   addressView,
+  banChoice,
+  banRouterId,
   canRename,
   chips,
   detailNote,
   type Fact,
   facts,
+  isLiveScan,
+  LIVE_SCAN_MAX_AGE_MS,
   NO_TXT,
   NO_VALUE,
   type Part,
@@ -123,7 +127,7 @@ describe('dialog_logic', () => {
     describe('On a router, another border router, this board, a leader', () => {
       it('is ["Router"], ["Border router"], ["Border router", "This board"], ["Router", "Leader"]', () => {
         const m = modelOf(R);
-        const of = (id: string) => chips(m, m.byId.get(id) as Device);
+        const of = (id: string) => chips(m, m.byId.get(id) as Device, false);
         expect(of('r23')).toEqual(['Router']);
         expect(of('r53')).toEqual(['Border router']);
         expect(of('r34')).toEqual(['Border router', 'This board']);
@@ -131,11 +135,21 @@ describe('dialog_logic', () => {
       });
     });
 
+    describe('On a listed device', () => {
+      it('ends with "Banned"', () => {
+        const m = modelOf(R);
+        const d = m.byId.get('r23') as Device;
+        expect(chips(m, d, true)).toEqual(['Router', 'Banned']);
+        const leader = m.byId.get('r9') as Device;
+        expect(chips(m, leader, true)).toEqual(['Router', 'Leader', 'Banned']);
+      });
+    });
+
     describe('On an ESPHome, a Matter, a HomeKit device and a border router with records', () => {
       it('adds "ESPHome", "Matter", "HomeKit", "Border router" (once)', () => {
         const of = (result: TopologyResult, id: string) => {
           const { m, d } = open(result, id);
-          return chips(m, d);
+          return chips(m, d, false);
         };
         expect(of(SV, 'r25')).toEqual(['Router', 'ESPHome']);
         expect(of(SV, 'r12')).toEqual(['Router', 'Matter']);
@@ -895,5 +909,138 @@ describe('dialog_logic', () => {
         ]);
       });
     });
+  });
+});
+
+describe('banChoice', () => {
+  const listed = (ext: string): RouterBans => ({
+    active: true,
+    capacity: 16,
+    bans: [{ ext_address: ext, refused: 0 }],
+  });
+  const EMPTY: RouterBans = { active: true, capacity: 16, bans: [] };
+  const device = (id: string) => open(R, id).d;
+
+  describe('On a router that is not this board and not listed', () => {
+    it('is "ban"', () => {
+      expect(banChoice(device('r9'), EMPTY, false)).toBe('ban');
+    });
+  });
+
+  describe('On an awake end device that is not listed', () => {
+    it('is "ban"', () => {
+      expect(banChoice(device('c34817'), EMPTY, false)).toBe('ban');
+    });
+  });
+
+  describe('On a listed device', () => {
+    it('is "remove"', () => {
+      expect(banChoice(device('r9'), listed('d61a7c03f4e2b918'), false)).toBe('remove');
+    });
+
+    it('is "remove" when the list spells the address in upper case', () => {
+      expect(banChoice(device('r9'), listed('D61A7C03F4E2B918'), false)).toBe('remove');
+    });
+  });
+
+  describe('On this board', () => {
+    it('is null', () => {
+      expect(banChoice(device('r34'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a sleepy end device', () => {
+    it('is null', () => {
+      expect(banChoice(device('c9217'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a device without an extended address', () => {
+    it('is null', () => {
+      expect(banChoice(device('c23554'), EMPTY, false)).toBeNull();
+      expect(banChoice(device('r55'), EMPTY, false)).toBeNull();
+    });
+  });
+
+  describe('On a board without the route', () => {
+    it('is null, even for a device on a list', () => {
+      expect(banChoice(device('r9'), listed('d61a7c03f4e2b918'), true)).toBeNull();
+      expect(banChoice(device('r9'), EMPTY, true)).toBeNull();
+    });
+  });
+
+  describe('On a list that was not read', () => {
+    it('is null', () => {
+      expect(banChoice(device('r9'), null, false)).toBeNull();
+    });
+  });
+});
+
+describe('banRouterId', () => {
+  describe('On a router of a live result', () => {
+    it('is its router ID', () => {
+      expect(banRouterId(open(R, 'r9').d, true)).toBe(9);
+    });
+  });
+
+  describe('On a router of a saved result', () => {
+    it('is undefined', () => {
+      expect(banRouterId(open(R, 'r9').d, false)).toBeUndefined();
+    });
+  });
+
+  describe('On an end device', () => {
+    it('is undefined, live or not', () => {
+      expect(banRouterId(open(R, 'c34817').d, true)).toBeUndefined();
+      expect(banRouterId(open(R, 'c34817').d, false)).toBeUndefined();
+    });
+  });
+});
+
+describe('isLiveScan', () => {
+  const NOW = 1_000_000_000;
+  const fresh = { live: true, visit: 3 };
+
+  describe('On a scan of this visit that ended a moment ago', () => {
+    it('is live', () => {
+      expect(isLiveScan(fresh, 3, NOW - 1000, NOW)).toBe(true);
+    });
+    it('is live at exactly the age limit', () => {
+      expect(isLiveScan(fresh, 3, NOW - LIVE_SCAN_MAX_AGE_MS, NOW)).toBe(true);
+    });
+  });
+
+  describe('On a scan older than the age limit', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 3, NOW - LIVE_SCAN_MAX_AGE_MS - 1, NOW)).toBe(false);
+    });
+  });
+
+  describe('On a scan of an earlier visit', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 4, NOW - 1000, NOW)).toBe(false);
+    });
+  });
+
+  describe('On a saved result', () => {
+    it('is not live', () => {
+      expect(isLiveScan({ live: false, visit: 3 }, 3, NOW - 1000, NOW)).toBe(false);
+    });
+  });
+
+  describe('On no result', () => {
+    it('is not live', () => {
+      expect(isLiveScan(null, 3, NOW, NOW)).toBe(false);
+    });
+  });
+
+  describe('On an end time in the future (the clock moved back)', () => {
+    it('is not live', () => {
+      expect(isLiveScan(fresh, 3, NOW + 1000, NOW)).toBe(false);
+    });
+  });
+
+  it('names the limit as 5 minutes', () => {
+    expect(LIVE_SCAN_MAX_AGE_MS).toBe(300_000);
   });
 });

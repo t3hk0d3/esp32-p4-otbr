@@ -1,0 +1,27 @@
+/* The ban action of the device dialog: the link next to its button, and the confirmation's body. */
+
+.link {
+  align-self: center;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0 0 var(--space-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}

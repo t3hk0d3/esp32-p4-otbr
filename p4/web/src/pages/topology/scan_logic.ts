@@ -2,11 +2,13 @@
 // object are passed in; nothing here throws, whatever the storage or the board hands over.
 
 import type { DeviceTopology, TopologyProgress, TopologyResult } from '../../api/types';
+import { NAMES_KEY, readNicknames, type Store } from '../../lib/nicknames';
 import { counts, devices } from './model';
+
+export { NAMES_KEY, type Store };
 
 /** The old page's keys, so a saved result and the nicknames carry over. */
 export const LAST_KEY = 'topology:last';
-export const NAMES_KEY = 'topology:names';
 export const PROBE_KEY = 'topology:probe';
 
 /** A `done` that is the POST's own reply is live only when at most this old. */
@@ -18,7 +20,6 @@ export const POLL_GIVE_UP = 5;
 /** The timeout of every request to /device/topology. */
 export const REQUEST_MS = 5000;
 
-export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 export type Stored = { savedAt: number; result: TopologyResult };
 export type Followed =
   | { kind: 'running' }
@@ -84,29 +85,12 @@ export function saveResult(store: Store, result: TopologyResult, atMs: number): 
   }
 }
 
-/** `{ext: nickname}`, only non-empty strings; {} for anything unreadable. Keys are own properties, `__proto__` too. */
-export function loadNames(store: Store): Record<string, string> {
-  try {
-    const raw = store?.getItem(NAMES_KEY);
-    if (typeof raw !== 'string') return {};
-    const value: unknown = JSON.parse(raw);
-    if (!isObject(value)) return {};
-    return Object.fromEntries(
-      Object.entries(value).filter((entry): entry is [string, string] => {
-        return typeof entry[1] === 'string' && entry[1] !== '';
-      }),
-    );
-  } catch {
-    return {};
-  }
-}
-
 /** Stores the trimmed nickname of `ext`; a blank one removes it, the last one removed takes the key with it. */
 export function saveName(store: Store, ext: string | null, name: string): boolean {
   try {
     if (!store || typeof ext !== 'string' || ext === '') return false;
     const clean = name.trim();
-    const names = Object.entries(loadNames(store)).filter(([key]) => key !== ext);
+    const names = Object.entries(readNicknames(store)).filter(([key]) => key !== ext);
     if (clean !== '') names.push([ext, clean]);
     if (names.length === 0) store.removeItem(NAMES_KEY);
     else store.setItem(NAMES_KEY, JSON.stringify(Object.fromEntries(names)));
