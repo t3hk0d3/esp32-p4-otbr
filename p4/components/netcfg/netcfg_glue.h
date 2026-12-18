@@ -31,6 +31,17 @@ esp_err_t netcfg_vlan_install_demux(esp_eth_handle_t eth, const netcfg_demux_t *
 /** Frames dropped by the demux (unknown VLAN ID, no untagged interface, malformed). */
 uint32_t netcfg_vlan_dropped(void);
 
+/* ---- mcast_glue.c: Ethernet multicast filter (issue 88) ---- */
+
+/** Bind the multicast group table to `eth`; called before the first netif is attached (creates the lock once). */
+void netcfg_mcast_glue_init(esp_eth_handle_t eth);
+/** esp_netif driver_set_mac_filter of every netcfg netif; `handle` is unused. */
+esp_err_t netcfg_mcast_set_mac_filter(void *handle, const uint8_t *mac, size_t mac_len, bool add);
+/** Join all-nodes ff02::1 (33:33:00:00:00:01), which lwIP never joins itself. */
+esp_err_t netcfg_mcast_glue_join_all_nodes(void);
+/** Free every filter slot, turn pass-all-multicast off, empty the table. */
+esp_err_t netcfg_mcast_glue_reset(void);
+
 /* ---- ifaces.c ---- */
 
 typedef struct {

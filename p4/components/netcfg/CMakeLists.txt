@@ -6,7 +6,7 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c"
+idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c" "mcast_glue.c"
                               "console.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."

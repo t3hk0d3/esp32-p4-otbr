@@ -1,6 +1,7 @@
 // The netifs of the board (spec 5.13): created from the configuration on one Ethernet driver, driven by ETH_EVENT, registered
 // with mDNS, and the mapping from a request's local address to an interface. Thin glue; the decisions are in the pure files.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -84,8 +85,21 @@ static esp_err_t apply_static(esp_netif_t *netif, const netcfg_iface_cfg_t *cfg)
     return ESP_OK;
 }
 
+static void untagged_free_rx_buffer(void *handle, void *buffer)
+{
+    free(buffer); // what the stock glue's (static) eth_l2_free does
+}
+
 static esp_err_t add_iface(const char *name, const char *key, int route_prio, netcfg_side_t side, const netcfg_iface_cfg_t *cfg)
 {
+    // The stock glue's driver config with netcfg's multicast filter (mcast_glue.c). Set right after the attach: lwIP's
+    // MLD/IGMP filter callbacks are registered from it only later, at esp_netif_start (esp_netif_lwip_add).
+    const esp_netif_driver_ifconfig_t untagged_driver = {
+        .handle = s_net.eth,
+        .transmit = esp_eth_transmit,
+        .driver_free_rx_buffer = untagged_free_rx_buffer,
+        .driver_set_mac_filter = netcfg_mcast_set_mac_filter,
+    };
     ESP_RETURN_ON_FALSE(s_net.count < NETCFG_MAX_IFACES, ESP_ERR_NO_MEM, TAG, "too many interfaces");
     iface_t *iface = &s_net.iface[s_net.count];
     esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
@@ -113,6 +127,7 @@ static esp_err_t add_iface(const char *name, const char *key, int route_prio, ne
         iface->stock_glue = esp_eth_new_netif_glue(s_net.eth);
         ESP_RETURN_ON_FALSE(iface->stock_glue, ESP_FAIL, TAG, "creating the netif glue of %s failed", name);
         ESP_RETURN_ON_ERROR(esp_netif_attach(iface->netif, iface->stock_glue), TAG, "attaching %s failed", name);
+        ESP_RETURN_ON_ERROR(esp_netif_set_driver_config(iface->netif, &untagged_driver), TAG, "driver config of %s failed", name);
     } else {
         netcfg_vlan_glue_init(&iface->vlan_glue, s_net.eth, cfg->vlan);
         ESP_RETURN_ON_ERROR(esp_netif_attach(iface->netif, &iface->vlan_glue), TAG, "attaching %s failed", name);
@@ -141,6 +156,7 @@ esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
     ESP_RETURN_ON_FALSE(!s_net.created, ESP_ERR_INVALID_STATE, TAG, "already created");
     s_net.eth = eth;
     s_net.mode = cfg->mode;
+    netcfg_mcast_glue_init(eth);
     if (cfg->mode == NETCFG_MODE_SINGLE) {
         ESP_RETURN_ON_ERROR(add_iface(NAME_SINGLE, KEY_SINGLE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_MGMT, &cfg->single), TAG, "single");
         s_net.mgmt = s_net.backbone = 0;
@@ -277,7 +293,9 @@ esp_err_t netcfg_ifaces_start(void)
     ESP_RETURN_ON_ERROR(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL), TAG, "ETH event handler failed");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip_event, NULL), TAG, "IP event handler failed");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_ip_event, NULL), TAG, "IP event handler failed");
-    return esp_eth_start(s_net.eth);
+    ESP_RETURN_ON_ERROR(esp_eth_start(s_net.eth), TAG, "starting Ethernet failed");
+    // Router Advertisements go to all-nodes, which lwIP never joins (issue 88).
+    return netcfg_mcast_glue_join_all_nodes();
 }
 
 void netcfg_ifaces_destroy(void)
@@ -300,6 +318,13 @@ void netcfg_ifaces_destroy(void)
         esp_netif_destroy(iface->netif);
     }
     netcfg_ip6_hooks_configure(NULL, NULL);
+    if (s_net.eth) {
+        const esp_err_t err = netcfg_mcast_glue_reset(); // groups the netifs left behind, all-nodes, pass-all-multicast
+
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "resetting the multicast filter: %s", esp_err_to_name(err));
+        }
+    }
     memset(&s_net.iface, 0, sizeof(s_net.iface));
     s_net.count = 0;
     s_net.created = s_net.handlers = s_net.link = false;

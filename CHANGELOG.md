@@ -18,6 +18,12 @@ release's `versions.txt`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
 
+### Fixed
+
+- The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
+  address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
+  filter is full, it falls back to receiving all multicast.
+
 ## [0.8.0] - 2026-12-08
 
 ### Added
