@@ -7,7 +7,9 @@ board in single mode). The board must form an address in that prefix: before the
 The split-mode case sends the same RA on the Thread backbone VLAN's host interface RA_SPLIT_HOST_IF and skips without
 it; it puts the board's network configuration back afterwards. Other hosts on the LAN see the test prefix for 60 s.
 
-Run: RA_HOST_IF=mgmt0 RA_SPLIT_HOST_IF=<vlan host if> pytest p4/pytest/test_multicast_ra.py -m lan_ra --port /dev/ttyACM0
+RA_SPLIT_HOST_IF may be a dotted VLAN parent (mgmt0.49): docker then adds and removes the tagged sub-interface itself.
+
+Run: RA_HOST_IF=mgmt0 RA_SPLIT_HOST_IF=mgmt0.49 pytest p4/pytest/test_multicast_ra.py -m lan_ra --port /dev/ttyACM0
 """
 
 import ipaddress
@@ -40,9 +42,11 @@ def docker(*args, check=True, timeout=120):
 
 
 def lan_network(parent):
-    """Docker macvlan network on `parent`; the caller removes it."""
-    if not Path("/sys/class/net", parent).exists():
-        pytest.skip(f"host interface {parent} does not exist")
+    """Docker macvlan network on `parent`; the caller removes it. A dotted parent (mgmt0.49) is a VLAN that docker
+    tags itself: it creates that sub-interface with the network and removes it with it."""
+    base = parent.split(".")[0]
+    if not Path("/sys/class/net", base).exists():
+        pytest.skip(f"host interface {base} does not exist")
     docker("network", "rm", NETWORK, check=False)
     created = docker(
         "network",
