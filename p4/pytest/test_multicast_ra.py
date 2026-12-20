@@ -31,6 +31,7 @@ SINGLE_PREFIX = ipaddress.ip_network("fdee:8888:0:1::/64")
 SPLIT_PREFIX = ipaddress.ip_network("fdee:8888:0:2::/64")
 RA_REPEAT_GAP_S = 3
 ADDRESS_WAIT_S = 10
+PREFIX_EXPIRY_WAIT_S = 75  # the test PIO's 60 s valid lifetime plus margin
 MODE_SWITCH_TIMEOUT_S = 180
 REQUEST_TIMEOUT_S = 10
 
@@ -97,6 +98,25 @@ def wait_address(base_url, prefix, iface_name=None):
         if found or time.monotonic() > deadline:
             return found
         time.sleep(1)
+
+
+def wait_prefix_gone(base_url, prefix):
+    """Wait until no interface has an address in `prefix` (one left by an earlier run within its 60 s lifetime would
+    pass the check without this run's RA); fail when it outlives PREFIX_EXPIRY_WAIT_S."""
+    deadline = time.monotonic() + PREFIX_EXPIRY_WAIT_S
+    while addresses_in(base_url, prefix):
+        if time.monotonic() > deadline:
+            pytest.fail(
+                f"the board still has an address in {prefix} after {PREFIX_EXPIRY_WAIT_S} s"
+            )
+        time.sleep(3)
+
+
+def needs_restore(state, saved):
+    """Whether the saved configuration must be put back after a failed switch, given GET /device/network `state`: a
+    confirmed switch whose response was lost is committed (no trial, active differs). An unconfirmed trial is
+    reverted by the board itself, and active still reports the committed configuration meanwhile."""
+    return state["trial"] is None and state["active"] != saved
 
 
 def put_network(base_url, config):
@@ -171,7 +191,15 @@ def split_mode(base_url):
     except ValueError as e:
         pytest.skip(str(e))
     if config:
-        put_network(base_url, config)
+        try:
+            put_network(base_url, config)
+        except BaseException:
+            state = requests.get(
+                f"{base_url}/device/network", timeout=REQUEST_TIMEOUT_S
+            ).json()
+            if needs_restore(state, saved):
+                put_network(base_url, saved)
+            raise
     yield parent
     if config:
         put_network(base_url, saved)
@@ -182,6 +210,7 @@ def test_single_mode_multicast_ra_gives_an_address_in_its_prefix(base_url, singl
     # test prefix within 10 s.
     network = lan_network(os.environ.get("RA_HOST_IF", "mgmt0"))
     try:
+        wait_prefix_gone(base_url, SINGLE_PREFIX)
         send_ra(network, SINGLE_PREFIX)
         assert wait_address(base_url, SINGLE_PREFIX), f"no address in {SINGLE_PREFIX}"
     finally:
@@ -194,6 +223,7 @@ def test_split_mode_multicast_ra_on_the_backbone_gives_thread_bb_an_address(
     # On split mode, the same RA on the Thread backbone VLAN: thread_bb forms an address in the test prefix within 10 s.
     network = lan_network(split_mode)
     try:
+        wait_prefix_gone(base_url, SPLIT_PREFIX)
         send_ra(network, SPLIT_PREFIX)
         assert wait_address(base_url, SPLIT_PREFIX, "thread_bb"), (
             f"no thread_bb address in {SPLIT_PREFIX}"
