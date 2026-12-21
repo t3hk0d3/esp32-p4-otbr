@@ -49,10 +49,8 @@ static void vlan_free_rx_buffer(void *handle, void *buffer)
 
 static esp_err_t vlan_set_mac_filter(void *handle, const uint8_t *mac, size_t mac_len, bool add)
 {
-    const netcfg_vlan_glue_t *glue = handle;
-
     ESP_RETURN_ON_FALSE(mac_len == ETH_ADDR_LEN, ESP_ERR_INVALID_ARG, TAG, "invalid MAC length");
-    return esp_eth_ioctl(glue->eth, add ? ETH_CMD_ADD_MAC_FILTER : ETH_CMD_DEL_MAC_FILTER, (void *)mac);
+    return netcfg_mcast_set_mac_filter(handle, mac, mac_len, add); // shared with the other netif: one EMAC filter
 }
 
 static esp_err_t vlan_post_attach(esp_netif_t *netif, void *args)
