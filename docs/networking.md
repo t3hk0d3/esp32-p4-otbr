@@ -70,6 +70,12 @@ API: `PUT /device/network` ([HTTP API](api.md#device-api)), for example
 `curl -X PUT http://<board>/device/network -d '{"vlans":[{"vlan":0,"ipv4":{"dhcp":true},"roles":["admin","thread-mgmt","rcp-proxy","usb-ip","zigbee"]},{"vlan":20,"ipv4":{"dhcp":true},"roles":["thread-backbone"]}],"trel":true}'`.
 Bodies in the old `single` and `split` shape are still accepted.
 
+!!! note "Downgrading"
+    A setup that one network or today's two-network split can express is stored in the old form and survives a
+    downgrade. Any other setup is stored in a form that releases before this one do not read: after a downgrade the
+    board starts with one untagged network and DHCP, which can lock out a board on a tagged-only switch port. Connect
+    USB-C and run `net reset`, or re-apply a setup. This follows from the design; it was not checked on a board.
+
 ## Confirm-or-revert
 
 A wrong VLAN or address could lock you out of the board, so a network change is only a trial at first. After the reboot,

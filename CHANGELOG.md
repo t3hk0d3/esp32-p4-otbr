@@ -26,8 +26,10 @@ release's `versions.txt`.
 
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
-  `PUT /device/network` still accepts the old shape. A board that stores a config in the new shape cannot be
-  downgraded to a release without it (today's two setups are still stored in today's form).
+  `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or today's split roles) is stored in today's shape and
+  survives a downgrade. Any other config is stored in the new shape, which a release before this one does not read: the
+  board then starts with the default network (one untagged network, DHCP), which can lock out a tagged-only switch
+  port. Re-apply a config or use `net reset` on the console. This follows from the design; it was not checked on a board.
 - A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
   Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
   strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.

@@ -18,7 +18,7 @@ The menu has five groups:
 | | **Routing** | How other networks reach the mesh: prefix delegation, BGP, RIPng | [Routing to the mesh](routing.md) |
 | | **Mesh tools** | Router bans, commission a device by joiner credentials, on-mesh prefixes and addresses, ping | [Your Thread network](thread-network.md#keeping-a-device-from-routing) |
 | | **Console** | The board's OpenThread command line in the browser | [Topology and console](topology.md#thread-console) |
-| **Zigbee** | **Coordinator** | State of the Zigbee coordinator and the address for ZHA | [Zigbee coordinator](zigbee.md) |
+| **Zigbee** | **Coordinator** | State of the Zigbee coordinator and the address for ZHA (an address of a network that carries Zigbee) | [Zigbee coordinator](zigbee.md) |
 | **Hardware** | **Radios** | What each radio runs: Thread, Zigbee, RCP proxy or off | [Radios](radios.md) |
 | | **Ethernet** | Networks (VLANs) and their roles, addresses, names, time server, Thread over Ethernet | [Networking](networking.md) |
 | | **USB/IP** | Export the device on the USB-A port to a PC over the network | [USB/IP server](usbip.md) |

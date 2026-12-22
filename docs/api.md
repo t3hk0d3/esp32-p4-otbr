@@ -22,7 +22,7 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off) |
 | `PUT /device/radio/jumper` | body `{"enabled": bool}` (required, no other keys): the [maintenance jumper setting](#maintenance-jumper-setting); applies at the next restart; replies `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` | 400 `invalid_request` (`enabled` missing or not a boolean, other keys), `length_required`; 413 `payload_too_large` (over 512 bytes); 500 `storage_failed`, `no_memory` (nothing changed) |
 | `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
-| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` and `trial` (`null` or the config being tried, with `remaining_s`) in the new shape, `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
+| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` (the stored config) and `trial` (the config being tried, with `remaining_s`; `null` when no trial runs; `active` is never `null`), both in the new shape, `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
 | `PUT /device/network` | store a trial network config and reboot into it (body: see [Networks and roles](#networks-and-roles)); a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, see [Networks and roles](#networks-and-roles)), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
 | `POST /device/network/confirm` | commit the trial config | 409 `no_trial`; 403 `wrong_interface` (the request is not on a network with the Admin role, or comes from the Thread mesh); 500 `storage_failed` |
 | `GET /device/names` | network names: `hostname`, `hostname_default`, `hostname_live` (differs after an mDNS conflict rename), `ha_name_follows_hostname`, `ha_name`, `ha_name_effective`, `http_advert`, `http_advert_available` (false unless the network with the Thread backbone carries Admin), `dhcp_name`, `dhcp_name_default`, `mode` | |
@@ -557,7 +557,8 @@ first, then set `otbr` in a second PUT).
 
 ### Networks and roles
 
-The board carries one or two networks on its Ethernet port; each carries roles (see [Networking](networking.md#networks-and-roles)).
+The board carries one or two networks on its Ethernet port; each carries roles (see
+[Networking](networking.md#networks-and-roles)).
 `PUT /device/network` takes, and `GET /device/network` returns in `active` and `trial`:
 
 ```
@@ -582,8 +583,11 @@ The board carries one or two networks on its Ethernet port; each carries roles (
   `mode` and `vlans`, or with neither, is refused. Output is always the new shape: `active` and `trial` of
   `GET /device/network` changed from `{"mode": ..., ...}` to `{"vlans": [...], "trel": ...}`; this is the one change
   that breaks a script reading them.
-- The stored config keeps today's shape when today's shape can say it (one network, or exactly the split roles above),
-  so the board can be downgraded.
+- The stored config keeps today's shape when today's shape can say it (one network, or two networks with exactly the
+  split roles above); any other config is stored in the new shape. A release before this one does not read the new
+  shape: after a downgrade the board starts with the default network (one untagged network, DHCP), which can leave a
+  board on a tagged-only switch port unreachable. Re-apply a config, or use `net reset` on the console. This comes from
+  the design, not from a check on a board.
 - `interfaces[].name` is `eth` with one network. With two, `thread_bb` is the network with the Thread backbone and
   `mgmt` the other. `roles` lists the roles of the network.
 - A `400 invalid_config` has `detail` naming the field: `vlans`, `vlans[<i>]` (not an object, or an unknown key),
@@ -623,7 +627,9 @@ The board can export the device on its USB-A port with USB/IP (TCP 3240); see [U
 - `state` is `off`, `blocked`, `no_device`, `unsupported`, `exportable` or `attached`; `reason` explains `blocked` and
   `unsupported` and is `null` otherwise. When USB/IP is on but failed to start at boot, `state` is `off`, `reason` and
   `last_error` are `"USB/IP failed to start: <error>"` and `pending_reboot` is `false` (`true` once it is turned off).
-- `interface` is the network the server listens on: `single` (one network), `mgmt` or `thread_bb` (the one network of two with the USB/IP role), `both` (both have it) or `none` (neither). `device` is `null` without a device, `client` without a session (`since` in
+- `interface` is the network the server listens on: `single` (one network), `mgmt` or `thread_bb` (the one network of
+  two with the USB/IP role), `both` (both have it) or `none` (neither). `device` is `null` without a device, `client`
+  without a session (`since` in
   epoch seconds, 0 when the clock is not set). `speed` is `low`, `full`, `high` or `unknown`.
 - `counters` and `memory` (bytes) count since boot.
 
@@ -711,7 +717,8 @@ The web UI's **Mesh tools** page commissions a device with these:
 
 Upstream esp-thread-br's web GUI calls, kept for the **Thread network** and **Mesh tools** pages. They follow the mode
 rules of the Thread REST API: 409 during a capture and 503 while Thread does not run for the changes, 503 for the reads
-when OpenThread is not up; 403 on a network without the Thread management role (reads are also served on a network with Admin). Every body is JSON and must stay under
+when OpenThread is not up; 403 on a network without the Thread management role (reads are also served on a network
+with Admin). Every body is JSON and must stay under
 1024 bytes.
 
 They answer **HTTP 200 for success and for failure** with `{"error": <number>, "result": <any>, "message": "<text>"}`:

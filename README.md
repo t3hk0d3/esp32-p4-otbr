@@ -69,10 +69,10 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
   2 peers) or **RIPng**, so hosts on other subnets reach Thread devices. Set live on the Routing page, no reboot.
 - **Joins border routers over Ethernet.** TREL (Thread over Ethernet) links border routers of the same Thread network
   over Ethernet, so radio islands in different rooms or floors become one mesh and traffic can route around weak radio
-  hops. Works with any TREL-capable border router on the same Ethernet link (the Thread backbone VLAN in split mode). On
+  hops. Works with any TREL-capable border router on the same Ethernet link (the network with the Thread backbone). On
   by default, switched live on the Ethernet page.
-- **Built for your network.** An optional VLAN split mode puts management and the Thread backbone on separate VLANs,
-  and confirm-or-revert means a bad network setting can't lock you out. The clock is set from NTP: the server your
+- **Built for your network.** Up to two networks (VLANs), each with the services it carries, can keep management and the Thread
+  backbone apart, and confirm-or-revert means a bad network setting can't lock you out. The clock is set from NTP: the server your
   DHCP lease names, `pool.ntp.org` or your own. [Networking](docs/networking.md)
 - **Sees what is on the air.** Sniffer mode streams 802.15.4 traffic as pcap straight into Wireshark, and the Thread
   Console runs OpenThread CLI commands on the board from the browser.
@@ -95,7 +95,7 @@ down, the others keep the network reachable.
 | --- | --- | --- | --- |
 | Border routers on one Thread network | ✅ as many as you like: add a board for each spot that needs coverage | ❌ one, since the add-on runs once per Home Assistant host | ❌ one, since the add-on runs once per Home Assistant host |
 | Border router keeps running when the Home Assistant host reboots or the add-on updates | ✅ yes | ❌ no | ❌ no |
-| Network setup | ✅ its own, on any VLAN; split mode keeps management and the Thread backbone on separate VLANs | ❌ the Home Assistant host's; another VLAN means reconfiguring the host | ❌ the Home Assistant host's; another VLAN means reconfiguring the host |
+| Network setup | ✅ its own, on any VLAN; networks and roles keep management and the Thread backbone on separate VLANs | ❌ the Home Assistant host's; another VLAN means reconfiguring the host | ❌ the Home Assistant host's; another VLAN means reconfiguring the host |
 | Radio placement | ✅ anywhere with Ethernet | ❌ at the Home Assistant host, on a USB extension cable | ✅ anywhere with Ethernet |
 | Routing to the mesh without DHCPv6-PD | ✅ custom OMR prefix announced over BGP or RIPng | ❌ PD, or a static route on your router | ❌ PD, or a static route on your router |
 | Link between border router and radio | ✅ on-board SPI | ✅ USB serial (passthrough needed in a VM) | ❌ spinel over TCP, sensitive to network delay |

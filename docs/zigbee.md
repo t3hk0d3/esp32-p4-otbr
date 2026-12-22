@@ -25,7 +25,8 @@ radio to `otbr` (the C6 back, or a dongle) brings Thread back with the dataset t
 
 1. Add the ZHA integration and choose to set it up manually.
 2. Radio type: **Ziggurat**. Serial device path: `ws://<board>/zigbee` (**Zigbee › Coordinator**, under **Connect
-   Home Assistant**, shows the exact path with a **Copy** button; so does the Overview's Zigbee panel).
+   Home Assistant**, shows the exact path with a **Copy** button; so does the Overview's Zigbee panel). With two networks the address must be one of a network that carries the
+   Zigbee role; the web UI shows the right one (the page's own address with one network).
 3. ZHA forms a new network (the stack keeps no state of its own: ZHA's database holds the network settings) or
    restores one from a backup.
 

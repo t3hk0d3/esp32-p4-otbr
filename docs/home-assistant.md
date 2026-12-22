@@ -99,7 +99,8 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 ## Troubleshooting
 
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
-  With two networks, use the address of a network that carries Thread management. If the status strip's Thread light says "Radio fault", "Thread cannot
+  With two networks, use the address of a network that carries Thread management. If the status strip's Thread light
+  says "Radio fault", "Thread cannot
   start", "Thread starting" or "No Thread radio", the REST API answers 503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
   the same network as the board's Thread backbone, or behind a gateway that reflects mDNS.
