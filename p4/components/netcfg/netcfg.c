@@ -24,6 +24,7 @@ static const char *TAG = "netcfg";
 #define REBOOT_DELAY_MS 1000 /* lets the caller of a request get its reply before the reboot */
 #define US_PER_MS 1000ULL
 #define US_PER_S (1000ULL * US_PER_MS)
+#define ROLES_TEXT_MAX 64 /* the six wire names with commas: 57 characters */
 #define FORBIDDEN_BODY "{\"error\":\"forbidden\",\"detail\":\"this service is not available on this interface\"}"
 
 static struct {
@@ -134,6 +135,29 @@ static const char *mode_name(const netcfg_config_t *cfg)
     return cfg->count == 2 ? "split" : "single";
 }
 
+// One line per VLAN: `<name> vlan <tag|untagged> roles <comma list>`, roles in matrix order (the bit order).
+static void log_vlans(const netcfg_config_t *cfg)
+{
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        const netcfg_vlan_cfg_t *vlan = &cfg->vlans[i];
+        char tag[sizeof("untagged")] = "untagged";
+        char roles[ROLES_TEXT_MAX] = "";
+        size_t len = 0;
+
+        if (vlan->vlan != NETCFG_VLAN_UNTAGGED) {
+            snprintf(tag, sizeof(tag), "%u", (unsigned)vlan->vlan);
+        }
+        for (netcfg_roles_t bit = 1; bit != 0 && bit <= NETCFG_ROLES_ALL; bit = (netcfg_roles_t)(bit << 1)) {
+            const char *name = (vlan->roles & bit) ? netcfg_role_name(bit) : NULL;
+
+            if (name && len < sizeof(roles)) {
+                len += (size_t)snprintf(roles + len, sizeof(roles) - len, "%s%s", len ? "," : "", name);
+            }
+        }
+        ESP_LOGI(TAG, "%s vlan %s roles %s", netcfg_vlan_name(cfg, i), tag, roles);
+    }
+}
+
 static esp_err_t bring_up(esp_eth_handle_t eth)
 {
     ESP_RETURN_ON_ERROR(netcfg_ifaces_create(eth, &s.running), TAG, "creating the interfaces failed");
@@ -164,6 +188,7 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
     // From here on `net reset` and the other storage-only calls work, whatever happens to the interfaces below.
     s.ready = true;
     ESP_LOGI(TAG, "mode %s%s", mode_name(&s.running), s.trial.on_trial ? " (trial)" : "");
+    log_vlans(&s.running);
 
     if (s.trial.on_trial) {
         // First, so that a trial whose interfaces cannot be brought up still reverts after the confirm time.
@@ -188,6 +213,7 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
         netcfg_defaults(&s.running);
         s.running.trel = trel;
         s.fallback = true;
+        log_vlans(&s.running);
         err = bring_up(eth);
         action = netcfg_apply_decide(err == ESP_OK, false, true);
     }
@@ -426,6 +452,14 @@ static cJSON *interface_json(const netcfg_iface_state_t *iface)
     }
     cJSON_AddStringToObject(obj, "name", iface->name);
     cJSON_AddNumberToObject(obj, "vlan", iface->vlan);
+    cJSON *roles = netcfg_roles_to_cjson(iface->roles);
+
+    if (!roles || !cJSON_AddItemToObject(obj, "roles", roles)) {
+        cJSON_Delete(roles);
+        cJSON_Delete(obj);
+        cJSON_Delete(ipv6);
+        return NULL;
+    }
     cJSON_AddBoolToObject(obj, "link", iface->link);
     if (iface->ipv4[0]) {
         cJSON_AddStringToObject(obj, "ipv4", iface->ipv4);
@@ -479,9 +513,9 @@ esp_err_t netcfg_set_dhcp_hostname(const char *name)
     return netcfg_ifaces_set_dhcp_name(name);
 }
 
-netcfg_mode_t netcfg_running_mode(void)
+size_t netcfg_vlan_count(void)
 {
-    return netcfg_ifaces_vlan_count() == 2 ? NETCFG_MODE_SPLIT : NETCFG_MODE_SINGLE;
+    return netcfg_ifaces_vlan_count();
 }
 
 bool netcfg_trial_pending(void)

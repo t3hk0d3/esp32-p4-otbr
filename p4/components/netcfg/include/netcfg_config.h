@@ -32,12 +32,6 @@ typedef uint8_t netcfg_roles_t;
 #define NETCFG_ROLE_ZIGBEE ((netcfg_roles_t)1u << 5)          /**< "zigbee": the /zigbee WebSocket */
 #define NETCFG_ROLES_ALL ((netcfg_roles_t)0x3f)
 
-/** Today's two modes, derived from the VLAN count (one VLAN: single). Goes away with the mode-based callers. */
-typedef enum {
-    NETCFG_MODE_SINGLE,
-    NETCFG_MODE_SPLIT,
-} netcfg_mode_t;
-
 typedef struct {
     uint16_t vlan; /**< 0 = untagged */
     bool dhcp;
@@ -101,6 +95,13 @@ int netcfg_backbone_index(const netcfg_config_t *cfg);
 /** Interface name of VLAN `index`: "eth" for the only VLAN; with two, "thread_bb" for the one with thread-backbone and "mgmt"
  * for the other. NULL for an index past `count`. */
 const char *netcfg_vlan_name(const netcfg_config_t *cfg, size_t index);
+
+/**
+ * Which VLANs the runtime lookups mean, by index among the first `count`, -1 for none; never by list order. `backbone`: the
+ * one with thread-backbone (netcfg_backbone_index). `other`: with two VLANs the one without thread-backbone, -1 with one
+ * VLAN (or without a backbone). `admin`: the one with admin, and when both have it the one without thread-backbone.
+ */
+void netcfg_pick_vlans(const netcfg_config_t *cfg, int *backbone, int *other, int *admin);
 
 /** Where `role` is carried: "single" (the only VLAN), "mgmt" or "thread_bb" (one of two VLANs), "both" or "none". */
 const char *netcfg_role_iface_name(const netcfg_config_t *cfg, netcfg_roles_t role);

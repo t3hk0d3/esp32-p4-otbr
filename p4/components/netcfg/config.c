@@ -323,6 +323,25 @@ int netcfg_backbone_index(const netcfg_config_t *cfg)
     return -1;
 }
 
+void netcfg_pick_vlans(const netcfg_config_t *cfg, int *backbone, int *other, int *admin)
+{
+    const int bb = netcfg_backbone_index(cfg);
+    const int oth = cfg->count == 2 && bb >= 0 ? 1 - bb : -1;
+    int adm = -1;
+
+    if (oth >= 0 && (cfg->vlans[oth].roles & NETCFG_ROLE_ADMIN)) {
+        adm = oth;
+    }
+    for (size_t i = 0; adm < 0 && i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        if (cfg->vlans[i].roles & NETCFG_ROLE_ADMIN) {
+            adm = (int)i;
+        }
+    }
+    *backbone = bb;
+    *other = oth;
+    *admin = adm;
+}
+
 const char *netcfg_vlan_name(const netcfg_config_t *cfg, size_t index)
 {
     if (index >= cfg->count || index >= NETCFG_VLANS_MAX) {
@@ -637,18 +656,30 @@ static cJSON *iface_to_cjson(const netcfg_vlan_cfg_t *vlan)
     return section;
 }
 
-static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan)
+cJSON *netcfg_roles_to_cjson(netcfg_roles_t roles)
 {
-    cJSON *entry = iface_to_cjson(vlan);
-    cJSON *roles = entry ? cJSON_AddArrayToObject(entry, KEY_ROLES) : NULL;
-    bool ok = roles != NULL;
+    cJSON *list = cJSON_CreateArray();
+    bool ok = list != NULL;
 
     for (size_t i = 0; ok && i < ROLE_COUNT; i++) { /* matrix order */
-        if (vlan->roles & s_roles[i].role) {
-            ok = cJSON_AddItemToArray(roles, cJSON_CreateString(s_roles[i].name));
+        if (roles & s_roles[i].role) {
+            ok = cJSON_AddItemToArray(list, cJSON_CreateString(s_roles[i].name));
         }
     }
     if (!ok) {
+        cJSON_Delete(list);
+        return NULL;
+    }
+    return list;
+}
+
+static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan)
+{
+    cJSON *entry = iface_to_cjson(vlan);
+    cJSON *roles = entry ? netcfg_roles_to_cjson(vlan->roles) : NULL;
+
+    if (!roles || !cJSON_AddItemToObject(entry, KEY_ROLES, roles)) {
+        cJSON_Delete(roles);
         cJSON_Delete(entry);
         return NULL;
     }

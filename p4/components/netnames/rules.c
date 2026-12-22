@@ -150,3 +150,11 @@ netnames_steps_t netnames_rules_steps(const netnames_settings_t *old, const netn
     steps.dhcp_name = strcmp(old_dhcp, new_dhcp) != 0;
     return steps;
 }
+
+netnames_http_advert_t netnames_rules_http_advert(bool setting_on, bool allowed_known, bool allowed)
+{
+    return (netnames_http_advert_t) {
+        .publish = setting_on && allowed_known && allowed,
+        .available = !allowed_known || allowed,
+    };
+}

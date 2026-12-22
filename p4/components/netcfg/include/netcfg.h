@@ -37,10 +37,19 @@ struct sockaddr;
  */
 esp_err_t netcfg_start(esp_eth_handle_t eth);
 
-/** The interface the OpenThread backbone uses (thread_bb; the only netif in single mode). NULL before netcfg_start. */
+/** Number of VLANs (netifs) of the running configuration: 1 or 2; 0 before netcfg_start or when no interface came up. */
+size_t netcfg_vlan_count(void);
+/** The interface the OpenThread backbone uses: the VLAN with thread-backbone (the only one with one VLAN). NULL before netcfg_start. */
 esp_netif_t *netcfg_backbone_netif(void);
-/** The management interface (mgmt; the only netif in single mode). NULL before netcfg_start. */
-esp_netif_t *netcfg_mgmt_netif(void);
+/** With two VLANs the one without thread-backbone (named mgmt); NULL with one VLAN and before netcfg_start. */
+esp_netif_t *netcfg_other_netif(void);
+/**
+ * The VLAN with admin; when both have it the one without thread-backbone (the only one with one VLAN). Does not depend on
+ * the order of the list. NULL before netcfg_start.
+ */
+esp_netif_t *netcfg_admin_netif(void);
+/** The roles of the backbone VLAN; 0 before netcfg_start. */
+netcfg_roles_t netcfg_backbone_roles(void);
 
 /**
  * Is the request allowed to use `svc` on the VLAN it arrived on (spec 5.13 rule 3, policy by role; the VLAN is found from
@@ -115,16 +124,14 @@ esp_err_t netcfg_reset(void);
  */
 esp_err_t netcfg_set_dhcp_hostname(const char *name);
 
-/** The running mode; NETCFG_MODE_SINGLE before netcfg_start. */
-netcfg_mode_t netcfg_running_mode(void);
-
 /** A trial configuration waits for confirmation. false before netcfg_start. */
 bool netcfg_trial_pending(void);
 
 /**
- * JSON for GET /device/network: the running mode, the active config, the trial (config plus remaining_s) or null, the number of
- * received frames the VLAN demux dropped (vlan_rx_dropped), `fallback` (true, with `error`, when the stored config could not
- * be applied and the defaults run instead) and per interface name, VLAN ID (0 untagged), link, IPv4 and IPv6
+ * JSON for GET /device/network: `mode` ("single" for one running VLAN, "split" for two), the active config, the trial
+ * (config plus remaining_s) or null, both in the shape of netcfg_to_json, the number of received frames the VLAN demux
+ * dropped (vlan_rx_dropped), `fallback` (true, with `error`, when the stored config could not be applied and the defaults
+ * run instead) and per interface name, VLAN ID (0 untagged), roles (wire names in matrix order), link, IPv4 and IPv6
  * addresses. Caller frees with free(). NULL when out of memory.
  */
 char *netcfg_state_json(void);

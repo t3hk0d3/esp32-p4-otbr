@@ -15,7 +15,7 @@ void __real_dhcp_set_ntp_servers(u8_t num, const ip4_addr_t *servers);
 // The esp_netif of one of netcfg's interfaces whose lwIP netif is `netif`; NULL when none.
 static esp_netif_t *esp_netif_of(const struct netif *netif)
 {
-    esp_netif_t *const candidates[] = {netcfg_mgmt_netif(), netcfg_backbone_netif()};
+    esp_netif_t *const candidates[] = {netcfg_other_netif(), netcfg_backbone_netif()};
 
     for (size_t i = 0; netif && i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         if (candidates[i] && esp_netif_get_netif_impl(candidates[i]) == netif) {

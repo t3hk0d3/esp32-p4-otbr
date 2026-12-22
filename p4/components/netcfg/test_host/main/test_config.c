@@ -845,3 +845,60 @@ TEST_CASE("On netcfg_role_name: the wire name of each role, NULL for no role or 
     TEST_ASSERT_NULL(netcfg_role_name(NETCFG_ROLE_ADMIN | NETCFG_ROLE_ZIGBEE));
     TEST_ASSERT_NULL(netcfg_role_name(0x40));
 }
+
+/* ---- netcfg_pick_vlans: the decision behind netcfg_backbone_netif, netcfg_other_netif and netcfg_admin_netif ---- */
+
+static void assert_pick(const netcfg_config_t *cfg, int backbone, int other, int admin)
+{
+    int got_backbone = -2, got_other = -2, got_admin = -2;
+
+    netcfg_pick_vlans(cfg, &got_backbone, &got_other, &got_admin);
+    TEST_ASSERT_EQUAL_MESSAGE(backbone, got_backbone, "backbone");
+    TEST_ASSERT_EQUAL_MESSAGE(other, got_other, "other");
+    TEST_ASSERT_EQUAL_MESSAGE(admin, got_admin, "admin");
+}
+
+TEST_CASE("On netcfg_pick_vlans with one VLAN: other -1, admin 0, backbone 0", "[netcfg]")
+{
+    netcfg_config_t cfg;
+
+    netcfg_defaults(&cfg);
+    assert_pick(&cfg, 0, -1, 0);
+}
+
+TEST_CASE("On netcfg_pick_vlans with two VLANs, only one with admin: other is the VLAN without thread-backbone, admin the one with admin",
+          "[netcfg]")
+{
+    const netcfg_config_t mgmt_first = stored_split_config(false), backbone_first = stored_split_config(true);
+    const netcfg_config_t issue83 = issue83_config();
+
+    assert_pick(&mgmt_first, 1, 0, 0);
+    assert_pick(&backbone_first, 0, 1, 1);
+    assert_pick(&issue83, 1, 0, 0);
+}
+
+TEST_CASE("On netcfg_pick_vlans with two VLANs, backbone first, admin on the backbone only: other 1, admin 0, backbone 0", "[netcfg]")
+{
+    const netcfg_config_t cfg =
+        two_vlans(dhcp_vlan(20, NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_BACKBONE), dhcp_vlan(10, NETCFG_ROLE_THREAD_MGMT));
+
+    assert_pick(&cfg, 0, 1, 0);
+}
+
+TEST_CASE("On netcfg_pick_vlans with two VLANs, both with admin: admin is the one without thread-backbone, in either order",
+          "[netcfg]")
+{
+    const netcfg_vlan_cfg_t other = dhcp_vlan(10, NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_MGMT);
+    const netcfg_vlan_cfg_t backbone = dhcp_vlan(20, NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_BACKBONE);
+    const netcfg_config_t other_first = two_vlans(other, backbone), backbone_first = two_vlans(backbone, other);
+
+    assert_pick(&other_first, 1, 0, 0);
+    assert_pick(&backbone_first, 0, 1, 1);
+}
+
+TEST_CASE("On netcfg_pick_vlans with no VLAN carrying thread-backbone or admin: -1 for each missing one", "[netcfg]")
+{
+    const netcfg_config_t cfg = two_vlans(dhcp_vlan(10, NETCFG_ROLE_THREAD_MGMT), dhcp_vlan(20, NETCFG_ROLE_ZIGBEE));
+
+    assert_pick(&cfg, -1, -1, -1);
+}

@@ -67,15 +67,16 @@ void timesync_note_dhcp(uint8_t count, const uint32_t *addrs_net_order, timesync
 
 timesync_iface_t timesync_iface_of(const esp_netif_t *netif)
 {
-    const esp_netif_t *mgmt = netcfg_mgmt_netif(), *backbone = netcfg_backbone_netif();
+    // One VLAN has no other netif: it is SINGLE. With two the other one is MGMT, the backbone THREAD_BB (today's names).
+    const esp_netif_t *other = netcfg_other_netif(), *backbone = netcfg_backbone_netif();
 
     if (!netif) {
         return TIMESYNC_IFACE_NONE;
     }
-    if (mgmt == backbone) {
-        return netif == mgmt ? TIMESYNC_IFACE_SINGLE : TIMESYNC_IFACE_NONE;
+    if (!other) {
+        return netif == backbone ? TIMESYNC_IFACE_SINGLE : TIMESYNC_IFACE_NONE;
     }
-    if (netif == mgmt) {
+    if (netif == other) {
         return TIMESYNC_IFACE_MGMT;
     }
     return netif == backbone ? TIMESYNC_IFACE_THREAD_BB : TIMESYNC_IFACE_NONE;

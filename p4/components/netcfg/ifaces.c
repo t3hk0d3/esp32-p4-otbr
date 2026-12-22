@@ -55,12 +55,14 @@ static struct {
     size_t vlans;        /* VLANs of the running config, set before the interfaces are made; 0 = none */
     iface_t iface[NETCFG_MAX_IFACES];
     size_t count;        /* interfaces made so far */
-    size_t mgmt;         /* the VLAN without thread-backbone (the backbone itself with one VLAN) */
-    size_t backbone;
+    /* netcfg_pick_vlans of the running config, set before the interfaces are made, -1 when none (or none made) */
+    int backbone;
+    int other;           /* the VLAN without thread-backbone; -1 with one VLAN */
+    int admin;
     bool link;
     bool created;
     bool handlers;       /* ETH / IP event handlers registered */
-} s_net;
+} s_net = {.backbone = -1, .other = -1, .admin = -1};
 
 /* DHCP client name of every interface (option 12); empty = lwIP's default. Set from any task, read when a netif is made. */
 static char s_dhcp_name[NETCFG_DHCP_NAME_MAX + 1];
@@ -177,12 +179,17 @@ static esp_err_t install_demux(void)
 esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
 {
     ESP_RETURN_ON_FALSE(!s_net.created, ESP_ERR_INVALID_STATE, TAG, "already created");
-    const int backbone = netcfg_backbone_index(cfg);
+    int backbone, other, admin;
 
+    netcfg_pick_vlans(cfg, &backbone, &other, &admin);
     ESP_RETURN_ON_FALSE(cfg->count >= 1 && cfg->count <= NETCFG_MAX_IFACES && backbone >= 0, ESP_ERR_INVALID_ARG, TAG,
                         "bad VLAN list");
     s_net.eth = eth;
     s_net.vlans = cfg->count;
+    // Before the first interface: a lookup while they are made never applies another config's indexes to them.
+    s_net.backbone = backbone;
+    s_net.other = other;
+    s_net.admin = admin;
     netcfg_mcast_glue_init(eth);
     // One netif per VLAN, in list order, named by its roles (netcfg_vlan_name).
     for (size_t i = 0; i < cfg->count; i++) {
@@ -192,8 +199,6 @@ esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
         ESP_RETURN_ON_FALSE(kind, ESP_ERR_INVALID_ARG, TAG, "no interface kind for %s", name ? name : "?");
         ESP_RETURN_ON_ERROR(add_iface(kind->name, kind->key, kind->route_prio, &cfg->vlans[i]), TAG, "%s", kind->name);
     }
-    s_net.backbone = (size_t)backbone;
-    s_net.mgmt = cfg->count == 2 ? 1 - s_net.backbone : s_net.backbone;
     // The stock glue of an untagged interface installed its own input path; a plain untagged single interface keeps it
     // (the boot behaves exactly as before netcfg). Anything with a tag needs the demux, which comes after all attaches.
     if (s_net.vlans == 2 || s_net.iface[0].vlan != NETCFG_VLAN_UNTAGGED) {
@@ -202,7 +207,7 @@ esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
     if (s_net.vlans == 2) { // the default route goes to the backbone; one netif becomes the default by itself
         esp_netif_set_default_netif(s_net.iface[s_net.backbone].netif);
     }
-    netcfg_ip6_hooks_configure(s_net.vlans == 2 ? s_net.iface[s_net.mgmt].netif : NULL, s_net.iface[s_net.backbone].netif);
+    netcfg_ip6_hooks_configure(s_net.other >= 0 ? s_net.iface[s_net.other].netif : NULL, s_net.iface[s_net.backbone].netif);
     s_net.created = true;
     return ESP_OK;
 }
@@ -356,18 +361,35 @@ void netcfg_ifaces_destroy(void)
     s_net.count = 0;
     s_net.created = s_net.handlers = s_net.link = false;
     s_net.vlans = 0;
+    s_net.backbone = s_net.other = s_net.admin = -1;
 }
 
 /* ---- queries ---- */
 
-esp_netif_t *netcfg_backbone_netif(void)
+// The netif of VLAN `index` (an index of netcfg_pick_vlans) once every interface exists; NULL for -1 or before that.
+static esp_netif_t *netif_at(int index)
 {
-    return s_net.created ? s_net.iface[s_net.backbone].netif : NULL;
+    return s_net.created && index >= 0 && (size_t)index < s_net.count ? s_net.iface[index].netif : NULL;
 }
 
-esp_netif_t *netcfg_mgmt_netif(void)
+esp_netif_t *netcfg_backbone_netif(void)
 {
-    return s_net.created ? s_net.iface[s_net.mgmt].netif : NULL;
+    return netif_at(s_net.backbone);
+}
+
+esp_netif_t *netcfg_other_netif(void)
+{
+    return netif_at(s_net.other);
+}
+
+esp_netif_t *netcfg_admin_netif(void)
+{
+    return netif_at(s_net.admin);
+}
+
+netcfg_roles_t netcfg_backbone_roles(void)
+{
+    return netif_at(s_net.backbone) ? s_net.iface[s_net.backbone].roles : 0;
 }
 
 /*
@@ -424,6 +446,7 @@ size_t netcfg_ifaces_state(netcfg_iface_state_t out[NETCFG_MAX_IFACES])
         memset(&out[i], 0, sizeof(out[i]));
         strlcpy(out[i].name, iface->name, sizeof(out[i].name));
         out[i].vlan = iface->vlan;
+        out[i].roles = iface->roles;
         out[i].link = s_net.link;
         if (esp_netif_get_ip_info(iface->netif, &ip4) == ESP_OK && ip4.ip.addr != 0) {
             snprintf(out[i].ipv4, sizeof(out[i].ipv4), IPSTR, IP2STR(&ip4.ip));
@@ -464,10 +487,11 @@ static bool is_link_local(const uint8_t addr[IP6_BYTES])
     return addr[0] == IP6_LINKLOCAL_PREFIX && (addr[1] & IP6_LINKLOCAL_MASK) == IP6_LINKLOCAL_BITS;
 }
 
-// Roles of the backbone VLAN: what a mesh address gets (none before the interfaces exist).
+// Roles of the backbone VLAN: what a mesh address gets (none before its interface exists). Not netcfg_backbone_roles:
+// a lookup also runs while the interfaces are made (`created` still false), and the index is already this config's.
 static netcfg_roles_t backbone_roles(void)
 {
-    return s_net.count > s_net.backbone ? s_net.iface[s_net.backbone].roles : 0;
+    return s_net.backbone >= 0 && (size_t)s_net.backbone < s_net.count ? s_net.iface[s_net.backbone].roles : 0;
 }
 
 // A link-local address is the same on both interfaces (same MAC), the zone tells them apart.

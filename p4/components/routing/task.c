@@ -1093,15 +1093,15 @@ static void add_onlink_of(routing_validate_ctx_t *ctx, esp_netif_t *netif)
 esp_err_t routing_validate_ctx_fill(routing_validate_ctx_t *ctx)
 {
     esp_netif_t *backbone = netcfg_backbone_netif();
-    esp_netif_t *mgmt = netcfg_mgmt_netif();
+    esp_netif_t *other = netcfg_other_netif();
 
     memset(ctx, 0, sizeof(*ctx));
     add_own(ctx, backbone);
     add_onlink_of(ctx, backbone);
-    if (mgmt != backbone) {
-        /* split mode: a custom OMR prefix equal to the mgmt VLAN's /64 would break IPv6 management */
-        add_own(ctx, mgmt);
-        add_onlink_of(ctx, mgmt);
+    if (other) {
+        /* two VLANs: a custom OMR prefix equal to the other VLAN's /64 would break IPv6 management */
+        add_own(ctx, other);
+        add_onlink_of(ctx, other);
     }
     if (br_core_get_mode() != BR_MODE_BR_RUNNING || !br_core_ot_session_begin()) {
         return ESP_OK; /* no border routing manager, no received RAs */

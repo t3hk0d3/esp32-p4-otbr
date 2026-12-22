@@ -47,6 +47,7 @@ esp_err_t netcfg_mcast_glue_reset(void);
 typedef struct {
     char name[NETCFG_IFACE_NAME_MAX];
     uint16_t vlan;
+    netcfg_roles_t roles;
     bool link;
     char ipv4[16];
     char ipv6[NETCFG_IP6_MAX][40];

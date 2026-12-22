@@ -16,6 +16,8 @@ static const netcfg_roles_t s_service_roles[] = {
     [NETCFG_SVC_USBIP] = NETCFG_ROLE_USB_IP,
     [NETCFG_SVC_ZIGBEE] = NETCFG_ROLE_ZIGBEE,
 };
+_Static_assert(sizeof(s_service_roles) / sizeof(s_service_roles[0]) == NETCFG_SVC_ZIGBEE + 1,
+               "one s_service_roles row per netcfg_service_t; NETCFG_SVC_ZIGBEE is the last service");
 
 bool netcfg_policy_allows(netcfg_roles_t vlan_roles, netcfg_service_t svc)
 {
