@@ -15,9 +15,11 @@ import type {
   ThreadIdentity,
 } from '../../api/types';
 import { pct } from '../../lib/format';
+import { rolesOf, withRole } from '../../lib/network_roles';
 import { MODE_SHORT } from '../../lib/words';
 import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
+import { zhaAddress } from '../zigbee/logic';
 
 export type OverviewData = {
   status: DeviceStatus | null;
@@ -87,25 +89,30 @@ function plural(n: number, word: string): string {
 }
 
 /**
- * The Home Assistant URL and name. Home Assistant must use the Thread backbone address: in split mode the management
- * interface refuses Thread changes and is never announced over mDNS. Without a network answer there is no address
- * rather than a stale or wrong one; the mDNS name stands in.
+ * The Home Assistant URL and name. Home Assistant must use the address of the network with Thread management: where
+ * that is not the one the web UI is on, the other interface refuses Thread changes. Without a network answer there is
+ * no address rather than a stale or wrong one; the mDNS name stands in.
  */
 export function haView(d: Pick<OverviewData, 'status' | 'network' | 'names'>): HaView {
   const net = d.network;
-  const split = net?.mode === 'split';
-  const name = split ? 'thread_bb' : 'eth';
   const ifaces = Array.isArray(net?.interfaces) ? net.interfaces : [];
-  const addr = text(ifaces.find((i) => i?.name === name)?.ipv4);
+  const carrier = withRole(net, 'thread-mgmt')[0];
+  const multi = net?.mode === 'split' || ifaces.length > 1;
+  const roles = carrier ? rolesOf(carrier) : [];
+  const classic = !roles.includes('admin') && (!carrier || roles.includes('thread-backbone'));
+  const addr = text(carrier?.ipv4);
   const host = text(d.names?.hostname_live);
-  const cfg = net?.active?.[split ? 'thread_bb' : 'single'];
-  const dhcp = cfg?.ipv4?.dhcp === true;
+  const dhcp = net?.active?.vlans?.find((v) => v?.vlan === carrier?.vlan)?.ipv4?.dhcp === true;
   const notes: string[] = [];
   if (d.status && d.status.mode !== 'BR_RUNNING')
     notes.push('Home Assistant can use the board once the border router runs.');
-  if (split)
+  if (multi && classic)
     notes.push(
       'Home Assistant must reach the Thread backbone address; the management address refuses Thread changes.',
+    );
+  else if (multi)
+    notes.push(
+      'Home Assistant must reach the address of the network with Thread management; the other address refuses Thread changes.',
     );
   else
     notes.push('Home Assistant finds the board by mDNS when both are on the same network segment.');
@@ -271,18 +278,17 @@ function zigbeePanel(d: OverviewData, host: string): PanelView {
   const z = d.zigbee;
   const state = z ? stripSegments(d.status, z, true)[2].title : DASH;
   const client = z ? (text(z.client?.address) ?? 'Not connected') : DASH;
-  return panel(
-    'zigbee',
-    'Zigbee',
-    [
-      { label: 'State', value: state },
-      { label: 'Client', value: client },
-    ],
-    {
-      open: { href: hrefFor('zigbee'), label: 'Open' },
-      copy: { label: 'URL for ZHA', value: `ws://${host}/zigbee` },
-    },
-  );
+  const zha = zhaAddress(d.network, host);
+  const rows = [
+    { label: 'State', value: state },
+    { label: 'Client', value: client },
+  ];
+  // No address to copy: the row says why (no network carries Zigbee) or shows a dash (the carrier has no IPv4 yet).
+  if (!zha.path) rows.push({ label: 'URL for ZHA', value: zha.note ?? DASH });
+  return panel('zigbee', 'Zigbee', rows, {
+    open: { href: hrefFor('zigbee'), label: 'Open' },
+    copy: zha.path ? { label: 'URL for ZHA', value: zha.path } : null,
+  });
 }
 
 /**

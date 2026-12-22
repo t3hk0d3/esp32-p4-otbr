@@ -1,5 +1,7 @@
 // Shared words: mode and stack names, one copy for every page (STYLEGUIDE.md, "Shared words").
 
+import type { Role } from '../api/types';
+
 export type ModeId = 'off' | 'otbr' | 'rcp-proxy' | 'ziggurat';
 export type StackName = 'thread' | 'zigbee';
 
@@ -20,3 +22,13 @@ export const MODE_SHORT: Record<ModeId, string> = {
 };
 
 export const STACK_NAMES: Record<StackName, string> = { thread: 'Thread', zigbee: 'Zigbee' };
+
+/** A network role's name and what it serves, as the mockup words them. */
+export const ROLE_WORDS: Record<Role, { name: string; hint: string }> = {
+  admin: { name: 'Admin', hint: 'web UI, device API' },
+  'thread-mgmt': { name: 'Thread management', hint: 'REST API, border agent' },
+  'thread-backbone': { name: 'Thread backbone', hint: 'routing, TREL, discovery' },
+  'rcp-proxy': { name: 'RCP proxy', hint: 'radio access over TCP and UDP' },
+  'usb-ip': { name: 'USB/IP', hint: 'USB devices over the network' },
+  zigbee: { name: 'Zigbee', hint: 'ZHA connection' },
+};

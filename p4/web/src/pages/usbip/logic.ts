@@ -134,8 +134,17 @@ export function deviceFacts(d: UsbipDevice): [string, string][] {
   return rows;
 }
 
+const INTERFACE_WORDS: Record<string, string> = {
+  single: 'Ethernet network',
+  mgmt: 'management network',
+  thread_bb: 'Thread backbone network',
+  both: 'both networks',
+  none: 'no network (none carries USB/IP)',
+};
+
+/** The networks USB/IP listens on, in words for "anyone on the ...". */
 export function interfaceName(s: DeviceUsbip | null): string {
-  return s?.interface === 'single' ? 'Ethernet network' : 'management network';
+  return INTERFACE_WORDS[s?.interface ?? ''] ?? 'management network';
 }
 
 /** The four figures of the counters card, in order. */

@@ -103,38 +103,43 @@ export interface DeviceStatus {
   uptime_s?: number;
 }
 
-export interface NetworkTrial {
-  remaining_s: number;
-  [key: string]: unknown;
-}
+/** What a network can carry, by its wire name, in matrix order. */
+export type Role = 'admin' | 'thread-mgmt' | 'thread-backbone' | 'rcp-proxy' | 'usb-ip' | 'zigbee';
 
-/** One live interface of /device/network: `eth` in single mode, `mgmt` and `thread_bb` in split mode. */
+/** One live interface of /device/network: `eth` for one VLAN, `mgmt` and `thread_bb` for two. */
 export interface NetworkInterface {
   name: string;
   vlan: number;
   link?: boolean;
   ipv4?: string | null;
   ipv6?: string[];
+  /** What the interface carries; older firmware omits it (see `rolesOf`). */
+  roles?: Role[];
   [key: string]: unknown;
 }
 
-/** The stored configuration of one interface (`single`, `mgmt`, `thread_bb`). */
-export interface InterfaceConfig {
-  vlan?: number;
+/** One VLAN of a stored configuration: tag 0 is untagged. */
+export interface VlanConfig {
+  vlan: number;
   ipv4?: { dhcp?: boolean; [key: string]: unknown };
+  roles: Role[];
+  [key: string]: unknown;
+}
+
+/** The stored configuration: one or two VLANs. */
+export interface NetworkConfig {
+  vlans: VlanConfig[];
+  trel?: boolean;
+  /** `trial` only: seconds left before the board goes back. */
+  remaining_s?: number;
   [key: string]: unknown;
 }
 
 export interface DeviceNetwork {
+  /** `single` for one VLAN, `split` for two. */
   mode?: string;
-  active?: {
-    mode?: string;
-    single?: InterfaceConfig;
-    mgmt?: InterfaceConfig;
-    thread_bb?: InterfaceConfig;
-    [key: string]: unknown;
-  } | null;
-  trial?: NetworkTrial | null;
+  active?: NetworkConfig | null;
+  trial?: NetworkConfig | null;
   interfaces?: NetworkInterface[];
   fallback?: unknown;
   error?: string | null;
@@ -589,7 +594,7 @@ export interface DeviceUsbip {
   state: UsbipState | string;
   reason: string | null;
   port: number;
-  interface: 'mgmt' | 'single' | string;
+  interface: 'single' | 'mgmt' | 'thread_bb' | 'both' | 'none' | string;
   device: UsbipDevice | null;
   client: { addr: string; since: number } | null;
   counters: {

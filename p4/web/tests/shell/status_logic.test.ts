@@ -872,7 +872,7 @@ describe('status_logic', () => {
 
   describe('trialView', () => {
     const net = (remaining: number | null): DeviceNetwork => ({
-      trial: remaining === null ? null : { remaining_s: remaining },
+      trial: remaining === null ? null : { vlans: [], remaining_s: remaining },
     });
 
     describe('on no pending trial', () => {

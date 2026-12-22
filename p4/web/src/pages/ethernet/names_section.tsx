@@ -3,7 +3,14 @@ import { Chip } from '../../ui/chip';
 import { Field } from '../../ui/field';
 import { MessageLine } from '../../ui/message_line';
 import styles from './ethernet_page.module.css';
-import { conflict, effectiveHostname, normaliseHostname, validate } from './names_logic';
+import {
+  advertHint,
+  conflict,
+  effectiveHostname,
+  hostnameHint,
+  normaliseHostname,
+  validate,
+} from './names_logic';
 import { discardNames, editNames, names, partDirty, saveNames } from './names_state';
 import { blocked } from './network_state';
 
@@ -35,7 +42,6 @@ export function MdnsSection() {
       </div>
     );
   const renamed = conflict(api);
-  const split = api.mode === 'split';
   const following = normaliseHostname(form.hostname).toLowerCase() || api.hostname_default;
   return (
     <div class={styles.form}>
@@ -48,11 +54,7 @@ export function MdnsSection() {
           {`Another device on the network already uses ${effectiveHostname(api)}.local, so the board answers as ${api.hostname_live}.local. Pick a different name, or rename the other device.`}
         </p>
       )}
-      <Field
-        label="Hostname"
-        hint={`Letters, digits and hyphens, up to 63. Leave empty for the default ${api.hostname_default}.${split ? ' In split mode this name resolves on the Thread backbone only. Open this page by its management IP address.' : ''}`}
-        error={errorOf('hostname')}
-      >
+      <Field label="Hostname" hint={hostnameHint(api)} error={errorOf('hostname')}>
         <input
           type="text"
           size={22}
@@ -94,11 +96,7 @@ export function MdnsSection() {
         />{' '}
         Advertise the web UI (_http._tcp)
       </label>
-      <p class={styles.hint}>
-        {api.http_advert_available
-          ? 'Lets network browsers and discovery apps find this page.'
-          : 'Not available in split mode: the web UI is on the management VLAN, and mDNS runs only on the Thread backbone.'}
-      </p>
+      <p class={styles.hint}>{advertHint(api)}</p>
       <div class={styles.actions}>
         <Button disabled={off || !partDirty('mdns')} onClick={() => discardNames('mdns')}>
           Discard

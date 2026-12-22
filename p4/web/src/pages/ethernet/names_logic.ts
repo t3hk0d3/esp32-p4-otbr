@@ -22,6 +22,21 @@ export const PARTS: Record<Part, (keyof NamesForm)[]> = {
   host: ['dhcp_name'],
 };
 
+/** The hostname field's hint; with two networks it says where the name resolves. */
+export function hostnameHint(api: Pick<DeviceNames, 'hostname_default' | 'mode'>): string {
+  const base = `Letters, digits and hyphens, up to 63. Leave empty for the default ${api.hostname_default}.`;
+  return api.mode === 'split'
+    ? `${base} With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.`
+    : base;
+}
+
+/** The hint under the web UI advert switch. */
+export function advertHint(api: Pick<DeviceNames, 'http_advert_available'>): string {
+  return api.http_advert_available
+    ? 'Lets network browsers and discovery apps find this page.'
+    : 'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.';
+}
+
 /** The name without a pasted ".local" (or ".local."), case kept: the board stores it in lower case. */
 export function normaliseHostname(text: string): string {
   return String(text)

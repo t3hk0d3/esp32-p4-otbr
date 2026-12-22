@@ -152,6 +152,7 @@ export const NAV: NavGroup[] = [
       ]),
       item('ethernet', 'Ethernet', '/ui/ethernet', [
         'vlan',
+        'roles',
         'ip',
         'dhcp',
         'split',

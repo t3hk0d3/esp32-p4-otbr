@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceNames } from '../../../src/api/types';
 import {
+  advertHint,
   conflict,
   dirty,
   effectiveHostname,
   fromApi,
+  hostnameHint,
   merge,
   normaliseHostname,
   PARTS,
@@ -18,6 +20,32 @@ import { NAMES } from './time_fixtures';
 const FORM = { hostname: 'kitchen', follows: true, ha_name: '', http_advert: false, dhcp_name: '' };
 
 describe('names_logic', () => {
+  describe('hostnameHint', () => {
+    it('names the default hostname for one network', () => {
+      expect(hostnameHint(NAMES)).toBe(
+        'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3.',
+      );
+    });
+    it('adds where the name resolves for two networks', () => {
+      expect(hostnameHint({ ...NAMES, mode: 'split' })).toBe(
+        'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
+      );
+    });
+  });
+
+  describe('advertHint', () => {
+    it('says what the advert does when it is available', () => {
+      expect(advertHint({ http_advert_available: true })).toBe(
+        'Lets network browsers and discovery apps find this page.',
+      );
+    });
+    it('says why not when the backbone network lacks Admin', () => {
+      expect(advertHint({ http_advert_available: false })).toBe(
+        'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.',
+      );
+    });
+  });
+
   describe('fromApi', () => {
     it('takes the five form fields', () => {
       expect(fromApi(NAMES)).toEqual(FORM);

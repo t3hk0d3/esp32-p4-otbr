@@ -67,9 +67,41 @@ export const json = (body: unknown, code = 200) =>
 /** Split mode: management on VLAN 10, the Thread backbone on VLAN 20 with a static address. */
 export const SPLIT: DeviceNetwork = {
   mode: 'split',
-  active: { mode: 'split', thread_bb: { vlan: 20, ipv4: { dhcp: false } } },
+  active: {
+    vlans: [
+      { vlan: 10, ipv4: { dhcp: true }, roles: ['admin', 'rcp-proxy', 'usb-ip', 'zigbee'] },
+      { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-mgmt', 'thread-backbone', 'rcp-proxy'] },
+    ],
+  },
   interfaces: [
     { name: 'mgmt', vlan: 10, link: true, ipv4: '10.0.0.5' },
     { name: 'thread_bb', vlan: 20, link: true, ipv4: '10.0.20.7' },
+  ],
+};
+
+/** Issue 83: Admin, Thread management and Zigbee on untagged DHCP, the backbone on VLAN 20 (static). */
+export const ISSUE83: DeviceNetwork = {
+  mode: 'split',
+  active: {
+    vlans: [
+      { vlan: 0, ipv4: { dhcp: true }, roles: ['admin', 'thread-mgmt', 'zigbee'] },
+      { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-backbone', 'rcp-proxy', 'usb-ip'] },
+    ],
+  },
+  interfaces: [
+    {
+      name: 'mgmt',
+      vlan: 0,
+      link: true,
+      ipv4: '10.0.0.5',
+      roles: ['admin', 'thread-mgmt', 'zigbee'],
+    },
+    {
+      name: 'thread_bb',
+      vlan: 20,
+      link: true,
+      ipv4: '10.0.20.7',
+      roles: ['thread-backbone', 'rcp-proxy', 'usb-ip'],
+    },
   ],
 };

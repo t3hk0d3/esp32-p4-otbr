@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceZigbee } from '../../../src/api/types';
 import { ZigbeePage } from '../../../src/pages/zigbee/zigbee_page';
-import { status, zigbee, zigbeeError } from '../../../src/state/board';
+import { network, status, zigbee, zigbeeError } from '../../../src/state/board';
 import { RUNNING, STATUS, zb } from './fixtures';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -11,6 +11,7 @@ beforeEach(() => {
   status.value = STATUS;
   zigbee.value = RUNNING;
   zigbeeError.value = '';
+  network.value = null;
   fetchMock = vi.fn(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -62,6 +63,20 @@ describe('ZigbeePage', () => {
       ).toBeTruthy();
       expect(state.getByText('ESP32-C6 (built-in)')).toBeTruthy();
       expect(state.getByText('Radio resets')).toBeTruthy();
+    });
+
+    it('with no network carrying Zigbee, shows no path and says to use the Ethernet page', () => {
+      network.value = {
+        interfaces: [{ name: 'eth', vlan: 0, ipv4: '192.168.1.7', roles: ['admin'] }],
+      };
+      render(<ZigbeePage />);
+      const connect = panel('Connect Home Assistant');
+      expect(
+        connect.getByText(
+          'No network carries Zigbee. Give one the Zigbee role on the Ethernet page.',
+        ),
+      ).toBeTruthy();
+      expect(connect.queryByRole('button', { name: 'Copy' })).toBeNull();
     });
 
     it('shows the ws:// path of location.host with a Copy button and the notes', () => {

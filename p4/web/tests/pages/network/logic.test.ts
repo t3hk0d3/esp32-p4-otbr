@@ -21,6 +21,7 @@ import {
   validateForm,
   validateJoinKey,
 } from '../../../src/pages/network/logic';
+import { ISSUE83 } from './fixtures';
 
 const STATUS: DeviceStatus = {
   mode: 'BR_RUNNING',
@@ -411,6 +412,31 @@ describe('network.logic', () => {
       expect(haFacts({ mode: 'split', interfaces: [] } as never, names).iface).toBe(
         'Thread backbone (VLAN ?)',
       );
+    });
+
+    it('names the VLAN with Thread management, its tag and its IPv4 source (issue 83)', () => {
+      expect(haFacts(ISSUE83, names).iface).toBe(
+        'Untagged, with Thread management (IPv4 from DHCP)',
+      );
+      const tagged = {
+        ...ISSUE83,
+        active: {
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: false }, roles: ['admin'] },
+            { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-mgmt', 'thread-backbone'] },
+          ],
+        },
+        interfaces: [
+          { name: 'mgmt', vlan: 10, roles: ['admin'] },
+          { name: 'thread_bb', vlan: 20, roles: ['thread-mgmt', 'thread-backbone'] },
+        ],
+      } as never;
+      expect(haFacts(tagged, names).iface).toBe('Thread backbone (VLAN 20)');
+    });
+
+    it('leaves the source out when the stored config does not say', () => {
+      const bare = { ...ISSUE83, active: null } as never;
+      expect(haFacts(bare, names).iface).toBe('Untagged, with Thread management');
     });
 
     it('shows a dash and the Ethernet port while nothing was read', () => {

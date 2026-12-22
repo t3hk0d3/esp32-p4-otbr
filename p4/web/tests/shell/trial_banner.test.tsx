@@ -45,7 +45,7 @@ describe('TrialBanner', () => {
 
   describe('on a trial', () => {
     it('shows the countdown and "Keep new settings"', () => {
-      network.value = { trial: { remaining_s: 299 } };
+      network.value = { trial: { vlans: [], remaining_s: 299 } };
       render(<TrialBanner />);
       expect(banner()).not.toBeNull();
       expect(screen.getByText('4:59')).toBeTruthy();
@@ -58,7 +58,7 @@ describe('TrialBanner', () => {
 
     it('counts down every second and re-syncs on a new answer', () => {
       vi.useFakeTimers();
-      network.value = { trial: { remaining_s: 100 } };
+      network.value = { trial: { vlans: [], remaining_s: 100 } };
       render(<TrialBanner />);
       expect(screen.getByText('1:40')).toBeTruthy();
       act(() => {
@@ -66,14 +66,14 @@ describe('TrialBanner', () => {
       });
       expect(screen.getByText('1:00')).toBeTruthy();
       act(() => {
-        network.value = { trial: { remaining_s: 90 } };
+        network.value = { trial: { vlans: [], remaining_s: 90 } };
       });
       expect(screen.getByText('1:30')).toBeTruthy();
     });
 
     it('hides when the countdown runs out', () => {
       vi.useFakeTimers();
-      network.value = { trial: { remaining_s: 5 } };
+      network.value = { trial: { vlans: [], remaining_s: 5 } };
       render(<TrialBanner />);
       act(() => {
         vi.advanceTimersByTime(6000);
@@ -84,7 +84,7 @@ describe('TrialBanner', () => {
 
   describe('on Keep new settings answered 200', () => {
     it('hides the banner and refreshes the network store', async () => {
-      network.value = { trial: { remaining_s: 200 } };
+      network.value = { trial: { vlans: [], remaining_s: 200 } };
       render(<TrialBanner />);
       fireEvent.click(screen.getByRole('button', { name: 'Keep new settings' }));
       await waitFor(() => expect(network.value?.trial).toBeNull());
@@ -108,7 +108,7 @@ describe('TrialBanner', () => {
           },
           403,
         );
-      network.value = { trial: { remaining_s: 200 } };
+      network.value = { trial: { vlans: [], remaining_s: 200 } };
       render(<TrialBanner />);
       fireEvent.click(screen.getByRole('button', { name: 'Keep new settings' }));
       await waitFor(() =>

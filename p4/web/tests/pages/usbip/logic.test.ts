@@ -154,9 +154,19 @@ describe('usbip.logic', () => {
   });
 
   describe('interfaceName', () => {
-    it('is the Ethernet network on a single interface, else the management network', () => {
-      expect(interfaceName({ ...OFF, interface: 'single' })).toBe('Ethernet network');
-      expect(interfaceName(OFF)).toBe('management network');
+    it.each([
+      ['single', 'Ethernet network'],
+      ['mgmt', 'management network'],
+      ['thread_bb', 'Thread backbone network'],
+      ['both', 'both networks'],
+      ['none', 'no network (none carries USB/IP)'],
+    ])('names %s as "%s"', (iface, words) => {
+      expect(interfaceName({ ...OFF, interface: iface })).toBe(words);
+    });
+
+    it('falls back to the management network for an unknown value or no status', () => {
+      expect(interfaceName({ ...OFF, interface: 'x' })).toBe('management network');
+      expect(interfaceName(null)).toBe('management network');
     });
   });
 

@@ -1,6 +1,6 @@
 import { hrefFor } from '../../shell/nav';
 import { zigbeeState } from '../../shell/status_logic';
-import { status, zigbee, zigbeeError } from '../../state/board';
+import { network, status, zigbee, zigbeeError } from '../../state/board';
 import { Chip } from '../../ui/chip';
 import { CopyField } from '../../ui/copy_field';
 import { Led } from '../../ui/led';
@@ -16,7 +16,7 @@ import {
   sharedChannel,
   stateFacts,
   trafficRows,
-  zhaPath,
+  zhaAddress,
 } from './logic';
 import styles from './zigbee_page.module.css';
 
@@ -73,6 +73,7 @@ function Coordinator({
   const reason = reasonLine(z);
   const client = clientView(z);
   const memory = memoryView(z);
+  const zha = zhaAddress(network.value, location.host);
   return (
     <>
       <section class={styles.state} aria-label={state.title}>
@@ -98,7 +99,11 @@ function Coordinator({
             Add the ZHA integration, choose <strong>Ziggurat</strong> as the radio type and enter
             this path:
           </p>
-          <CopyField label="Path" value={zhaPath(location.host)} />
+          {zha.path ? (
+            <CopyField label="Path" value={zha.path} />
+          ) : (
+            <p class={styles.warn}>{zha.note ?? 'No address to give yet.'}</p>
+          )}
           <p class={styles.hint}>
             One client at a time; a new connection takes over. No login: anyone on your network can
             reach it.

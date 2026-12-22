@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { monotonicMs } from '../../lib/clock';
+import { network } from '../../state/board';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { Field } from '../../ui/field';
@@ -42,7 +43,7 @@ export function TimeSection() {
   const errors = validate(form);
   const isDirty = dirty(saved, form);
   const custom = form.mode === 'custom';
-  const source = sourceLine(st);
+  const source = sourceLine(st, network.value);
   return (
     <div class={styles.form}>
       <p class={styles.text}>

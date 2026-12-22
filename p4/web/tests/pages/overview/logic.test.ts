@@ -16,6 +16,7 @@ import {
   channels,
   DIAG,
   data,
+  ISSUE83,
   type NAMES,
   NETWORK,
   NOTHING,
@@ -29,9 +30,15 @@ import {
 
 const HOST = 'board.lan';
 
+/** Today's split roles: management on VLAN 10, the Thread backbone (static) on VLAN 20. */
 const SPLIT: DeviceNetwork = {
   mode: 'split',
-  active: { mode: 'split', thread_bb: { vlan: 20, ipv4: { dhcp: false } } },
+  active: {
+    vlans: [
+      { vlan: 10, ipv4: { dhcp: true }, roles: ['admin', 'rcp-proxy', 'usb-ip', 'zigbee'] },
+      { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-mgmt', 'thread-backbone', 'rcp-proxy'] },
+    ],
+  },
   interfaces: [
     { name: 'mgmt', vlan: 10, link: true, ipv4: '10.0.0.5' },
     { name: 'thread_bb', vlan: 20, link: true, ipv4: '10.0.20.7' },
@@ -86,6 +93,19 @@ describe('overview', () => {
       it('says Home Assistant must reach the Thread backbone, without a reservation note (static)', () => {
         expect(v.note).toContain('Thread backbone');
         expect(v.note).not.toContain('reservation');
+      });
+    });
+
+    describe('on issue 83 roles (Thread management on a DHCP network that is not the backbone)', () => {
+      const v = haView(data({ network: ISSUE83 }));
+
+      it('uses the address of the network with Thread management', () => {
+        expect(v.url).toBe('http://10.0.10.5');
+      });
+
+      it('names that network for Home Assistant and asks for a reservation (DHCP)', () => {
+        expect(v.note).toContain('Thread management');
+        expect(v.note).toContain('reservation');
       });
     });
 
@@ -375,6 +395,36 @@ describe('overview', () => {
       it('says "Not connected" without a client', () => {
         const p = panel({ ...d, zigbee: { ...ZIGBEE, client: null } }, 'zigbee');
         expect(value(p, 'Client')).toBe('Not connected');
+      });
+    });
+
+    describe('on Zigbee running and a network answer', () => {
+      const d = (network: DeviceNetwork | null) =>
+        data({ status: st({ zigbee_channel: 'usb-10c4-ea60-1' }), zigbee: ZIGBEE, network });
+      const zha = (network: DeviceNetwork | null, host: string) =>
+        overviewPanels(d(network), host).find((p) => p.id === 'zigbee');
+
+      it('with Zigbee on the network the page was opened on, gives the page host', () => {
+        expect(zha(ISSUE83, '10.0.10.5:8080')?.copy?.value).toBe('ws://10.0.10.5:8080/zigbee');
+      });
+
+      it('with Zigbee on another network, gives its address with the page port', () => {
+        expect(zha(ISSUE83, '10.0.20.7:8080')?.copy?.value).toBe('ws://10.0.10.5:8080/zigbee');
+      });
+
+      it('with Zigbee nowhere, gives no address and says which page to use', () => {
+        const none: DeviceNetwork = {
+          interfaces: [{ name: 'eth', vlan: 0, ipv4: '192.168.1.7', roles: ['admin'] }],
+        };
+        const p = zha(none, '192.168.1.7');
+        expect(p?.copy).toBeNull();
+        expect(value(p, 'URL for ZHA')).toBe(
+          'No network carries Zigbee. Give one the Zigbee role on the Ethernet page.',
+        );
+      });
+
+      it('with no network answer yet, keeps the page host', () => {
+        expect(zha(null, HOST)?.copy?.value).toBe('ws://board.lan/zigbee');
       });
     });
 
