@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eth } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
 import { operation } from '../../../src/state/operation';
-import { NET_SPLIT_TRIAL, NETWORK } from './fixtures';
+import { STATUS } from '../overview/fixtures';
+import { NET_ISSUE83, NET_SPLIT_TRIAL, NETWORK } from './fixtures';
 import { board, calls, iface, inCard, netLine, open, puts, region, settle, setup } from './harness';
 
 beforeEach(setup);
@@ -13,41 +14,56 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const setupCard = (name: RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const bar = () => screen.queryByTestId('action-bar');
 const type = (card: string, label: string, value: string) =>
   fireEvent.input(inCard(card).getByLabelText(label), { target: { value } });
 const click = (card: string, name: string) =>
   fireEvent.click(inCard(card).getByRole('button', { name }));
 const review = () => screen.queryByRole('region', { name: 'Review and apply' });
-const applyButton = () =>
-  screen.getByRole('button', { name: 'Apply and reboot' }) as HTMLButtonElement;
+const matrix = () => screen.queryByRole('region', { name: 'What each network carries' });
+const cell = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const applyButton = () => button('Apply and reboot');
+const globalErrors = () => screen.queryByTestId('global-errors');
+const VLAN_ID = 'VLAN ID (1–4094)';
 
-/** Single port to static 10.0.0.2/24, then Review. */
+/** The untagged network to static 10.0.0.2/24, then Review. */
 async function staticReview() {
-  click('Ethernet port', 'Edit');
-  click('Ethernet port', 'Static');
-  type('Ethernet port', 'Address and prefix length', '10.0.0.2/24');
-  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  click('Untagged', 'Edit');
+  click('Untagged', 'Static');
+  type('Untagged', 'Address and prefix length', '10.0.0.2/24');
+  fireEvent.click(button('Review changes'));
   await settle();
 }
 
+/** Issue 83 from a single network: a second network on VLAN 20 with the Thread backbone. */
+function addBackboneVlan(vlan = '20') {
+  fireEvent.click(button('Add network'));
+  type('New network', VLAN_ID, vlan);
+  fireEvent.click(cell(`Thread backbone on VLAN ${vlan}`));
+}
+
 describe('EthernetPage', () => {
-  describe('On load with a running single port', () => {
-    it('shows the setup, the interface with its live state, and no action bar', async () => {
+  describe('On load with one running network', () => {
+    it('shows one card with its live state that carries everything, no matrix and no action bar', async () => {
       await open();
-      expect(setupCard(/^Single port/).getAttribute('aria-pressed')).toBe('true');
-      expect(setupCard(/^Single port/).textContent).toContain('In use now');
-      expect(setupCard(/^Split management and Thread/).textContent).not.toContain('In use now');
-      expect(iface('Management')).toBeNull();
-      const card = region('Ethernet port');
-      expect(card.textContent).toContain('Untagged');
+      expect(screen.getByRole('region', { name: 'Networks' })).toBeTruthy();
+      const card = region('Untagged');
       expect(card.textContent).toContain('Link up');
-      expect(card.textContent).toContain('192.168.1.117');
-      expect(card.textContent).toContain('from DHCP');
+      expect(card.textContent).toContain('192.168.1.117 from DHCP');
       expect(card.textContent).toContain('fe80::1');
       expect(card.textContent).toContain('fdaa:1::1');
+      expect(card.textContent).toContain('Carries everything');
+      expect(inCard('Untagged').queryByRole('button', { name: 'Remove' })).toBeNull();
+      expect(matrix()).toBeNull();
       expect(bar()).toBeNull();
+    });
+
+    it('offers Add network and counts the networks', async () => {
+      await open();
+      expect(button('Add network').disabled).toBe(false);
+      expect(screen.getByText('1 of 2')).toBeTruthy();
+      expect(screen.queryByText('The board supports two networks.')).toBeNull();
     });
 
     it('makes no request of its own (the store has the network and the status)', async () => {
@@ -58,76 +74,130 @@ describe('EthernetPage', () => {
     });
   });
 
-  describe('On a trial running', () => {
-    it('the trial configuration is what runs and what is edited', async () => {
+  describe('On two running networks (a trial)', () => {
+    it('shows two cards; Remove on the second only; the trial config is what runs', async () => {
       await open(NET_SPLIT_TRIAL);
-      expect(setupCard(/^Split management and Thread/).getAttribute('aria-pressed')).toBe('true');
-      const bb = region('Thread backbone');
+      expect(inCard('VLAN 10').queryByRole('button', { name: 'Remove' })).toBeNull();
+      expect(inCard('VLAN 20').getByRole('button', { name: 'Remove' })).toBeTruthy();
+      const bb = region('VLAN 20');
       expect(bb.textContent).toContain('Link down');
       expect(bb.textContent).toContain('static');
       expect(bb.textContent).toContain('gateway 192.168.20.1');
+      expect(bb.textContent).toContain('Carries Thread management, Thread backbone, RCP proxy.');
       expect(bar()).toBeNull();
+    });
+
+    it('Add network is disabled with the reason', async () => {
+      await open(NET_SPLIT_TRIAL);
+      const add = button('Add network');
+      expect(add.disabled).toBe(true);
+      expect(screen.getByText('2 of 2')).toBeTruthy();
+      const reason = screen.getByText('The board supports two networks.');
+      expect(add.getAttribute('aria-describedby')).toBe(reason.id);
+    });
+
+    it('the matrix has the Thread backbone as radios and the other five roles as checkboxes', async () => {
+      await open(NET_SPLIT_TRIAL);
+      const m = matrix() as HTMLElement;
+      expect(within(m).getAllByRole('radio')).toHaveLength(2);
+      expect(within(m).getAllByRole('checkbox')).toHaveLength(10);
+      expect(cell('Thread backbone on VLAN 20').checked).toBe(true);
+      expect(cell('Thread backbone on VLAN 10').checked).toBe(false);
+      expect(cell('Admin on VLAN 10').checked).toBe(true);
+      expect(cell('Admin on VLAN 20').checked).toBe(false);
+      const rows = within(m).getAllByRole('rowheader');
+      expect(rows.map((r) => r.textContent)).toEqual([
+        'Adminweb UI, device API',
+        'Thread managementREST API, border agent',
+        'Thread backbonerouting, TREL, discovery',
+        'RCP proxyradio access over TCP and UDP',
+        'USB/IPUSB devices over the network',
+        'ZigbeeZHA connection',
+      ]);
     });
   });
 
-  describe('On picking split', () => {
-    it('opens both new interfaces in edit, not in use yet', async () => {
+  describe('On Add network', () => {
+    it('adds a tagged network without roles, its editor open, and the matrix', async () => {
       await open();
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      expect(iface('Ethernet port')).toBeNull();
-      expect(region('Management').textContent).toContain('Not in use yet');
-      expect(inCard('Management').getByRole('button', { name: 'Done' })).toBeTruthy();
-      expect(inCard('Thread backbone').getByRole('button', { name: 'Done' })).toBeTruthy();
+      fireEvent.click(button('Add network'));
+      const card = region('New network');
+      expect(card.textContent).toContain('Not in use yet');
+      expect(card.textContent).toContain('Carries nothing.');
+      expect(inCard('New network').getByRole('button', { name: 'Done' })).toBeTruthy();
+      expect(inCard('New network').getByRole('button', { name: 'Remove' })).toBeTruthy();
+      expect(button('Add network').disabled).toBe(true);
+      expect(matrix()).not.toBeNull();
+      expect(cell('Admin on New network').checked).toBe(false);
     });
 
-    it('validates inline and drives the action bar', async () => {
+    it('the rules are shown in words and block the review until fixed', async () => {
       await open();
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      type('Management', 'VLAN ID (1–4094)', '');
-      type('Thread backbone', 'VLAN ID (1–4094)', '');
-      expect(region('Management').textContent).toContain('Enter a VLAN ID from 1 to 4094.');
+      fireEvent.click(button('Add network'));
+      expect(region('New network').textContent).toContain('Enter a VLAN ID from 1 to 4094.');
+      expect(region('New network').textContent).toContain(
+        'This network carries nothing. Give it a role or remove it.',
+      );
       expect(bar()?.textContent).toContain('Fix 2 problems before you review the changes.');
-      expect(
-        (screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled,
-      ).toBe(true);
-      type('Management', 'VLAN ID (1–4094)', '10');
-      type('Thread backbone', 'VLAN ID (1–4094)', '20');
-      expect(bar()?.textContent).toContain('5 changes not applied yet.');
-      expect(
-        (screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled,
-      ).toBe(false);
+      expect(button('Review changes').disabled).toBe(true);
+      type('New network', VLAN_ID, '20');
+      fireEvent.click(cell('Thread backbone on VLAN 20'));
+      expect(cell('Thread backbone on Untagged').checked).toBe(false);
+      expect(bar()?.textContent).toContain('3 changes not applied yet.');
+      expect(button('Review changes').disabled).toBe(false);
     });
 
-    it('equal VLAN IDs show a global error', async () => {
+    it('a network without Admin is a broken rule; ticking it back fixes it', async () => {
       await open();
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      type('Management', 'VLAN ID (1–4094)', '20');
-      type('Thread backbone', 'VLAN ID (1–4094)', '20');
-      expect(screen.getByTestId('global-errors').textContent).toContain('different VLAN');
+      addBackboneVlan();
+      fireEvent.click(cell('Admin on Untagged'));
+      expect(globalErrors()?.textContent).toContain('No network carries Admin.');
+      expect(button('Review changes').disabled).toBe(true);
+      fireEvent.click(cell('Admin on VLAN 20'));
+      expect(globalErrors()).toBeNull();
+      expect(button('Review changes').disabled).toBe(false);
+    });
+
+    it('two untagged networks: the second says so', async () => {
+      await open();
+      fireEvent.click(button('Add network'));
+      click('New network', 'Untagged');
+      const cards = screen.getAllByRole('region', { name: 'Untagged' });
+      expect(cards[0]?.textContent).not.toContain('Only one network can be untagged.');
+      expect(cards[1]?.textContent).toContain('Only one network can be untagged.');
+    });
+
+    it('Remove takes it away again: one network that carries everything, no changes', async () => {
+      await open();
+      addBackboneVlan();
+      click('VLAN 20', 'Remove');
+      expect(iface('VLAN 20')).toBeNull();
+      expect(region('Untagged').textContent).toContain('Carries everything');
+      expect(matrix()).toBeNull();
+      expect(bar()).toBeNull();
     });
 
     it('Discard goes back to the running settings', async () => {
       await open();
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
-      expect(setupCard(/^Single port/).getAttribute('aria-pressed')).toBe('true');
+      addBackboneVlan();
+      fireEvent.click(button('Discard changes'));
+      expect(iface('VLAN 20')).toBeNull();
       expect(bar()).toBeNull();
-      expect(region('Ethernet port').textContent).toContain('192.168.1.117');
+      expect(region('Untagged').textContent).toContain('192.168.1.117');
     });
   });
 
   describe('On a later network answer', () => {
     it('does not overwrite the draft', async () => {
       await open();
-      click('Ethernet port', 'Edit');
-      click('Ethernet port', 'Static');
-      type('Ethernet port', 'Address and prefix length', '10.0.0.2/24');
+      click('Untagged', 'Edit');
+      click('Untagged', 'Static');
+      type('Untagged', 'Address and prefix length', '10.0.0.2/24');
       act(() => {
         network.value = { ...NETWORK, interfaces: [] };
       });
       expect(
-        (inCard('Ethernet port').getByLabelText('Address and prefix length') as HTMLInputElement)
-          .value,
+        (inCard('Untagged').getByLabelText('Address and prefix length') as HTMLInputElement).value,
       ).toBe('10.0.0.2/24');
     });
   });
@@ -139,36 +209,88 @@ describe('EthernetPage', () => {
       const r = review() as HTMLElement;
       const row = within(r).getAllByRole('row')[1] as HTMLElement;
       expect([...row.children].map((c) => c.textContent)).toEqual([
-        'Ethernet port IPv4',
+        'Untagged IPv4',
         'Automatic (DHCP)',
         'Static 10.0.0.2/24',
       ]);
       expect(r.textContent).toContain('Open the device page again at http://10.0.0.2');
       expect(within(r).queryByRole('checkbox')).toBeNull();
+      expect(within(r).queryByTestId('review-warnings')).toBeNull();
       expect(applyButton().disabled).toBe(false);
       expect(bar()).toBeNull();
     });
 
-    it('tagged VLANs need the switch tick before Apply; a later VLAN edit needs a new tick', async () => {
+    it('issue 83: the rows, the backbone warning, and the tick before Apply', async () => {
       await open();
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      type('Management', 'VLAN ID (1–4094)', '10');
-      type('Thread backbone', 'VLAN ID (1–4094)', '20');
-      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
-      const tick = within(review() as HTMLElement).getByRole('checkbox') as HTMLInputElement;
-      expect(review()?.textContent).toContain('carries VLAN 10 and VLAN 20 as tagged VLANs');
+      addBackboneVlan();
+      fireEvent.click(button('Review changes'));
+      const r = review() as HTMLElement;
+      const rows = within(r)
+        .getAllByRole('row')
+        .slice(1)
+        .map((x) => [...x.children].map((c) => c.textContent));
+      expect(rows).toEqual([
+        ['Networks', 'Untagged', 'Untagged, VLAN 20'],
+        ['VLAN 20 IPv4', 'Not in use', 'Automatic (DHCP)'],
+        ['Thread backbone', 'Untagged', 'VLAN 20'],
+      ]);
+      expect(within(r).getByTestId('review-warnings').textContent).toBe(
+        'Thread devices and the Matter server must reach VLAN 20 after this. Home Assistant keeps using the address of the network with Thread management.',
+      );
+      expect(r.textContent).toContain('carries VLAN 20 as tagged VLANs');
       expect(applyButton().disabled).toBe(true);
-      fireEvent.click(tick);
+      fireEvent.click(within(r).getByRole('checkbox'));
       expect(applyButton().disabled).toBe(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
-      click('Thread backbone', 'Edit');
-      type('Thread backbone', 'VLAN ID (1–4094)', '30');
-      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
-      expect(review()?.textContent).toContain('VLAN 10 and VLAN 30');
+    });
+
+    it('a later VLAN edit needs a new tick', async () => {
+      await open();
+      addBackboneVlan();
+      fireEvent.click(button('Review changes'));
+      fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+      fireEvent.click(button('Back to editing'));
+      click('VLAN 20', 'Edit');
+      type('VLAN 20', VLAN_ID, '30');
+      fireEvent.click(button('Review changes'));
+      expect(review()?.textContent).toContain('carries VLAN 30 as tagged VLANs');
       expect(
         (within(review() as HTMLElement).getByRole('checkbox') as HTMLInputElement).checked,
       ).toBe(false);
       expect(applyButton().disabled).toBe(true);
+    });
+
+    it('Zigbee leaving its last network while it runs is warned about; Apply stays enabled', async () => {
+      await open(NET_ISSUE83, { ...STATUS, zigbee_channel: 'builtin-c6' });
+      fireEvent.click(cell('Zigbee on Untagged'));
+      fireEvent.click(button('Review changes'));
+      const r = review() as HTMLElement;
+      expect(within(r).getByTestId('review-warnings').textContent).toBe(
+        'Zigbee is running and no network will carry it: ZHA loses its connection.',
+      );
+      fireEvent.click(within(r).getByRole('checkbox'));
+      expect(applyButton().disabled).toBe(false);
+    });
+
+    it('Zigbee leaving its last network while it does not run: no warning', async () => {
+      await open(NET_ISSUE83, { ...STATUS, zigbee_channel: null });
+      fireEvent.click(cell('Zigbee on Untagged'));
+      fireEvent.click(button('Review changes'));
+      expect(within(review() as HTMLElement).queryByTestId('review-warnings')).toBeNull();
+    });
+
+    it('removing the second running network: the review shows one network with every role', async () => {
+      await open(NET_ISSUE83);
+      click('VLAN 20', 'Remove');
+      fireEvent.click(button('Review changes'));
+      const rows = within(review() as HTMLElement)
+        .getAllByRole('row')
+        .slice(1)
+        .map((x) => [...x.children].map((c) => c.textContent));
+      expect(rows).toEqual([
+        ['Networks', 'Untagged, VLAN 20', 'Untagged'],
+        ['Thread backbone', 'VLAN 20', 'Untagged'],
+      ]);
+      expect(within(review() as HTMLElement).queryByRole('checkbox')).toBeNull();
     });
 
     it('the review closes when the running settings change', async () => {
@@ -177,7 +299,7 @@ describe('EthernetPage', () => {
       act(() => {
         network.value = {
           ...NETWORK,
-          active: { mode: 'single', single: { vlan: 5, ipv4: { dhcp: true } } },
+          active: { vlans: [{ vlan: 5, ipv4: { dhcp: true }, roles: [] }] },
         };
       });
       expect(review()).toBeNull();
@@ -197,8 +319,13 @@ describe('EthernetPage', () => {
       await settle();
       expect(puts()).toEqual([
         {
-          mode: 'single',
-          single: { vlan: 0, ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' } },
+          vlans: [
+            {
+              vlan: 0,
+              ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' },
+              roles: ['admin', 'thread-mgmt', 'thread-backbone', 'rcp-proxy', 'usb-ip', 'zigbee'],
+            },
+          ],
           trel: true,
         },
       ]);
@@ -208,12 +335,50 @@ describe('EthernetPage', () => {
       expect(operation.value).not.toBeNull();
       expect(applyButton().disabled).toBe(true);
       // Edits are ignored while the board reboots.
-      fireEvent.click(setupCard(/^Split management and Thread/));
-      expect(setupCard(/^Single port/).getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(button('Add network'));
+      expect(iface('New network')).toBeNull();
       await settle(10000);
       expect(netLine().textContent).toBe('Back');
       expect(operation.value).toBeNull();
       expect(calls('/device/network').length).toBeGreaterThan(0);
+    });
+
+    it('issue 83: the PUT body is the new shape with the roles in matrix order', async () => {
+      await open();
+      addBackboneVlan();
+      fireEvent.click(button('Review changes'));
+      fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+      fireEvent.click(applyButton());
+      await settle();
+      expect(puts()).toEqual([
+        {
+          vlans: [
+            {
+              vlan: 0,
+              ipv4: { dhcp: true },
+              roles: ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'],
+            },
+            { vlan: 20, ipv4: { dhcp: true }, roles: ['thread-backbone'] },
+          ],
+          trel: true,
+        },
+      ]);
+      await settle(200000);
+    });
+
+    it('after Back the draft follows the running config again: no change is left', async () => {
+      board.diag = () => ({ status: 200, body: { uptime_s: 3 } });
+      await open();
+      addBackboneVlan();
+      fireEvent.click(button('Review changes'));
+      fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+      board.net = NET_ISSUE83;
+      fireEvent.click(applyButton());
+      await settle();
+      await settle(10000);
+      expect(netLine().textContent).toBe('Back');
+      expect(region('VLAN 20')).toBeTruthy();
+      expect(bar()).toBeNull();
     });
   });
 
@@ -237,8 +402,8 @@ describe('EthernetPage', () => {
     it.each([
       [
         400,
-        { error: 'invalid_config', detail: 'thread_bb.vlan' },
-        'Request failed (HTTP 400): thread_bb.vlan',
+        { error: 'invalid_config', detail: 'vlans[0].roles' },
+        'Request failed (HTTP 400): vlans[0].roles',
       ],
       [409, { error: 'busy', detail: 'update running' }, 'The device is busy: update running'],
     ])(
@@ -290,43 +455,45 @@ describe('EthernetPage', () => {
       await open({
         ...NETWORK,
         active: {
-          mode: 'single',
-          single: {
-            vlan: 0,
-            ipv4: {
-              dhcp: false,
-              addr: '192.168.1.117',
-              mask: '255.255.255.0',
-              gw: '0.0.0.0',
-              dns: '0.0.0.0',
+          vlans: [
+            {
+              vlan: 0,
+              ipv4: {
+                dhcp: false,
+                addr: '192.168.1.117',
+                mask: '255.255.255.0',
+                gw: '0.0.0.0',
+                dns: '0.0.0.0',
+              },
+              roles: NETWORK.active?.vlans[0]?.roles ?? [],
             },
-          },
+          ],
         },
       });
-      expect(region('Ethernet port').textContent).toContain('no gateway or DNS server');
+      expect(region('Untagged').textContent).toContain('no gateway or DNS server');
       expect(bar()).toBeNull();
     });
 
     it('errors stay visible when the editor is closed', async () => {
       await open();
-      click('Ethernet port', 'Edit');
-      click('Ethernet port', 'Static');
-      type('Ethernet port', 'Address and prefix length', '10.0.0.2');
-      click('Ethernet port', 'Done');
-      expect(inCard('Ethernet port').queryByLabelText('Address and prefix length')).toBeNull();
-      expect(region('Ethernet port').textContent).toContain('192.168.1.10/24');
+      click('Untagged', 'Edit');
+      click('Untagged', 'Static');
+      type('Untagged', 'Address and prefix length', '10.0.0.2');
+      click('Untagged', 'Done');
+      expect(inCard('Untagged').queryByLabelText('Address and prefix length')).toBeNull();
+      expect(region('Untagged').textContent).toContain('192.168.1.10/24');
     });
 
     it('error messages are not rebuilt while unchanged', async () => {
       await open();
-      click('Ethernet port', 'Edit');
-      click('Ethernet port', 'Static');
-      type('Ethernet port', 'Address and prefix length', '10.0.0.2');
-      const first = inCard('Ethernet port').getByRole('alert');
+      click('Untagged', 'Edit');
+      click('Untagged', 'Static');
+      type('Untagged', 'Address and prefix length', '10.0.0.2');
+      const first = inCard('Untagged').getByRole('alert');
       act(() => {
         network.value = { ...NETWORK };
       });
-      expect(inCard('Ethernet port').getByRole('alert')).toBe(first);
+      expect(inCard('Untagged').getByRole('alert')).toBe(first);
     });
 
     it('server text is rendered as text', async () => {
@@ -334,8 +501,8 @@ describe('EthernetPage', () => {
         ...NETWORK,
         interfaces: [{ name: 'eth', vlan: 0, link: true, ipv4: '<b>x</b>', ipv6: [] }],
       });
-      expect(region('Ethernet port').querySelector('b')).toBeNull();
-      expect(region('Ethernet port').textContent).toContain('<b>x</b>');
+      expect(region('Untagged').querySelector('b')).toBeNull();
+      expect(region('Untagged').textContent).toContain('<b>x</b>');
     });
   });
 

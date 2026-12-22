@@ -1,9 +1,17 @@
 // The Ethernet setup: ported from EthernetLogic (static/ethernet.js) with today's texts. validate() mirrors the
 // firmware's netcfg_validate (p4/components/netcfg/config.c): keep the two identical.
 
-import type { NetworkConfig, Role, TrelPeer, TrelStatus, VlanConfig } from '../../api/types';
+import type {
+  DeviceNetwork,
+  NetworkConfig,
+  NetworkInterface,
+  Role,
+  TrelPeer,
+  TrelStatus,
+  VlanConfig,
+} from '../../api/types';
 import { groupNumber } from '../../lib/format';
-import { ROLES, vlanLabel } from '../../lib/network_roles';
+import { ROLES, vlanLabel, withRole } from '../../lib/network_roles';
 import { preferenceParts } from '../../lib/radio_pref';
 import { ROLE_WORDS } from '../../lib/words';
 
@@ -383,6 +391,82 @@ export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): strin
   return out;
 }
 
+/* ---- the network cards and the role matrix ---- */
+
+/**
+ * The heading of a network's card and matrix column: its tag. A tagged network without an ID yet is "New network"
+ * while it does not run (`cur` has no network with its key), else "VLAN ?".
+ */
+export function networkTitle(n: VlanDraft, cur: Draft | null): string {
+  if (n.tagged && String(n.vlan).trim() === '' && !cur?.vlans.some((c) => c.key === n.key))
+    return 'New network';
+  return vlanText(n);
+}
+
+/** What the network carries, in one line. One network carries every role. */
+export function carriesText(d: Draft, key: number): string {
+  const n = d.vlans.find((x) => x.key === key);
+  if (d.vlans.length < 2) return 'Carries everything. Add a second network to separate services.';
+  const names = inOrder(n?.roles ?? []).map((r) => ROLE_WORDS[r].name);
+  return names.length ? `Carries ${names.join(', ')}.` : 'Carries nothing.';
+}
+
+/** The head of the cards: how many networks of the board's two, and whether one can be added (and why not). */
+export function networksHead(d: Draft): { count: string; canAdd: boolean; reason: string } {
+  const canAdd = d.vlans.length < VLANS_MAX;
+  return {
+    count: `${d.vlans.length} of ${VLANS_MAX}`,
+    canAdd,
+    reason: canAdd ? '' : 'The board supports two networks.',
+  };
+}
+
+/** The accessible name of a matrix cell: the role on the network. */
+export function matrixLabel(role: Role, title: string): string {
+  return `${ROLE_WORDS[role].name} on ${title}`;
+}
+
+/** The live interface of a running network (`running` is its running draft): the one with its tag. */
+export function liveInterface(
+  net: DeviceNetwork | null,
+  running: VlanDraft | undefined,
+): NetworkInterface | null {
+  if (!running) return null;
+  const vlan = running.tagged ? wholeNumber(running.vlan, 1, VLAN_MAX) : 0;
+  const list = Array.isArray(net?.interfaces) ? net.interfaces : [];
+  return list.find((i) => i?.vlan === vlan) ?? null;
+}
+
+/** The time servers of the interface when its DHCP lease named them (`dhcp_iface` "single" is `eth`). */
+export function timeServersOn(
+  live: NetworkInterface | null,
+  row: { iface: string; text: string } | null,
+): string | null {
+  if (!live || !row) return null;
+  const name = row.iface === 'single' ? 'eth' : row.iface;
+  return live.name === name ? row.text : null;
+}
+
+/** The IPv4 row of a running network: the live address and where it comes from. */
+export function ipv4Fact(live: NetworkInterface | null, running: VlanDraft): string {
+  return `${live?.ipv4 || 'none yet'} ${running.dhcp ? 'from DHCP' : 'static'}`;
+}
+
+/** A static network's gateway and DNS server ('' for DHCP). */
+export function configuredText(running: VlanDraft): string {
+  if (running.dhcp) return '';
+  const parts = [
+    unset(running.gw) && `gateway ${unset(running.gw)}`,
+    unset(running.dns) && `DNS ${unset(running.dns)}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'no gateway or DNS server';
+}
+
+/** A network of the draft that does not run yet: what it will be. */
+export function notInUseText(n: VlanDraft): string {
+  return `Not in use yet. After you apply: ${vlanText(n)}, IPv4 ${ipText(n)}.`;
+}
+
 /* ---- TREL ---- */
 
 export type TrelPeerView = {
@@ -423,13 +507,21 @@ export type TrelView =
       peerList: TrelPeerView[];
     };
 
-/** The TREL card for status.trel (null in a build without TREL: no card) and the running mode. */
-export function trelView(trel: TrelStatus | null | undefined, mode: string): TrelView {
+/** Where TREL runs: the Ethernet port for one network, else the network with the Thread backbone, by its tag. */
+function trelWhere(net: DeviceNetwork | null): string {
+  const count = Array.isArray(net?.interfaces) ? net.interfaces.length : 0;
+  const bb = withRole(net, 'thread-backbone')[0];
+  if (count < 2 || !bb) return 'On Ethernet port';
+  return bb.vlan === 0 ? 'On the untagged network' : `On ${vlanLabel(bb.vlan)}`;
+}
+
+/** The TREL card for status.trel (null in a build without TREL: no card) and the running networks. */
+export function trelView(trel: TrelStatus | null | undefined, net: DeviceNetwork | null): TrelView {
   if (!trel) return { available: false };
   const other = typeof trel.peers_other === 'number' ? trel.peers_other : 0;
   const base = {
     available: true as const,
-    where: mode === 'split' ? 'On Thread backbone' : 'On Ethernet port',
+    where: trelWhere(net),
     peers: groupNumber(trel.peers),
     peersOther:
       other > 0

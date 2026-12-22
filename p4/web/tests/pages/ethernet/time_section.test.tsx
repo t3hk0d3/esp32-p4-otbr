@@ -173,12 +173,12 @@ describe('TimeSection', () => {
     it("that interface card's Time server row lists the DHCP servers", async () => {
       board.time = { ...TIME, dhcp_iface: 'single' };
       await open();
-      const card = screen.getByRole('region', { name: 'Ethernet port' });
+      const card = screen.getByRole('region', { name: 'Untagged' });
       expect(card.textContent).toContain('10.0.10.1, 10.0.10.2 DHCP');
       act(() => cleanup());
       board.time = TIME;
       await open();
-      expect(screen.getByRole('region', { name: 'Ethernet port' }).textContent).not.toContain(
+      expect(screen.getByRole('region', { name: 'Untagged' }).textContent).not.toContain(
         '10.0.10.1, 10.0.10.2',
       );
     });

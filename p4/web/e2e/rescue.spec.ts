@@ -132,7 +132,7 @@ test.describe('rescue', () => {
     {
       route: '/ui/ethernet',
       heading: 'Ethernet',
-      section: 'Setup and interfaces',
+      section: 'Networks',
       role: 'region' as const,
     },
     {

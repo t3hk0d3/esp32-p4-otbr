@@ -2,13 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { Role, TrelStatus } from '../../../src/api/types';
 import {
   addNetwork,
+  carriesText,
   changes,
+  configuredText,
   type Draft,
   draftFromConfig,
   ipText,
+  ipv4Fact,
   ipv4Valid,
+  liveInterface,
   maskToPrefix,
   maskValid,
+  matrixLabel,
+  networksHead,
+  networkTitle,
+  notInUseText,
   parseCidr,
   prefixToMask,
   reachText,
@@ -17,6 +25,7 @@ import {
   reviewWarnings,
   setBackbone,
   taggedVlans,
+  timeServersOn,
   toggleRole,
   trelOnly,
   trelPeerView,
@@ -30,6 +39,10 @@ import {
   draft,
   ISSUE83_CFG,
   MGMT_ROLES,
+  NET_BACKBONE_UNTAGGED,
+  NET_ISSUE83,
+  NET_SPLIT_TRIAL,
+  NETWORK,
   NETWORK_CFG,
   net,
   SPLIT_ROLES_CFG,
@@ -717,10 +730,138 @@ describe('ethernet.logic', () => {
     });
   });
 
+  describe('networkTitle', () => {
+    describe('a tagged network without an ID yet', () => {
+      it('is "New network" when it does not run, else "VLAN ?"', () => {
+        const n = net({ key: 7, tagged: true, vlan: ' ' });
+        expect(networkTitle(n, draft())).toBe('New network');
+        expect(networkTitle({ ...n, key: 1 }, draft())).toBe('VLAN ?');
+        expect(networkTitle(n, null)).toBe('New network');
+      });
+    });
+    describe('any other network', () => {
+      it('is its tag', () => {
+        expect(networkTitle(net(), null)).toBe('Untagged');
+        expect(networkTitle(net({ tagged: true, vlan: '020' }), null)).toBe('VLAN 20');
+        expect(networkTitle(net({ tagged: true, vlan: 'x' }), null)).toBe('VLAN x');
+      });
+    });
+  });
+
+  describe('carriesText', () => {
+    describe('one network', () => {
+      it('carries everything', () => {
+        expect(carriesText(draft(), 1)).toBe(
+          'Carries everything. Add a second network to separate services.',
+        );
+      });
+    });
+    describe('two networks', () => {
+      it('names the roles of the network in matrix order', () => {
+        const d = splitDraft();
+        expect(carriesText(d, 1)).toBe('Carries Admin, RCP proxy, USB/IP, Zigbee.');
+        expect(carriesText(d, 2)).toBe('Carries Thread management, Thread backbone, RCP proxy.');
+      });
+      it('a network without roles carries nothing', () => {
+        expect(
+          carriesText(addNetwork(draft()), (addNetwork(draft()).vlans[1] as VlanDraft).key),
+        ).toBe('Carries nothing.');
+      });
+    });
+  });
+
+  describe('networksHead', () => {
+    describe('one network', () => {
+      it('counts it and offers Add network', () => {
+        expect(networksHead(draft())).toEqual({ count: '1 of 2', canAdd: true, reason: '' });
+      });
+    });
+    describe('two networks', () => {
+      it('counts them; Add network is refused with the reason', () => {
+        expect(networksHead(splitDraft())).toEqual({
+          count: '2 of 2',
+          canAdd: false,
+          reason: 'The board supports two networks.',
+        });
+      });
+    });
+  });
+
+  describe('matrixLabel', () => {
+    it('names the role and the network', () => {
+      expect(matrixLabel('thread-backbone', 'VLAN 20')).toBe('Thread backbone on VLAN 20');
+    });
+  });
+
+  describe('liveInterface', () => {
+    describe('a running network', () => {
+      it('is the interface with its tag', () => {
+        const [m, bb] = splitDraft().vlans;
+        expect(liveInterface(NET_SPLIT_TRIAL, bb)?.name).toBe('thread_bb');
+        expect(liveInterface(NET_SPLIT_TRIAL, m)?.name).toBe('mgmt');
+        expect(liveInterface(NETWORK, net())?.name).toBe('eth');
+      });
+    });
+    describe('no running network, or no interface with its tag', () => {
+      it('is null', () => {
+        expect(liveInterface(NETWORK, undefined)).toBeNull();
+        expect(liveInterface(NETWORK, net({ tagged: true, vlan: '7' }))).toBeNull();
+        expect(liveInterface(null, net())).toBeNull();
+      });
+    });
+  });
+
+  describe('timeServersOn', () => {
+    const row = { iface: 'single', text: '10.0.10.1, 10.0.10.2' };
+    describe('the lease of the interface', () => {
+      it('is its servers ("single" is the eth interface)', () => {
+        expect(timeServersOn(NETWORK.interfaces?.[0] ?? null, row)).toBe('10.0.10.1, 10.0.10.2');
+        const bb = NET_SPLIT_TRIAL.interfaces?.[1] ?? null;
+        expect(timeServersOn(bb, { ...row, iface: 'thread_bb' })).toBe('10.0.10.1, 10.0.10.2');
+      });
+    });
+    describe('the lease of another interface, or none', () => {
+      it('is null', () => {
+        const bb = NET_SPLIT_TRIAL.interfaces?.[1] ?? null;
+        expect(timeServersOn(bb, { ...row, iface: 'mgmt' })).toBeNull();
+        expect(timeServersOn(bb, null)).toBeNull();
+        expect(timeServersOn(null, row)).toBeNull();
+      });
+    });
+  });
+
+  describe('ipv4Fact', () => {
+    it('the live address and its source', () => {
+      expect(ipv4Fact(NETWORK.interfaces?.[0] ?? null, net())).toBe('192.168.1.117 from DHCP');
+      expect(ipv4Fact(null, net({ dhcp: false, cidr: '10.0.0.2/24' }))).toBe('none yet static');
+    });
+  });
+
+  describe('configuredText', () => {
+    it('DHCP: nothing', () => {
+      expect(configuredText(net())).toBe('');
+    });
+    it('static: the gateway and DNS server, or that there are none', () => {
+      const s = net({ dhcp: false, cidr: '10.0.0.2/24' });
+      expect(configuredText({ ...s, gw: '10.0.0.1', dns: '10.0.0.53' })).toBe(
+        'gateway 10.0.0.1, DNS 10.0.0.53',
+      );
+      expect(configuredText(s)).toBe('no gateway or DNS server');
+    });
+  });
+
+  describe('notInUseText', () => {
+    it('says what the network will be after apply', () => {
+      expect(notInUseText(net({ tagged: true, vlan: '20' }))).toBe(
+        'Not in use yet. After you apply: VLAN 20, IPv4 Automatic (DHCP).',
+      );
+    });
+  });
+
   describe('trelView', () => {
     it('no TREL object means no card', () => {
-      expect(trelView(null, 'single').available).toBe(false);
-      expect(trelView(undefined, 'single').available).toBe(false);
+      expect(trelView(null, NETWORK).available).toBe(false);
+      expect(trelView(undefined, NETWORK).available).toBe(false);
     });
     it.each([
       [{ enabled: false, active: false, peers: 0 }, 'Off', 'plain'],
@@ -728,32 +869,39 @@ describe('ethernet.logic', () => {
       [{ enabled: true, active: false, peers: 0 }, 'Waiting for Thread', 'warn'],
       [{ enabled: true, active: true, peers: 1 }, 'Active', 'ok'],
     ])('%j names the state', (t, chip, tone) => {
-      const v = shown({ ...TREL, ...t } as TrelStatus, 'single');
+      const v = shown({ ...TREL, ...t } as TrelStatus, NETWORK);
       expect([v.chip, v.tone]).toEqual([chip, tone]);
     });
     it('off while still running says so; active without peers explains how to check', () => {
-      expect(shown({ ...TREL, enabled: false, active: true }, 'single').hint).toContain(
+      expect(shown({ ...TREL, enabled: false, active: true }, NETWORK).hint).toContain(
         'still runs',
       );
-      expect(shown({ ...TREL, peers: 0 }, 'single').hint).toContain('avahi-browse -rt _trel._udp');
+      expect(shown({ ...TREL, peers: 0 }, NETWORK).hint).toContain('avahi-browse -rt _trel._udp');
     });
-    it('where names the interface of the running mode', () => {
-      expect(shown(TREL, 'split').where).toBe('On Thread backbone');
-      expect(shown(TREL, 'single').where).toBe('On Ethernet port');
+    describe('where', () => {
+      it('one network, or the network not read: the Ethernet port', () => {
+        expect(shown(TREL, NETWORK).where).toBe('On Ethernet port');
+        expect(shown(TREL, null).where).toBe('On Ethernet port');
+      });
+      it('two networks: the one with the Thread backbone, by its tag', () => {
+        expect(shown(TREL, NET_SPLIT_TRIAL).where).toBe('On VLAN 20');
+        expect(shown(TREL, NET_ISSUE83).where).toBe('On VLAN 20');
+        expect(shown(TREL, NET_BACKBONE_UNTAGGED).where).toBe('On the untagged network');
+      });
     });
     it('unread counters are dashes, large ones grouped', () => {
-      const v = shown({ ...TREL, peers: null, tx_packets: 1234567 }, 'single');
+      const v = shown({ ...TREL, peers: null, tx_packets: 1234567 }, NETWORK);
       expect([v.peers, v.tx]).toEqual(['-', `1${NNBSP}234${NNBSP}567`]);
     });
     it('peers of other networks are counted beside the peers', () => {
-      expect(shown(TREL_TWO_NETWORKS, 'single')).toMatchObject({
+      expect(shown(TREL_TWO_NETWORKS, NETWORK)).toMatchObject({
         peers: '1',
         peersOther: '+ 1 peer of another network',
       });
-      expect(shown({ ...TREL, peers_other: 2 }, 'single').peersOther).toBe(
+      expect(shown({ ...TREL, peers_other: 2 }, NETWORK).peersOther).toBe(
         '+ 2 peers of other networks',
       );
-      expect(shown({ ...TREL, peers_other: 0 }, 'single').peersOther).toBe('');
+      expect(shown({ ...TREL, peers_other: 0 }, NETWORK).peersOther).toBe('');
     });
   });
 

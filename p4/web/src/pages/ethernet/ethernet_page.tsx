@@ -5,13 +5,13 @@ import { Button } from '../../ui/button';
 import { MessageLine } from '../../ui/message_line';
 import { type PageSection, PageSections } from '../../ui/page_sections';
 import styles from './ethernet_page.module.css';
-import { InterfaceCard } from './interface_card';
-import { changes, ifaceIds, validate } from './logic';
+import { changes, validate } from './logic';
 import { HostnameSection, MdnsSection } from './names_section';
 import { loadNames, names } from './names_state';
+import { NetworkCards } from './network_cards';
 import { discard, eth, openReview } from './network_state';
 import { ReviewCard } from './review_card';
-import { SetupSection } from './setup_section';
+import { RoleMatrix } from './role_matrix';
 import { ifaceRow } from './time_logic';
 import { TimeSection } from './time_section';
 import { loadTime, time } from './time_state';
@@ -23,8 +23,8 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** The setup, the interfaces, TREL and the review: what the board's Ethernet runs and what Apply changes. */
-export function SetupAndInterfaces({
+/** The networks, what each carries, and the review: what the board's Ethernet runs and what Apply changes. */
+export function Networks({
   timeServers,
 }: {
   timeServers?: { iface: string; text: string } | null;
@@ -44,22 +44,10 @@ export function SetupAndInterfaces({
           {`The stored settings could not be applied (${n.error || 'unknown reason'}); the defaults are running.`}
         </p>
       )}
-      <SetupSection disabled={busy} />
-      {d &&
-        v &&
-        ifaceIds(d.mode).map((id) => (
-          <InterfaceCard
-            key={id}
-            id={id}
-            net={n}
-            errors={v.ifaces[id]}
-            disabled={busy}
-            timeServers={timeServers?.iface === id ? timeServers.text : null}
-          />
-        ))}
-      <p class={styles.hint}>
-        {`Frames dropped for an unknown VLAN since boot: ${typeof n?.vlan_rx_dropped === 'number' ? n.vlan_rx_dropped : '-'}`}
-      </p>
+      {v && (
+        <NetworkCards net={n} errors={v.vlans} disabled={busy} timeServers={timeServers ?? null} />
+      )}
+      <RoleMatrix disabled={busy} />
       {v && v.global.length > 0 && (
         <div class={styles.errors} role="alert" data-testid="global-errors">
           {v.global.map((e) => (
@@ -67,6 +55,9 @@ export function SetupAndInterfaces({
           ))}
         </div>
       )}
+      <p class={styles.hint}>
+        {`Frames dropped for an unknown VLAN since boot: ${typeof n?.vlan_rx_dropped === 'number' ? n.vlan_rx_dropped : '-'}`}
+      </p>
       {showBar && v && (
         <div class={styles.bar} data-testid="action-bar">
           <span>
@@ -95,9 +86,9 @@ export function SetupAndInterfaces({
 }
 
 /**
- * Ethernet: how the board connects (one port, or management and Thread on separate VLANs), TREL, and the names and
- * time it uses on the network. Network and status come from the board store; names and time are read every 10 s.
- * Nothing waits on Thread.
+ * Ethernet: the networks the board is on (one untagged, or two VLANs of one cable) and what each carries, TREL, and
+ * the names and time it uses on the network. Network and status come from the board store; names and time are read
+ * every 10 s. Nothing waits on Thread.
  */
 export function EthernetPage() {
   usePagePoller(loadNames, POLL_MS);
@@ -106,9 +97,9 @@ export function EthernetPage() {
   const row = ifaceRow(time.st.value);
   const sections: PageSection[] = [
     {
-      id: 'setup',
-      title: 'Setup and interfaces',
-      content: <SetupAndInterfaces timeServers={row} />,
+      id: 'networks',
+      title: 'Networks',
+      content: <Networks timeServers={row} />,
     },
     ...(hasTrel
       ? [
@@ -138,9 +129,9 @@ export function EthernetPage() {
     <div class={styles.page}>
       <h1 class={styles.title}>Ethernet</h1>
       <p class={styles.lead}>
-        How the board connects to your network: one port for everything, or management and Thread
-        traffic on separate VLANs of the same cable. And the names it uses on the network (mDNS and
-        hostname).
+        How the board connects to your network: one network for everything, or two VLANs of the same
+        cable with the board's services shared between them. And the names it uses on the network
+        (mDNS and hostname).
       </p>
       <PageSections sections={sections} />
     </div>

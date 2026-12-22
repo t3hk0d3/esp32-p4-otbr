@@ -79,6 +79,55 @@ export const NET_SPLIT_TRIAL: DeviceNetwork = {
   ],
 };
 
+/** Issue 83 running: Admin and Thread management untagged, the Thread backbone alone on VLAN 20. */
+export const NET_ISSUE83: DeviceNetwork = {
+  ...NETWORK,
+  mode: 'split',
+  active: ISSUE83_CFG,
+  interfaces: [
+    {
+      name: 'mgmt',
+      vlan: 0,
+      link: true,
+      ipv4: '192.168.1.117',
+      ipv6: [],
+      roles: ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'],
+    },
+    {
+      name: 'thread_bb',
+      vlan: 20,
+      link: true,
+      ipv4: '192.168.20.9',
+      ipv6: [],
+      roles: ['thread-backbone'],
+    },
+  ],
+};
+
+/** Two networks with the Thread backbone on the untagged one. */
+export const NET_BACKBONE_UNTAGGED: DeviceNetwork = {
+  ...NETWORK,
+  mode: 'split',
+  active: {
+    vlans: [
+      { vlan: 0, ipv4: { dhcp: true }, roles: ['thread-mgmt', 'thread-backbone'] },
+      { vlan: 30, ipv4: { dhcp: true }, roles: ['admin', 'rcp-proxy', 'usb-ip', 'zigbee'] },
+    ],
+    trel: true,
+  },
+  interfaces: [
+    {
+      name: 'thread_bb',
+      vlan: 0,
+      link: true,
+      ipv4: null,
+      ipv6: [],
+      roles: ['thread-mgmt', 'thread-backbone'],
+    },
+    { name: 'mgmt', vlan: 30, link: true, ipv4: null, ipv6: [], roles: MGMT_ROLES },
+  ],
+};
+
 export const TREL: TrelStatus = {
   enabled: true,
   active: true,

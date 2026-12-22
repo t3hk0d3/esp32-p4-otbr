@@ -1,6 +1,6 @@
 import { computed, effect, type ReadonlySignal, signal, untracked } from '@preact/signals';
 import { request } from '../../api/client';
-import type { DeviceNetwork } from '../../api/types';
+import type { DeviceNetwork, NetworkConfig, Role } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { network, refreshNetwork, refreshStatus } from '../../state/board';
 import { afterBoardBack, waitForBoard } from '../../state/board_wait';
@@ -8,16 +8,17 @@ import { holdOperation, operation } from '../../state/operation';
 import {
   type Draft,
   draftFromConfig,
-  type IfaceId,
-  ifaceIds,
-  type Mode,
   reachText,
   requestBody,
   trelOnly,
+  setBackbone as withBackbone,
+  addNetwork as withNetwork,
+  removeNetwork as withoutNetwork,
+  toggleRole as withRole,
 } from './logic';
 
-// The Ethernet setup's state: the draft (filled once from the running config), the review, and the apply and TREL
-// flows. Module state: leaving the page keeps the draft, the review and a running reboot wait.
+// The Ethernet networks' state: the draft (filled once from the running config), the open editors, the review, and
+// the apply and TREL flows. Module state: leaving the page keeps the draft, the review and a running reboot wait.
 
 const PUT_TIMEOUT_MS = 10000;
 const TRIAL_FIRST = 'Keep or undo the network settings on trial first.';
@@ -30,7 +31,8 @@ export const eth = {
   draft: signal<Draft | null>(null),
   /** The running configuration (trial ?? active) as a draft. */
   cur: signal<Draft | null>(null),
-  editing: signal<Partial<Record<IfaceId, boolean>>>({}),
+  /** Open editors, by `VlanDraft.key`. */
+  editing: signal<Record<number, boolean>>({}),
   review: signal(false),
   /** The "switch carries the tagged VLANs" tick. */
   ack: signal(false),
@@ -59,8 +61,8 @@ function clone(d: Draft): Draft {
   return structuredClone(d);
 }
 
-function runningConfig(n: DeviceNetwork): Record<string, unknown> | null {
-  return (n.trial ?? n.active ?? null) as Record<string, unknown> | null;
+function runningConfig(n: DeviceNetwork): NetworkConfig | null {
+  return n.trial ?? n.active ?? null;
 }
 
 /**
@@ -87,31 +89,46 @@ effect(() => {
   if (n) untracked(() => fillDraftOnce(n));
 });
 
-/** A draft edit: ignored while an operation runs or a TREL PUT is in flight; it closes the review. */
-export function edit(fn: (d: Draft) => void): void {
+/**
+ * A draft edit: `fn` changes the copy it gets or returns the next draft. Ignored while an operation runs or a TREL
+ * PUT is in flight; it closes the review. False when ignored.
+ */
+export function edit(fn: (d: Draft) => Draft | undefined): boolean {
   const d = eth.draft.value;
-  if (!d || operation.value !== null || eth.trelSending.value) return;
-  const next = clone(d);
-  fn(next);
-  eth.draft.value = next;
+  if (!d || operation.value !== null || eth.trelSending.value) return false;
+  const copy = clone(d);
+  eth.draft.value = fn(copy) ?? copy;
   eth.review.value = false;
   eth.ack.value = false;
+  return true;
 }
 
-export function pickMode(mode: Mode): void {
-  const running = eth.cur.value ? ifaceIds(eth.cur.value.mode) : [];
-  edit((d) => {
-    d.mode = mode;
-  });
-  if (operation.value !== null || eth.trelSending.value) return;
-  const editing = { ...eth.editing.value };
-  for (const id of ifaceIds(mode)) if (!running.includes(id)) editing[id] = true;
+/** A second network (tagged, no roles) with its editor open. */
+export function addNetwork(): void {
+  const before = new Set(eth.draft.value?.vlans.map((n) => n.key));
+  if (!edit(withNetwork)) return;
+  const added = eth.draft.value?.vlans.find((n) => !before.has(n.key));
+  if (added) eth.editing.value = { ...eth.editing.value, [added.key]: true };
+}
+
+/** Remove a network; the one left carries every role. */
+export function removeNetwork(key: number): void {
+  if (!edit((d) => withoutNetwork(d, key))) return;
+  const { [key]: _closed, ...editing } = eth.editing.value;
   eth.editing.value = editing;
 }
 
-export function toggleEditing(id: IfaceId): void {
+export function toggleRole(key: number, role: Role): void {
+  edit((d) => withRole(d, key, role));
+}
+
+export function setBackbone(key: number): void {
+  edit((d) => withBackbone(d, key));
+}
+
+export function toggleEditing(key: number): void {
   if (operation.value !== null || eth.trelSending.value) return;
-  eth.editing.value = { ...eth.editing.value, [id]: !eth.editing.value[id] };
+  eth.editing.value = { ...eth.editing.value, [key]: !eth.editing.value[key] };
   eth.review.value = false;
   eth.ack.value = false;
 }
@@ -155,6 +172,8 @@ async function waitForTrial(
       eth.review.value = false;
       eth.ack.value = false;
       eth.editing.value = {};
+      // The next network answer fills the draft again: what runs now, with its own keys.
+      eth.draft.value = null;
       afterBoardBack('refresh');
     } else if (result === 'gave_up') {
       line.value = { text: giveUp, tone: 'error' };
