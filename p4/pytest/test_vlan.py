@@ -24,6 +24,7 @@ import re
 import subprocess
 import textwrap
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -1087,16 +1088,13 @@ class TestConfirmOrRevert:
         ]
 
 
-def require_usbip_enabled(http):
-    """Skip unless USB/IP is stored on (the roles decide who may connect to a listener that exists)."""
-    if not http.get("/device/usbip").json()["enabled"]:
-        pytest.skip(
-            "USB/IP is not enabled on the board (PUT /device/usbip {enabled: true} and let it reboot first)"
-        )
+def usbip_enabled(http):
+    """Whether USB/IP is stored on (the roles decide who may connect to a listener that exists)."""
+    return bool(http.get("/device/usbip").json()["enabled"])
 
 
 def rcp_proxy_port(http):
-    """The TCP port of a channel in `rcp-proxy` mode that listens; skip when no channel does."""
+    """The TCP port of a channel in `rcp-proxy` mode that listens; None when no channel does."""
     for channel in http.get("/device/channels").json()["channels"]:
         proxy = channel["rcp_proxy"]
         if (
@@ -1105,145 +1103,12 @@ def rcp_proxy_port(http):
             and proxy["adapter"] == "tcp"
         ):
             return proxy["port"]
-    pytest.skip("no radio channel is in rcp-proxy mode with a TCP listener")
+    return None
 
 
-def require_zigbee_radio(http):
-    """Skip unless a radio runs in `ziggurat` mode (the /zigbee WebSocket exists only then)."""
-    if http.get("/device/status").json()["zigbee_channel"] is None:
-        pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
-
-
-class TestRolesIssue83:
-    """HTTP on a board with VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone), issue 83"""
-
-    @pytest.fixture
-    def state(self, roles_board, rig):
-        return roles_board(roles_config(rig))
-
-    def test_network_lists_both_interfaces_with_their_roles(self, state):
-        # On GET /device/network: mode "split", each interface has its roles, active has both VLANs in the new shape.
-        body = json_from("mgmt", link_local(state, "mgmt"), "/device/network")
-        assert body["mode"] == "split"
-        roles = {i["name"]: i["roles"] for i in body["interfaces"]}
-        assert roles == {
-            "mgmt": ["admin", "thread-mgmt"],
-            "thread_bb": ["thread-backbone"],
-        }
-        assert [v["roles"] for v in body["active"]["vlans"]] == [
-            ["admin", "thread-mgmt"],
-            ["thread-backbone"],
-        ]
-
-    def test_web_ui_and_device_api_answer_on_a(self, state):
-        # On A: the web UI and /device/* answer.
-        host = link_local(state, "mgmt")
-        assert http_from("mgmt", host, "GET", "/ui/")[0] == requests.codes.ok
-        assert http_from("mgmt", host, "GET", "/device/status")[0] == requests.codes.ok
-
-    def test_thread_rest_reads_and_writes_answer_on_a(self, state):
-        # On A: Thread REST reads and writes answer (a write is a PUT /node/dataset/pending with an invalid body).
-        host = link_local(state, "mgmt")
-        for method, path, body in (
-            ("GET", "/node/state", ""),
-            ("PUT", "/node/dataset/pending", "{}"),
-        ):
-            status = http_from("mgmt", host, method, path, body)[0]
-            assert status is not None and status != requests.codes.forbidden, (
-                method,
-                path,
-                status,
-            )
-
-    def test_every_http_request_gets_403_and_the_connection_closes_on_b(self, state):
-        # On B: every HTTP request gets 403 and the connection is closed.
-        host = link_local(state, "thread_bb")
-        for method, path, body in (
-            ("GET", "/device/status", ""),
-            ("GET", "/ui/", ""),
-            ("GET", "/node/state", ""),
-            ("GET", "/api/node", ""),
-            ("PUT", "/node/dataset/pending", "{}"),
-        ):
-            reply = http_reply_from("thread", host, method, path, body)
-            assert (reply["status"], reply["closed"]) == (
-                requests.codes.forbidden,
-                True,
-            ), (method, path)
-
-    def test_boot_log_names_the_roles_and_mdns_on_the_backbone_only(self, state, dut):
-        # On the trial's boot: a log line per VLAN with its roles; mDNS is active on thread_bb only.
-        log = console_log(dut)
-        assert re.search(
-            rf"netcfg: mgmt vlan {state_vlan(state, 'mgmt')} roles admin,thread-mgmt\b",
-            log,
-        )
-        assert re.search(
-            rf"netcfg: thread_bb vlan {state_vlan(state, 'thread_bb')} roles thread-backbone\b",
-            log,
-        )
-        assert "mDNS active on thread_bb" in log
-        assert "mDNS active on mgmt" not in log
-
-    def test_http_advert_is_not_available(self, state):
-        # On GET /device/names: http_advert_available is false (the backbone VLAN has no admin).
-        body = json_from("mgmt", link_local(state, "mgmt"), "/device/names")
-        assert body["http_advert_available"] is False
-
-    def test_packet_on_a_for_the_thread_network_is_not_forwarded(self, roles_with_peer):
-        # Between A and B: a packet on A for the Thread network is dropped, not forwarded.
-        state, peer_address = roles_with_peer
-        sniffer = docker_run(
-            "thread", sh(SNIFF_SNIPPET, peer_address, SNIFF_SECONDS), wait=False
-        )
-        time.sleep(2)
-        setup = omr_route_setup(link_local(state, "mgmt"), peer_address)
-        docker_run("mgmt", ["ping6", "-c", "5", "-W", "1", peer_address], setup=setup)
-        assert sniffer.communicate(timeout=60)[0].strip() == "0"
-
-    def test_packet_from_b_for_a_is_not_forwarded(self, state):
-        # Between A and B: a packet from B whose route resolves to A is dropped, not forwarded.
-        target = os.environ.get("MGMT_HOST_ADDR")
-        if not target:
-            pytest.skip(
-                "MGMT_HOST_ADDR (an IPv6 address of a host on the mgmt segment) not set"
-            )
-        sniffer = docker_run(
-            "mgmt", sh(SNIFF_SNIPPET, target, SNIFF_SECONDS), wait=False
-        )
-        time.sleep(2)
-        setup = omr_route_setup(link_local(state, "thread_bb"), target)
-        docker_run("thread", ["ping6", "-c", "5", "-W", "1", target], setup=setup)
-        assert sniffer.communicate(timeout=60)[0].strip() == "0"
-
-    @pytest.mark.skip(
-        reason="the rig has no host that sends HTTP from a Thread mesh address of the board "
-        "(it needs a Thread child with a routable client); not invented here"
-    )
-    def test_http_from_a_mesh_address_gets_403(self, state):
-        # From a Thread device to a mesh address of the board: every HTTP request gets 403.
-        raise AssertionError("skipped")
-
-    def test_confirm_from_b_is_refused_and_the_trial_stays(
-        self, to_split_trial, send, rig
-    ):
-        # On POST /device/network/confirm arriving on B during a trial: 403 wrong_interface, the trial stays pending.
-        to_split_trial(roles_config(rig))
-        state = net_show_settled(send)
-        status, _, body = http_from(
-            "thread", link_local(state, "thread_bb"), "POST", "/device/network/confirm"
-        )
-        assert status == requests.codes.forbidden
-        assert json.loads(body)["error"] == "wrong_interface"
-        assert net_show(send)["trial"] is not None
-
-    @pytest.mark.skip(
-        reason="the rig has no way to send HTTP from a Thread mesh address of the board, and a one-VLAN trial "
-        "needs the board reachable on its only VLAN while that happens"
-    )
-    def test_confirm_from_a_mesh_address_during_a_one_vlan_trial_is_refused(self):
-        # During a one-VLAN trial, a confirm sent from a Thread mesh address answers 403 wrong_interface.
-        raise AssertionError("skipped")
+def zigbee_running(http):
+    """Whether a radio runs in `ziggurat` mode (the /zigbee WebSocket exists only then)."""
+    return http.get("/device/status").json()["zigbee_channel"] is not None
 
 
 def state_vlan(state, name):
@@ -1252,82 +1117,319 @@ def state_vlan(state, name):
     return vlan or "untagged"
 
 
+def check_effects(effects):
+    """Run every (effect, actual, expected) of one trial; `actual` is a function, `expected` a value or a predicate.
+    A failed effect does not stop the others: the one failure lists each effect that did not hold."""
+    failed = {}
+    for effect, actual, expected in effects:
+        try:
+            got = actual()
+            holds = expected(got) if callable(expected) else got == expected
+        except AssertionError as error:
+            got, holds = f"assertion: {error}", False
+        if not holds:
+            failed[effect] = got
+    assert not failed, failed
+
+
+def not_forbidden(status):
+    return status is not None and status != requests.codes.forbidden
+
+
+def forwarded_count(sniff_side, target, probe_side, route_via):
+    """Echo requests for `target` seen on `sniff_side` while `probe_side` pings it through the board at `route_via`."""
+    sniffer = docker_run(
+        sniff_side, sh(SNIFF_SNIPPET, target, SNIFF_SECONDS), wait=False
+    )
+    time.sleep(2)
+    docker_run(
+        probe_side,
+        ["ping6", "-c", "5", "-W", "1", target],
+        setup=omr_route_setup(route_via, target),
+    )
+    return sniffer.communicate(timeout=60)[0].strip()
+
+
+# Each class is one board configuration: the board does a trial boot, a confirm and a `net reset` reboot per test, and
+# `dut` is function-scoped, so tests of one configuration cannot share a trial. One test per configuration therefore
+# checks the effects of its scenario one after the other (`check_effects`), each named.
+class TestRolesIssue83:
+    """HTTP on a board with VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone), issue 83"""
+
+    def test_a_and_b_serve_what_their_roles_allow(
+        self, http, to_split_trial, send, rig, dut
+    ):
+        # One trial, confirm refused on B first, then confirmed on A; the effects of the scenario listed in the spec.
+        usbip = usbip_enabled(http)
+        proxy_port = rcp_proxy_port(http)
+        target = os.environ.get("MGMT_HOST_ADDR")
+        to_split_trial(roles_config(rig))
+        state = net_show_settled(send)
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        refused_on_b = http_from("thread", b_host, "POST", "/device/network/confirm")
+        pending = net_show(send)["trial"] is not None
+        status, _, body = http_from("mgmt", a_host, "POST", "/device/network/confirm")
+        assert status == requests.codes.ok, body
+        log = console_log(dut)
+        a_json = lambda path: json_from("mgmt", a_host, path)
+        effects = [
+            (
+                "confirm on B answers 403 wrong_interface",
+                lambda: (refused_on_b[0], json.loads(refused_on_b[2])["error"]),
+                (requests.codes.forbidden, "wrong_interface"),
+            ),
+            ("the trial stays pending after the confirm on B", lambda: pending, True),
+            (
+                "GET /device/network: mode split",
+                lambda: a_json("/device/network")["mode"],
+                "split",
+            ),
+            (
+                "GET /device/network: interfaces with their roles",
+                lambda: {
+                    i["name"]: i["roles"]
+                    for i in a_json("/device/network")["interfaces"]
+                },
+                {"mgmt": ["admin", "thread-mgmt"], "thread_bb": ["thread-backbone"]},
+            ),
+            (
+                "GET /device/network: active has both VLANs with roles",
+                lambda: [
+                    v["roles"] for v in a_json("/device/network")["active"]["vlans"]
+                ],
+                [["admin", "thread-mgmt"], ["thread-backbone"]],
+            ),
+            (
+                "A: the web UI answers",
+                lambda: http_from("mgmt", a_host, "GET", "/ui/")[0],
+                requests.codes.ok,
+            ),
+            (
+                "A: /device/* answers",
+                lambda: http_from("mgmt", a_host, "GET", "/device/status")[0],
+                requests.codes.ok,
+            ),
+            (
+                "A: Thread REST read answers",
+                lambda: http_from("mgmt", a_host, "GET", "/node/state")[0],
+                not_forbidden,
+            ),
+            (
+                "A: Thread REST write answers (invalid body, not 403)",
+                lambda: http_from("mgmt", a_host, "PUT", "/node/dataset/pending", "{}")[
+                    0
+                ],
+                not_forbidden,
+            ),
+            (
+                "GET /device/names: http_advert_available false",
+                lambda: a_json("/device/names")["http_advert_available"],
+                False,
+            ),
+            (
+                "boot log: a line per VLAN with its roles",
+                lambda: bool(
+                    re.search(
+                        rf"netcfg: mgmt vlan {state_vlan(state, 'mgmt')} roles admin,thread-mgmt\b",
+                        log,
+                    )
+                    and re.search(
+                        rf"netcfg: thread_bb vlan {state_vlan(state, 'thread_bb')} roles thread-backbone\b",
+                        log,
+                    )
+                ),
+                True,
+            ),
+            (
+                "boot log: mDNS active on thread_bb only",
+                lambda: (
+                    "mDNS active on thread_bb" in log,
+                    "mDNS active on mgmt" in log,
+                ),
+                (True, False),
+            ),
+        ]
+        for method, path, body in (
+            ("GET", "/device/status", ""),
+            ("GET", "/ui/", ""),
+            ("GET", "/node/state", ""),
+            ("GET", "/api/node", ""),
+            ("PUT", "/node/dataset/pending", "{}"),
+        ):
+            effects.append(
+                (
+                    f"B: {method} {path} gets 403 and the connection closes",
+                    lambda m=method, p=path, b=body: (
+                        (r := http_reply_from("thread", b_host, m, p, b))["status"],
+                        r["closed"],
+                    ),
+                    (requests.codes.forbidden, True),
+                )
+            )
+        if usbip:
+            for side, host, name in (("mgmt", a_host, "A"), ("thread", b_host, "B")):
+                effects.append(
+                    (
+                        f"{name}: USB/IP connections are refused",
+                        lambda s=side, h=host: tcp_outcome(
+                            s, h, USBIP_PORT, OP_REQ_DEVLIST_HEX
+                        ),
+                        "refused",
+                    )
+                )
+        if proxy_port:
+            for side, host, name in (("mgmt", a_host, "A"), ("thread", b_host, "B")):
+                effects.append(
+                    (
+                        f"{name}: RCP proxy connections are refused",
+                        lambda s=side, h=host: tcp_outcome(s, h, proxy_port),
+                        "refused",
+                    )
+                )
+        if target:
+            effects.append(
+                (
+                    "between B and A: nothing is forwarded",
+                    lambda: forwarded_count("mgmt", target, "thread", b_host),
+                    "0",
+                )
+            )
+        for missing, what in (
+            (not usbip, "USB/IP is not enabled (PUT /device/usbip {enabled: true})"),
+            (proxy_port is None, "no channel is in rcp-proxy mode with a TCP listener"),
+            (not target, "MGMT_HOST_ADDR is not set"),
+        ):
+            if missing:
+                warnings.warn(f"effects not checked: {what}", stacklevel=1)
+        check_effects(effects)
+
+    def test_packet_on_a_for_the_thread_network_is_not_forwarded(self, roles_with_peer):
+        # Between A and B: a packet on A for the Thread network is dropped, not forwarded.
+        state, peer_address = roles_with_peer
+        count = forwarded_count(
+            "thread", peer_address, "mgmt", link_local(state, "mgmt")
+        )
+        assert count == "0"
+
+    @pytest.mark.skip(
+        reason="the rig cannot send HTTP from a Thread mesh address of the board (it has no Thread host with a "
+        "route to the board's mesh address); not invented here"
+    )
+    def test_http_from_a_mesh_address_gets_403(self):
+        # From a Thread device to a mesh address of the board: every HTTP request gets 403.
+        raise AssertionError("skipped")
+
+    @pytest.mark.skip(
+        reason="the rig cannot send HTTP from a Thread mesh address of the board; a confirm from one needs that"
+    )
+    def test_confirm_from_a_mesh_address_during_a_one_vlan_trial_is_refused(self):
+        # During a one-VLAN trial, a confirm sent from a Thread mesh address answers 403 wrong_interface.
+        raise AssertionError("skipped")
+
+
 class TestRolesIssue83Services:
     """USB/IP and the RCP proxy follow the roles of the VLAN a client arrives on (issue 83)"""
 
-    def test_usb_ip_is_refused_on_a_and_b_when_neither_has_the_role(
+    def test_usb_ip_on_a_and_rcp_proxy_on_b_are_accepted_only_there(
         self, http, roles_board, rig
     ):
-        # On A (admin, thread-mgmt) and B (thread-backbone): USB/IP connections are refused.
-        require_usbip_enabled(http)
-        state = roles_board(roles_config(rig))
-        for side, name in (("mgmt", "mgmt"), ("thread", "thread_bb")):
-            outcome = tcp_outcome(
-                side, link_local(state, name), USBIP_PORT, OP_REQ_DEVLIST_HEX
+        # With usb-ip added to A and rcp-proxy added to B (one trial): USB/IP is accepted on A and refused on B; the
+        # RCP proxy is accepted on B and refused on A.
+        usbip = usbip_enabled(http)
+        port = rcp_proxy_port(http)
+        if not usbip and port is None:
+            pytest.skip(
+                "USB/IP is not enabled and no channel is in rcp-proxy mode with a TCP listener"
             )
-            assert outcome == "refused", name
-
-    def test_rcp_proxy_is_refused_on_a_and_b_when_neither_has_the_role(
-        self, http, roles_board, rig
-    ):
-        # On A (admin, thread-mgmt) and B (thread-backbone): RCP proxy connections are refused.
-        port = rcp_proxy_port(http)
-        state = roles_board(roles_config(rig))
-        for side, name in (("mgmt", "mgmt"), ("thread", "thread_bb")):
-            assert tcp_outcome(side, link_local(state, name), port) == "refused", name
-
-    def test_usb_ip_is_accepted_on_a_and_still_refused_on_b_with_the_role_on_a(
-        self, http, roles_board, rig
-    ):
-        # With usb-ip added to A: USB/IP connections are accepted on A, still refused on B.
-        require_usbip_enabled(http)
-        state = roles_board(roles_config(rig, a=("admin", "thread-mgmt", "usb-ip")))
-        on_a = tcp_outcome(
-            "mgmt", link_local(state, "mgmt"), USBIP_PORT, OP_REQ_DEVLIST_HEX
+        state = roles_board(
+            roles_config(
+                rig,
+                a=("admin", "thread-mgmt", "usb-ip"),
+                b=("thread-backbone", "rcp-proxy"),
+            )
         )
-        on_b = tcp_outcome(
-            "thread", link_local(state, "thread_bb"), USBIP_PORT, OP_REQ_DEVLIST_HEX
-        )
-        assert (on_a, on_b) == ("answered", "refused")
-
-    def test_rcp_proxy_is_accepted_on_b_and_still_refused_on_a_with_the_role_on_b(
-        self, http, roles_board, rig
-    ):
-        # With rcp-proxy added to B: RCP proxy clients are accepted on B, still refused on A.
-        port = rcp_proxy_port(http)
-        state = roles_board(roles_config(rig, b=("thread-backbone", "rcp-proxy")))
-        on_b = tcp_outcome("thread", link_local(state, "thread_bb"), port)
-        on_a = tcp_outcome("mgmt", link_local(state, "mgmt"), port)
-        assert (on_b, on_a) == ("open", "refused")
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        effects = []
+        if usbip:
+            effects += [
+                (
+                    f"USB/IP on {name}",
+                    lambda s=side, h=host: tcp_outcome(
+                        s, h, USBIP_PORT, OP_REQ_DEVLIST_HEX
+                    ),
+                    expected,
+                )
+                for name, side, host, expected in (
+                    ("A is accepted", "mgmt", a_host, "answered"),
+                    ("B is refused", "thread", b_host, "refused"),
+                )
+            ]
+        if port is not None:
+            effects += [
+                (
+                    f"RCP proxy on {name}",
+                    lambda s=side, h=host: tcp_outcome(s, h, port),
+                    expected,
+                )
+                for name, side, host, expected in (
+                    ("B is accepted", "thread", b_host, "open"),
+                    ("A is refused", "mgmt", a_host, "refused"),
+                )
+            ]
+        check_effects(effects)
 
 
 class TestRolesIssue83Zigbee:
     """The /zigbee WebSocket follows the zigbee role (issue 83; needs a radio in ziggurat mode)"""
 
-    def test_upgrade_succeeds_on_a_vlan_with_zigbee(self, http, roles_board, rig):
-        # On a VLAN with zigbee: the upgrade succeeds (101). ZHA's own connection is checked by test_zigbee.py.
-        require_zigbee_radio(http)
-        state = roles_board(roles_config(rig, a=("admin", "thread-mgmt", "zigbee")))
-        reply = ws_upgrade_from("mgmt", link_local(state, "mgmt"), "/zigbee")
-        assert reply["status"] == requests.codes.switching_protocols, reply
-
-    def test_upgrade_is_refused_on_a_vlan_with_admin_but_without_zigbee(
+    def test_zigbee_on_b_is_upgraded_there_and_refused_on_a(
         self, http, roles_board, rig
     ):
-        # On a VLAN with admin but without zigbee: 403, the connection is closed without an upgrade.
-        require_zigbee_radio(http)
+        # With zigbee on B only (admin on A): the upgrade succeeds on B (101; ZHA's own connection is test_zigbee.py's
+        # job), and on A, which has admin but not zigbee, it answers 403 and the connection closes.
+        if not zigbee_running(http):
+            pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
         state = roles_board(roles_config(rig, b=("thread-backbone", "zigbee")))
-        reply = ws_upgrade_from("mgmt", link_local(state, "mgmt"), "/zigbee")
-        assert (reply["status"], reply["closed"]) == (requests.codes.forbidden, True)
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        check_effects(
+            [
+                (
+                    "B (zigbee): the upgrade succeeds",
+                    lambda: ws_upgrade_from("thread", b_host, "/zigbee")["status"],
+                    requests.codes.switching_protocols,
+                ),
+                (
+                    "A (admin, no zigbee): 403 and the connection closes",
+                    lambda: (
+                        (r := ws_upgrade_from("mgmt", a_host, "/zigbee"))["status"],
+                        r["closed"],
+                    ),
+                    (requests.codes.forbidden, True),
+                ),
+            ]
+        )
 
     def test_todays_split_roles_answer_on_mgmt_and_are_refused_on_thread_bb(
         self, http, split_board
     ):
         # With today's split roles: /zigbee answers on mgmt and is refused on thread_bb, as today.
-        require_zigbee_radio(http)
-        on_mgmt = ws_upgrade_from("mgmt", link_local(split_board, "mgmt"), "/zigbee")
-        on_bb = ws_upgrade_from(
-            "thread", link_local(split_board, "thread_bb"), "/zigbee"
+        if not zigbee_running(http):
+            pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
+        check_effects(
+            [
+                (
+                    "mgmt: the upgrade succeeds",
+                    lambda: ws_upgrade_from(
+                        "mgmt", link_local(split_board, "mgmt"), "/zigbee"
+                    )["status"],
+                    requests.codes.switching_protocols,
+                ),
+                (
+                    "thread_bb: 403",
+                    lambda: ws_upgrade_from(
+                        "thread", link_local(split_board, "thread_bb"), "/zigbee"
+                    )["status"],
+                    requests.codes.forbidden,
+                ),
+            ]
         )
-        assert on_mgmt["status"] == requests.codes.switching_protocols, on_mgmt
-        assert on_bb["status"] == requests.codes.forbidden, on_bb
