@@ -1,47 +1,35 @@
 // The Ethernet setup: ported from EthernetLogic (static/ethernet.js) with today's texts. validate() mirrors the
 // firmware's netcfg_validate (p4/components/netcfg/config.c): keep the two identical.
 
-import type { TrelPeer, TrelStatus } from '../../api/types';
+import type { NetworkConfig, Role, TrelPeer, TrelStatus, VlanConfig } from '../../api/types';
 import { groupNumber } from '../../lib/format';
+import { ROLES, vlanLabel } from '../../lib/network_roles';
 import { preferenceParts } from '../../lib/radio_pref';
+import { ROLE_WORDS } from '../../lib/words';
 
-export type IfaceId = 'single' | 'mgmt' | 'thread_bb';
-export type Mode = 'single' | 'split';
-
-/** One interface as the form edits it: strings as typed. */
-export type IfaceDraft = {
+export type VlanDraft = {
+  /** Identifies the network while the form edits it; the running draft and the edited one share it. */
+  key: number;
   tagged: boolean;
   vlan: string;
   dhcp: boolean;
   cidr: string;
   gw: string;
   dns: string;
+  roles: readonly Role[];
 };
 
-export type Draft = { mode: Mode; trel: boolean } & Record<IfaceId, IfaceDraft>;
+export type Draft = { vlans: VlanDraft[]; trel: boolean };
 
-export type Validation = { ifaces: Record<IfaceId, string[]>; global: string[]; count: number };
+/** Problems per network (in list order), problems of the whole list, and their count. */
+export type Validation = { vlans: string[][]; global: string[]; count: number };
 export type ChangeRow = { what: string; from: string; to: string };
 export type Tone = 'ok' | 'warn' | 'bad' | 'plain';
 
 const VLAN_MAX = 4094;
-export const IDS: IfaceId[] = ['single', 'mgmt', 'thread_bb'];
-export const IFACE_NAMES: Record<IfaceId, string> = {
-  single: 'Ethernet port',
-  mgmt: 'Management',
-  thread_bb: 'Thread backbone',
-};
-/** The name of an interface in GET /device/network's `interfaces`. */
-export const API_NAMES: Record<IfaceId, string> = {
-  single: 'eth',
-  mgmt: 'mgmt',
-  thread_bb: 'thread_bb',
-};
-export const SETUP_NAMES: Record<Mode, string> = {
-  single: 'Single port',
-  split: 'Split management and Thread',
-};
+const VLANS_MAX = 2;
 const TREL_NAME = 'TREL (Thread over Ethernet)';
+const NO_ROLES = 'This network carries nothing. Give it a role or remove it.';
 
 function wholeNumber(text: string, min: number, max: number): number | null {
   const t = String(text).trim();
@@ -102,110 +90,43 @@ export function parseCidr(text: string): { addr: string; mask: string } | null {
   return mask ? { addr: (m[1] ?? '').trim(), mask } : null;
 }
 
-/** The form strings of one interface for networkConfig. */
-export type IfaceForm = {
-  vlan: string;
-  dhcp: boolean;
-  addr: string;
-  mask: string;
-  gw: string;
-  dns: string;
-};
-type ApiIface = { vlan: number; ipv4: Record<string, unknown> };
-
-function ifaceConfig(name: string, f: Partial<IfaceForm>): ApiIface {
-  const vlan = wholeNumber(f.vlan ?? '', 0, VLAN_MAX);
-  if (vlan === null)
-    throw new Error(`${name}: VLAN must be a whole number from 0 (untagged) to ${VLAN_MAX}.`);
-  if (f.dhcp) return { vlan, ipv4: { dhcp: true } };
-  const addr = String(f.addr || '').trim();
-  const mask = String(f.mask || '').trim();
-  if (!addr || !mask) throw new Error(`${name}: a static address needs an address and a netmask.`);
-  if (!ipv4Valid(addr)) throw new Error(`${name}: the address is not a dotted-quad IPv4 address.`);
-  if (!maskValid(mask))
-    throw new Error(`${name}: the netmask is not valid (for example 255.255.255.0).`);
-  const ipv4: Record<string, unknown> = { dhcp: false, addr, mask };
-  const gw = String(f.gw || '').trim();
-  const dns = String(f.dns || '').trim();
-  if (gw && !ipv4Valid(gw))
-    throw new Error(`${name}: the gateway is not a dotted-quad IPv4 address.`);
-  if (dns && !ipv4Valid(dns))
-    throw new Error(`${name}: the DNS server is not a dotted-quad IPv4 address.`);
-  if (gw) ipv4.gw = gw;
-  if (dns) ipv4.dns = dns;
-  return { vlan, ipv4 };
+function defaultNetwork(key: number): VlanDraft {
+  return { key, tagged: false, vlan: '', dhcp: true, cidr: '', gw: '', dns: '', roles: [...ROLES] };
 }
 
-/** Body of PUT /device/network from form strings; throws an Error with a text the user can act on. */
-export function networkConfig(form: {
-  mode: string;
-  trel?: boolean;
-  single?: Partial<IfaceForm>;
-  mgmt?: Partial<IfaceForm>;
-  thread_bb?: Partial<IfaceForm>;
-}): Record<string, unknown> {
-  let body: Record<string, unknown>;
-  if (form.mode === 'single') {
-    body = { mode: 'single', single: ifaceConfig(IFACE_NAMES.single, form.single ?? {}) };
-  } else if (form.mode === 'split') {
-    const mgmt = ifaceConfig(IFACE_NAMES.mgmt, form.mgmt ?? {});
-    const bb = ifaceConfig(IFACE_NAMES.thread_bb, form.thread_bb ?? {});
-    if (mgmt.vlan === bb.vlan)
-      throw new Error(
-        'Management and Thread backbone need different VLAN IDs (two untagged interfaces are not possible either).',
-      );
-    body = { mode: 'split', mgmt, thread_bb: bb };
-  } else {
-    throw new Error('Choose a setup.');
-  }
-  if (typeof form.trel === 'boolean') body.trel = form.trel;
-  return body;
+/** Roles in matrix order, each once. */
+function inOrder(roles: readonly Role[]): Role[] {
+  return ROLES.filter((r) => roles.includes(r));
 }
 
-export function ifaceIds(mode: Mode): IfaceId[] {
-  return mode === 'split' ? ['mgmt', 'thread_bb'] : ['single'];
-}
-
-function defaultIface(id: IfaceId): IfaceDraft {
-  return { tagged: id !== 'single', vlan: '', dhcp: true, cidr: '', gw: '', dns: '' };
-}
-
-type ConfigIface = {
-  vlan?: number;
-  ipv4?: { dhcp?: boolean; addr?: unknown; mask?: unknown; gw?: unknown; dns?: unknown };
-};
-
-/** Draft of an API configuration, or of the default when null. A configuration without "trel" runs TREL. */
-export function draftFromConfig(cfg: Record<string, unknown> | null | undefined): Draft {
-  const d = {
-    mode: cfg && cfg.mode === 'split' ? 'split' : 'single',
-    trel: !(cfg && cfg.trel === false),
-  } as Draft;
-  for (const id of IDS) {
-    const c = cfg?.[id] as ConfigIface | undefined;
-    if (!c) {
-      d[id] = defaultIface(id);
-      continue;
-    }
+/** Draft of an API configuration, or of the default (one untagged DHCP network) when null. A configuration without "trel" runs TREL. */
+export function draftFromConfig(cfg: NetworkConfig | null | undefined): Draft {
+  const trel = !(cfg && cfg.trel === false);
+  if (!cfg || !Array.isArray(cfg.vlans) || cfg.vlans.length === 0)
+    return { vlans: [defaultNetwork(1)], trel };
+  const set = (v: unknown) => (typeof v === 'string' && v && v !== '0.0.0.0' ? v : '');
+  const vlans = cfg.vlans.map((c: VlanConfig, i): VlanDraft => {
     const v4 = c.ipv4 ?? { dhcp: true };
     const prefix = v4.dhcp ? null : maskToPrefix(String(v4.mask ?? ''));
-    const set = (v: unknown) => (typeof v === 'string' && v && v !== '0.0.0.0' ? v : '');
-    d[id] = {
+    return {
+      key: i + 1,
       tagged: c.vlan !== 0,
       vlan: c.vlan ? String(c.vlan) : '',
       dhcp: !!v4.dhcp,
       cidr: v4.dhcp ? '' : String(v4.addr ?? '') + (prefix === null ? '' : `/${prefix}`),
       gw: set(v4.gw),
       dns: set(v4.dns),
+      roles: inOrder(Array.isArray(c.roles) ? c.roles : []),
     };
-  }
-  return d;
+  });
+  return { vlans, trel };
 }
 
-export function vlanText(i: IfaceDraft): string {
-  if (!i.tagged) return 'Untagged';
+/** The tag in words: "Untagged" or "VLAN 20" ("VLAN ?" while the ID is empty). */
+export function vlanText(i: VlanDraft): string {
+  if (!i.tagged) return vlanLabel(0);
   const n = wholeNumber(i.vlan, 1, VLAN_MAX); // "010" and "10" are the same VLAN
-  return `VLAN ${n === null ? String(i.vlan).trim() || '?' : n}`;
+  return n === null ? `VLAN ${String(i.vlan).trim() || '?'}` : vlanLabel(n);
 }
 
 /** The board stores an unset gateway or DNS server as 0.0.0.0. */
@@ -214,7 +135,7 @@ function unset(text: string): string {
   return t === '0.0.0.0' ? '' : t;
 }
 
-export function ipText(i: IfaceDraft): string {
+export function ipText(i: VlanDraft): string {
   if (i.dhcp) return 'Automatic (DHCP)';
   const gw = String(i.gw).trim();
   const dns = String(i.dns).trim();
@@ -222,7 +143,7 @@ export function ipText(i: IfaceDraft): string {
 }
 
 /** The board's checks of a static interface: address, prefix, gateway and DNS server. */
-function staticProblems(i: IfaceDraft, e: string[]): void {
+function staticProblems(i: VlanDraft, e: string[]): void {
   const p = parseCidr(i.cidr);
   let a = 0;
   let m = 0;
@@ -260,35 +181,44 @@ function staticProblems(i: IfaceDraft, e: string[]): void {
     e.push('The DNS server is not a usable address.');
 }
 
-/** Problems of the interfaces of the draft's mode, by the board's own rules. */
+/**
+ * Problems of the draft, by the board's own rules (netcfg_validate): per network its tagging, its static IPv4 and
+ * its roles; between the networks the tags and subnets (named on the second network, as the board does); for the
+ * list the Admin, Thread backbone and one-network rules.
+ */
 export function validate(d: Draft): Validation {
-  const out: Validation = { ifaces: { single: [], mgmt: [], thread_bb: [] }, global: [], count: 0 };
-  for (const id of ifaceIds(d.mode)) {
-    const i = d[id];
-    const e = out.ifaces[id];
-    if (i.tagged && wholeNumber(i.vlan, 1, VLAN_MAX) === null)
+  const out: Validation = { vlans: d.vlans.map(() => []), global: [], count: 0 };
+  d.vlans.forEach((n, idx) => {
+    const e = out.vlans[idx] as string[];
+    if (n.tagged && wholeNumber(n.vlan, 1, VLAN_MAX) === null)
       e.push('Enter a VLAN ID from 1 to 4094.');
-    if (!i.dhcp) staticProblems(i, e);
-    out.count += e.length;
-  }
-  if (d.mode === 'split') {
-    const a1 = d.mgmt;
-    const b1 = d.thread_bb;
-    const va = wholeNumber(a1.vlan, 1, VLAN_MAX);
-    const vb = wholeNumber(b1.vlan, 1, VLAN_MAX);
-    if (!a1.tagged && !b1.tagged)
-      out.global.push('Only one of the two interfaces can be untagged.');
-    else if (a1.tagged && b1.tagged && va !== null && va === vb)
-      out.global.push('Management and Thread backbone need different VLAN IDs.');
-    const pa = !a1.dhcp && parseCidr(a1.cidr);
-    const pb = !b1.dhcp && parseCidr(b1.cidr);
-    if (pa && pb) {
-      const mask = (ipv4ToNumber(pa.mask) & ipv4ToNumber(pb.mask)) >>> 0; // the shorter prefix
-      if ((ipv4ToNumber(pa.addr) & mask) >>> 0 === (ipv4ToNumber(pb.addr) & mask) >>> 0)
-        out.global.push('Management and Thread backbone cannot be in the same subnet.');
+    if (!n.dhcp) staticProblems(n, e);
+    if (n.roles.length === 0) e.push(NO_ROLES);
+    for (let j = 0; j < idx; j++) {
+      const o = d.vlans[j] as VlanDraft;
+      if (!o.tagged && !n.tagged) {
+        e.push('Only one network can be untagged.');
+      } else if (o.tagged && n.tagged) {
+        const a = wholeNumber(o.vlan, 1, VLAN_MAX);
+        if (a !== null && a === wholeNumber(n.vlan, 1, VLAN_MAX))
+          e.push('Another network already uses this VLAN ID.');
+      }
+      const po = !o.dhcp && parseCidr(o.cidr);
+      const pn = !n.dhcp && parseCidr(n.cidr);
+      if (po && pn) {
+        const mask = (ipv4ToNumber(po.mask) & ipv4ToNumber(pn.mask)) >>> 0; // the shorter prefix
+        if ((ipv4ToNumber(po.addr) & mask) >>> 0 === (ipv4ToNumber(pn.addr) & mask) >>> 0)
+          e.push('The other network is already in this subnet.');
+      }
     }
-  }
-  out.count += out.global.length;
+  });
+  const has = (role: Role) => d.vlans.some((n) => n.roles.includes(role));
+  if (d.vlans.length > VLANS_MAX) out.global.push('At most two networks are possible.');
+  if (!has('admin')) out.global.push('No network carries Admin.');
+  if (!has('thread-backbone')) out.global.push('No network carries the Thread backbone.');
+  if (d.vlans.length === 1 && (d.vlans[0] as VlanDraft).roles.length < ROLES.length)
+    out.global.push('With one network, it carries every role.');
+  out.count = out.vlans.reduce((sum, e) => sum + e.length, 0) + out.global.length;
   return out;
 }
 
@@ -296,22 +226,34 @@ function onOff(on: boolean): string {
   return on ? 'On' : 'Off';
 }
 
+/** The networks of the draft that carry the role, as their tags ("off" when none). */
+function carriers(d: Draft, role: Role): string {
+  const list = d.vlans.filter((n) => n.roles.includes(role)).map(vlanText);
+  return list.length ? list.join(', ') : 'off';
+}
+
+/** The keys of the networks that carry the role. */
+function carrierKeys(d: Draft, role: Role): number[] {
+  return d.vlans.filter((n) => n.roles.includes(role)).map((n) => n.key);
+}
+
 /** Rows of what Apply changes, from the running draft `cur` to `d`. */
 export function changes(cur: Draft, d: Draft): ChangeRow[] {
   const rows: ChangeRow[] = [];
-  if (cur.mode !== d.mode)
-    rows.push({ what: 'Setup', from: SETUP_NAMES[cur.mode], to: SETUP_NAMES[d.mode] });
-  const running = ifaceIds(cur.mode);
-  for (const id of ifaceIds(d.mode)) {
-    const inUse = running.includes(id);
-    for (const [suffix, text] of [
-      [' VLAN', vlanText],
-      [' IPv4', ipText],
-    ] as const) {
-      const from = inUse ? text(cur[id]) : 'Not in use';
-      const to = text(d[id]);
-      if (from !== to) rows.push({ what: IFACE_NAMES[id] + suffix, from, to });
-    }
+  const from = cur.vlans.map(vlanText).join(', ');
+  const to = d.vlans.map(vlanText).join(', ');
+  if (from !== to) rows.push({ what: 'Networks', from, to });
+  for (const n of d.vlans) {
+    const before = cur.vlans.find((c) => c.key === n.key);
+    const was = before ? ipText(before) : 'Not in use';
+    const now = ipText(n);
+    if (was !== now) rows.push({ what: `${vlanText(n)} IPv4`, from: was, to: now });
+  }
+  for (const role of ROLES) {
+    const was = carrierKeys(cur, role).join();
+    const now = carrierKeys(d, role).join();
+    if (was !== now)
+      rows.push({ what: ROLE_WORDS[role].name, from: carriers(cur, role), to: carriers(d, role) });
   }
   if (cur.trel !== d.trel) rows.push({ what: TREL_NAME, from: onOff(cur.trel), to: onOff(d.trel) });
   return rows;
@@ -323,41 +265,120 @@ export function trelOnly(cur: Draft, d: Draft): boolean {
   return rows.length === 1 && rows[0]?.what === TREL_NAME;
 }
 
-/** PUT /device/network body of a draft (validate it first; throws like networkConfig). */
-export function requestBody(d: Draft): Record<string, unknown> {
-  const form: Parameters<typeof networkConfig>[0] = { mode: d.mode, trel: d.trel };
-  for (const id of ifaceIds(d.mode)) {
-    const i = d[id];
-    const p = i.dhcp ? null : parseCidr(i.cidr);
-    form[id] = {
-      vlan: i.tagged ? i.vlan : '0',
-      dhcp: i.dhcp,
-      addr: p ? p.addr : '',
-      mask: p ? p.mask : '',
-      gw: unset(i.gw),
-      dns: unset(i.dns),
-    };
-  }
-  return networkConfig(form);
+/** PUT /device/network body of a draft (validate it first; throws an Error with a text the user can act on). */
+export function requestBody(d: Draft): NetworkConfig {
+  const vlans = d.vlans.map((n): VlanConfig => {
+    const name = vlanText(n);
+    const vlan = n.tagged ? wholeNumber(n.vlan, 1, VLAN_MAX) : 0;
+    if (vlan === null) throw new Error(`${name}: enter a VLAN ID from 1 to 4094.`);
+    const roles = inOrder(n.roles);
+    if (n.dhcp) return { vlan, ipv4: { dhcp: true }, roles };
+    const p = parseCidr(n.cidr);
+    if (!p) throw new Error(`${name}: enter the address with its prefix length.`);
+    const ipv4: Record<string, unknown> = { dhcp: false, addr: p.addr, mask: p.mask };
+    const gw = unset(n.gw);
+    const dns = unset(n.dns);
+    if (gw && !ipv4Valid(gw)) throw new Error(`${name}: the gateway is not an IPv4 address.`);
+    if (dns && !ipv4Valid(dns)) throw new Error(`${name}: the DNS server is not an IPv4 address.`);
+    if (gw) ipv4.gw = gw;
+    if (dns) ipv4.dns = dns;
+    return { vlan, ipv4, roles };
+  });
+  return { vlans, trel: d.trel };
 }
 
-/** Where the page answers after Apply: the management interface of the draft. */
+/** Where the page answers after Apply: a network of the draft with Admin, a static one first. */
 export function reachText(d: Draft): string {
-  const split = d.mode === 'split';
-  const i = d[split ? 'mgmt' : 'single'];
-  if (!i.dhcp) {
-    const p = parseCidr(i.cidr);
+  const admin = d.vlans.filter((n) => n.roles.includes('admin'));
+  const stat = admin.find((n) => !n.dhcp);
+  if (stat) {
+    const p = parseCidr(stat.cidr);
     return `http://${p ? p.addr : '?'}`;
   }
-  if (!split) return 'the address your DHCP server gives the board';
-  return `the address the DHCP server ${i.tagged ? `on VLAN ${String(i.vlan).trim()}` : 'of the untagged network'} gives the board`;
+  const n = admin[0] ?? d.vlans[0];
+  if (d.vlans.length < 2 || !n) return 'the address your DHCP server gives the board';
+  return `the address the DHCP server ${n.tagged ? `on VLAN ${String(n.vlan).trim()}` : 'of the untagged network'} gives the board`;
 }
 
-/** VLAN IDs of the tagged interfaces of the draft's mode: the switch port must carry them. */
+/** VLAN IDs of the tagged networks of the draft: the switch port must carry them. */
 export function taggedVlans(d: Draft): string[] {
-  return ifaceIds(d.mode)
-    .filter((id) => d[id].tagged)
-    .map((id) => String(d[id].vlan).trim());
+  return d.vlans.filter((n) => n.tagged).map((n) => String(n.vlan).trim());
+}
+
+/** Keys of networks added while editing never meet the keys of draftFromConfig (1, 2). */
+let addedKeys = 100;
+
+/** A second network: tagged, DHCP, no roles. With two networks already, the draft unchanged. */
+export function addNetwork(d: Draft): Draft {
+  if (d.vlans.length >= VLANS_MAX) return d;
+  addedKeys += 1;
+  const n: VlanDraft = { ...defaultNetwork(addedKeys), tagged: true, roles: [] };
+  return { ...d, vlans: [...d.vlans, n] };
+}
+
+/** Remove a network; the one left carries every role. The draft unchanged for a single network or an unknown key. */
+export function removeNetwork(d: Draft, key: number): Draft {
+  if (d.vlans.length < 2 || !d.vlans.some((n) => n.key === key)) return d;
+  const left = d.vlans.filter((n) => n.key !== key).map((n) => ({ ...n, roles: [...ROLES] }));
+  return { ...d, vlans: left };
+}
+
+/** The Thread backbone moves to the network; every other role stays where it is. */
+export function setBackbone(d: Draft, key: number): Draft {
+  if (!d.vlans.some((n) => n.key === key)) return d;
+  return {
+    ...d,
+    vlans: d.vlans.map((n) => {
+      const others = n.roles.filter((r) => r !== 'thread-backbone');
+      return { ...n, roles: inOrder(n.key === key ? [...others, 'thread-backbone'] : others) };
+    }),
+  };
+}
+
+/** Flip a role on a network; the Thread backbone is a radio, so it moves instead. One network carries everything. */
+export function toggleRole(d: Draft, key: number, role: Role): Draft {
+  if (role === 'thread-backbone') return setBackbone(d, key);
+  if (d.vlans.length < 2) return d;
+  return {
+    ...d,
+    vlans: d.vlans.map((n) => {
+      if (n.key !== key) return n;
+      const on = n.roles.includes(role);
+      return { ...n, roles: inOrder(on ? n.roles.filter((r) => r !== role) : [...n.roles, role]) };
+    }),
+  };
+}
+
+/**
+ * What the review warns about (it never blocks): the Thread backbone on another network; the last network with a
+ * service losing its role. Zigbee is warned about while it runs (`zigbeeRuns`); for USB/IP and the RCP proxy the
+ * page cannot tell, so the text says "if you use".
+ */
+export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): string[] {
+  const out: string[] = [];
+  const was = carrierKeys(cur, 'thread-backbone')[0];
+  const now = d.vlans.find((n) => n.roles.includes('thread-backbone'));
+  if (now && was !== undefined && now.key !== was) {
+    const mgmt = carrierKeys(cur, 'thread-mgmt').join() === carrierKeys(d, 'thread-mgmt').join();
+    out.push(
+      `Thread devices and the Matter server must reach ${vlanText(now)} after this. ${
+        mgmt
+          ? 'Home Assistant keeps using the address of the network with Thread management.'
+          : 'Point Home Assistant at the address of the network with Thread management.'
+      }`,
+    );
+  }
+  const lost = (role: Role) =>
+    carrierKeys(cur, role).length > 0 && carrierKeys(d, role).length === 0;
+  if (zigbeeRuns && lost('zigbee'))
+    out.push('Zigbee is running and no network will carry it: ZHA loses its connection.');
+  if (lost('usb-ip'))
+    out.push('If you use USB/IP, no network will carry it: its clients lose the connection.');
+  if (lost('rcp-proxy'))
+    out.push(
+      'If you use the RCP proxy, no network will carry it: its clients lose the connection.',
+    );
+  return out;
 }
 
 /* ---- TREL ---- */

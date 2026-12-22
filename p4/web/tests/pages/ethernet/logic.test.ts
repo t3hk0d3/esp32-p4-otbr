@@ -1,25 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import type { TrelStatus } from '../../../src/api/types';
+import type { Role, TrelStatus } from '../../../src/api/types';
 import {
+  addNetwork,
   changes,
+  type Draft,
   draftFromConfig,
   ipText,
   ipv4Valid,
   maskToPrefix,
   maskValid,
-  networkConfig,
   parseCidr,
   prefixToMask,
   reachText,
+  removeNetwork,
   requestBody,
+  reviewWarnings,
+  setBackbone,
   taggedVlans,
+  toggleRole,
   trelOnly,
   trelPeerView,
   trelView,
+  type VlanDraft,
   validate,
   vlanText,
 } from '../../../src/pages/ethernet/logic';
-import { draft, SPLIT_CFG, TREL, TREL_TWO_NETWORKS } from './fixtures';
+import {
+  BB_ROLES,
+  draft,
+  ISSUE83_CFG,
+  MGMT_ROLES,
+  NETWORK_CFG,
+  net,
+  SPLIT_ROLES_CFG,
+  splitDraft,
+  TREL,
+  TREL_TWO_NETWORKS,
+} from './fixtures';
+
+const ALL: Role[] = ['admin', 'thread-mgmt', 'thread-backbone', 'rcp-proxy', 'usb-ip', 'zigbee'];
+/** The first network of the draft carries Admin no more: the second one does. */
+function setAdmin(d: Draft): Draft {
+  return toggleRole(toggleRole(d, d.vlans[0]?.key ?? 0, 'admin'), d.vlans[1]?.key ?? 0, 'admin');
+}
 
 const NNBSP = ' ';
 /** The TREL card of a status that has one. */
@@ -28,12 +51,6 @@ function shown(...args: Parameters<typeof trelView>) {
   if (!v.available) throw new Error('no card');
   return v;
 }
-
-const one = (d: ReturnType<typeof draft>) => validate(d);
-const allErrors = (d: ReturnType<typeof draft>) => {
-  const v = validate(d);
-  return [...v.ifaces.single, ...v.ifaces.mgmt, ...v.ifaces.thread_bb, ...v.global];
-};
 
 describe('ethernet.logic', () => {
   describe('ipv4Valid and maskValid', () => {
@@ -84,260 +101,596 @@ describe('ethernet.logic', () => {
   });
 
   describe('draftFromConfig', () => {
-    it('reads a split config', () => {
-      const d = draftFromConfig(SPLIT_CFG);
-      expect(d.mode).toBe('split');
-      expect(d.mgmt).toEqual({ tagged: true, vlan: '10', dhcp: true, cidr: '', gw: '', dns: '' });
-      expect(d.thread_bb).toEqual({
-        tagged: true,
-        vlan: '20',
-        dhcp: false,
-        cidr: '192.168.20.2/24',
-        gw: '192.168.20.1',
-        dns: '',
+    describe('new shape with two VLANs', () => {
+      const d = draftFromConfig(SPLIT_ROLES_CFG);
+      it('has two network drafts in list order, with their roles', () => {
+        expect(d.vlans).toHaveLength(2);
+        expect(d.vlans.map((v) => v.roles)).toEqual([MGMT_ROLES, BB_ROLES]);
       });
-      expect(d.single).toEqual({ tagged: false, vlan: '', dhcp: true, cidr: '', gw: '', dns: '' });
+      it('reads tags, DHCP and static strings', () => {
+        expect(d.vlans[0]).toMatchObject({
+          tagged: true,
+          vlan: '10',
+          dhcp: true,
+          cidr: '',
+          gw: '',
+          dns: '',
+        });
+        expect(d.vlans[1]).toMatchObject({
+          tagged: true,
+          vlan: '20',
+          dhcp: false,
+          cidr: '192.168.20.2/24',
+          gw: '192.168.20.1',
+          dns: '',
+        });
+      });
+      it('gives every network its own key', () => {
+        expect(new Set(d.vlans.map((v) => v.key)).size).toBe(2);
+      });
     });
-    it('no config is single untagged DHCP', () => {
-      expect(draftFromConfig(null)).toEqual(
-        draft('single', { mgmt: { vlan: '' }, thread_bb: { vlan: '' } }),
+    describe('no config, or one without vlans', () => {
+      it.each([null, undefined, {} as never])(
+        '%j is one untagged DHCP network with every role',
+        (c) => {
+          expect(draftFromConfig(c)).toEqual(draft());
+        },
       );
     });
-    it('0.0.0.0 is unset; a missing trel means on; trel false is off', () => {
-      const d = draftFromConfig({
-        mode: 'single',
-        single: {
-          vlan: 0,
-          ipv4: {
-            dhcp: false,
-            addr: '10.0.0.2',
-            mask: '255.255.255.0',
-            gw: '0.0.0.0',
-            dns: '0.0.0.0',
-          },
-        },
+    describe('unset values and TREL', () => {
+      it('0.0.0.0 is unset; a missing trel means on; trel false is off', () => {
+        const d = draftFromConfig({
+          vlans: [
+            {
+              vlan: 0,
+              roles: ALL,
+              ipv4: {
+                dhcp: false,
+                addr: '10.0.0.2',
+                mask: '255.255.255.0',
+                gw: '0.0.0.0',
+                dns: '0.0.0.0',
+              },
+            },
+          ],
+        });
+        expect([d.vlans[0]?.gw, d.vlans[0]?.dns, d.trel]).toEqual(['', '', true]);
+        expect(draftFromConfig({ ...NETWORK_CFG, trel: false }).trel).toBe(false);
       });
-      expect([d.single.gw, d.single.dns, d.trel]).toEqual(['', '', true]);
-      expect(
-        draftFromConfig({ mode: 'single', single: { vlan: 0, ipv4: { dhcp: true } }, trel: false })
-          .trel,
-      ).toBe(false);
     });
   });
 
   describe('validate', () => {
-    it('a valid draft has no errors', () => {
-      expect(validate(draft('split'))).toEqual({
-        ifaces: { single: [], mgmt: [], thread_bb: [] },
-        global: [],
-        count: 0,
+    describe('a valid draft', () => {
+      it.each([
+        ['one network', draft()],
+        ["today's split", splitDraft()],
+        ['issue 83', draftFromConfig(ISSUE83_CFG)],
+      ])('%s has no errors', (_n, d) => {
+        const v = validate(d);
+        expect(v.count).toBe(0);
+        expect(v.global).toEqual([]);
+        expect(v.vlans.every((e) => e.length === 0)).toBe(true);
+      });
+      it('has one error list per network', () => {
+        expect(validate(splitDraft()).vlans).toHaveLength(2);
       });
     });
-    it.each(['', '0', '4095', '1.5', 'x'])('tagged VLAN %j is an interface error', (vlan) => {
-      const v = one(draft('single', { single: { tagged: true, vlan } }));
-      expect(v.count).toBe(1);
-      expect(v.ifaces.single[0]).toBe('Enter a VLAN ID from 1 to 4094.');
+    describe('tagging', () => {
+      it.each(['', '0', '4095', '1.5', 'x'])(
+        'tagged VLAN %j is an error of that network',
+        (vlan) => {
+          const v = validate(draft([{ tagged: true, vlan }]));
+          expect(v.count).toBe(1);
+          expect(v.vlans[0]).toEqual(['Enter a VLAN ID from 1 to 4094.']);
+        },
+      );
+      it.each(['1', '4094', '010'])('VLAN %s is accepted', (vlan) => {
+        expect(validate(draft([{ tagged: true, vlan }])).count).toBe(0);
+      });
+      it('two untagged networks: the second one has the error', () => {
+        const v = validate(splitDraft([{ tagged: false }, { tagged: false }]));
+        expect(v.vlans[0]).toEqual([]);
+        expect(v.vlans[1]).toEqual(['Only one network can be untagged.']);
+      });
+      it.each([
+        ['20', '20'],
+        ['010', '10'],
+      ])('VLAN IDs %s and %s are the same: the second network has the error', (a, b) => {
+        const v = validate(splitDraft([{ vlan: a }, { vlan: b }]));
+        expect(v.vlans[0]).toEqual([]);
+        expect(v.vlans[1]).toEqual(['Another network already uses this VLAN ID.']);
+      });
+      it('one untagged and one tagged is fine', () => {
+        expect(validate(splitDraft([{ tagged: false }])).count).toBe(0);
+      });
     });
-    it.each(['1', '4094', '010'])('VLAN %s is accepted', (vlan) => {
-      expect(one(draft('single', { single: { tagged: true, vlan } })).count).toBe(0);
-    });
-    it.each(['', '10.0.0.2', '10.0.0.256/24', '10.0.0.2/40'])('static %j needs a CIDR', (cidr) => {
-      expect(allErrors(draft('single', { single: { dhcp: false, cidr } }))).toEqual([
-        'Enter the address with its prefix length, for example 192.168.1.10/24.',
-      ]);
-    });
-    it.each([
-      ['192.168.1.10/31', 'Use a prefix length of 30 or shorter.'],
-      ['192.168.1.10/32', 'Use a prefix length of 30 or shorter.'],
-      [
-        '192.168.1.0/24',
-        'This is the network or broadcast address of the subnet: pick another host address.',
-      ],
-      [
-        '192.168.1.255/24',
-        'This is the network or broadcast address of the subnet: pick another host address.',
-      ],
-      ['127.0.0.5/8', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
-      ['224.0.0.5/24', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
-      ['0.0.0.0/8', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
-      ['192.168.01.5/24', 'Enter the address with its prefix length, for example 192.168.1.10/24.'],
-    ])('address %s the board refuses is an error', (cidr, text) => {
-      expect(allErrors(draft('single', { single: { dhcp: false, cidr } }))).toEqual([text]);
-    });
-    it.each(['192.168.2.1', '192.168.1.10', '192.168.1.0', '192.168.1.255', '127.0.0.1'])(
-      'gateway %s the board refuses is an error',
-      (gw) => {
-        expect(
-          allErrors(draft('single', { single: { dhcp: false, cidr: '192.168.1.10/24', gw } })),
-        ).toEqual(['The gateway must be another host address in the same subnet.']);
-      },
-    );
-    it('a gateway in the subnet is accepted; 0.0.0.0 gateway or DNS is unset', () => {
-      const ok = (o: object) =>
-        allErrors(draft('single', { single: { dhcp: false, cidr: '192.168.1.10/24', ...o } }));
-      expect(ok({ gw: '192.168.1.1' })).toEqual([]);
-      expect(ok({ gw: '0.0.0.0' })).toEqual([]);
-      expect(ok({ dns: '0.0.0.0' })).toEqual([]);
-    });
-    it('bad gateway or DNS text is an error', () => {
+    describe('static IPv4', () => {
       const e = (o: object) =>
-        allErrors(draft('single', { single: { dhcp: false, cidr: '10.0.0.2/24', ...o } }));
-      expect(e({ gw: '10.0.0.999' })).toEqual(['The gateway is not an IPv4 address.']);
-      expect(e({ dns: '10.0.0.999' })).toEqual(['The DNS server is not an IPv4 address.']);
-      expect(e({ dns: '224.0.0.1' })).toEqual(['The DNS server is not a usable address.']);
+        validate(draft([{ dhcp: false, cidr: '192.168.1.10/24', ...o }])).vlans[0];
+      it.each(['', '10.0.0.2', '10.0.0.256/24', '10.0.0.2/40'])(
+        'address %j needs a CIDR',
+        (cidr) => {
+          expect(e({ cidr })).toEqual([
+            'Enter the address with its prefix length, for example 192.168.1.10/24.',
+          ]);
+        },
+      );
+      it.each([
+        ['192.168.1.10/31', 'Use a prefix length of 30 or shorter.'],
+        ['192.168.1.10/32', 'Use a prefix length of 30 or shorter.'],
+        [
+          '192.168.1.0/24',
+          'This is the network or broadcast address of the subnet: pick another host address.',
+        ],
+        [
+          '192.168.1.255/24',
+          'This is the network or broadcast address of the subnet: pick another host address.',
+        ],
+        ['127.0.0.5/8', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
+        ['224.0.0.5/24', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
+        ['0.0.0.0/8', 'Use a normal unicast address (not 0.0.0.0, 127.x or multicast).'],
+        [
+          '192.168.01.5/24',
+          'Enter the address with its prefix length, for example 192.168.1.10/24.',
+        ],
+      ])('address %s the board refuses is an error', (cidr, text) => {
+        expect(e({ cidr })).toEqual([text]);
+      });
+      it.each(['192.168.2.1', '192.168.1.10', '192.168.1.0', '192.168.1.255', '127.0.0.1'])(
+        'gateway %s the board refuses is an error',
+        (gw) => {
+          expect(e({ gw })).toEqual([
+            'The gateway must be another host address in the same subnet.',
+          ]);
+        },
+      );
+      it('a gateway in the subnet is accepted; 0.0.0.0 gateway or DNS is unset', () => {
+        expect(e({ gw: '192.168.1.1' })).toEqual([]);
+        expect(e({ gw: '0.0.0.0' })).toEqual([]);
+        expect(e({ dns: '0.0.0.0' })).toEqual([]);
+      });
+      it('bad gateway or DNS text is an error', () => {
+        expect(e({ gw: '192.168.1.999' })).toEqual(['The gateway is not an IPv4 address.']);
+        expect(e({ dns: '10.0.0.999' })).toEqual(['The DNS server is not an IPv4 address.']);
+        expect(e({ dns: '224.0.0.1' })).toEqual(['The DNS server is not a usable address.']);
+      });
+      it('two static addresses in one subnet: the second network has the error', () => {
+        const v = validate(
+          splitDraft([
+            { dhcp: false, cidr: '10.0.0.2/24' },
+            { dhcp: false, cidr: '10.0.0.3/24' },
+          ]),
+        );
+        expect(v.vlans[0]).toEqual([]);
+        expect(v.vlans[1]).toEqual(['The other network is already in this subnet.']);
+      });
+      it('static addresses in different subnets, or one DHCP, are fine', () => {
+        expect(
+          validate(
+            splitDraft([
+              { dhcp: false, cidr: '10.0.0.2/24' },
+              { dhcp: false, cidr: '10.0.1.3/24' },
+            ]),
+          ).count,
+        ).toBe(0);
+        expect(validate(splitDraft([{ dhcp: false, cidr: '10.0.0.2/24' }])).count).toBe(0);
+      });
     });
-    it('errors of the other mode are ignored', () => {
-      expect(one(draft('single', { mgmt: { vlan: 'x' } })).count).toBe(0);
+    describe('roles', () => {
+      it('no network with Admin: a global error', () => {
+        const d = splitDraft([{ roles: ['rcp-proxy'] }, { roles: BB_ROLES }]);
+        const v = validate(d);
+        expect(v.global).toEqual(['No network carries Admin.']);
+        expect(v.count).toBe(1);
+      });
+      it('no network with the Thread backbone: a global error', () => {
+        const v = validate(splitDraft([{}, { roles: ['thread-mgmt'] }]));
+        expect(v.global).toEqual(['No network carries the Thread backbone.']);
+      });
+      it("a network without roles: that network's error", () => {
+        const v = validate(splitDraft([{}, { roles: [] }]));
+        expect(v.vlans[0]).toEqual([]);
+        expect(v.vlans[1]).toEqual(['This network carries nothing. Give it a role or remove it.']);
+      });
+      it('one network that does not carry every role: a global error', () => {
+        const v = validate(draft([{ roles: ['admin', 'thread-backbone'] }]));
+        expect(v.global).toEqual(['With one network, it carries every role.']);
+      });
+      it('count adds every error', () => {
+        const v = validate(splitDraft([{ roles: [], vlan: 'x' }, { roles: [] }]));
+        expect(v.count).toBe(v.vlans.flat().length + v.global.length);
+        expect(v.count).toBe(5);
+      });
     });
-    it('split global rules', () => {
-      expect(
-        one(draft('split', { mgmt: { tagged: false }, thread_bb: { tagged: false } })).global,
-      ).toEqual(['Only one of the two interfaces can be untagged.']);
-      expect(one(draft('split', { mgmt: { vlan: '20' } })).global).toEqual([
-        'Management and Thread backbone need different VLAN IDs.',
-      ]);
-      expect(
-        one(draft('split', { mgmt: { vlan: '010' }, thread_bb: { vlan: '10' } })).global,
-      ).toEqual(['Management and Thread backbone need different VLAN IDs.']);
-      expect(one(draft('split', { mgmt: { tagged: false } })).count).toBe(0);
-      expect(
-        one(
-          draft('split', {
-            mgmt: { dhcp: false, cidr: '10.0.0.2/24' },
-            thread_bb: { dhcp: false, cidr: '10.0.0.3/24' },
-          }),
-        ).global,
-      ).toEqual(['Management and Thread backbone cannot be in the same subnet.']);
+  });
+
+  describe('addNetwork', () => {
+    describe('one network', () => {
+      const d = draft([{ roles: ALL }]);
+      const out = addNetwork(d);
+      it('adds a second one: tagged, DHCP, no roles', () => {
+        expect(out.vlans).toHaveLength(2);
+        expect(out.vlans[1]).toMatchObject({ tagged: true, vlan: '', dhcp: true, roles: [] });
+      });
+      it('keeps the first network with its roles', () => {
+        expect(out.vlans[0]).toEqual(d.vlans[0]);
+      });
+      it('gives the new network a key of its own', () => {
+        expect(out.vlans[1]?.key).not.toBe(out.vlans[0]?.key);
+      });
+      it('keeps TREL', () => {
+        expect(addNetwork(draft([{}], false)).trel).toBe(false);
+      });
+    });
+    describe('two networks', () => {
+      it('changes nothing', () => {
+        const d = splitDraft();
+        expect(addNetwork(d)).toEqual(d);
+      });
+    });
+  });
+
+  describe('removeNetwork', () => {
+    describe('two networks', () => {
+      const d = splitDraft();
+      const [a, b] = d.vlans;
+      it('leaves the other one, carrying every role', () => {
+        const out = removeNetwork(d, b?.key ?? 0);
+        expect(out.vlans).toHaveLength(1);
+        expect(out.vlans[0]).toEqual({ ...a, roles: ALL });
+      });
+      it('works for the first network too', () => {
+        const out = removeNetwork(d, a?.key ?? 0);
+        expect(out.vlans).toEqual([{ ...b, roles: ALL }]);
+      });
+    });
+    describe('one network, or an unknown key', () => {
+      it('changes nothing', () => {
+        expect(removeNetwork(draft(), 1)).toEqual(draft());
+        expect(removeNetwork(splitDraft(), 99)).toEqual(splitDraft());
+      });
+    });
+  });
+
+  describe('setBackbone', () => {
+    describe('the radio moved to the other network', () => {
+      const out = setBackbone(splitDraft(), 1);
+      it('exactly one network has the Thread backbone', () => {
+        expect(out.vlans.filter((v) => v.roles.includes('thread-backbone'))).toHaveLength(1);
+        expect(out.vlans[0]?.roles).toContain('thread-backbone');
+        expect(out.vlans[1]?.roles).not.toContain('thread-backbone');
+      });
+      it('leaves the other roles alone, in matrix order', () => {
+        expect(out.vlans[0]?.roles).toEqual([
+          'admin',
+          'thread-backbone',
+          'rcp-proxy',
+          'usb-ip',
+          'zigbee',
+        ]);
+        expect(out.vlans[1]?.roles).toEqual(['thread-mgmt', 'rcp-proxy']);
+      });
+    });
+    describe('an unknown key', () => {
+      it('changes nothing', () => {
+        expect(setBackbone(splitDraft(), 99)).toEqual(splitDraft());
+      });
+    });
+  });
+
+  describe('toggleRole', () => {
+    describe('a checkbox role', () => {
+      it('adds the role to the network, in matrix order', () => {
+        const out = toggleRole(splitDraft(), 2, 'zigbee');
+        expect(out.vlans[1]?.roles).toEqual([
+          'thread-mgmt',
+          'thread-backbone',
+          'rcp-proxy',
+          'zigbee',
+        ]);
+        expect(out.vlans[0]?.roles).toEqual(MGMT_ROLES);
+      });
+      it('removes it again', () => {
+        const out = toggleRole(splitDraft(), 1, 'zigbee');
+        expect(out.vlans[0]?.roles).toEqual(['admin', 'rcp-proxy', 'usb-ip']);
+      });
+      it('is allowed on both networks', () => {
+        const out = toggleRole(splitDraft(), 2, 'usb-ip');
+        expect(out.vlans.every((v) => v.roles.includes('usb-ip'))).toBe(true);
+      });
+    });
+    describe('the Thread backbone', () => {
+      it('moves it to that network, like setBackbone', () => {
+        expect(toggleRole(splitDraft(), 1, 'thread-backbone')).toEqual(
+          setBackbone(splitDraft(), 1),
+        );
+      });
+      it('on the network that has it, changes nothing', () => {
+        expect(toggleRole(splitDraft(), 2, 'thread-backbone')).toEqual(splitDraft());
+      });
+    });
+    describe('one network', () => {
+      it('changes nothing: it carries everything', () => {
+        expect(toggleRole(draft(), 1, 'zigbee')).toEqual(draft());
+      });
     });
   });
 
   describe('changes', () => {
     it('none against the same draft; a leading zero is no change', () => {
-      expect(changes(draft('single'), draft('single'))).toEqual([]);
-      expect(changes(draft('split'), draft('split', { mgmt: { vlan: '010' } }))).toEqual([]);
+      expect(changes(draft(), draft())).toEqual([]);
+      expect(changes(splitDraft(), splitDraft([{ vlan: '010' }]))).toEqual([]);
     });
-    it('switching to split lists setup, VLAN and IPv4 rows', () => {
-      const to = draft('split', {
-        thread_bb: { dhcp: false, cidr: '192.168.20.2/24', gw: '192.168.20.1' },
+    describe('a VLAN added', () => {
+      const to = addNetwork(draft());
+      const filled: Draft = {
+        ...to,
+        vlans: [
+          {
+            ...(to.vlans[0] as VlanDraft),
+            roles: ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'],
+          },
+          {
+            ...(to.vlans[1] as VlanDraft),
+            vlan: '20',
+            dhcp: false,
+            cidr: '10.0.20.5/24',
+            roles: ['thread-backbone'],
+          },
+        ],
+      };
+      const rows = changes(draft(), filled);
+      it('has the Networks row', () => {
+        expect(rows).toContainEqual({
+          what: 'Networks',
+          from: 'Untagged',
+          to: 'Untagged, VLAN 20',
+        });
       });
-      expect(changes(draft('single'), to)).toEqual([
-        { what: 'Setup', from: 'Single port', to: 'Split management and Thread' },
-        { what: 'Management VLAN', from: 'Not in use', to: 'VLAN 10' },
-        { what: 'Management IPv4', from: 'Not in use', to: 'Automatic (DHCP)' },
-        { what: 'Thread backbone VLAN', from: 'Not in use', to: 'VLAN 20' },
-        {
-          what: 'Thread backbone IPv4',
+      it('has the new network\'s IPv4 row, from "Not in use"', () => {
+        expect(rows).toContainEqual({
+          what: 'VLAN 20 IPv4',
           from: 'Not in use',
-          to: 'Static 192.168.20.2/24, gateway 192.168.20.1',
-        },
-      ]);
+          to: 'Static 10.0.20.5/24',
+        });
+      });
+      it('has a row for the Thread backbone, from the old to the new network', () => {
+        expect(rows).toContainEqual({ what: 'Thread backbone', from: 'Untagged', to: 'VLAN 20' });
+      });
+      it('has no row for a role that stayed', () => {
+        expect(rows.map((r) => r.what)).not.toContain('Admin');
+        expect(rows.map((r) => r.what)).not.toContain('Thread management');
+      });
     });
-    it('one field change is one row; TREL is a row', () => {
-      expect(
-        changes(draft('single'), draft('single', { single: { dhcp: false, cidr: '10.0.0.2/24' } })),
-      ).toEqual([
-        { what: 'Ethernet port IPv4', from: 'Automatic (DHCP)', to: 'Static 10.0.0.2/24' },
-      ]);
-      expect(changes(draft('single'), draft('single', {}, false))).toEqual([
-        { what: 'TREL (Thread over Ethernet)', from: 'On', to: 'Off' },
-      ]);
+    describe('roles moved', () => {
+      it('one row per role whose networks changed, in matrix order', () => {
+        const rows = changes(splitDraft(), toggleRole(setBackbone(splitDraft(), 1), 2, 'usb-ip'));
+        expect(rows).toEqual([
+          { what: 'Thread backbone', from: 'VLAN 20', to: 'VLAN 10' },
+          { what: 'USB/IP', from: 'VLAN 10', to: 'VLAN 10, VLAN 20' },
+        ]);
+      });
+      it('a role on no network is "off"', () => {
+        const rows = changes(splitDraft(), toggleRole(splitDraft(), 1, 'zigbee'));
+        expect(rows).toEqual([{ what: 'Zigbee', from: 'VLAN 10', to: 'off' }]);
+      });
+      it('a role that was off is "off" in from', () => {
+        const cur = toggleRole(splitDraft(), 1, 'zigbee');
+        expect(changes(cur, splitDraft())).toEqual([
+          { what: 'Zigbee', from: 'off', to: 'VLAN 10' },
+        ]);
+      });
+    });
+    describe('a second network removed', () => {
+      it('has the Networks row and a row per role that moved', () => {
+        const d = splitDraft();
+        const rows = changes(d, removeNetwork(d, d.vlans[1]?.key ?? 0));
+        expect(rows[0]).toEqual({ what: 'Networks', from: 'VLAN 10, VLAN 20', to: 'VLAN 10' });
+        expect(rows).toContainEqual({ what: 'Thread backbone', from: 'VLAN 20', to: 'VLAN 10' });
+        expect(rows).toContainEqual({ what: 'Thread management', from: 'VLAN 20', to: 'VLAN 10' });
+        expect(rows.map((r) => r.what)).not.toContain('Admin');
+      });
+    });
+    describe('one field changed', () => {
+      it('is one row; TREL is a row', () => {
+        expect(changes(draft(), draft([{ dhcp: false, cidr: '10.0.0.2/24' }]))).toEqual([
+          { what: 'Untagged IPv4', from: 'Automatic (DHCP)', to: 'Static 10.0.0.2/24' },
+        ]);
+        expect(changes(draft(), draft([{}], false))).toEqual([
+          { what: 'TREL (Thread over Ethernet)', from: 'On', to: 'Off' },
+        ]);
+      });
+      it('a changed tag is the Networks row only', () => {
+        expect(changes(splitDraft(), splitDraft([{}, { vlan: '30' }]))).toEqual([
+          { what: 'Networks', from: 'VLAN 10, VLAN 20', to: 'VLAN 10, VLAN 30' },
+        ]);
+      });
     });
   });
 
   describe('trelOnly', () => {
     it('is true only when TREL is the one change', () => {
-      expect(trelOnly(draft('single'), draft('single', {}, false))).toBe(true);
-      expect(
-        trelOnly(draft('single'), draft('single', { single: { tagged: true, vlan: '5' } }, false)),
-      ).toBe(false);
-      expect(trelOnly(draft('single'), draft('single'))).toBe(false);
+      expect(trelOnly(draft(), draft([{}], false))).toBe(true);
+      expect(trelOnly(draft(), draft([{ tagged: true, vlan: '5' }], false))).toBe(false);
+      expect(trelOnly(draft(), draft())).toBe(false);
     });
   });
 
-  describe('requestBody and networkConfig', () => {
-    it('has the API shape with a mask, without empty gateway', () => {
-      expect(
-        requestBody(
-          draft('split', { thread_bb: { dhcp: false, cidr: '10.0.0.2/24', dns: '10.0.0.1' } }),
-        ),
-      ).toEqual({
-        mode: 'split',
-        mgmt: { vlan: 10, ipv4: { dhcp: true } },
-        thread_bb: {
-          vlan: 20,
-          ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0', dns: '10.0.0.1' },
-        },
-        trel: true,
+  describe('requestBody', () => {
+    describe('any valid draft', () => {
+      it('has the new shape, with a mask and without empty gateway, trel kept', () => {
+        expect(
+          requestBody(splitDraft([{}, { dhcp: false, cidr: '10.0.0.2/24', dns: '10.0.0.1' }])),
+        ).toEqual({
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: true }, roles: MGMT_ROLES },
+            {
+              vlan: 20,
+              ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0', dns: '10.0.0.1' },
+              roles: BB_ROLES,
+            },
+          ],
+          trel: true,
+        });
+      });
+      it('one untagged DHCP network; trel false carried', () => {
+        expect(requestBody(draft([{}], false))).toEqual({
+          vlans: [{ vlan: 0, ipv4: { dhcp: true }, roles: ALL }],
+          trel: false,
+        });
+      });
+      it('roles are in matrix order whatever the draft order', () => {
+        const body = requestBody(
+          draft([
+            { roles: ['zigbee', 'admin', 'thread-backbone', 'thread-mgmt', 'usb-ip', 'rcp-proxy'] },
+          ]),
+        );
+        expect(body.vlans[0]?.roles).toEqual(ALL);
+      });
+      it('a leading zero in the VLAN ID is dropped', () => {
+        expect(requestBody(splitDraft([{ vlan: '010' }])).vlans[0]?.vlan).toBe(10);
+      });
+      it('0.0.0.0 gateway and DNS are left out', () => {
+        const v = requestBody(
+          draft([{ dhcp: false, cidr: '10.0.0.2/24', gw: '0.0.0.0', dns: '0.0.0.0' }]),
+        ).vlans[0];
+        expect(v?.ipv4).toEqual({ dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' });
       });
     });
-    it('single untagged DHCP; trel carried', () => {
-      expect(requestBody(draft('single', {}, false))).toEqual({
-        mode: 'single',
-        single: { vlan: 0, ipv4: { dhcp: true } },
-        trel: false,
+    describe('a draft that is not valid', () => {
+      it('throws an Error with a text the user can act on', () => {
+        expect(() => requestBody(draft([{ tagged: true, vlan: 'x' }]))).toThrow(/VLAN/);
+        expect(() => requestBody(draft([{ dhcp: false, cidr: '' }]))).toThrow(/address/);
       });
-    });
-    it('refuses equal VLANs, bad addresses, bad masks and an unknown mode', () => {
-      const iface = (o: object) => ({
-        vlan: '10',
-        dhcp: false,
-        addr: '10.0.0.1',
-        mask: '255.255.255.0',
-        gw: '',
-        dns: '',
-        ...o,
-      });
-      expect(() => networkConfig({ mode: 'split', mgmt: iface({}), thread_bb: iface({}) })).toThrow(
-        /different VLAN/,
-      );
-      for (const addr of ['10.0.0', '10.0.0.256', 'a.b.c.d', '10.0.0.1.5', '10..0.1', '1e1.0.0.1'])
-        expect(() => networkConfig({ mode: 'single', single: iface({ addr }) })).toThrow(/address/);
-      for (const mask of ['255.0.255.0', '0.0.0.0', '255.255.255', '255.255.255.1', '256.0.0.0'])
-        expect(() => networkConfig({ mode: 'single', single: iface({ mask }) })).toThrow(/netmask/);
-      expect(() => networkConfig({ mode: 'x' })).toThrow('Choose a setup.');
     });
   });
 
-  describe('reachText and taggedVlans', () => {
-    it('names where to open the page', () => {
-      expect(reachText(draft('split', { mgmt: { dhcp: false, cidr: '192.168.10.5/24' } }))).toBe(
-        'http://192.168.10.5',
-      );
-      expect(reachText(draft('single'))).toBe('the address your DHCP server gives the board');
-      expect(reachText(draft('split'))).toBe(
-        'the address the DHCP server on VLAN 10 gives the board',
-      );
-      expect(reachText(draft('split', { mgmt: { tagged: false } }))).toBe(
-        'the address the DHCP server of the untagged network gives the board',
-      );
+  describe('reachText', () => {
+    describe('after apply', () => {
+      it('a static network with Admin: its address', () => {
+        expect(reachText(splitDraft([{ dhcp: false, cidr: '192.168.10.5/24' }]))).toBe(
+          'http://192.168.10.5',
+        );
+      });
+      it('one DHCP network', () => {
+        expect(reachText(draft())).toBe('the address your DHCP server gives the board');
+      });
+      it('a DHCP network with Admin among two names its tag', () => {
+        expect(reachText(splitDraft())).toBe(
+          'the address the DHCP server on VLAN 10 gives the board',
+        );
+        expect(reachText(splitDraft([{ tagged: false }]))).toBe(
+          'the address the DHCP server of the untagged network gives the board',
+        );
+      });
+      it('names the network with Admin, not the other one', () => {
+        const d = splitDraft([{}, { dhcp: false, cidr: '192.168.20.2/24' }]);
+        expect(reachText(d)).toBe('the address the DHCP server on VLAN 10 gives the board');
+        const swapped = setAdmin(d);
+        expect(reachText(swapped)).toBe('http://192.168.20.2');
+      });
+      it('with Admin on both, a static address is preferred', () => {
+        const d = splitDraft([
+          { roles: ALL.filter((r) => r !== 'thread-backbone') },
+          { dhcp: false, cidr: '192.168.20.2/24', roles: ['admin', 'thread-backbone'] },
+        ]);
+        expect(reachText(d)).toBe('http://192.168.20.2');
+      });
     });
-    it('lists the tagged VLANs of the draft mode', () => {
-      expect(taggedVlans(draft('split'))).toEqual(['10', '20']);
-      expect(taggedVlans(draft('single'))).toEqual([]);
+  });
+
+  describe('taggedVlans', () => {
+    it('lists the tagged VLAN IDs of the draft', () => {
+      expect(taggedVlans(splitDraft())).toEqual(['10', '20']);
+      expect(taggedVlans(draft())).toEqual([]);
+      expect(taggedVlans(splitDraft([{ tagged: false }]))).toEqual(['20']);
+    });
+  });
+
+  describe('reviewWarnings', () => {
+    describe('the Thread backbone on another network than now', () => {
+      it('has the backbone warning naming the network', () => {
+        const cur = splitDraft();
+        const w = reviewWarnings(cur, setBackbone(cur, 1), false);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain(
+          'Thread devices and the Matter server must reach VLAN 10 after this.',
+        );
+      });
+      it('tells where Home Assistant goes when Thread management moved', () => {
+        const cur = splitDraft();
+        const to = toggleRole(toggleRole(setBackbone(cur, 1), 1, 'thread-mgmt'), 2, 'thread-mgmt');
+        expect(reviewWarnings(cur, to, false)[0]).toContain('Point Home Assistant at');
+      });
+      it('says Home Assistant keeps its address when Thread management stays', () => {
+        const cur = splitDraft();
+        expect(reviewWarnings(cur, setBackbone(cur, 1), false)[0]).toContain('keeps using');
+      });
+      it('no warning when the backbone stays', () => {
+        expect(reviewWarnings(splitDraft(), splitDraft(), false)).toEqual([]);
+      });
+    });
+    describe('the last network with Zigbee loses it', () => {
+      const cur = splitDraft();
+      const to = toggleRole(cur, 1, 'zigbee');
+      it('while Zigbee runs: a Zigbee warning', () => {
+        const w = reviewWarnings(cur, to, true);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toMatch(/Zigbee/);
+      });
+      it('while Zigbee does not run: none', () => {
+        expect(reviewWarnings(cur, to, false)).toEqual([]);
+      });
+      it('while another network still has it: none', () => {
+        expect(
+          reviewWarnings(
+            toggleRole(cur, 2, 'zigbee'),
+            toggleRole(toggleRole(cur, 2, 'zigbee'), 1, 'zigbee'),
+            true,
+          ),
+        ).toEqual([]);
+      });
+    });
+    describe('the last network with USB/IP or the RCP proxy loses it', () => {
+      it('USB/IP: an "if you use" warning', () => {
+        const cur = splitDraft();
+        const w = reviewWarnings(cur, toggleRole(cur, 1, 'usb-ip'), false);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toMatch(/^If you use USB\/IP/);
+      });
+      it('the RCP proxy: an "if you use" warning', () => {
+        const cur = splitDraft();
+        const none = toggleRole(toggleRole(cur, 1, 'rcp-proxy'), 2, 'rcp-proxy');
+        const w = reviewWarnings(cur, none, false);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toMatch(/^If you use the RCP proxy/);
+      });
+      it('the proxy still on one network: none', () => {
+        const cur = splitDraft();
+        expect(reviewWarnings(cur, toggleRole(cur, 1, 'rcp-proxy'), false)).toEqual([]);
+      });
+    });
+    describe('removing the second network', () => {
+      it('moves the backbone and keeps every role: only the backbone warning', () => {
+        const cur = splitDraft();
+        const w = reviewWarnings(cur, removeNetwork(cur, cur.vlans[1]?.key ?? 0), true);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('must reach VLAN 10');
+      });
     });
   });
 
   describe('vlanText and ipText', () => {
     it('reads the draft', () => {
-      expect(vlanText({ tagged: true, vlan: '010', dhcp: true, cidr: '', gw: '', dns: '' })).toBe(
-        'VLAN 10',
-      );
-      expect(vlanText({ tagged: true, vlan: ' x ', dhcp: true, cidr: '', gw: '', dns: '' })).toBe(
-        'VLAN x',
-      );
-      expect(vlanText({ tagged: false, vlan: '', dhcp: true, cidr: '', gw: '', dns: '' })).toBe(
-        'Untagged',
-      );
+      expect(vlanText(net({ tagged: true, vlan: '010' }))).toBe('VLAN 10');
+      expect(vlanText(net({ tagged: true, vlan: ' x ' }))).toBe('VLAN x');
+      expect(vlanText(net({ tagged: true, vlan: '' }))).toBe('VLAN ?');
+      expect(vlanText(net())).toBe('Untagged');
       expect(
-        ipText({
-          tagged: false,
-          vlan: '',
-          dhcp: false,
-          cidr: '10.0.0.2/24',
-          gw: '10.0.0.1',
-          dns: '10.0.0.1',
-        }),
+        ipText(net({ dhcp: false, cidr: '10.0.0.2/24', gw: '10.0.0.1', dns: '10.0.0.1' })),
       ).toBe('Static 10.0.0.2/24, gateway 10.0.0.1, DNS 10.0.0.1');
+      expect(ipText(net())).toBe('Automatic (DHCP)');
     });
   });
 
