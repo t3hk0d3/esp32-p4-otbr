@@ -216,6 +216,8 @@ export function validate(d: Draft): Validation {
   if (d.vlans.length > VLANS_MAX) out.global.push('At most two networks are possible.');
   if (!has('admin')) out.global.push('No network carries Admin.');
   if (!has('thread-backbone')) out.global.push('No network carries the Thread backbone.');
+  if (d.vlans.filter((n) => n.roles.includes('thread-backbone')).length > 1)
+    out.global.push('Only one network can carry the Thread backbone.');
   if (d.vlans.length === 1 && (d.vlans[0] as VlanDraft).roles.length < ROLES.length)
     out.global.push('With one network, it carries every role.');
   out.count = out.vlans.reduce((sum, e) => sum + e.length, 0) + out.global.length;

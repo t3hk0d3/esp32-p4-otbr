@@ -288,6 +288,11 @@ describe('ethernet.logic', () => {
         const v = validate(splitDraft([{}, { roles: ['thread-mgmt'] }]));
         expect(v.global).toEqual(['No network carries the Thread backbone.']);
       });
+      it('the Thread backbone on both networks: a global error', () => {
+        const v = validate(splitDraft([{ roles: ALL }, { roles: BB_ROLES }]));
+        expect(v.global).toEqual(['Only one network can carry the Thread backbone.']);
+        expect(v.count).toBe(1);
+      });
       it("a network without roles: that network's error", () => {
         const v = validate(splitDraft([{}, { roles: [] }]));
         expect(v.vlans[0]).toEqual([]);
@@ -302,6 +307,24 @@ describe('ethernet.logic', () => {
         expect(v.count).toBe(v.vlans.flat().length + v.global.length);
         expect(v.count).toBe(5);
       });
+    });
+  });
+
+  describe('draftFromConfig (entry without roles)', () => {
+    it('reads the network with no roles', () => {
+      const d = draftFromConfig({ vlans: [{ vlan: 0, ipv4: { dhcp: true } } as never] });
+      expect(d.vlans[0]?.roles).toEqual([]);
+    });
+  });
+
+  describe('input drafts', () => {
+    it('toggleRole, setBackbone and removeNetwork leave their input unchanged', () => {
+      const d = splitDraft();
+      const copy = structuredClone(d);
+      toggleRole(d, 1, 'zigbee');
+      setBackbone(d, 1);
+      removeNetwork(d, 2);
+      expect(d).toEqual(copy);
     });
   });
 
