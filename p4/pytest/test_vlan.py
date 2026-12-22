@@ -1125,10 +1125,10 @@ def check_effects(effects):
         try:
             got = actual()
             holds = expected(got) if callable(expected) else got == expected
-        except AssertionError as error:
-            got, holds = f"assertion: {error}", False
+        except Exception as error:  # noqa: BLE001  (any error is that effect's failure; the others still run)
+            got, holds = repr(error), False
         if not holds:
-            failed[effect] = got
+            failed[effect] = repr(got) if isinstance(got, Exception) else got
     assert not failed, failed
 
 
@@ -1166,8 +1166,17 @@ class TestRolesIssue83:
         to_split_trial(roles_config(rig))
         state = net_show_settled(send)
         a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
-        refused_on_b = http_from("thread", b_host, "POST", "/device/network/confirm")
-        pending = net_show(send)["trial"] is not None
+        # Errors here are those effects' failures, not the test's: the confirm on A below must still happen.
+        try:
+            refused_on_b = http_from(
+                "thread", b_host, "POST", "/device/network/confirm"
+            )
+        except Exception as error:  # noqa: BLE001
+            refused_on_b = error
+        try:
+            pending = net_show(send)["trial"] is not None
+        except Exception as error:  # noqa: BLE001
+            pending = error
         status, _, body = http_from("mgmt", a_host, "POST", "/device/network/confirm")
         assert status == requests.codes.ok, body
         log = console_log(dut)
@@ -1175,7 +1184,11 @@ class TestRolesIssue83:
         effects = [
             (
                 "confirm on B answers 403 wrong_interface",
-                lambda: (refused_on_b[0], json.loads(refused_on_b[2])["error"]),
+                lambda: (
+                    refused_on_b
+                    if isinstance(refused_on_b, Exception)
+                    else (refused_on_b[0], json.loads(refused_on_b[2])["error"])
+                ),
                 (requests.codes.forbidden, "wrong_interface"),
             ),
             ("the trial stays pending after the confirm on B", lambda: pending, True),
