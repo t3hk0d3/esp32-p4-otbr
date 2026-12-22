@@ -119,6 +119,13 @@ def needs_restore(state, saved):
     return state["trial"] is None and state["active"] != saved
 
 
+def config_mode(config):
+    """The `mode` GET /device/network reports for `config`, an old-shape body (has `mode`) or a new-shape one (`vlans`)."""
+    if "vlans" in config:
+        return "split" if len(config["vlans"]) == 2 else "single"
+    return config["mode"]
+
+
 def put_network(base_url, config):
     """PUT /device/network, wait for the trial to come up after the reboot, confirm it."""
     r = requests.put(
@@ -132,30 +139,32 @@ def put_network(base_url, config):
             state = requests.get(
                 f"{base_url}/device/network", timeout=REQUEST_TIMEOUT_S
             ).json()
-            if state.get("trial") and state["mode"] == config["mode"]:
+            if state.get("trial") and state["mode"] == config_mode(config):
                 break
         except (requests.RequestException, ValueError):
             pass
         time.sleep(3)
     else:
-        pytest.fail(f"no {config['mode']} trial within {MODE_SWITCH_TIMEOUT_S} s")
+        pytest.fail(f"no {config_mode(config)} trial within {MODE_SWITCH_TIMEOUT_S} s")
     r = requests.post(f"{base_url}/device/network/confirm", timeout=REQUEST_TIMEOUT_S)
     assert r.status_code == 200, r.text
 
 
 def split_config(saved, vlan):
-    """The split config to switch a board with the active config `saved` to, thread_bb on `vlan`: mgmt keeps the
-    single-mode addressing (so the board stays at the same address) and TREL its setting. None when the board is
-    already split on `vlan`; ValueError when it is split on another VLAN."""
-    if saved["mode"] == "split":
-        if saved["thread_bb"]["vlan"] != vlan:
+    """The split config to switch a board with the active config `saved` (new shape: `vlans`) to, thread_bb on `vlan`:
+    mgmt keeps the single-mode addressing (so the board stays at the same address) and TREL its setting. None when the
+    board is already split on `vlan`; ValueError when it is split on another VLAN."""
+    if len(saved["vlans"]) == 2:
+        backbone = next(v for v in saved["vlans"] if "thread-backbone" in v["roles"])
+        if backbone["vlan"] != vlan:
             raise ValueError(
-                f"the board is split with thread_bb on VLAN {saved['thread_bb']['vlan']}, not {vlan}"
+                f"the board is split with thread_bb on VLAN {backbone['vlan']}, not {vlan}"
             )
         return None
+    only = saved["vlans"][0]
     return {
         "mode": "split",
-        "mgmt": {"vlan": saved["single"]["vlan"], "ipv4": saved["single"]["ipv4"]},
+        "mgmt": {"vlan": only["vlan"], "ipv4": only["ipv4"]},
         "thread_bb": {"vlan": vlan, "ipv4": {"dhcp": True}},
         "trel": saved["trel"],
     }
