@@ -19,27 +19,44 @@ STATIC = {
 }
 
 
+ALL_ROLES = ["admin", "thread-mgmt", "thread-backbone", "rcp-proxy", "usb-ip", "zigbee"]
+MGMT_ROLES = ["admin", "rcp-proxy", "usb-ip", "zigbee"]
+BACKBONE_ROLES = ["thread-mgmt", "thread-backbone", "rcp-proxy"]
+
+
+def one_vlan(ipv4, trel=True):
+    """`active` of GET /device/network for a board with one VLAN (new shape)."""
+    return {"vlans": [{"vlan": 0, "ipv4": ipv4, "roles": ALL_ROLES}], "trel": trel}
+
+
+def two_vlans(backbone_vlan, trel=True):
+    """`active` for today's split roles: mgmt untagged, the backbone on `backbone_vlan`."""
+    return {
+        "vlans": [
+            {"vlan": 0, "ipv4": {"dhcp": True}, "roles": MGMT_ROLES},
+            {
+                "vlan": backbone_vlan,
+                "ipv4": {"dhcp": True},
+                "roles": BACKBONE_ROLES,
+            },
+        ],
+        "trel": trel,
+    }
+
+
 class TestFromSingleMode:
     """split_config: on a board in single mode"""
 
     def test_mgmt_keeps_the_saved_ipv4(self):
-        saved = {"mode": "single", "single": {"vlan": 0, "ipv4": STATIC}, "trel": False}
+        saved = one_vlan(STATIC, trel=False)
         assert split_config(saved, 49)["mgmt"] == {"vlan": 0, "ipv4": STATIC}
 
     def test_trel_is_kept(self):
-        saved = {
-            "mode": "single",
-            "single": {"vlan": 0, "ipv4": {"dhcp": True}},
-            "trel": False,
-        }
+        saved = one_vlan({"dhcp": True}, trel=False)
         assert split_config(saved, 49)["trel"] is False
 
     def test_thread_bb_is_on_the_vlan_with_dhcp(self):
-        saved = {
-            "mode": "single",
-            "single": {"vlan": 0, "ipv4": {"dhcp": True}},
-            "trel": True,
-        }
+        saved = one_vlan({"dhcp": True})
         config = split_config(saved, 49)
         assert config["mode"] == "split"
         assert config["thread_bb"] == {"vlan": 49, "ipv4": {"dhcp": True}}
@@ -49,21 +66,11 @@ class TestFromSplitMode:
     """split_config: on a board already in split mode"""
 
     def test_the_same_vlan_needs_no_change(self):
-        saved = {
-            "mode": "split",
-            "mgmt": {"vlan": 0, "ipv4": {"dhcp": True}},
-            "thread_bb": {"vlan": 49, "ipv4": {"dhcp": True}},
-            "trel": True,
-        }
+        saved = two_vlans(49)
         assert split_config(saved, 49) is None
 
     def test_another_vlan_is_refused(self):
-        saved = {
-            "mode": "split",
-            "mgmt": {"vlan": 0, "ipv4": {"dhcp": True}},
-            "thread_bb": {"vlan": 20, "ipv4": {"dhcp": True}},
-            "trel": True,
-        }
+        saved = two_vlans(20)
         try:
             split_config(saved, 49)
         except ValueError as e:
@@ -72,13 +79,8 @@ class TestFromSplitMode:
             raise AssertionError("no ValueError for a split board on another VLAN")
 
 
-SPLIT_49 = {
-    "mode": "split",
-    "mgmt": {"vlan": 0, "ipv4": {"dhcp": True}},
-    "thread_bb": {"vlan": 49, "ipv4": {"dhcp": True}},
-    "trel": True,
-}
-SINGLE = {"mode": "single", "single": {"vlan": 0, "ipv4": {"dhcp": True}}, "trel": True}
+SPLIT_49 = two_vlans(49)
+SINGLE = one_vlan({"dhcp": True})
 
 
 class TestNeedsRestore:
