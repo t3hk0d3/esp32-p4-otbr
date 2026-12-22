@@ -434,6 +434,28 @@ describe('network.logic', () => {
       expect(haFacts(tagged, names).iface).toBe('Thread backbone (VLAN 20)');
     });
 
+    it('names a carrier with Admin, Thread management and the backbone by its tag, as the Overview does', () => {
+      const net = {
+        ...ISSUE83,
+        interfaces: [
+          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['rcp-proxy'] },
+          {
+            name: 'thread_bb',
+            vlan: 20,
+            ipv4: '10.0.20.7',
+            roles: ['admin', 'thread-mgmt', 'thread-backbone'],
+          },
+        ],
+        active: {
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: true }, roles: ['rcp-proxy'] },
+            { vlan: 20, ipv4: { dhcp: false }, roles: ['admin', 'thread-mgmt', 'thread-backbone'] },
+          ],
+        },
+      } as never;
+      expect(haFacts(net, names).iface).toBe('VLAN 20, with Thread management (IPv4 static)');
+    });
+
     it('leaves the source out when the stored config does not say', () => {
       const bare = { ...ISSUE83, active: null } as never;
       expect(haFacts(bare, names).iface).toBe('Untagged, with Thread management');

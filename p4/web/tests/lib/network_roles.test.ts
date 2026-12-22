@@ -5,6 +5,7 @@ import {
   pageVlan,
   ROLES,
   rolesOf,
+  threadMgmtCarrier,
   vlanLabel,
   withRole,
 } from '../../src/lib/network_roles';
@@ -128,6 +129,25 @@ describe('network_roles', () => {
         expect(name(pageVlan(TWO, host))).toBe(want);
       });
     });
+    describe('page host an IPv6 literal written another way than the interface lists it', () => {
+      it('matches by the canonical form', () => {
+        const net: DeviceNetwork = {
+          interfaces: [
+            { name: 'eth', vlan: 0, ipv6: ['fd00:10:0:0:0:0:0:5'], roles: ALL as never },
+          ],
+        };
+        expect(name(pageVlan(net, '[FD00:10::5]:80'))).toBe('eth');
+        expect(name(pageVlan(TWO, '[FD00:0010:0000::0005]'))).toBe('mgmt');
+        expect(name(pageVlan(ONE, '[FE80::1%25en1]:80'))).toBe('eth');
+        expect(name(pageVlan(ONE, '[fe80::1%25en1]:80'))).toBe('eth');
+      });
+    });
+    describe('page host a literal that is on no interface', () => {
+      it('is null', () => {
+        expect(pageVlan(ONE, '[2001:db8::1]:80')).toBeNull();
+        expect(pageVlan(ONE, '203.0.113.9')).toBeNull();
+      });
+    });
     describe('page host a name, one interface with admin', () => {
       it('is that interface', () => {
         expect(name(pageVlan(TWO, 'otbr.local'))).toBe('mgmt');
@@ -170,6 +190,19 @@ describe('network_roles', () => {
         expect(addressForRole(TWO, 'usb-ip', 'otbr.local:81')).toBe('10.0.20.7:81');
       });
     });
+    describe('the page host is a name and two networks carry Admin and the role', () => {
+      it('falls back to the first carrier with an IPv4 address, with the page port', () => {
+        const both: DeviceNetwork = {
+          interfaces: TWO.interfaces?.map((i) => ({ ...i, roles: ['admin', 'zigbee'] as never })),
+        };
+        expect(addressForRole(both, 'zigbee', 'otbr.local:81')).toBe('10.0.10.5:81');
+      });
+    });
+    describe('the page host is a literal on no interface', () => {
+      it('falls back to a carrier address instead of the page host', () => {
+        expect(addressForRole(TWO, 'zigbee', '203.0.113.9:80')).toBe('10.0.10.5:80');
+      });
+    });
     describe('no VLAN has the role, or none with an IPv4 address', () => {
       it('is null', () => {
         const noZigbee: DeviceNetwork = {
@@ -184,6 +217,48 @@ describe('network_roles', () => {
         };
         expect(addressForRole(noAddr, 'zigbee', '10.0.10.5')).toBeNull();
         expect(addressForRole(null, 'zigbee', '10.0.10.5')).toBeNull();
+      });
+    });
+  });
+
+  describe('threadMgmtCarrier', () => {
+    const net = (a: string[], b: string[]): DeviceNetwork => ({
+      mode: 'split',
+      interfaces: [
+        { name: 'mgmt', vlan: 10, roles: a as never },
+        { name: 'thread_bb', vlan: 20, roles: b as never },
+      ],
+    });
+    describe('one network', () => {
+      it('is the single wording', () => {
+        expect(threadMgmtCarrier(ONE).wording).toBe('single');
+        expect(threadMgmtCarrier(null).wording).toBe('single');
+      });
+    });
+    describe('two networks, Thread management with the backbone and without Admin', () => {
+      it('is the backbone wording on that network', () => {
+        const c = threadMgmtCarrier(net(['admin'], ['thread-mgmt', 'thread-backbone']));
+        expect([c.iface?.name, c.wording]).toEqual(['thread_bb', 'backbone']);
+      });
+    });
+    describe('two networks, Thread management with the backbone and Admin', () => {
+      it('is the other wording', () => {
+        const c = threadMgmtCarrier(
+          net(['rcp-proxy'], ['admin', 'thread-mgmt', 'thread-backbone']),
+        );
+        expect([c.iface?.name, c.wording]).toEqual(['thread_bb', 'other']);
+      });
+    });
+    describe('two networks, Thread management apart from the backbone', () => {
+      it('is the other wording', () => {
+        const c = threadMgmtCarrier(net(['admin', 'thread-mgmt'], ['thread-backbone']));
+        expect([c.iface?.name, c.wording]).toEqual(['mgmt', 'other']);
+      });
+    });
+    describe('two networks, none with Thread management', () => {
+      it('has no network and the backbone wording', () => {
+        const c = threadMgmtCarrier(net(['admin'], ['thread-backbone']));
+        expect([c.iface, c.wording]).toEqual([null, 'backbone']);
       });
     });
   });

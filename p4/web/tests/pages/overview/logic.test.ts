@@ -109,6 +109,34 @@ describe('overview', () => {
       });
     });
 
+    describe('on a carrier with Admin, Thread management and the backbone in two networks', () => {
+      const net = {
+        ...ISSUE83,
+        interfaces: [
+          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['rcp-proxy'] },
+          {
+            name: 'thread_bb',
+            vlan: 20,
+            ipv4: '10.0.20.7',
+            roles: ['admin', 'thread-mgmt', 'thread-backbone'],
+          },
+        ],
+        active: {
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: true }, roles: ['rcp-proxy'] },
+            { vlan: 20, ipv4: { dhcp: false }, roles: ['admin', 'thread-mgmt', 'thread-backbone'] },
+          ],
+        },
+      } as never;
+      const v = haView(data({ network: net }));
+
+      it('uses its address and the same generic note as the Network page wording', () => {
+        expect(v.url).toBe('http://10.0.20.7');
+        expect(v.note).toContain('the network with Thread management');
+        expect(v.note).not.toContain('Thread backbone address');
+      });
+    });
+
     describe('on the names missing', () => {
       const v = haView(data({ names: null }));
 

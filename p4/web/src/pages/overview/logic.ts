@@ -15,7 +15,7 @@ import type {
   ThreadIdentity,
 } from '../../api/types';
 import { pct } from '../../lib/format';
-import { rolesOf, withRole } from '../../lib/network_roles';
+import { threadMgmtCarrier } from '../../lib/network_roles';
 import { MODE_SHORT } from '../../lib/words';
 import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
@@ -95,22 +95,18 @@ function plural(n: number, word: string): string {
  */
 export function haView(d: Pick<OverviewData, 'status' | 'network' | 'names'>): HaView {
   const net = d.network;
-  const ifaces = Array.isArray(net?.interfaces) ? net.interfaces : [];
-  const carrier = withRole(net, 'thread-mgmt')[0];
-  const multi = net?.mode === 'split' || ifaces.length > 1;
-  const roles = carrier ? rolesOf(carrier) : [];
-  const classic = !roles.includes('admin') && (!carrier || roles.includes('thread-backbone'));
+  const { iface: carrier, wording } = threadMgmtCarrier(net);
   const addr = text(carrier?.ipv4);
   const host = text(d.names?.hostname_live);
   const dhcp = net?.active?.vlans?.find((v) => v?.vlan === carrier?.vlan)?.ipv4?.dhcp === true;
   const notes: string[] = [];
   if (d.status && d.status.mode !== 'BR_RUNNING')
     notes.push('Home Assistant can use the board once the border router runs.');
-  if (multi && classic)
+  if (wording === 'backbone')
     notes.push(
       'Home Assistant must reach the Thread backbone address; the management address refuses Thread changes.',
     );
-  else if (multi)
+  else if (wording === 'other')
     notes.push(
       'Home Assistant must reach the address of the network with Thread management; the other address refuses Thread changes.',
     );

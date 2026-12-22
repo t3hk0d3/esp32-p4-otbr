@@ -5,7 +5,7 @@ import type {
   IpAddr,
   ScannedNetwork,
 } from '../../api/types';
-import { rolesOf, vlanLabel, withRole } from '../../lib/network_roles';
+import { threadMgmtCarrier, vlanLabel } from '../../lib/network_roles';
 import { describeNetwork } from './dataset_logic';
 
 // What the Thread network page shows and sends, apart from the Leader section and the dataset parser. Ported from
@@ -235,13 +235,11 @@ export function haFacts(
 ): { mdns: string; iface: string } {
   const host = names?.hostname_live;
   const mdns = host ? `${host}.local` : '-';
-  const ifaces = Array.isArray(network?.interfaces) ? network.interfaces : [];
-  const split = network?.mode === 'split' || ifaces.length > 1;
-  if (!split) return { mdns, iface: 'Ethernet port' };
-  const iface = withRole(network, 'thread-mgmt')[0];
+  const { iface, wording } = threadMgmtCarrier(network);
+  if (wording === 'single') return { mdns, iface: 'Ethernet port' };
+  if (wording === 'backbone')
+    return { mdns, iface: `Thread backbone (VLAN ${iface ? iface.vlan : '?'})` };
   if (!iface) return { mdns, iface: 'Thread backbone (VLAN ?)' };
-  if (rolesOf(iface).includes('thread-backbone'))
-    return { mdns, iface: `Thread backbone (VLAN ${iface.vlan})` };
   const dhcp = network?.active?.vlans?.find((v) => v?.vlan === iface.vlan)?.ipv4?.dhcp;
   const source = typeof dhcp === 'boolean' ? ` (IPv4 ${dhcp ? 'from DHCP' : 'static'})` : '';
   return { mdns, iface: `${vlanLabel(iface.vlan)}, with Thread management${source}` };
