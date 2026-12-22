@@ -14,14 +14,15 @@
 #include "netcfg_glue.h"
 #include "netcfg_isolation.h"
 
-// Set once, before the Ethernet driver starts and so before any packet is received.
-static struct netif *volatile s_mgmt;
+// Set once, before the Ethernet driver starts and so before any packet is received. `s_other` is the VLAN without
+// thread-backbone (mgmt in today's split mode); NULL with one VLAN, when nothing is isolated.
+static struct netif *volatile s_other;
 static struct netif *volatile s_backbone;
 
-void netcfg_ip6_hooks_configure(esp_netif_t *mgmt, esp_netif_t *backbone)
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone)
 {
     s_backbone = backbone ? esp_netif_get_netif_impl(backbone) : NULL;
-    s_mgmt = mgmt ? esp_netif_get_netif_impl(mgmt) : NULL;
+    s_other = other ? esp_netif_get_netif_impl(other) : NULL;
 }
 
 int __real_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp);
@@ -45,8 +46,8 @@ static netcfg_dest_kind_t classify(struct netif *inp, const ip6_addr_t *dest)
     if (netif_has_addr(inp, dest)) {
         return NETCFG_DEST_OF_INPUT_IF;
     }
-    if (netif_has_addr(s_mgmt, dest)) {
-        return NETCFG_DEST_OF_MGMT_ONLY;
+    if (netif_has_addr(s_other, dest)) {
+        return NETCFG_DEST_OF_OTHER_ONLY;
     }
     struct netif *other;
 
@@ -65,12 +66,12 @@ static netcfg_dest_kind_t classify(struct netif *inp, const ip6_addr_t *dest)
 #endif
 
 // UDP port rules (netcfg_ip6_udp_drop). The UDP header is looked for behind any extension headers, as lwIP finds it;
-// a chain too long to follow may hide a TREL datagram, so on mgmt it is dropped too when TREL is built.
-static bool udp_drop(const struct pbuf *p, bool input_is_mgmt)
+// a chain too long to follow may hide a TREL datagram, so on the other VLAN it is dropped too when TREL is built.
+static bool udp_drop(const struct pbuf *p, bool input_off_backbone)
 {
     uint16_t dest_port;
 
-    if (!input_is_mgmt) {
+    if (!input_off_backbone) {
         return false;
     }
     switch (netcfg_ip6_udp_dest_port(p->payload, p->len, &dest_port)) {
@@ -85,9 +86,9 @@ static bool udp_drop(const struct pbuf *p, bool input_is_mgmt)
 
 int __wrap_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp)
 {
-    struct netif *mgmt = s_mgmt;
+    struct netif *other = s_other;
 
-    if (mgmt && p->len >= IP6_HLEN) { // a shorter packet is dropped by ip6_input itself
+    if (other && p->len >= IP6_HLEN) { // a shorter packet is dropped by ip6_input itself
         const struct ip6_hdr *header = p->payload;
         ip6_addr_t dest;
 
@@ -95,9 +96,9 @@ int __wrap_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp)
         const netcfg_dest_kind_t kind = classify(inp, &dest);
         // ip6_forward routes with an unspecified source: ask the same question, only when the packet could be forwarded.
         const bool forwardable = kind == NETCFG_DEST_REMOTE || kind == NETCFG_DEST_MULTICAST_WIDE;
-        const bool route_is_mgmt = inp != mgmt && forwardable && ip6_route(IP6_ADDR_ANY6, &dest) == mgmt;
+        const bool route_off_backbone = inp != other && forwardable && ip6_route(IP6_ADDR_ANY6, &dest) == other;
 
-        if (netcfg_ip6_input_drop(inp == mgmt, kind, route_is_mgmt) || udp_drop(p, inp == mgmt)) {
+        if (netcfg_ip6_input_drop(inp == other, kind, route_off_backbone) || udp_drop(p, inp == other)) {
             pbuf_free(p);
             return 1; // eaten
         }
@@ -105,13 +106,14 @@ int __wrap_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp)
     return __real_lwip_hook_ip6_input(p, inp);
 }
 
-// Does a non-mgmt interface have `dest` on-link? lwIP finds those itself (static addresses imply their /64), so a NULL answer is left alone.
-static bool on_link_elsewhere(const ip6_addr_t *dest, const struct netif *mgmt)
+// Does an interface other than `other` have `dest` on-link? lwIP finds those itself (static addresses imply their /64), so a
+// NULL answer is left alone.
+static bool on_link_elsewhere(const ip6_addr_t *dest, const struct netif *other)
 {
     struct netif *netif;
 
     NETIF_FOREACH(netif) {
-        for (int i = 0; netif != mgmt && netif_is_up(netif) && i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+        for (int i = 0; netif != other && netif_is_up(netif) && i < LWIP_IPV6_NUM_ADDRESSES; i++) {
             if (netif_ip6_addr_isstatic(netif, i) && ip6_addr_netcmp_zoneless(dest, netif_ip6_addr(netif, i))) {
                 return true;
             }
@@ -122,23 +124,23 @@ static bool on_link_elsewhere(const ip6_addr_t *dest, const struct netif *mgmt)
 
 struct netif *__wrap_lwip_hook_ip6_route(const ip6_addr_t *src, const ip6_addr_t *dest)
 {
-    struct netif *mgmt = s_mgmt;
+    struct netif *other = s_other;
 
-    if (!mgmt) {
+    if (!other) {
         return __real_lwip_hook_ip6_route(src, dest);
     }
-    if (src && netif_has_addr(mgmt, src)) {
-        return mgmt; // replies leave by the interface they belong to
+    if (src && netif_has_addr(other, src)) {
+        return other; // replies leave by the interface they belong to
     }
-    // No other source may resolve to mgmt, also when the original hook says nothing and lwIP would pick a default router
-    // learned on mgmt (isolation.c).
+    // No other source may resolve to the other VLAN, also when the original hook says nothing and lwIP would pick a
+    // default router learned there (isolation.c).
     struct netif *original = __real_lwip_hook_ip6_route(src, dest);
 
-    switch (netcfg_ip6_route_choice(true, false, original == mgmt, original == NULL, original == NULL && on_link_elsewhere(dest, mgmt))) {
+    switch (netcfg_ip6_route_choice(true, false, original == other, original == NULL, original == NULL && on_link_elsewhere(dest, other))) {
     case NETCFG_ROUTE_BACKBONE:
         return s_backbone;
-    case NETCFG_ROUTE_MGMT:
-        return mgmt;
+    case NETCFG_ROUTE_OTHER:
+        return other;
     default:
         return original;
     }

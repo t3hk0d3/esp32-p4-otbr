@@ -1,25 +1,25 @@
-// Verdicts of the IPv6 isolation hooks (spec 5.13). Pure.
+// Verdicts of the IPv6 isolation hooks (spec 5.13; VLAN roles design, section 6.2). Pure.
 #include "netcfg_isolation.h"
 
-bool netcfg_ip6_input_drop(bool input_is_mgmt, netcfg_dest_kind_t dest, bool route_is_mgmt)
+bool netcfg_ip6_input_drop(bool input_off_backbone, netcfg_dest_kind_t dest, bool route_off_backbone)
 {
-    if (input_is_mgmt) {
+    if (input_off_backbone) {
         return dest != NETCFG_DEST_OF_INPUT_IF && dest != NETCFG_DEST_MULTICAST_LINK;
     }
     switch (dest) {
-    case NETCFG_DEST_OF_MGMT_ONLY:
+    case NETCFG_DEST_OF_OTHER_ONLY:
         return true;
     case NETCFG_DEST_REMOTE:
     case NETCFG_DEST_MULTICAST_WIDE:
-        return route_is_mgmt;
+        return route_off_backbone;
     default:
         return false;
     }
 }
 
-bool netcfg_ip6_udp_drop(bool input_is_mgmt, uint16_t dest_port, uint16_t trel_port)
+bool netcfg_ip6_udp_drop(bool input_off_backbone, uint16_t dest_port, uint16_t trel_port)
 {
-    return input_is_mgmt && trel_port != 0 && dest_port == trel_port;
+    return input_off_backbone && trel_port != 0 && dest_port == trel_port;
 }
 
 #define IP6_FIXED_HLEN 40
@@ -69,16 +69,16 @@ netcfg_udp_port_t netcfg_ip6_udp_dest_port(const uint8_t *pkt, size_t len, uint1
     return NETCFG_UDP_PORT_UNKNOWN;
 }
 
-netcfg_route_choice_t netcfg_ip6_route_choice(bool split, bool src_is_mgmt, bool original_is_mgmt, bool original_is_null,
-                                              bool dest_on_link_elsewhere)
+netcfg_route_choice_t netcfg_ip6_route_choice(bool two_vlans, bool src_off_backbone, bool original_off_backbone,
+                                              bool original_is_null, bool dest_on_link_elsewhere)
 {
-    if (!split) {
+    if (!two_vlans) {
         return NETCFG_ROUTE_ORIGINAL;
     }
-    if (src_is_mgmt) {
-        return NETCFG_ROUTE_MGMT;
+    if (src_off_backbone) {
+        return NETCFG_ROUTE_OTHER;
     }
-    if (original_is_mgmt || (original_is_null && !dest_on_link_elsewhere)) {
+    if (original_off_backbone || (original_is_null && !dest_on_link_elsewhere)) {
         return NETCFG_ROUTE_BACKBONE;
     }
     return NETCFG_ROUTE_ORIGINAL;

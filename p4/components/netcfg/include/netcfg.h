@@ -43,20 +43,21 @@ esp_netif_t *netcfg_backbone_netif(void);
 esp_netif_t *netcfg_mgmt_netif(void);
 
 /**
- * Is the request allowed to use `svc` on the interface it arrived on (spec 5.13 rule 3; the interface is found from the
- * local address of the request's socket)? Single mode allows everything without looking. If not allowed: sends 403
- * `{"error":"forbidden","detail":...}` with Connection: close and returns false; the caller returns ESP_FAIL so that the
- * server closes the connection. In split mode a request whose local address matches no interface is refused.
+ * Is the request allowed to use `svc` on the VLAN it arrived on (spec 5.13 rule 3, policy by role; the VLAN is found from
+ * the local address of the request's socket, a mesh address gets the backbone VLAN's roles)? A config of one VLAN allows
+ * everything without looking. If not allowed: sends 403 `{"error":"forbidden","detail":...}` with Connection: close and
+ * returns false; the caller returns ESP_FAIL so that the server closes the connection. With two VLANs a request whose
+ * local address matches no interface is refused.
  */
 bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc);
 
 /**
  * Same decision for a connected non-HTTP socket (the RCP proxy's TCP listen clients): may the connection on `fd` use `svc` on the
- * interface its local address belongs to? A local address on the OpenThread netif (the mesh) is refused in every mode,
- * single included. Otherwise single mode allows everything (also when the interface is not found); split mode applies
- * the policy and refuses a connection whose interface is not found. Takes the netcfg lock for at most 100 ms to look the
- * interface up; if it cannot, logs a warning and refuses. Sends nothing on the socket: the caller closes it. Call it
- * from a task that does not hold the netcfg lock.
+ * VLAN its local address belongs to? A local address on the OpenThread netif (the mesh) is refused in every config, one
+ * VLAN included. Otherwise one VLAN allows everything (also when the interface is not found); with two VLANs the policy
+ * decides by the VLAN's roles and a connection whose interface is not found is refused. Takes the netcfg lock for at most
+ * 100 ms to look the interface up; if it cannot, logs a warning and refuses. Sends nothing on the socket: the caller closes
+ * it. Call it from a task that does not hold the netcfg lock.
  */
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc);
 
@@ -64,7 +65,7 @@ bool netcfg_socket_allowed(int fd, netcfg_service_t svc);
  * The same decision for a peer address (the RCP proxy's UDP sources, TCP listen clients and connect targets): may
  * `peer` (sockaddr_in, or sockaddr_in6 with an IPv4-mapped address on a dual-stack socket) use `svc`? Its interface is
  * the one a reply to it leaves on (lwIP's route lookup, a short call into the tcpip task; a link-local address goes by
- * its zone). A peer routed to the OpenThread netif is refused in every mode; otherwise as netcfg_socket_allowed
+ * its zone). A peer routed to the OpenThread netif is refused in every config; otherwise as netcfg_socket_allowed
  * (netcfg_policy_conn_allowed). Call it from a task that does not hold the netcfg lock, never from the tcpip task.
  */
 bool netcfg_peer_allowed(const struct sockaddr *peer, netcfg_service_t svc);
@@ -87,7 +88,7 @@ esp_err_t netcfg_set_trial(const netcfg_config_t *cfg);
 
 /**
  * Commit the running trial: it becomes the active config. ESP_ERR_INVALID_STATE when no trial runs, ESP_ERR_NOT_ALLOWED when
- * the request did not arrive on the management side of the trial (the trial stays pending).
+ * the request did not arrive on a VLAN of the trial with admin, or arrived on a mesh address (the trial stays pending).
  */
 esp_err_t netcfg_confirm(httpd_req_t *req);
 

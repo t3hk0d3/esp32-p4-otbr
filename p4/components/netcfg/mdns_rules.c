@@ -6,9 +6,9 @@
 #define IPV4_LEN 4
 #define IPV6_LEN 16
 
-bool netcfg_mdns_allowed(netcfg_mode_t mode, netcfg_side_t side)
+bool netcfg_mdns_allowed(netcfg_roles_t vlan_roles)
 {
-    return mode != NETCFG_MODE_SPLIT || side == NETCFG_SIDE_THREAD;
+    return (vlan_roles & NETCFG_ROLE_THREAD_BACKBONE) != 0;
 }
 
 // Mapped IPv6 forms become IPv4.

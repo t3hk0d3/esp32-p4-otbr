@@ -24,19 +24,21 @@ static const uint8_t LL6[16] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0x02, 0x11, 0x22, 
 static const uint8_t PEER6[16] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0x99};
 static const uint8_t MAPPED_MGMT[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 0, 10, 5};
 
-TEST_CASE("Single mode, the only interface: mDNS is allowed", "[netcfg]")
+TEST_CASE("One VLAN (all six roles, today's single mode): mDNS is allowed", "[netcfg]")
 {
-    TEST_ASSERT_TRUE(netcfg_mdns_allowed(NETCFG_MODE_SINGLE, NETCFG_SIDE_MGMT));
+    TEST_ASSERT_TRUE(netcfg_mdns_allowed(NETCFG_ROLES_ALL));
 }
 
-TEST_CASE("Split mode, thread_bb: mDNS is allowed", "[netcfg]")
+TEST_CASE("The backbone VLAN (today's thread_bb roles, or thread-backbone alone): mDNS is allowed", "[netcfg]")
 {
-    TEST_ASSERT_TRUE(netcfg_mdns_allowed(NETCFG_MODE_SPLIT, NETCFG_SIDE_THREAD));
+    TEST_ASSERT_TRUE(netcfg_mdns_allowed(NETCFG_ROLE_THREAD_MGMT | NETCFG_ROLE_THREAD_BACKBONE | NETCFG_ROLE_RCP_PROXY));
+    TEST_ASSERT_TRUE(netcfg_mdns_allowed(NETCFG_ROLE_THREAD_BACKBONE));
 }
 
-TEST_CASE("Split mode, mgmt: mDNS is not allowed", "[netcfg]")
+TEST_CASE("The other VLAN (today's mgmt roles, or admin with thread-mgmt): mDNS is not allowed", "[netcfg]")
 {
-    TEST_ASSERT_FALSE(netcfg_mdns_allowed(NETCFG_MODE_SPLIT, NETCFG_SIDE_MGMT));
+    TEST_ASSERT_FALSE(netcfg_mdns_allowed(NETCFG_ROLE_ADMIN | NETCFG_ROLE_RCP_PROXY | NETCFG_ROLE_USB_IP | NETCFG_ROLE_ZIGBEE));
+    TEST_ASSERT_FALSE(netcfg_mdns_allowed(NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_MGMT));
 }
 
 TEST_CASE("IPv4 source that is an address of the other interface: is our own announcement", "[netcfg]")

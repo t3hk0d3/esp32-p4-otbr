@@ -59,27 +59,33 @@ esp_err_t netcfg_ifaces_start(void);
 void netcfg_ifaces_destroy(void);
 size_t netcfg_ifaces_state(netcfg_iface_state_t out[NETCFG_MAX_IFACES]);
 /**
- * Side of a connected socket by its local address; false when it matches no interface. `on_mesh` is set true only when the
- * match came from the OpenThread netif (a mesh address, reported as the Thread side); it is false in every other case.
+ * Roles of the VLAN of a connected socket, by its local address; false when it matches no interface. A mesh address (the
+ * OpenThread netif) gives the roles of the backbone VLAN and sets `on_mesh`; `on_mesh` is false in every other case.
  */
-bool netcfg_ifaces_socket_side(int fd, netcfg_side_t *side, bool *on_mesh);
+bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh);
 /**
- * Side of a remote address (a UDP source): the interface a reply to it leaves on, by lwIP's own route lookup (run in the
- * tcpip task); a link-local address goes by its zone. False when no route or no interface matches. `on_mesh` is true when the
- * route is the OpenThread netif (a mesh address, reported as the Thread side).
+ * Roles of the VLAN of a remote address (a UDP source): the interface a reply to it leaves on, by lwIP's own route lookup
+ * (run in the tcpip task); a link-local address goes by its zone. False when no route or no interface matches. A route to
+ * the OpenThread netif (a mesh address) gives the roles of the backbone VLAN and sets `on_mesh`.
  */
-bool netcfg_ifaces_peer_side(const struct sockaddr *peer, netcfg_side_t *side, bool *on_mesh);
-/** Side of the request by its local address (netcfg_ifaces_socket_side on the request's socket); false when it matches no interface. */
-bool netcfg_ifaces_request_side(httpd_req_t *req, netcfg_side_t *side);
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh);
+/**
+ * Roles of the VLAN of a request by its local address (netcfg_ifaces_socket_roles on the request's socket; a mesh address
+ * gives the backbone VLAN's roles); false when it matches no interface.
+ */
+bool netcfg_ifaces_request_roles(httpd_req_t *req, netcfg_roles_t *roles);
 /**
  * DHCP client name of the interfaces made from now on and of the existing ones; an interface with a running DHCP client
  * renews its lease to send it (the address stays). Returns the last error of an existing interface, the name is kept anyway.
  */
 esp_err_t netcfg_ifaces_set_dhcp_name(const char *name);
-/** Running mode (SINGLE before netcfg_ifaces_create). */
-netcfg_mode_t netcfg_ifaces_mode(void);
+/** Number of VLANs of the running interfaces (0 before netcfg_ifaces_create and after netcfg_ifaces_destroy). */
+size_t netcfg_ifaces_vlan_count(void);
 
 /* ---- ip6_hooks.c ---- */
 
-/** Tell the hooks which netif is mgmt (split mode) or NULL (no isolation to apply). */
-void netcfg_ip6_hooks_configure(esp_netif_t *mgmt, esp_netif_t *backbone);
+/**
+ * Tell the hooks which netif is the VLAN without thread-backbone (`other`, two VLANs) or NULL (one VLAN: no isolation to
+ * apply), and which is the backbone.
+ */
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone);

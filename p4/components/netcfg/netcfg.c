@@ -206,14 +206,20 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
     return ESP_OK;
 }
 
+// One VLAN (or none yet): nothing to separate.
+static bool is_one_vlan(void)
+{
+    return netcfg_ifaces_vlan_count() < 2;
+}
+
 bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc)
 {
-    if (netcfg_ifaces_mode() == NETCFG_MODE_SINGLE) { /* nothing to separate (also before the interfaces exist) */
+    if (is_one_vlan()) { /* also before the interfaces exist */
         return true;
     }
-    netcfg_side_t side;
+    netcfg_roles_t roles = 0;
 
-    if (netcfg_ifaces_request_side(req, &side) && netcfg_policy_allows(NETCFG_MODE_SPLIT, side, svc)) {
+    if (netcfg_ifaces_request_roles(req, &roles) && netcfg_policy_allows(roles, svc)) {
         return true;
     }
     ESP_LOGW(TAG, "refused %s: not served on this interface", req->uri);
@@ -233,10 +239,10 @@ bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc)
 
 // The verdict of netcfg_policy_conn_allowed for `what`. A refusal is logged, or with `why` set (not NULL) only its
 // reason (a string literal) is put there.
-static bool conn_verdict(const char *what, netcfg_mode_t mode, bool found, netcfg_side_t side, bool on_mesh,
+static bool conn_verdict(const char *what, bool one_vlan, bool found, netcfg_roles_t roles, bool on_mesh,
                          netcfg_service_t svc, const char **why)
 {
-    if (netcfg_policy_conn_allowed(mode, found, side, on_mesh, svc)) {
+    if (netcfg_policy_conn_allowed(one_vlan, found, roles, on_mesh, svc)) {
         return true;
     }
     const char *reason = on_mesh ? WHY_MESH : !found ? WHY_UNKNOWN : WHY_SERVICE;
@@ -251,20 +257,20 @@ static bool conn_verdict(const char *what, netcfg_mode_t mode, bool found, netcf
     return false;
 }
 
-// The interface lookup of netcfg_socket_allowed (socket_side: by a socket's local address) or netcfg_peer_allowed
-// (peer_side: by the route to a peer address).
-typedef bool (*side_lookup_fn)(const void *what, netcfg_side_t *side, bool *on_mesh);
+// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address) or netcfg_peer_allowed
+// (peer_roles: by the route to a peer address).
+typedef bool (*roles_lookup_fn)(const void *what, netcfg_roles_t *roles, bool *on_mesh);
 
 // The lookup under the netcfg lock (at most SOCKET_LOCK_WAIT_MS; refused when it cannot get it), then the verdict;
 // `noun` names the refused thing in the log ("a connection", "a source"). With `why` (not NULL) nothing is logged: the
 // refusal's reason goes there.
-static bool lookup_allowed(side_lookup_fn side_of, const void *what, const char *noun, netcfg_service_t svc,
+static bool lookup_allowed(roles_lookup_fn roles_of, const void *what, const char *noun, netcfg_service_t svc,
                            const char **why)
 {
-    netcfg_side_t side = NETCFG_SIDE_MGMT;
+    netcfg_roles_t roles = 0;
     bool on_mesh = false;
     bool found;
-    netcfg_mode_t mode;
+    bool one_vlan;
 
     if (s.ready) {
         if (xSemaphoreTake(s.lock, pdMS_TO_TICKS(SOCKET_LOCK_WAIT_MS)) != pdTRUE) {
@@ -275,40 +281,40 @@ static bool lookup_allowed(side_lookup_fn side_of, const void *what, const char 
             }
             return false;
         }
-        mode = netcfg_ifaces_mode();
-        found = side_of(what, &side, &on_mesh);
+        one_vlan = is_one_vlan();
+        found = roles_of(what, &roles, &on_mesh);
         xSemaphoreGive(s.lock);
-    } else { /* netcfg not started: no lock, no split mode, only the mesh rule applies */
-        mode = NETCFG_MODE_SINGLE;
-        found = side_of(what, &side, &on_mesh);
+    } else { /* netcfg not started: no lock, no second VLAN, only the mesh rule applies */
+        one_vlan = true;
+        found = roles_of(what, &roles, &on_mesh);
     }
-    return conn_verdict(noun, mode, found, side, on_mesh, svc, why);
+    return conn_verdict(noun, one_vlan, found, roles, on_mesh, svc, why);
 }
 
-static bool socket_side(const void *what, netcfg_side_t *side, bool *on_mesh)
+static bool socket_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_socket_side(*(const int *)what, side, on_mesh);
+    return netcfg_ifaces_socket_roles(*(const int *)what, roles, on_mesh);
 }
 
-static bool peer_side(const void *what, netcfg_side_t *side, bool *on_mesh)
+static bool peer_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_peer_side(what, side, on_mesh);
+    return netcfg_ifaces_peer_roles(what, roles, on_mesh);
 }
 
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
 {
-    return lookup_allowed(socket_side, &fd, "a connection", svc, NULL);
+    return lookup_allowed(socket_roles, &fd, "a connection", svc, NULL);
 }
 
 bool netcfg_peer_allowed_as(const struct sockaddr *peer, netcfg_service_t svc, const char *noun)
 {
-    return lookup_allowed(peer_side, peer, noun, svc, NULL);
+    return lookup_allowed(peer_roles, peer, noun, svc, NULL);
 }
 
 bool netcfg_peer_check(const struct sockaddr *peer, netcfg_service_t svc, const char **why)
 {
     const char *reason = "";
-    const bool allowed = lookup_allowed(peer_side, peer, "a source", svc, &reason);
+    const bool allowed = lookup_allowed(peer_roles, peer, "a source", svc, &reason);
 
     if (why) {
         *why = allowed ? NULL : reason;
@@ -341,9 +347,11 @@ esp_err_t netcfg_confirm(httpd_req_t *req)
     if (!on_trial) {
         return ESP_ERR_INVALID_STATE;
     }
-    netcfg_side_t side;
+    netcfg_roles_t roles = 0;
+    bool on_mesh = false;
 
-    if (!netcfg_ifaces_request_side(req, &side) || !netcfg_confirm_allowed(side)) {
+    // A mesh address is never the place to confirm (as today, also with one VLAN, where it used to count as thread_bb).
+    if (!netcfg_ifaces_socket_roles(httpd_req_to_sockfd(req), &roles, &on_mesh) || on_mesh || !netcfg_confirm_allowed(roles)) {
         return ESP_ERR_NOT_ALLOWED;
     }
     xSemaphoreTake(s.lock, portMAX_DELAY);
@@ -473,7 +481,7 @@ esp_err_t netcfg_set_dhcp_hostname(const char *name)
 
 netcfg_mode_t netcfg_running_mode(void)
 {
-    return netcfg_ifaces_mode();
+    return netcfg_ifaces_vlan_count() == 2 ? NETCFG_MODE_SPLIT : NETCFG_MODE_SINGLE;
 }
 
 bool netcfg_trial_pending(void)
