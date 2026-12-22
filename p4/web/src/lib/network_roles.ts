@@ -111,13 +111,14 @@ export function addressForRole(
 }
 
 /** How the Home Assistant texts name the Thread management network. */
-export type ThreadMgmtWording = 'single' | 'backbone' | 'other';
+export type ThreadMgmtWording = 'single' | 'backbone' | 'other' | 'none';
 
 /**
  * The network Home Assistant reaches the board on (the first with Thread management) and which wording fits it:
  * `single` for one network; `backbone` for two networks when it is the Thread backbone network without Admin (today's
- * split: the management address refuses Thread changes, so the backbone's must be used); `other` for any other
- * carrier, which is named by its tag. One rule for the Network page and the Overview.
+ * split: the management address refuses Thread changes, so the backbone's must be used, also the guess while split
+ * mode lists fewer than two networks); `other` for any other carrier, which is named by its tag; `none` when two
+ * networks are listed and neither carries it. One rule for the Network page and the Overview.
  */
 export function threadMgmtCarrier(net: DeviceNetwork | null): {
   iface: NetworkInterface | null;
@@ -126,6 +127,7 @@ export function threadMgmtCarrier(net: DeviceNetwork | null): {
   const count = Array.isArray(net?.interfaces) ? net.interfaces.length : 0;
   const iface = withRole(net, 'thread-mgmt')[0] ?? null;
   if (net?.mode !== 'split' && count <= 1) return { iface, wording: 'single' };
+  if (!iface && count >= 2) return { iface, wording: 'none' };
   const roles = iface ? rolesOf(iface) : [];
   const backbone = !roles.includes('admin') && (!iface || roles.includes('thread-backbone'));
   return { iface, wording: backbone ? 'backbone' : 'other' };

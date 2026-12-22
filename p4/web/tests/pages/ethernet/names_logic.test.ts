@@ -26,10 +26,19 @@ describe('names_logic', () => {
         'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3.',
       );
     });
-    it('adds where the name resolves for two networks', () => {
-      expect(hostnameHint({ ...NAMES, mode: 'split' })).toBe(
-        'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
-      );
+    describe('two networks, the Thread backbone without Admin', () => {
+      it('says where the name resolves and to open the page by its IP address', () => {
+        expect(hostnameHint({ ...NAMES, mode: 'split', http_advert_available: false })).toBe(
+          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
+        );
+      });
+    });
+    describe('two networks, the Thread backbone with Admin', () => {
+      it('says where the name resolves and that it opens this page there', () => {
+        expect(hostnameHint({ ...NAMES, mode: 'split', http_advert_available: true })).toBe(
+          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only; that network carries Admin, so the name opens this page there.',
+        );
+      });
     });
   });
 

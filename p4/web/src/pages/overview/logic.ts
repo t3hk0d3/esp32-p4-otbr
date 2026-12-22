@@ -16,7 +16,7 @@ import type {
 } from '../../api/types';
 import { pct } from '../../lib/format';
 import { threadMgmtCarrier } from '../../lib/network_roles';
-import { MODE_SHORT } from '../../lib/words';
+import { MODE_SHORT, NO_THREAD_MGMT } from '../../lib/words';
 import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
 import { zhaAddress } from '../zigbee/logic';
@@ -105,6 +105,10 @@ export function haView(d: Pick<OverviewData, 'status' | 'network' | 'names'>): H
   if (wording === 'backbone')
     notes.push(
       'Home Assistant must reach the Thread backbone address; the management address refuses Thread changes.',
+    );
+  else if (wording === 'none')
+    notes.push(
+      `${NO_THREAD_MGMT}: Home Assistant and Thread changes are refused on every address. Give a network that role on the Ethernet page.`,
     );
   else if (wording === 'other')
     notes.push(

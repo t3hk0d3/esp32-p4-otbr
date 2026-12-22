@@ -419,9 +419,8 @@ export function toggleRole(d: Draft, key: number, role: Role): Draft {
 
 /**
  * What the review warns about (it never blocks): the Thread backbone on another network (by tag, whatever the keys);
- * the last network with a
- * service losing its role. Zigbee is warned about while it runs (`zigbeeRuns`); for USB/IP and the RCP proxy the
- * page cannot tell, so the text says "if you use".
+ * the last network with a service losing its role. Zigbee is warned about while it runs (`zigbeeRuns`); for Home
+ * Assistant (Thread management), USB/IP and the RCP proxy the page cannot tell, so the text says "if you use".
  */
 export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): string[] {
   const out: string[] = [];
@@ -440,6 +439,10 @@ export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): strin
   }
   const lost = (role: Role) =>
     carrierKeys(cur, role).length > 0 && carrierKeys(d, role).length === 0;
+  if (lost('thread-mgmt'))
+    out.push(
+      'If you use Home Assistant, no network will carry Thread management: Home Assistant loses its connection and Thread changes are refused on every network.',
+    );
   if (zigbeeRuns && lost('zigbee'))
     out.push('Zigbee is running and no network will carry it: ZHA loses its connection.');
   if (lost('usb-ip'))

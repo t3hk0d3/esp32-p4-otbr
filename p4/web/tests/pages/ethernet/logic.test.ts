@@ -709,6 +709,20 @@ describe('ethernet.logic', () => {
         expect(reviewWarnings(cur, toggleRole(cur, 1, 'rcp-proxy'), false)).toEqual([]);
       });
     });
+    describe('the last network with Thread management loses it', () => {
+      const cur = splitDraft();
+      const to = toggleRole(cur, 2, 'thread-mgmt');
+      it('an "if you use Home Assistant" warning', () => {
+        const w = reviewWarnings(cur, to, false);
+        expect(w).toEqual([
+          'If you use Home Assistant, no network will carry Thread management: Home Assistant loses its connection and Thread changes are refused on every network.',
+        ]);
+      });
+      it('another network still has it: none', () => {
+        const both = toggleRole(cur, 1, 'thread-mgmt');
+        expect(reviewWarnings(both, toggleRole(both, 2, 'thread-mgmt'), false)).toEqual([]);
+      });
+    });
     describe("the backbone network's tag changed", () => {
       it('has the backbone warning naming the new tag', () => {
         const cur = splitDraft();

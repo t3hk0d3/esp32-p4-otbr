@@ -137,6 +137,26 @@ describe('overview', () => {
       });
     });
 
+    describe('on two networks, none with Thread management', () => {
+      const net = {
+        ...ISSUE83,
+        interfaces: [
+          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['admin', 'rcp-proxy'] },
+          { name: 'thread_bb', vlan: 20, ipv4: '10.0.20.7', roles: ['thread-backbone'] },
+        ],
+      } as never;
+      const v = haView(data({ network: net }));
+
+      it('says no network carries Thread management and where to give the role', () => {
+        expect(v.note).toContain(
+          'No network carries Thread management: Home Assistant and Thread changes are refused on every address. Give a network that role on the Ethernet page.',
+        );
+      });
+      it('does not send Home Assistant to the backbone', () => {
+        expect(v.note).not.toContain('Thread backbone address');
+      });
+    });
+
     describe('on the names missing', () => {
       const v = haView(data({ names: null }));
 

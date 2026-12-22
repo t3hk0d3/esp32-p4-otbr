@@ -67,7 +67,9 @@ describe('time_logic', () => {
       sourceLine({ ...TIME, dhcp_iface }, n);
     it('labels a VLAN by its tag', () => {
       expect(line('mgmt', net)).toBe('from your router (DHCP on VLAN 10)');
-      expect(line('thread_bb', net)).toBe('from your router (DHCP on Untagged)');
+    });
+    it('calls the untagged one "the untagged network"', () => {
+      expect(line('thread_bb', net)).toBe('from your router (DHCP on the untagged network)');
     });
     it('falls back to the old words when the interface is not in the answer', () => {
       expect(line('mgmt', null)).toBe('from your router (DHCP on Management)');

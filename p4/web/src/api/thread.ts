@@ -1,4 +1,5 @@
 import { errorMessage } from '../lib/errors';
+import { NOT_THREAD_MGMT } from '../lib/words';
 import { type ApiResult, type RequestOptions, request } from './client';
 
 // The Thread web GUI's endpoints (docs/api.md, "Thread web GUI endpoints the web UI uses"). They answer HTTP 200 with
@@ -36,8 +37,7 @@ export async function guiRequest<T>(
 /** Text for a failed Thread call (web GUI or REST): what the status means for Thread, with the board's reason. */
 export function threadErrorMessage(r: Extract<ApiResult<unknown>, { ok: false }>): string {
   const why = r.detail ? ` (${r.detail})` : '';
-  if (r.status === 403)
-    return 'Refused on the management address: open the web UI on the Thread backbone address for Thread changes.';
+  if (r.status === 403) return `Thread changes are refused here. ${NOT_THREAD_MGMT}`;
   if (r.status === 409) return `The board is busy${why}.`;
   if (r.status === 503) return `The Thread network is not running${why}.`;
   if (r.status === 200 && r.error !== 'bad_json')

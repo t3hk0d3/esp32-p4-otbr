@@ -305,7 +305,7 @@ device_api_error_t device_api_map_network_confirm_error(esp_err_t err)
     }
     if (err == ESP_ERR_NOT_ALLOWED) {
         return (device_api_error_t) {
-            403, "wrong_interface", "confirm on the management interface of the new configuration"
+            403, "wrong_interface", "confirm on a network that carries the admin role in the new configuration"
         };
     }
     if (err == ESP_ERR_NO_MEM) {

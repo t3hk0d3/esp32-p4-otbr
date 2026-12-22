@@ -272,8 +272,14 @@ describe('network_roles', () => {
       });
     });
     describe('two networks, none with Thread management', () => {
-      it('has no network and the backbone wording', () => {
+      it('has no network and the none wording', () => {
         const c = threadMgmtCarrier(net(['admin'], ['thread-backbone']));
+        expect([c.iface, c.wording]).toEqual([null, 'none']);
+      });
+    });
+    describe('split mode before the interfaces are listed', () => {
+      it('has no network and the backbone wording', () => {
+        const c = threadMgmtCarrier({ mode: 'split', interfaces: [] });
         expect([c.iface, c.wording]).toEqual([null, 'backbone']);
       });
     });

@@ -22,12 +22,19 @@ export const PARTS: Record<Part, (keyof NamesForm)[]> = {
   host: ['dhcp_name'],
 };
 
-/** The hostname field's hint; with two networks it says where the name resolves. */
-export function hostnameHint(api: Pick<DeviceNames, 'hostname_default' | 'mode'>): string {
+/**
+ * The hostname field's hint; with two networks it says where the name resolves, and whether the name opens this page
+ * there (`http_advert_available`: the Thread backbone network carries Admin) or the IP address must be used.
+ */
+export function hostnameHint(
+  api: Pick<DeviceNames, 'hostname_default' | 'mode' | 'http_advert_available'>,
+): string {
   const base = `Letters, digits and hyphens, up to 63. Leave empty for the default ${api.hostname_default}.`;
-  return api.mode === 'split'
-    ? `${base} With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.`
-    : base;
+  if (api.mode !== 'split') return base;
+  const where = `${base} With two networks this name resolves on the Thread backbone network only`;
+  return api.http_advert_available
+    ? `${where}; that network carries Admin, so the name opens this page there.`
+    : `${where}. Open this page by its IP address.`;
 }
 
 /** The hint under the web UI advert switch. */

@@ -114,7 +114,7 @@ describe('TrialBanner', () => {
         json(
           {
             error: 'wrong_interface',
-            detail: 'confirm on the management interface of the new configuration',
+            detail: 'confirm on a network that carries the admin role in the new configuration',
           },
           403,
         );
@@ -123,7 +123,7 @@ describe('TrialBanner', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Keep new settings' }));
       await waitFor(() =>
         expect(screen.getByRole('status').textContent).toBe(
-          'Request failed (HTTP 403): confirm on the management interface of the new configuration',
+          'Request failed (HTTP 403): confirm on a network that carries the admin role in the new configuration',
         ),
       );
       expect(banner()).not.toBeNull();

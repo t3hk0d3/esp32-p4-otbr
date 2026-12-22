@@ -1739,7 +1739,7 @@ static esp_err_t network_put_handler(httpd_req_t *req)
 
         return send_mapped_error(req, error, err == ESP_ERR_INVALID_ARG && bad_field ? bad_field : error.detail, false);
     }
-    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on the management interface\"}");
+    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on a network that carries the admin role\"}");
 }
 
 static esp_err_t network_confirm_post_handler(httpd_req_t *req)

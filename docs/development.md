@@ -475,8 +475,9 @@ Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
 Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-board tests are in
 `p4/pytest/test_vlan.py` (`-m vlan_switch`), written and not run yet. To check on one board with the VLAN rig:
 
-1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, names
-   and log lines; the web UI shows them as one network and as two.
+1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, the
+   same names, and the same log lines plus one new line per network by design (`netcfg: <name> vlan <tag> roles
+   <roles>`); the web UI shows them as one network and as two.
 2. Issue 83's setup (one network with Admin and Thread management, one with the Thread backbone only): Home Assistant
    adds the board by the first network's address; the Thread REST API answers 403 on the backbone network; mDNS
    stays on the backbone network.

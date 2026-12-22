@@ -414,6 +414,17 @@ describe('network.logic', () => {
       );
     });
 
+    it('says None when no network carries Thread management', () => {
+      const none = {
+        mode: 'split',
+        interfaces: [
+          { name: 'mgmt', vlan: 10, roles: ['admin'] },
+          { name: 'thread_bb', vlan: 20, roles: ['thread-backbone'] },
+        ],
+      } as never;
+      expect(haFacts(none, names).iface).toBe('None');
+    });
+
     it('names the VLAN with Thread management, its tag and its IPv4 source (issue 83)', () => {
       expect(haFacts(ISSUE83, names).iface).toBe(
         'Untagged, with Thread management (IPv4 from DHCP)',

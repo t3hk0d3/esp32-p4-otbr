@@ -33,5 +33,12 @@ export const ROLE_WORDS: Record<Role, { name: string; hint: string }> = {
   zigbee: { name: 'Zigbee', hint: 'ZHA connection' },
 };
 
+/** Why the board refuses a Thread change from this page: the network it is open on lacks Thread management. */
+export const NOT_THREAD_MGMT =
+  'This network does not carry Thread management: give it that role on the Ethernet page.';
+
+/** No network carries Thread management (two networks): Home Assistant and Thread changes reach the board nowhere. */
+export const NO_THREAD_MGMT = 'No network carries Thread management';
+
 /** Where a network trial is kept from: the board takes Keep new settings on a network with the Admin role only. */
 export const TRIAL_KEPT_FROM = 'a network that carries Admin';

@@ -227,7 +227,8 @@ export function joinedLine(
 
 /**
  * The Home Assistant section's rows beside the URL: the mDNS name and the network Home Assistant reaches the board on
- * (the one with Thread management). Today's wording stays for one network and for a Thread backbone that carries it.
+ * (the one with Thread management). Today's wording stays for one network and for a Thread backbone that carries it;
+ * "None" when no network carries it (the section's note says why).
  */
 export function haFacts(
   network: DeviceNetwork | null,
@@ -239,6 +240,7 @@ export function haFacts(
   if (wording === 'single') return { mdns, iface: 'Ethernet port' };
   if (wording === 'backbone')
     return { mdns, iface: `Thread backbone (VLAN ${iface ? iface.vlan : '?'})` };
+  if (wording === 'none') return { mdns, iface: 'None' };
   if (!iface) return { mdns, iface: 'Thread backbone (VLAN ?)' };
   const dhcp = network?.active?.vlans?.find((v) => v?.vlan === iface.vlan)?.ipv4?.dhcp;
   const source = typeof dhcp === 'boolean' ? ` (IPv4 ${dhcp ? 'from DHCP' : 'static'})` : '';

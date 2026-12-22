@@ -30,11 +30,19 @@ export function lastSynced(st: DeviceTime): string {
   return ago(Math.floor(s / 86400), 'day');
 }
 
-/** The source line; with the network read, the DHCP network is named by its tag, else by the old words. */
+/**
+ * The source line; with the network read, the DHCP network is named by its tag ("the untagged network", as the TREL
+ * card says, or "VLAN 20"), else by the old words.
+ */
 export function sourceLine(st: DeviceTime, net: DeviceNetwork | null = null): string {
   if (st.source === 'dhcp') {
     const vlan = net?.interfaces?.find((i) => i?.name === st.dhcp_iface)?.vlan;
-    const name = typeof vlan === 'number' ? vlanLabel(vlan) : IFACE_NAMES[st.dhcp_iface ?? ''];
+    const name =
+      vlan === 0
+        ? 'the untagged network'
+        : typeof vlan === 'number'
+          ? vlanLabel(vlan)
+          : IFACE_NAMES[st.dhcp_iface ?? ''];
     return name ? `from your router (DHCP on ${name})` : 'from your router (DHCP)';
   }
   if (st.source === 'default') return 'default; your router names none';
