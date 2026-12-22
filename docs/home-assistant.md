@@ -19,8 +19,12 @@ devices on the board's Thread network reach Home Assistant through it.
   the same network segment (subnet or VLAN) as Home Assistant, or a gateway must reflect mDNS between the two. Without
   that, the integration can still connect by URL, but the board is missing from the Thread panel, together with its ⋮
   menu (**Add to preferred network**, **Change channel**, **Reset border router**).
-- **Split network mode:** use the `thread_bb` address. The `mgmt` interface refuses Thread REST changes with 403, and
-  mDNS runs only on `thread_bb` (see [Networking](networking.md)).
+- **Two networks:** use the address of a network that carries **Thread management**. A network without that role
+  refuses Thread REST changes with 403. mDNS runs only on the network with the Thread backbone, so the Thread panel
+  lists the board only when Home Assistant is on that network (see [Networking](networking.md#networks-and-roles)).
+  To keep Home Assistant off the Thread VLAN, give the network Home Assistant is on both **Admin** and **Thread
+  management** and the other network the **Thread backbone**: add the board by URL with its address on the first
+  network. The Thread panel then does not list the board, but the integration works.
 
 ## Add the integration
 
@@ -95,10 +99,10 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 ## Troubleshooting
 
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
-  In split mode, use the `thread_bb` address. If the status strip's Thread light says "Radio fault", "Thread cannot
+  With two networks, use the address of a network that carries Thread management. If the status strip's Thread light says "Radio fault", "Thread cannot
   start", "Thread starting" or "No Thread radio", the REST API answers 503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
-  the same network as the board (`thread_bb` in split mode), or behind a gateway that reflects mDNS.
+  the same network as the board's Thread backbone, or behind a gateway that reflects mDNS.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a
   packet capture it answers 409 (stop the capture), and in `STARTING` or `RADIO_FAULT` it answers 503. On firmware
   older than v0.2.0 it always refused; update the board.

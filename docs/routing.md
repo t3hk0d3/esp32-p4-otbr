@@ -89,8 +89,8 @@ While the border router is not running (packet capture, radio fault, Thread disa
 withdrawn at once, and announced again when it runs. A BGP session that goes down, or a router that stops talking
 RIPng, changes nothing on the mesh: the prefixes stay published.
 
-Everything runs on the backbone interface: the single interface, or `thread_bb` in split mode. Connections and
-packets on `mgmt` are refused or ignored. There is no authentication (lwIP has no TCP-MD5, RIPng has none): limit what
+Everything runs on the backbone interface: the network that carries the Thread backbone. Connections and
+packets on another network are refused or ignored. There is no authentication (lwIP has no TCP-MD5, RIPng has none): limit what
 the router accepts from the board, as in the examples below.
 
 ## BGP

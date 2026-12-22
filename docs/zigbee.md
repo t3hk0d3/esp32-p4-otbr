@@ -38,9 +38,8 @@ page shows the current client and the last one.
 
 !!! warning "No login"
     Like the rest of the board's HTTP API, the WebSocket needs no password. Anyone who can reach the board can control
-    your Zigbee network. Keep the board off networks you do not trust. The WebSocket follows the same per-interface
-    policy as the device API (`/device/`): on an interface where the device API is not allowed, the upgrade is refused
-    with 403.
+    your Zigbee network. Keep the board off networks you do not trust. The WebSocket is served on the networks that carry
+    the Zigbee role ([Networking](networking.md#networks-and-roles)); on any other network the upgrade is refused with 403.
 
 ## The Coordinator page
 

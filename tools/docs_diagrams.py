@@ -336,28 +336,28 @@ b += text(270, 180, "tagged", "t2", "middle")
 b += box(330, 160, 150, 70, "Switch", "trunk port", "wire")
 b += '  <path class="wire thin" d="M480 180 C 540 180, 540 95, 600 95"/>\n  <path class="wire thin" d="M480 210 C 540 210, 540 295, 600 295"/>\n'
 b += '  <rect class="box" x="600" y="30" width="420" height="130" rx="14"/>\n'
-b += text(616, 56, "Management VLAN (mgmt)", "t1") + text(
-    616, 76, "web UI, /device API, metrics, firmware updates", "t2"
+b += text(616, 56, "Network 1 (mgmt)", "t1") + text(
+    616, 76, "roles: Admin, RCP proxy, USB/IP, Zigbee", "t2"
 )
 b += box(616, 92, 180, 52, "Your browser") + box(812, 92, 192, 52, "Prometheus")
 b += '  <rect class="box b-air" x="600" y="220" width="420" height="160" rx="14"/>\n'
-b += text(616, 246, "Thread backbone VLAN (thread_bb)", "t1") + text(
-    616, 266, "Thread REST API, mDNS, TREL, routing", "t2"
+b += text(616, 246, "Network 2 (thread_bb)", "t1") + text(
+    616, 266, "roles: Thread management, Thread backbone, RCP proxy", "t2"
 )
 b += box(616, 282, 180, 52, "Home Assistant") + box(
     812, 282, 192, 52, "Other border routers"
 )
 b += text(
-    810, 362, "Home Assistant must be here: mDNS stays on this VLAN", "t2", "middle"
+    810, 362, "Home Assistant must be here: mDNS stays on this network", "t2", "middle"
 )
 b += text(270, 290, "Nothing passes between", "t2", "middle") + text(
-    270, 307, "the two VLANs on the board", "t2", "middle"
+    270, 307, "the two networks on the board", "t2", "middle"
 )
 svg(
     "split-mode.svg",
     1060,
     400,
-    "Split mode: the board on one tagged cable to a switch trunk port. The management VLAN carries the web UI, device API and metrics for your browser and Prometheus; the Thread backbone VLAN carries the Thread REST API, mDNS, TREL and routing for Home Assistant and other border routers. Nothing passes between the two on the board.",
+    "Two networks on one tagged cable to a switch trunk port. Network 1 carries the roles Admin, RCP proxy, USB/IP and Zigbee, for your browser and Prometheus; network 2 carries Thread management, the Thread backbone and the RCP proxy, for Home Assistant and other border routers. Nothing passes between the two on the board.",
     b,
 )
 

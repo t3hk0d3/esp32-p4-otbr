@@ -470,6 +470,23 @@ Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
   downward trend; the NANO-DB within these limits and its ping loss no more than 0.5 percentage points above the
   baseline kit.
 
+### Networks and roles
+
+Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-board tests are in
+`p4/pytest/test_vlan.py` (`-m vlan_switch`), written and not run yet. To check on one board with the VLAN rig:
+
+1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, names
+   and log lines; the web UI shows them as one network and as two.
+2. Issue 83's setup (one network with Admin and Thread management, one with the Thread backbone only): Home Assistant
+   adds the board by the first network's address; the Thread REST API answers 403 on the backbone network; mDNS
+   stays on the backbone network.
+3. A trial kept from a network with Admin works; from a network without it, and from a mesh address, 403
+   `wrong_interface`.
+4. USB/IP `interface` for each placement of the role (`single`, `mgmt`, `thread_bb`, `both`, `none`), and the Zigbee
+   WebSocket refused on a network without the Zigbee role (needs a radio in `ziggurat` mode).
+5. Downgrade: with today's split config stored by this build, update to v0.8.0 and the split is still in use.
+6. A real Home Assistant on the Thread management network: not covered by the rig.
+
 ### Radio firmware from the browser flasher
 
 Built and tested on the host (`radio_console` host tests, `tools/tests/test_flash_page.py` against a scripted board),

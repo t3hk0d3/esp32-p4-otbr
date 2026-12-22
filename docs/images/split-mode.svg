@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 400" width="1060" height="400" role="img"
-     aria-label="Split mode: the board on one tagged cable to a switch trunk port. The management VLAN carries the web UI, device API and metrics for your browser and Prometheus; the Thread backbone VLAN carries the Thread REST API, mDNS, TREL and routing for Home Assistant and other border routers. Nothing passes between the two on the board.">
+     aria-label="Two networks on one tagged cable to a switch trunk port. Network 1 carries the roles Admin, RCP proxy, USB/IP and Zigbee, for your browser and Prometheus; network 2 carries Thread management, the Thread backbone and the RCP proxy, for Home Assistant and other border routers. Nothing passes between the two on the board.">
   <!-- Generated for the documentation. Teal is radio (Thread), yellow Zigbee, copper wire. -->
   <style>
     :root { --bg: #eef2f4; --box: #ffffff; --line: #c3ced6; --ink: #17222c; --quiet: #5d6b77;
@@ -43,20 +43,20 @@
   <path class="wire thin" d="M480 180 C 540 180, 540 95, 600 95"/>
   <path class="wire thin" d="M480 210 C 540 210, 540 295, 600 295"/>
   <rect class="box" x="600" y="30" width="420" height="130" rx="14"/>
-  <text class="t1" x="616" y="56" text-anchor="start">Management VLAN (mgmt)</text>
-  <text class="t2" x="616" y="76" text-anchor="start">web UI, /device API, metrics, firmware updates</text>
+  <text class="t1" x="616" y="56" text-anchor="start">Network 1 (mgmt)</text>
+  <text class="t2" x="616" y="76" text-anchor="start">roles: Admin, RCP proxy, USB/IP, Zigbee</text>
   <rect class="box " x="616" y="92" width="180" height="52" rx="12"/>
   <text class="t1" x="632" y="123.0" text-anchor="start">Your browser</text>
   <rect class="box " x="812" y="92" width="192" height="52" rx="12"/>
   <text class="t1" x="828" y="123.0" text-anchor="start">Prometheus</text>
   <rect class="box b-air" x="600" y="220" width="420" height="160" rx="14"/>
-  <text class="t1" x="616" y="246" text-anchor="start">Thread backbone VLAN (thread_bb)</text>
-  <text class="t2" x="616" y="266" text-anchor="start">Thread REST API, mDNS, TREL, routing</text>
+  <text class="t1" x="616" y="246" text-anchor="start">Network 2 (thread_bb)</text>
+  <text class="t2" x="616" y="266" text-anchor="start">roles: Thread management, Thread backbone, RCP proxy</text>
   <rect class="box " x="616" y="282" width="180" height="52" rx="12"/>
   <text class="t1" x="632" y="313.0" text-anchor="start">Home Assistant</text>
   <rect class="box " x="812" y="282" width="192" height="52" rx="12"/>
   <text class="t1" x="828" y="313.0" text-anchor="start">Other border routers</text>
-  <text class="t2" x="810" y="362" text-anchor="middle">Home Assistant must be here: mDNS stays on this VLAN</text>
+  <text class="t2" x="810" y="362" text-anchor="middle">Home Assistant must be here: mDNS stays on this network</text>
   <text class="t2" x="270" y="290" text-anchor="middle">Nothing passes between</text>
-  <text class="t2" x="270" y="307" text-anchor="middle">the two VLANs on the board</text>
+  <text class="t2" x="270" y="307" text-anchor="middle">the two networks on the board</text>
 </svg>

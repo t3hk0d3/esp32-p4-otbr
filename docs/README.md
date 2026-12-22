@@ -15,7 +15,7 @@ Using the board:
 - [Radios and USB dongles](radios.md): Thread, Zigbee or RCP proxy on the C6 or a dongle; moving Thread between radios.
 - [Zigbee coordinator](zigbee.md) (experimental): the board as a Zigbee coordinator for ZHA, alone or beside Thread.
 - [USB/IP server](usbip.md): export the device on the USB-A port to a PC over the network.
-- [Networking](networking.md): single port or split VLANs, confirm-or-revert, names, Thread over Ethernet (TREL).
+- [Networking](networking.md): networks and roles (VLANs), confirm-or-revert, names, Thread over Ethernet (TREL).
 - [Routing to the mesh](routing.md): DHCPv6 prefix delegation, a custom OMR prefix, BGP and RIPng.
 - [Updates](updates.md): from GitHub in one click, or from files; each board takes the file built for its chip.
 - [Packet capture](sniffer.md): 802.15.4 captures into Wireshark.

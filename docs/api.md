@@ -22,12 +22,12 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off) |
 | `PUT /device/radio/jumper` | body `{"enabled": bool}` (required, no other keys): the [maintenance jumper setting](#maintenance-jumper-setting); applies at the next restart; replies `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` | 400 `invalid_request` (`enabled` missing or not a boolean, other keys), `length_required`; 413 `payload_too_large` (over 512 bytes); 500 `storage_failed`, `no_memory` (nothing changed) |
 | `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
-| `GET /device/network` | active config (with `trel`), pending trial with remaining time, interface state | |
-| `PUT /device/network` | store a trial network config and reboot into it; a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, `trel` when not a boolean), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
-| `POST /device/network/confirm` | commit the trial config | 409 `no_trial`; 403 `wrong_interface`; 500 `storage_failed` |
-| `GET /device/names` | network names: `hostname`, `hostname_default`, `hostname_live` (differs after an mDNS conflict rename), `ha_name_follows_hostname`, `ha_name`, `ha_name_effective`, `http_advert`, `http_advert_available` (false in split mode), `dhcp_name`, `dhcp_name_default`, `mode` | |
+| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` and `trial` (`null` or the config being tried, with `remaining_s`) in the new shape, `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
+| `PUT /device/network` | store a trial network config and reboot into it (body: see [Networks and roles](#networks-and-roles)); a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, see [Networks and roles](#networks-and-roles)), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
+| `POST /device/network/confirm` | commit the trial config | 409 `no_trial`; 403 `wrong_interface` (the request is not on a network with the Admin role, or comes from the Thread mesh); 500 `storage_failed` |
+| `GET /device/names` | network names: `hostname`, `hostname_default`, `hostname_live` (differs after an mDNS conflict rename), `ha_name_follows_hostname`, `ha_name`, `ha_name_effective`, `http_advert`, `http_advert_available` (false unless the network with the Thread backbone carries Admin), `dhcp_name`, `dhcp_name_default`, `mode` | |
 | `PUT /device/names` | body `{hostname, ha_name_follows_hostname, ha_name, http_advert, dhcp_name}` (all required; empty hostname / DHCP name = default); applied live, no reboot; replies the GET body plus `applied` and, when a live step failed, `detail` | 400 `invalid_config` with `field` (`hostname`, `ha_name`, `dhcp_name`, or a missing / wrongly typed key, `body` for no JSON object), `length_required`, `invalid_request`; 413 `payload_too_large`; 500 `storage_failed` |
-| `GET /device/time` | clock and NTP sync: `enabled`, `mode` (`auto` \| `custom`), `server` (the custom server; may be empty in `auto`), `state` (`off`, `waiting`: no answer yet and under a minute since the start or the last save; `synced`; `unreachable`: no answer for a minute, or every server in use stopped answering), `now` (board time, epoch seconds; `null` when the clock is not set, before 2020), `synced_age_s` (seconds since the last answer; `null` when none since boot), `source` (`custom`, `dhcp`, `default` = `pool.ntp.org`, `null` when off), `servers` (`[{address, answered}]`, the servers in use, `answered` on the one that answered last), `dhcp_servers` (what the DHCP lease names, up to two, whatever the mode), `dhcp_iface` (`single`, `mgmt`, `thread_bb` or `null` when not known) | |
+| `GET /device/time` | clock and NTP sync: `enabled`, `mode` (`auto` \| `custom`), `server` (the custom server; may be empty in `auto`), `state` (`off`, `waiting`: no answer yet and under a minute since the start or the last save; `synced`; `unreachable`: no answer for a minute, or every server in use stopped answering), `now` (board time, epoch seconds; `null` when the clock is not set, before 2020), `synced_age_s` (seconds since the last answer; `null` when none since boot), `source` (`custom`, `dhcp`, `default` = `pool.ntp.org`, `null` when off), `servers` (`[{address, answered}]`, the servers in use, `answered` on the one that answered last), `dhcp_servers` (what the DHCP lease names, up to two, whatever the mode), `dhcp_iface` (`single` for the only network, `mgmt` or `thread_bb` with two, or `null` when not known) | |
 | `PUT /device/time` | body `{enabled, mode, server}` (all required; `server` at most 63 bytes, a hostname, IPv4 or IPv6 address; required in `custom`; in `auto` an empty server keeps the stored custom one); applied live, no reboot; replies the GET body | 400 `invalid_config` with `field` (`enabled`, `mode`, `server`, `body` for no JSON object), `length_required`, `invalid_request`; 413 `payload_too_large` (over 256 bytes); 500 `storage_failed` |
 | `GET /device/thread` | leader weight: `leader_weight_adjustment` (stored, -16..16), `leader_weight` (this board's local weight) and `leader_weight_base` (weight minus adjustment); only the adjustment while OpenThread is not running, plus `partial: true` when its lock was not free in time | |
 | `PUT /device/thread` | body `{leader_weight_adjustment?, become_leader?}` (at least one; `8.0` counts as 8; `become_leader: false` does nothing). Order: validate the whole body, store and apply the adjustment, then take over as leader (only from a strictly lower weight; never automatic). Replies the GET body plus `applied` (and `detail` when false: `Thread is not running` or `OpenThread is busy, applied within seconds or at the next start`) and `"become_leader":"started"` (`"partial": true` can follow a started take-over when the weight read times out) | 400 `invalid_config` with `field` (`leader_weight_adjustment`, `become_leader`, `body`), `length_required`, `invalid_request`; 409 `cannot_take_over` with `detail` `weight not higher` / `already leader` / `not attached` / `not router eligible` (an adjustment sent in the same body stays stored); 409 `busy` (`mode <MODE>`); 413 `payload_too_large`; 500 `storage_failed`, `internal` (`taking over failed`); 503 `busy` (`OpenThread is busy, retry` or `OpenThread is restarting, retry`). When the body also had an adjustment, a 409/503/500 from the take-over step also carries `leader_weight_adjustment` (the stored value) and `applied` |
@@ -40,10 +40,10 @@ below, any of them can answer 500 `internal` or `no_memory`.
 | `PUT /device/routing` | store the routing settings and apply them live (no reboot) | 400 `invalid_request` (`detail` names the field), `length_required`; 413 `payload_too_large` (over 2048 bytes); 500 `storage_failed` (nothing changed), `internal` (the body could not be checked, `detail` is the error; nothing changed), `no_memory` (the settings were stored and applied, the answer could not be built); 503 `not_started` |
 | `GET /device/console` | Thread console setting and session: `{"enabled": bool, "session": null \| {"peer": "<address>", "since_s": <s>}}`, see [Thread console](#thread-console) | |
 | `PUT /device/console` | body `{"enabled": bool}`; stored, off by default; turning it off closes the session (4003); replies like GET | 400 `invalid_request` (`enabled` missing or not a boolean), `length_required`; 413 `payload_too_large`; 500 `storage_failed`; 503 `not_started` (the console did not start at boot) |
-| `GET /device/console/ws` | WebSocket: the board's OpenThread CLI, see [Thread console](#thread-console) | 403 on an interface that does not serve the device API |
+| `GET /device/console/ws` | WebSocket: the board's OpenThread CLI, see [Thread console](#thread-console) | 403 on a network without the Admin role |
 | `GET /device/logging` | log settings and status: `max_level` (the highest level this build compiles in: `info` in a release build, `verbose` in a test build), `channels` (`uart`, `jtag` with `host`, `syslog` with `target` and `state`), `components` (`"*"` is the default level), `known_tags`, `viewers`, `counters` (`sent` and `dropped` for `uart`, `jtag`, `syslog`, `live`), see [Logging](logging.md) | 503 `not_started` |
 | `PUT /device/logging` | any subset of `channels.<name>.level`, `channels.syslog.target` and `components`; applied at once and stored; `components` replaces the override set (`"*"` sets the default); a level above `max_level`, or `"*"` above `debug`, is refused; unknown keys are ignored, so a client may PUT back what GET gave it; replies like GET | 400 `invalid_request` (`detail` names the field, e.g. `channels.syslog.target`, `components.<tag>`; a tag listed twice is refused), `length_required`; 413 `payload_too_large` (over 4096 bytes); 500 `storage_failed` (the levels are in force but were not stored), `no_memory`; 503 `not_started` |
-| `GET /device/logging/ws` | WebSocket: the live log, see [Live log](#live-log) | 400 `invalid_request` (`level` in the URL is not a level or is above `max_level`), 403 on an interface that does not serve the device API, 503 `too_many_viewers` (two viewers are open) |
+| `GET /device/logging/ws` | WebSocket: the live log, see [Live log](#live-log) | 400 `invalid_request` (`level` in the URL is not a level or is above `max_level`), 403 on a network without the Admin role, 503 `too_many_viewers` (two viewers are open) |
 | `GET /device/channels` | every radio channel and the modes the board offers, see [Radio channels](#radio-channels) | |
 | `POST /device/channels` | add a [wired radio](wired-radios.md) (`kind` `uart`, `label`, `pins`, optionally `baud`, `flow_control`); 201 with the channel | 400 `bad_value` (`detail` names the field, e.g. `pins.rx`), `length_required`; 409 `pin_unavailable`, `pin_taken`, `no_free_port`, `no_free_channel`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `not_started`, `mux_busy` (the radio may still be added) |
 | `GET /device/pins` | the board's header pins and which are usable for a wired radio, see [Radio channels](#radio-channels) | |
@@ -555,6 +555,50 @@ unlock it (its mode stays `off` after a rewire alone; a rewire with a `mode` in 
 except `otbr`: that starts or moves Thread, which takes no new pins in the same PUT (400 `bad_value`), so rewire
 first, then set `otbr` in a second PUT).
 
+### Networks and roles
+
+The board carries one or two networks on its Ethernet port; each carries roles (see [Networking](networking.md#networks-and-roles)).
+`PUT /device/network` takes, and `GET /device/network` returns in `active` and `trial`:
+
+```
+{"vlans": [
+   {"vlan": 0, "ipv4": {"dhcp": true},
+    "roles": ["admin", "thread-mgmt", "rcp-proxy", "usb-ip", "zigbee"]},
+   {"vlan": 20, "ipv4": {"dhcp": false, "addr": "192.168.20.5", "mask": "255.255.255.0", "gw": "192.168.20.1"},
+    "roles": ["thread-backbone"]}],
+ "trel": true}
+```
+
+- `vlan` is `0` for untagged or 1 to 4094. `ipv4` is `{"dhcp": true}` or a static `addr`, `mask`, `gw` and optional
+  `dns`. `roles` lists the role names `admin`, `thread-mgmt`, `thread-backbone`, `rcp-proxy`, `usb-ip` and `zigbee`.
+  An unknown key in an entry is refused.
+- `trel` is optional; without it the active value is kept.
+- Rules: one or two entries; exactly one entry has `thread-backbone`; at least one has `admin`; every entry has a
+  role; with one entry it has all six roles; VLAN IDs differ and at most one is untagged; the static address rules
+  apply to each entry, and two static addresses must not share a subnet.
+- Today's shape is still accepted as input: `{"mode":"single","single":{...},"trel":...}` is one network with all six
+  roles, and `{"mode":"split","mgmt":{...},"thread_bb":{...},"trel":...}` is `mgmt` with `admin`, `rcp-proxy`,
+  `usb-ip` and `zigbee`, and `thread_bb` with `thread-mgmt`, `thread-backbone` and `rcp-proxy`. A body with both
+  `mode` and `vlans`, or with neither, is refused. Output is always the new shape: `active` and `trial` of
+  `GET /device/network` changed from `{"mode": ..., ...}` to `{"vlans": [...], "trel": ...}`; this is the one change
+  that breaks a script reading them.
+- The stored config keeps today's shape when today's shape can say it (one network, or exactly the split roles above),
+  so the board can be downgraded.
+- `interfaces[].name` is `eth` with one network. With two, `thread_bb` is the network with the Thread backbone and
+  `mgmt` the other. `roles` lists the roles of the network.
+- A `400 invalid_config` has `detail` naming the field: `vlans`, `vlans[<i>]` (not an object, or an unknown key),
+  `vlans[<i>].vlan`, `vlans[<i>].roles`, `vlans[<i>].ipv4`, `vlans[<i>].ipv4.addr`, `.mask`, `.gw` or `.dns`,
+  `trel` (not a boolean) or `json` (not valid JSON). A broken count or backbone or Admin rule names `vlans`; equal VLAN
+  IDs or two untagged networks name `vlans[1].vlan`; two static addresses in one subnet name `vlans[1].ipv4.addr`. A
+  body in today's shape reports today's names (`mode`, `single`, `mgmt`, `thread_bb`, `vlan`, `ipv4`, `ipv4.addr`,
+  and so on).
+- Roles and services: Admin serves the web UI, `/device/*`, `/metrics`, the console and log WebSockets, the Thread REST
+  reads and the trial confirm; Thread management serves the Thread REST reads and writes; the Thread backbone carries
+  routing, TREL, the border router's IPv6 and the SRP proxy, and the network's mDNS answers (mDNS runs on that
+  network only); the RCP proxy, USB/IP and Zigbee roles serve those services. An HTTP request to a Thread mesh
+  address gets the roles of the Thread backbone network (except that it cannot confirm a trial); the RCP proxy and
+  USB/IP refuse connections from the mesh.
+
 ### USB/IP
 
 The board can export the device on its USB-A port with USB/IP (TCP 3240); see [USB/IP server](usbip.md).
@@ -579,7 +623,7 @@ The board can export the device on its USB-A port with USB/IP (TCP 3240); see [U
 - `state` is `off`, `blocked`, `no_device`, `unsupported`, `exportable` or `attached`; `reason` explains `blocked` and
   `unsupported` and is `null` otherwise. When USB/IP is on but failed to start at boot, `state` is `off`, `reason` and
   `last_error` are `"USB/IP failed to start: <error>"` and `pending_reboot` is `false` (`true` once it is turned off).
-- `interface` is `single` or `mgmt`. `device` is `null` without a device, `client` without a session (`since` in
+- `interface` is the network the server listens on: `single` (one network), `mgmt` or `thread_bb` (the one network of two with the USB/IP role), `both` (both have it) or `none` (neither). `device` is `null` without a device, `client` without a session (`since` in
   epoch seconds, 0 when the clock is not set). `speed` is `low`, `full`, `high` or `unknown`.
 - `counters` and `memory` (bytes) count since boot.
 
@@ -617,7 +661,7 @@ Full-Speed device behind a hub (no transaction translator). `GET /device/usb` an
 ### Zigbee coordinator (experimental)
 
 A radio in `ziggurat` mode serves ZHA over a WebSocket at `ws://<board>/zigbee` (binary protocol of zigpy-ziggurat, one
-client, a second one takes over; 403 on an interface that does not serve the device API); see
+client, a second one takes over; 403 on a network without the Admin role); see
 [Zigbee coordinator](zigbee.md). `GET /device/zigbee` answers:
 
 ```
@@ -667,7 +711,7 @@ The web UI's **Mesh tools** page commissions a device with these:
 
 Upstream esp-thread-br's web GUI calls, kept for the **Thread network** and **Mesh tools** pages. They follow the mode
 rules of the Thread REST API: 409 during a capture and 503 while Thread does not run for the changes, 503 for the reads
-when OpenThread is not up; 403 on an interface that does not serve Thread. Every body is JSON and must stay under
+when OpenThread is not up; 403 on a network without the Thread management role (reads are also served on a network with Admin). Every body is JSON and must stay under
 1024 bytes.
 
 They answer **HTTP 200 for success and for failure** with `{"error": <number>, "result": <any>, "message": "<text>"}`:

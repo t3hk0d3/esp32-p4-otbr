@@ -9,6 +9,14 @@ release's `versions.txt`.
 
 ### Added
 
+- Networks and roles: the Ethernet page and `/device/network` take a list of at most two networks (VLANs), each with
+  its own IPv4 settings and the roles it carries: Admin, Thread management, Thread backbone, RCP proxy, USB/IP and
+  Zigbee. Today's single and split setups are two such configs and behave as before, also after an update. A network
+  with Admin and Thread management and another with the Thread backbone only lets Home Assistant manage the Thread
+  network over the admin VLAN while Thread devices stay on a VLAN it is not on. `GET /device/network` has `roles` in
+  `interfaces[]`, USB/IP's `interface` can say `both` or `none`, and the web UI advert is available when the Thread
+  backbone network carries Admin. A network trial is kept from a network with Admin. See `docs/networking.md` and
+  `docs/api.md`.
 - Router ban list (`GET`/`POST /device/thread/router_bans`, `DELETE /device/thread/router_bans/{ext_address}`): while
   this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
   device holds. In the web UI: the Router bans section of Thread › Mesh tools, and Ban as router in a device's details
@@ -16,6 +24,10 @@ release's `versions.txt`.
 
 ### Changed
 
+- **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
+  "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
+  `PUT /device/network` still accepts the old shape. A board that stores a config in the new shape cannot be
+  downgraded to a release without it (today's two setups are still stored in today's form).
 - A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
   Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
   strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.
