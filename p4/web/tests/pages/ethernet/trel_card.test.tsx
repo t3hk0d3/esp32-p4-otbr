@@ -194,9 +194,15 @@ describe('TrelCard', () => {
       await settle();
       expect(puts()).toEqual([]);
       fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
-      const text = screen.getByRole('region', { name: 'Review and apply' }).textContent ?? '';
-      expect(text).toContain('TREL (Thread over Ethernet)');
-      expect(text).toContain('Networks');
+      const review = screen.getByRole('region', { name: 'Review and apply' });
+      const rows = within(review)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => [...r.children].map((c) => c.textContent));
+      expect(rows).toEqual([
+        ['Networks', 'Untagged', 'VLAN 5'],
+        ['TREL (Thread over Ethernet)', 'On', 'Off'],
+      ]);
     });
 
     it('a review left with only TREL is applied without a reboot', async () => {

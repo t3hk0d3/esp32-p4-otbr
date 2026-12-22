@@ -32,3 +32,6 @@ export const ROLE_WORDS: Record<Role, { name: string; hint: string }> = {
   'usb-ip': { name: 'USB/IP', hint: 'USB devices over the network' },
   zigbee: { name: 'Zigbee', hint: 'ZHA connection' },
 };
+
+/** Where a network trial is kept from: the board takes Keep new settings on a network with the Admin role only. */
+export const TRIAL_KEPT_FROM = 'a network that carries Admin';

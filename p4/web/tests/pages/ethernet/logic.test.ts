@@ -23,6 +23,7 @@ import {
   removeNetwork,
   requestBody,
   reviewWarnings,
+  sameConfig,
   setBackbone,
   taggedVlans,
   timeServersOn,
@@ -727,6 +728,36 @@ describe('ethernet.logic', () => {
         ipText(net({ dhcp: false, cidr: '10.0.0.2/24', gw: '10.0.0.1', dns: '10.0.0.1' })),
       ).toBe('Static 10.0.0.2/24, gateway 10.0.0.1, DNS 10.0.0.1');
       expect(ipText(net())).toBe('Automatic (DHCP)');
+    });
+  });
+
+  describe('sameConfig', () => {
+    describe('the same settings under other keys', () => {
+      it('is true', () => {
+        const d = splitDraft();
+        const rekeyed = { ...d, vlans: d.vlans.map((n) => ({ ...n, key: n.key + 100 })) };
+        expect(sameConfig(d, rekeyed)).toBe(true);
+      });
+    });
+    describe('the same networks in the other order', () => {
+      it('is true', () => {
+        const d = splitDraft();
+        expect(sameConfig(d, { ...d, vlans: [...d.vlans].reverse() })).toBe(true);
+      });
+    });
+    describe('a role, an address or TREL different', () => {
+      it('is false', () => {
+        const d = splitDraft();
+        expect(sameConfig(d, toggleRole(d, 1, 'zigbee'))).toBe(false);
+        expect(sameConfig(d, splitDraft([{ dhcp: false, cidr: '10.0.0.2/24' }]))).toBe(false);
+        expect(sameConfig(d, { ...d, trel: false })).toBe(false);
+      });
+    });
+    describe('a draft the board would refuse', () => {
+      it('is false', () => {
+        const bad = splitDraft([{ vlan: '' }]);
+        expect(sameConfig(bad, bad)).toBe(false);
+      });
     });
   });
 

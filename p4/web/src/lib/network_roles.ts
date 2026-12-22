@@ -67,11 +67,13 @@ function splitHost(pageHost: string): { host: string; port: string } {
 }
 
 /**
- * The interface the page was opened on: the one whose IPv4 or IPv6 address the page host is, else, for a name
- * (otbr.local), the only interface with Admin. Null when that is not known.
+ * The interface the page was opened on. With exactly one interface, that one for any page host: a NAT, port-forward
+ * or tunnel address still reaches the board through its only network. With two: the one whose IPv4 or IPv6 address
+ * the page host is, else, for a name (otbr.local), the only interface with Admin. Null when that is not known.
  */
 export function pageVlan(net: DeviceNetwork | null, pageHost: string): NetworkInterface | null {
   const list = Array.isArray(net?.interfaces) ? net.interfaces : [];
+  if (list.length === 1) return list[0] ?? null;
   const { host } = splitHost(pageHost);
   const isLiteral = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':');
   if (isLiteral)
@@ -91,9 +93,10 @@ export function pageVlan(net: DeviceNetwork | null, pageHost: string): NetworkIn
  * Where a client reaches what the role serves: the page host as given when the page's network carries it, else the
  * IPv4 address of a network that does, with the page's port. Null when no network with an address carries it.
  *
- * The same IPv4 fallback applies when the page's network is not known (`pageVlan` is null): a name with two Admin
- * networks, or a literal that is on no interface (a NAT or forwarded address, a global IPv6 address the board does
- * not list). The result is then the role network's address, which the page host's own network may not reach.
+ * With one network the page's network is always known (`pageVlan`), so the page host is given whatever it is. With
+ * two, the same IPv4 fallback applies when the page's network is not known (`pageVlan` is null): a name with two
+ * Admin networks, or a literal that is on no interface (a NAT or forwarded address, a global IPv6 address the board
+ * does not list). The result is then the role network's address, which the page host's own network may not reach.
  */
 export function addressForRole(
   net: DeviceNetwork | null,

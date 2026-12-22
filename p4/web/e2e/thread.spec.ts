@@ -55,13 +55,9 @@ test.describe('Zigbee coordinator', () => {
     await page.goto('/ui/zigbee');
     const main = page.getByRole('main');
     await expect(main.getByRole('region', { name: 'Coordinator running' })).toBeVisible();
-    // The page host (127.0.0.1) is on none of the board's interfaces, so the page names the recorded address of the
-    // network that carries Zigbee, with the page's port (lib/network_roles.ts addressForRole).
-    const port = new URL(baseURL ?? '').port;
+    const host = new URL(baseURL ?? '').host;
     await expect(
-      main
-        .getByRole('region', { name: 'Connect Home Assistant' })
-        .getByText(`ws://192.168.1.50:${port}/zigbee`),
+      main.getByRole('region', { name: 'Connect Home Assistant' }).getByText(`ws://${host}/zigbee`),
     ).toBeVisible();
     await expect(
       main.getByRole('region', { name: 'Client' }).getByText('connected', { exact: true }),

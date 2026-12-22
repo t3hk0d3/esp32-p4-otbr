@@ -142,10 +142,16 @@ describe('network_roles', () => {
         expect(name(pageVlan(ONE, '[fe80::1%25en1]:80'))).toBe('eth');
       });
     });
-    describe('page host a literal that is on no interface', () => {
-      it('is null', () => {
-        expect(pageVlan(ONE, '[2001:db8::1]:80')).toBeNull();
-        expect(pageVlan(ONE, '203.0.113.9')).toBeNull();
+    describe('exactly one interface, the page host on none of its addresses', () => {
+      it('is that interface: a NAT, port-forward or tunnel address reaches the board through it', () => {
+        expect(name(pageVlan(ONE, '[2001:db8::1]:80'))).toBe('eth');
+        expect(name(pageVlan(ONE, '203.0.113.9'))).toBe('eth');
+        expect(name(pageVlan(ONE, '127.0.0.1:8767'))).toBe('eth');
+        expect(name(pageVlan(ONE, 'board.example.net'))).toBe('eth');
+      });
+      it('is that interface also when it does not carry Admin', () => {
+        const none: DeviceNetwork = { interfaces: [{ name: 'eth', vlan: 0, roles: ['zigbee'] }] };
+        expect(name(pageVlan(none, 'otbr.local'))).toBe('eth');
       });
     });
     describe('page host a name, one interface with admin', () => {
@@ -165,9 +171,11 @@ describe('network_roles', () => {
         expect(pageVlan(null, 'otbr.local')).toBeNull();
       });
     });
-    describe('page host a name, none with admin', () => {
+    describe('page host a name, two interfaces, none with admin', () => {
       it('is null', () => {
-        const none: DeviceNetwork = { interfaces: [{ name: 'eth', vlan: 0, roles: ['zigbee'] }] };
+        const none: DeviceNetwork = {
+          interfaces: TWO.interfaces?.map((i) => ({ ...i, roles: ['zigbee'] as never })),
+        };
         expect(pageVlan(none, 'otbr.local')).toBeNull();
       });
     });
@@ -198,9 +206,17 @@ describe('network_roles', () => {
         expect(addressForRole(both, 'zigbee', 'otbr.local:81')).toBe('10.0.10.5:81');
       });
     });
-    describe('the page host is a literal on no interface', () => {
+    describe('the page host is a literal on no interface, two interfaces', () => {
       it('falls back to a carrier address instead of the page host', () => {
         expect(addressForRole(TWO, 'zigbee', '203.0.113.9:80')).toBe('10.0.10.5:80');
+      });
+    });
+    describe('exactly one interface, the page host an unknown literal or a name', () => {
+      it('is the page host as given', () => {
+        expect(addressForRole(ONE, 'zigbee', '203.0.113.9:8080')).toBe('203.0.113.9:8080');
+        expect(addressForRole(ONE, 'zigbee', '127.0.0.1:8767')).toBe('127.0.0.1:8767');
+        expect(addressForRole(ONE, 'zigbee', 'otbr.local')).toBe('otbr.local');
+        expect(addressForRole(ONE, 'zigbee', '[2001:db8::1]:80')).toBe('[2001:db8::1]:80');
       });
     });
     describe('no VLAN has the role, or none with an IPv4 address', () => {

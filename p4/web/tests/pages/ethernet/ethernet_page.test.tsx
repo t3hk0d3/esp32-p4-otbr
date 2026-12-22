@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NetworkConfig } from '../../../src/api/types';
 import { eth } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
 import { operation } from '../../../src/state/operation';
@@ -379,6 +380,47 @@ describe('EthernetPage', () => {
       expect(netLine().textContent).toBe('Back');
       expect(region('VLAN 20')).toBeTruthy();
       expect(bar()).toBeNull();
+    });
+  });
+
+  describe('On a trial the page did not see through (lost answer, or the wait gave up)', () => {
+    const trialRuns = () =>
+      act(() => {
+        network.value = {
+          ...NET_ISSUE83,
+          trial: { ...(NET_ISSUE83.active as NetworkConfig), remaining_s: 250 },
+        };
+      });
+    /** Issue 83 from one network, reviewed, ticked and applied. */
+    async function applyIssue83() {
+      await open();
+      addBackboneVlan();
+      fireEvent.click(button('Review changes'));
+      fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+      fireEvent.click(applyButton());
+      await settle();
+    }
+
+    it('no answer to the PUT: once the trial runs, no change is left and VLAN 20 shows its live state', async () => {
+      board.put = () => 'down';
+      await applyIssue83();
+      expect(netLine().textContent).toContain('If the board saved the new settings');
+      trialRuns();
+      expect(bar()).toBeNull();
+      expect(review()).toBeNull();
+      expect(region('VLAN 20').textContent).toContain('Link up');
+      expect(region('VLAN 20').textContent).not.toContain('Not in use yet');
+    });
+
+    it('the wait gave up: once the trial runs, no change is left and VLAN 20 shows its live state', async () => {
+      board.diag = () => 'down';
+      await applyIssue83();
+      await settle(190000);
+      expect(netLine().textContent).toContain('did not come back at this address');
+      trialRuns();
+      expect(bar()).toBeNull();
+      expect(region('VLAN 20').textContent).toContain('Link up');
+      expect(region('VLAN 20').textContent).not.toContain('Not in use yet');
     });
   });
 

@@ -56,6 +56,16 @@ describe('TrialBanner', () => {
       );
     });
 
+    it('says the settings are kept from a network that carries Admin', () => {
+      network.value = { trial: { vlans: [], remaining_s: 299 } };
+      render(<TrialBanner />);
+      const text = banner()?.textContent ?? '';
+      expect(text).toContain(
+        'The board goes back to the previous settings unless you keep them from a network that carries Admin.',
+      );
+      expect(text).not.toContain('management interface');
+    });
+
     it('counts down every second and re-syncs on a new answer', () => {
       vi.useFakeTimers();
       network.value = { trial: { vlans: [], remaining_s: 100 } };

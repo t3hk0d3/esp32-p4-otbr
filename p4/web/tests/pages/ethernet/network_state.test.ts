@@ -82,6 +82,31 @@ describe('network_state', () => {
       });
     });
 
+    describe('on a changed running config that says what the draft says (an applied trial)', () => {
+      it("takes the running config's keys and closes the editors", () => {
+        withSecond();
+        edit((d) => {
+          const n = d.vlans[1];
+          if (n) n.vlan = '20';
+        });
+        setBackbone(keyAt(1));
+        expect(keyAt(1)).toBeGreaterThan(100);
+        fillDraftOnce(NET_ISSUE83);
+        expect(eth.draft.value).toEqual(eth.cur.value);
+        expect(keyAt(1)).toBe(2);
+        expect(eth.editing.value).toEqual({});
+      });
+    });
+
+    describe('on a changed running config that differs from the draft', () => {
+      it('keeps the draft and its keys', () => {
+        const key = withSecond();
+        fillDraftOnce(STATIC);
+        expect(keyAt(1)).toBe(key);
+        expect(eth.editing.value).toEqual({ [key]: true });
+      });
+    });
+
     describe('on an answer showing a changed running config while reviewing', () => {
       it('closes the review and clears the tick', () => {
         fillDraftOnce(NETWORK);

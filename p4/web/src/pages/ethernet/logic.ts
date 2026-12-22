@@ -297,6 +297,23 @@ export function requestBody(d: Draft): NetworkConfig {
   return { vlans, trel: d.trel };
 }
 
+/**
+ * Two drafts say the same to the board: equal request bodies, networks compared as a set (the board may list them in
+ * another order), whatever their keys. False when either draft cannot be sent.
+ */
+export function sameConfig(a: Draft, b: Draft): boolean {
+  const text = (d: Draft): string | null => {
+    try {
+      const body = requestBody(d);
+      return JSON.stringify({ ...body, vlans: [...body.vlans].sort((x, y) => x.vlan - y.vlan) });
+    } catch {
+      return null;
+    }
+  };
+  const ta = text(a);
+  return ta !== null && ta === text(b);
+}
+
 /** Where the page answers after Apply: a network of the draft with Admin, a static one first. */
 export function reachText(d: Draft): string {
   const admin = d.vlans.filter((n) => n.roles.includes('admin'));

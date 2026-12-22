@@ -19,6 +19,12 @@ describe('board_wait', () => {
     it("has today's give-up text", () => {
       expect(GIVE_UP_TEXT).toContain('did not answer within 3 minutes');
     });
+    it('names where a trial is kept by role: a network that carries Admin', () => {
+      expect(GIVE_UP_TEXT).toContain(
+        'Unless the new settings are kept within 5 minutes from a network that carries Admin,',
+      );
+      expect(GIVE_UP_TEXT).not.toContain('management interface');
+    });
   });
 
   describe('bootObserved', () => {

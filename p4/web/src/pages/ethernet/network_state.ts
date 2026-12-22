@@ -10,6 +10,7 @@ import {
   draftFromConfig,
   reachText,
   requestBody,
+  sameConfig,
   trelOnly,
   setBackbone as withBackbone,
   addNetwork as withNetwork,
@@ -67,19 +68,27 @@ function runningConfig(n: DeviceNetwork): NetworkConfig | null {
 
 /**
  * A network answer: the running config and the facts follow it. The draft is filled from it on the first answer
- * only. An answer showing another running config closes the review (someone else changed it).
+ * only. An answer showing another running config closes the review (someone else changed it), and when the draft says
+ * what now runs (a trial this page sent, also one whose answer or wait it lost) the draft takes the running config's
+ * keys, so networks added here match the running ones.
  */
 export function fillDraftOnce(n: DeviceNetwork): void {
   const cur = draftFromConfig(runningConfig(n));
   const before = eth.cur.value;
+  const draft = eth.draft.value;
   eth.cur.value = cur;
-  if (!eth.draft.value) {
+  if (!draft) {
     eth.draft.value = clone(cur);
     return;
   }
-  if (before && JSON.stringify(before) !== JSON.stringify(cur) && eth.review.value) {
+  if (!before || JSON.stringify(before) === JSON.stringify(cur)) return;
+  if (eth.review.value) {
     eth.review.value = false;
     eth.ack.value = false;
+  }
+  if (sameConfig(draft, cur)) {
+    eth.draft.value = clone(cur);
+    eth.editing.value = {};
   }
 }
 
@@ -172,8 +181,6 @@ async function waitForTrial(
       eth.review.value = false;
       eth.ack.value = false;
       eth.editing.value = {};
-      // The next network answer fills the draft again: what runs now, with its own keys.
-      eth.draft.value = null;
       afterBoardBack('refresh');
     } else if (result === 'gave_up') {
       line.value = { text: giveUp, tone: 'error' };

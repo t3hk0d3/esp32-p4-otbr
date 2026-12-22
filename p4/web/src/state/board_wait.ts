@@ -2,13 +2,13 @@
 
 import { request } from '../api/client';
 import { monotonicMs } from '../lib/clock';
+import { TRIAL_KEPT_FROM } from '../lib/words';
 import { refreshNetwork, refreshStatus, status } from './board';
 
 export const REBOOT_WAIT_STEP_MS = 2000;
 export const REBOOT_WAIT_MAX_MS = 180000;
 const PROBE_TIMEOUT_MS = 3000;
-export const GIVE_UP_TEXT =
-  'The board did not answer within 3 minutes. After a network change its address or VLAN may have changed: open the new address. Unless the new settings are kept within 5 minutes from the management interface, the board goes back to the previous ones.';
+export const GIVE_UP_TEXT = `The board did not answer within 3 minutes. After a network change its address or VLAN may have changed: open the new address. Unless the new settings are kept within 5 minutes from ${TRIAL_KEPT_FROM}, the board goes back to the previous ones.`;
 
 /** A probe is the answer of /device/diag: ok with its uptime, or not ok. `state` is updated. */
 export type BootState = { outage: boolean; baseline: number | null | undefined };
