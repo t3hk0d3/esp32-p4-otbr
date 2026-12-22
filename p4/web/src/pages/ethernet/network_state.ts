@@ -9,6 +9,7 @@ import {
   type Draft,
   draftFromConfig,
   reachText,
+  rekeyByTag,
   requestBody,
   sameConfig,
   trelOnly,
@@ -69,8 +70,9 @@ function runningConfig(n: DeviceNetwork): NetworkConfig | null {
 /**
  * A network answer: the running config and the facts follow it. The draft is filled from it on the first answer
  * only. An answer showing another running config closes the review (someone else changed it), and when the draft says
- * what now runs (a trial this page sent, also one whose answer or wait it lost) the draft takes the running config's
- * keys, so networks added here match the running ones.
+ * what now runs (a trial this page sent, also one whose answer or wait it lost) the draft becomes the running config.
+ * Otherwise (a trial undone, someone else's change) the draft keeps its edits and takes the running config's keys by
+ * tag, so its networks and open editors match the running networks with the same tag (the review, the cards' facts).
  */
 export function fillDraftOnce(n: DeviceNetwork): void {
   const cur = draftFromConfig(runningConfig(n));
@@ -89,7 +91,17 @@ export function fillDraftOnce(n: DeviceNetwork): void {
   if (sameConfig(draft, cur)) {
     eth.draft.value = clone(cur);
     eth.editing.value = {};
+    return;
   }
+  const next = rekeyByTag(draft, cur);
+  const editing: Record<number, boolean> = {};
+  draft.vlans.forEach((n, i) => {
+    const open = eth.editing.value[n.key];
+    const key = next.vlans[i]?.key;
+    if (open !== undefined && key !== undefined) editing[key] = open;
+  });
+  eth.draft.value = next;
+  eth.editing.value = editing;
 }
 
 // The store's network answers drive the running config, whether or not the page is open.

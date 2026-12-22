@@ -335,6 +335,47 @@ export function taggedVlans(d: Draft): string[] {
 /** Keys of networks added while editing never meet the keys of draftFromConfig (1, 2). */
 let addedKeys = 100;
 
+/** What the board knows a network by: its tag ("0" untagged, else the VLAN ID); null while the ID is not valid. */
+function tagOf(n: VlanDraft): string | null {
+  if (!n.tagged) return '0';
+  const id = wholeNumber(n.vlan, 1, VLAN_MAX);
+  return id === null ? null : String(id);
+}
+
+/** The tags of the networks that carry the role, in list order. */
+function carrierTags(d: Draft, role: Role): (string | null)[] {
+  return d.vlans.filter((n) => n.roles.includes(role)).map(tagOf);
+}
+
+/**
+ * The draft with the running draft's keys, matched by tag: a network takes the key of the running network with its
+ * tag; one without a running match keeps its key when no running network uses it, else gets a fresh one. Order and
+ * settings stay.
+ */
+export function rekeyByTag(d: Draft, cur: Draft): Draft {
+  const free = [...cur.vlans];
+  const taken = new Set<number>();
+  const matched = d.vlans.map((n) => {
+    const tag = tagOf(n);
+    const i = tag === null ? -1 : free.findIndex((c) => tagOf(c) === tag);
+    if (i < 0) return null;
+    const [c] = free.splice(i, 1);
+    taken.add((c as VlanDraft).key);
+    return (c as VlanDraft).key;
+  });
+  const running = new Set(cur.vlans.map((c) => c.key));
+  const vlans = d.vlans.map((n, i) => {
+    let key = matched[i] ?? n.key;
+    if (matched[i] === null && (running.has(key) || taken.has(key))) {
+      addedKeys += 1;
+      key = addedKeys;
+    }
+    taken.add(key);
+    return { ...n, key };
+  });
+  return { ...d, vlans };
+}
+
 /** A second network: tagged, DHCP, no roles. With two networks already, the draft unchanged. */
 export function addNetwork(d: Draft): Draft {
   if (d.vlans.length >= VLANS_MAX) return d;
@@ -377,16 +418,18 @@ export function toggleRole(d: Draft, key: number, role: Role): Draft {
 }
 
 /**
- * What the review warns about (it never blocks): the Thread backbone on another network; the last network with a
+ * What the review warns about (it never blocks): the Thread backbone on another network (by tag, whatever the keys);
+ * the last network with a
  * service losing its role. Zigbee is warned about while it runs (`zigbeeRuns`); for USB/IP and the RCP proxy the
  * page cannot tell, so the text says "if you use".
  */
 export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): string[] {
   const out: string[] = [];
-  const was = carrierKeys(cur, 'thread-backbone')[0];
+  const was = carrierTags(cur, 'thread-backbone')[0];
   const now = d.vlans.find((n) => n.roles.includes('thread-backbone'));
-  if (now && was !== undefined && now.key !== was) {
-    const mgmt = carrierKeys(cur, 'thread-mgmt').join() === carrierKeys(d, 'thread-mgmt').join();
+  if (now && was !== undefined && tagOf(now) !== was) {
+    const mgmt =
+      carrierTags(cur, 'thread-mgmt').sort().join() === carrierTags(d, 'thread-mgmt').sort().join();
     out.push(
       `Thread devices and the Matter server must reach ${vlanText(now)} after this. ${
         mgmt

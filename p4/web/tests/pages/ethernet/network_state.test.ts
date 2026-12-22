@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceNetwork } from '../../../src/api/types';
+import { changes, type Draft, reviewWarnings } from '../../../src/pages/ethernet/logic';
 import {
   addNetwork,
   backToEditing,
@@ -18,7 +19,7 @@ import {
 } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
 import { holdOperation } from '../../../src/state/operation';
-import { NET_ISSUE83, NET_SPLIT_TRIAL, NETWORK } from './fixtures';
+import { BB_ROLES, MGMT_ROLES, NET_ISSUE83, NET_SPLIT_TRIAL, NETWORK } from './fixtures';
 
 beforeEach(() => {
   network.value = null;
@@ -104,6 +105,112 @@ describe('network_state', () => {
         fillDraftOnce(STATIC);
         expect(keyAt(1)).toBe(key);
         expect(eth.editing.value).toEqual({ [key]: true });
+      });
+    });
+
+    describe('on a trial undone: the old running config back, the draft still the trial', () => {
+      /** The page's trial, as the board lists it: Admin's network (VLAN 20) first. */
+      const TRIAL: DeviceNetwork = {
+        ...NETWORK,
+        mode: 'split',
+        trial: {
+          vlans: [
+            { vlan: 20, ipv4: { dhcp: true }, roles: MGMT_ROLES },
+            { vlan: 0, ipv4: { dhcp: true }, roles: BB_ROLES },
+          ],
+          trel: true,
+          remaining_s: 200,
+        },
+      };
+      /** The page sends the trial, the board runs it, then goes back to one untagged network. */
+      function undone(): { cur: Draft; d: Draft } {
+        fillDraftOnce(NETWORK);
+        addNetwork();
+        const added = keyAt(1);
+        edit((d) => {
+          const n = d.vlans[1];
+          if (n) n.vlan = '20';
+        });
+        for (const role of MGMT_ROLES) {
+          if (!BB_ROLES.includes(role)) toggleRole(keyAt(0), role);
+          toggleRole(added, role);
+        }
+        fillDraftOnce(TRIAL);
+        expect(eth.draft.value).toEqual(eth.cur.value); // the trial's keys: VLAN 20 is key 1
+        fillDraftOnce(NETWORK);
+        return { cur: eth.cur.value as Draft, d: eth.draft.value as Draft };
+      }
+      it("the untagged network takes the running network's key", () => {
+        const { cur, d } = undone();
+        expect(d.vlans.find((n) => !n.tagged)?.key).toBe(cur.vlans[0]?.key);
+      });
+      it('VLAN 20 gets a key no running network has', () => {
+        const { cur, d } = undone();
+        const key = d.vlans.find((n) => n.tagged)?.key;
+        expect(cur.vlans.map((c) => c.key)).not.toContain(key);
+      });
+      it('keeps the trial in the draft', () => {
+        const { d } = undone();
+        expect(d.vlans.map((n) => [n.tagged, n.vlan, n.roles])).toEqual([
+          [true, '20', MGMT_ROLES],
+          [false, '', BB_ROLES],
+        ]);
+      });
+      it('the review shows Admin, USB/IP and Zigbee moving from Untagged to VLAN 20', () => {
+        const { cur, d } = undone();
+        const rows = changes(cur, d);
+        for (const what of ['Admin', 'USB/IP', 'Zigbee'])
+          expect(rows).toContainEqual({ what, from: 'Untagged', to: 'VLAN 20' });
+      });
+      it('the review has no row for the untagged IPv4 or the Thread roles that stay', () => {
+        const { cur, d } = undone();
+        const what = changes(cur, d).map((r) => r.what);
+        expect(what).not.toContain('Untagged IPv4');
+        expect(what).not.toContain('Thread management');
+        expect(what).not.toContain('Thread backbone');
+      });
+      it('warns of no backbone move', () => {
+        const { cur, d } = undone();
+        expect(reviewWarnings(cur, d, false)).toEqual([]);
+      });
+    });
+
+    describe('on a changed running config while the draft has other edits', () => {
+      /** NET_ISSUE83 listed the other way round, TREL off. */
+      const REORDERED: DeviceNetwork = {
+        ...NET_ISSUE83,
+        active: {
+          vlans: [...(NET_ISSUE83.active?.vlans ?? [])].reverse(),
+          trel: false,
+        },
+      };
+      function edited(): void {
+        fillDraftOnce(NET_ISSUE83);
+        edit((d) => {
+          const n = d.vlans[1];
+          if (n) {
+            n.dhcp = false;
+            n.cidr = '192.168.20.5/24';
+          }
+        });
+        toggleEditing(2);
+        fillDraftOnce(REORDERED);
+      }
+      it('each network takes the key of the running network with its tag', () => {
+        edited();
+        expect(draftVlans().map((n) => [n.vlan, n.key])).toEqual([
+          ['', 2],
+          ['20', 1],
+        ]);
+      });
+      it('keeps the edits', () => {
+        edited();
+        expect(draftVlans()[1]?.cidr).toBe('192.168.20.5/24');
+        expect(eth.draft.value?.trel).toBe(true);
+      });
+      it('the open editor follows its network', () => {
+        edited();
+        expect(eth.editing.value).toEqual({ 1: true });
       });
     });
 

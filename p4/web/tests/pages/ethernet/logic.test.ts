@@ -20,6 +20,7 @@ import {
   parseCidr,
   prefixToMask,
   reachText,
+  rekeyByTag,
   removeNetwork,
   requestBody,
   reviewWarnings,
@@ -708,6 +709,24 @@ describe('ethernet.logic', () => {
         expect(reviewWarnings(cur, toggleRole(cur, 1, 'rcp-proxy'), false)).toEqual([]);
       });
     });
+    describe("the backbone network's tag changed", () => {
+      it('has the backbone warning naming the new tag', () => {
+        const cur = splitDraft();
+        const w = reviewWarnings(cur, splitDraft([{}, { vlan: '30' }]), false);
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('must reach VLAN 30 after this.');
+      });
+      it('says Home Assistant moves when Thread management went along', () => {
+        const w = reviewWarnings(splitDraft(), splitDraft([{}, { vlan: '30' }]), false);
+        expect(w[0]).toContain('Point Home Assistant at');
+      });
+    });
+    describe('the backbone network removed and added again with the same tag', () => {
+      it('no warning', () => {
+        const cur = splitDraft();
+        expect(reviewWarnings(cur, splitDraft([{}, { key: 101 }]), false)).toEqual([]);
+      });
+    });
     describe('removing the second network', () => {
       it('moves the backbone and keeps every role: only the backbone warning', () => {
         const cur = splitDraft();
@@ -757,6 +776,71 @@ describe('ethernet.logic', () => {
       it('is false', () => {
         const bad = splitDraft([{ vlan: '' }]);
         expect(sameConfig(bad, bad)).toBe(false);
+      });
+    });
+  });
+
+  describe('rekeyByTag', () => {
+    describe('a network whose tag runs', () => {
+      it("takes the running network's key", () => {
+        const cur = draft([{}, { tagged: true, vlan: '20' }]);
+        const d = draft([
+          { tagged: true, vlan: '20', key: 1 },
+          { key: 2, dhcp: false, cidr: '10.0.0.2/24' },
+        ]);
+        expect(rekeyByTag(d, cur).vlans.map((n) => n.key)).toEqual([2, 1]);
+      });
+      it('"010" is VLAN 10', () => {
+        const cur = splitDraft();
+        const d = splitDraft([{ vlan: '010', key: 7 }]);
+        expect(rekeyByTag(d, cur).vlans[0]?.key).toBe(1);
+      });
+    });
+    describe('a network whose tag does not run', () => {
+      it('gets a key no running network has when a running one uses its key', () => {
+        const cur = draft();
+        const d = draft([{ tagged: true, vlan: '20' }, {}]);
+        const out = rekeyByTag(d, cur);
+        expect(out.vlans[1]?.key).toBe(1);
+        expect(out.vlans[0]?.key).toBeGreaterThan(100);
+      });
+      it('keeps a key no running network uses', () => {
+        const cur = draft();
+        const d = draft([{}, { tagged: true, vlan: '', key: 150 }]);
+        expect(rekeyByTag(d, cur).vlans[1]?.key).toBe(150);
+      });
+      it('two such networks get different keys', () => {
+        const cur = draft([{}, { tagged: true, vlan: '5' }]);
+        const d = draft([
+          { tagged: true, vlan: '30' },
+          { tagged: true, vlan: '40' },
+        ]);
+        const [a, b] = rekeyByTag(d, cur).vlans.map((n) => n.key);
+        expect(a).not.toBe(b);
+        expect([1, 2]).not.toContain(a);
+        expect([1, 2]).not.toContain(b);
+      });
+    });
+    describe('two networks with the same running tag', () => {
+      it('only the first takes the running key', () => {
+        const cur = draft();
+        const out = rekeyByTag(draft([{ key: 5 }, { key: 6 }]), cur);
+        expect(out.vlans[0]?.key).toBe(1);
+        expect(out.vlans[1]?.key).not.toBe(1);
+      });
+    });
+    describe('any draft', () => {
+      it('keeps the order, the settings and TREL', () => {
+        const cur = draft([{}, { tagged: true, vlan: '20' }]);
+        const d = draft(
+          [{ tagged: true, vlan: '20', dhcp: false, cidr: '10.0.0.2/24' }, {}],
+          false,
+        );
+        const out = rekeyByTag(d, cur);
+        expect(out.vlans.map(({ key: _k, ...n }) => n)).toEqual(
+          d.vlans.map(({ key: _k, ...n }) => n),
+        );
+        expect(out.trel).toBe(false);
       });
     });
   });
