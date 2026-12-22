@@ -268,6 +268,6 @@ TEST_CASE("On a local address on an Ethernet interface: the connection is not re
 
 TEST_CASE("On a service past the last one: refused, even with every role", "[netcfg]")
 {
-    TEST_ASSERT_FALSE(netcfg_policy_allows(NETCFG_ROLES_ALL, (netcfg_service_t)(NETCFG_SVC_ZIGBEE + 1)));
+    TEST_ASSERT_FALSE(netcfg_policy_allows(NETCFG_ROLES_ALL, NETCFG_SVC_COUNT));
     TEST_ASSERT_FALSE(netcfg_policy_allows(NETCFG_ROLES_ALL, (netcfg_service_t) -1));
 }

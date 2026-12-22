@@ -389,7 +389,9 @@ esp_netif_t *netcfg_admin_netif(void)
 
 netcfg_roles_t netcfg_backbone_roles(void)
 {
-    return netif_at(s_net.backbone) ? s_net.iface[s_net.backbone].roles : 0;
+    const int backbone = s_net.backbone; /* read once: the check and the read use the same index */
+
+    return netif_at(backbone) ? s_net.iface[backbone].roles : 0;
 }
 
 /*
@@ -491,7 +493,9 @@ static bool is_link_local(const uint8_t addr[IP6_BYTES])
 // a lookup also runs while the interfaces are made (`created` still false), and the index is already this config's.
 static netcfg_roles_t backbone_roles(void)
 {
-    return s_net.backbone >= 0 && (size_t)s_net.backbone < s_net.count ? s_net.iface[s_net.backbone].roles : 0;
+    const int backbone = s_net.backbone; /* read once, as in netcfg_backbone_roles */
+
+    return backbone >= 0 && (size_t)backbone < s_net.count ? s_net.iface[backbone].roles : 0;
 }
 
 // A link-local address is the same on both interfaces (same MAC), the zone tells them apart.

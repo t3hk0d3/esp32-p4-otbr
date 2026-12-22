@@ -17,7 +17,8 @@ typedef enum {
     NETCFG_SVC_REST_WRITE,  /**< every other Thread REST method */
     NETCFG_SVC_RCP_PROXY,   /**< the RCP proxy's listen sockets and UDP sources (netcfg_socket_allowed, netcfg_peer_allowed) */
     NETCFG_SVC_USBIP,       /**< the USB/IP server's listen socket and its clients (netcfg_socket_allowed, netcfg_peer_allowed_as) */
-    NETCFG_SVC_ZIGBEE,      /**< the Zigbee coordinator's WebSocket for ZHA (/zigbee); the last one (policy.c's table) */
+    NETCFG_SVC_ZIGBEE,      /**< the Zigbee coordinator's WebSocket for ZHA (/zigbee) */
+    NETCFG_SVC_COUNT,       /**< number of services, not a service: policy.c's table has a row per service before it */
 } netcfg_service_t;
 
 /**
