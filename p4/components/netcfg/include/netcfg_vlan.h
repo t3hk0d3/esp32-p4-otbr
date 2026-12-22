@@ -5,12 +5,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "netcfg_config.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define NETCFG_MAX_IFACES 2
+#define NETCFG_MAX_IFACES NETCFG_VLANS_MAX /* one interface per VLAN */
 #define NETCFG_MAC_PAIR_LEN 12 /* destination + source MAC */
 #define NETCFG_VLAN_TAG_LEN 4
 #define NETCFG_VLAN_TPID 0x8100

@@ -68,7 +68,7 @@ static portMUX_TYPE s_dhcp_name_lock = portMUX_INITIALIZER_UNLOCKED;
 
 /* ---- creation ---- */
 
-static esp_err_t apply_static(esp_netif_t *netif, const netcfg_iface_cfg_t *cfg)
+static esp_err_t apply_static(esp_netif_t *netif, const netcfg_vlan_cfg_t *cfg)
 {
     const esp_netif_ip_info_t info = {.ip = cfg->addr, .netmask = cfg->mask, .gw = cfg->gw};
     const esp_err_t stopped = esp_netif_dhcpc_stop(netif);
@@ -90,7 +90,31 @@ static void untagged_free_rx_buffer(void *handle, void *buffer)
     free(buffer); // what the stock glue's (static) eth_l2_free does
 }
 
-static esp_err_t add_iface(const char *name, const char *key, int route_prio, netcfg_side_t side, const netcfg_iface_cfg_t *cfg)
+/* What an interface name means here: its netif key, its route priority and its side (as before the VLAN list). */
+typedef struct {
+    const char *name;
+    const char *key;
+    int route_prio;
+    netcfg_side_t side;
+} iface_kind_t;
+
+static const iface_kind_t s_kinds[] = {
+    {NAME_SINGLE, KEY_SINGLE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_MGMT},
+    {NAME_MGMT, KEY_MGMT, ROUTE_PRIO_MGMT, NETCFG_SIDE_MGMT},
+    {NAME_BACKBONE, KEY_BACKBONE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_THREAD},
+};
+
+static const iface_kind_t *kind_of(const char *name)
+{
+    for (size_t i = 0; name && i < sizeof(s_kinds) / sizeof(s_kinds[0]); i++) {
+        if (strcmp(s_kinds[i].name, name) == 0) {
+            return &s_kinds[i];
+        }
+    }
+    return NULL;
+}
+
+static esp_err_t add_iface(const char *name, const char *key, int route_prio, netcfg_side_t side, const netcfg_vlan_cfg_t *cfg)
 {
     // The stock glue's driver config with netcfg's multicast filter (mcast_glue.c). Set right after the attach: lwIP's
     // MLD/IGMP filter callbacks are registered from it only later, at esp_netif_start (esp_netif_lwip_add).
@@ -154,19 +178,23 @@ static esp_err_t install_demux(void)
 esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
 {
     ESP_RETURN_ON_FALSE(!s_net.created, ESP_ERR_INVALID_STATE, TAG, "already created");
+    const int backbone = netcfg_backbone_index(cfg);
+
+    ESP_RETURN_ON_FALSE(cfg->count >= 1 && cfg->count <= NETCFG_MAX_IFACES && backbone >= 0, ESP_ERR_INVALID_ARG, TAG,
+                        "bad VLAN list");
     s_net.eth = eth;
-    s_net.mode = cfg->mode;
+    s_net.mode = cfg->count == 2 ? NETCFG_MODE_SPLIT : NETCFG_MODE_SINGLE;
     netcfg_mcast_glue_init(eth);
-    if (cfg->mode == NETCFG_MODE_SINGLE) {
-        ESP_RETURN_ON_ERROR(add_iface(NAME_SINGLE, KEY_SINGLE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_MGMT, &cfg->single), TAG, "single");
-        s_net.mgmt = s_net.backbone = 0;
-    } else {
-        ESP_RETURN_ON_ERROR(add_iface(NAME_MGMT, KEY_MGMT, ROUTE_PRIO_MGMT, NETCFG_SIDE_MGMT, &cfg->mgmt), TAG, "mgmt");
-        s_net.mgmt = 0;
-        ESP_RETURN_ON_ERROR(add_iface(NAME_BACKBONE, KEY_BACKBONE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_THREAD, &cfg->thread_bb), TAG,
-                            "thread_bb");
-        s_net.backbone = 1;
+    // One netif per VLAN, in list order, named by its roles (netcfg_vlan_name).
+    for (size_t i = 0; i < cfg->count; i++) {
+        const char *name = netcfg_vlan_name(cfg, i);
+        const iface_kind_t *kind = kind_of(name);
+
+        ESP_RETURN_ON_FALSE(kind, ESP_ERR_INVALID_ARG, TAG, "no interface kind for %s", name ? name : "?");
+        ESP_RETURN_ON_ERROR(add_iface(kind->name, kind->key, kind->route_prio, kind->side, &cfg->vlans[i]), TAG, "%s", kind->name);
     }
+    s_net.backbone = (size_t)backbone;
+    s_net.mgmt = cfg->count == 2 ? 1 - s_net.backbone : s_net.backbone;
     // The stock glue of an untagged interface installed its own input path; a plain untagged single interface keeps it
     // (the boot behaves exactly as before netcfg). Anything with a tag needs the demux, which comes after all attaches.
     if (s_net.mode == NETCFG_MODE_SPLIT || s_net.iface[0].vlan != NETCFG_VLAN_UNTAGGED) {

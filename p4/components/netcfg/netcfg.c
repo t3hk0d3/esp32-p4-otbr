@@ -128,6 +128,12 @@ static esp_err_t start_trial_timer(void)
 
 /* ---- API ---- */
 
+// Today's mode words, derived from the VLAN count.
+static const char *mode_name(const netcfg_config_t *cfg)
+{
+    return cfg->count == 2 ? "split" : "single";
+}
+
 static esp_err_t bring_up(esp_eth_handle_t eth)
 {
     ESP_RETURN_ON_ERROR(netcfg_ifaces_create(eth, &s.running), TAG, "creating the interfaces failed");
@@ -157,7 +163,7 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
     netcfg_trial_boot(&s.trial, &s_env, &s.running);
     // From here on `net reset` and the other storage-only calls work, whatever happens to the interfaces below.
     s.ready = true;
-    ESP_LOGI(TAG, "mode %s%s", s.running.mode == NETCFG_MODE_SPLIT ? "split" : "single", s.trial.on_trial ? " (trial)" : "");
+    ESP_LOGI(TAG, "mode %s%s", mode_name(&s.running), s.trial.on_trial ? " (trial)" : "");
 
     if (s.trial.on_trial) {
         // First, so that a trial whose interfaces cannot be brought up still reverts after the confirm time.
@@ -510,7 +516,7 @@ char *netcfg_state_json(void)
 
     cJSON *root = cJSON_CreateObject();
     cJSON *list = cJSON_CreateArray();
-    bool ok = root && list && cJSON_AddStringToObject(root, "mode", running.mode == NETCFG_MODE_SPLIT ? "split" : "single") &&
+    bool ok = root && list && cJSON_AddStringToObject(root, "mode", mode_name(&running)) &&
               attach(root, "active", netcfg_config_to_cjson(&active)) &&
               attach(root, "trial", trial.on_trial ? trial_json(&trial.trial, remaining) : cJSON_CreateNull()) &&
               cJSON_AddNumberToObject(root, "vlan_rx_dropped", netcfg_vlan_dropped()) && cJSON_AddBoolToObject(root, "fallback", fallback) &&

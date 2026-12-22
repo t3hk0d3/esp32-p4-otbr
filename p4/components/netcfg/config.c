@@ -1,4 +1,5 @@
-// Network configuration: defaults, validation and the JSON form (spec 5.13). No hardware, no lwIP: host-tested.
+// Network configuration: defaults, validation and the JSON forms (spec 5.13, VLAN roles design). No hardware, no lwIP:
+// host-tested.
 #include "netcfg_config.h"
 
 #include <stdio.h>
@@ -8,25 +9,66 @@
 #include "netcfg_priv.h"
 
 #define FIELD_MODE "mode"
-#define FIELD_VLAN "vlan"
-#define FIELD_IPV4 "ipv4"
-#define FIELD_ADDR "ipv4.addr"
-#define FIELD_MASK "ipv4.mask"
-#define FIELD_GW "ipv4.gw"
-#define FIELD_DNS "ipv4.dns"
+#define FIELD_VLANS "vlans"
 #define FIELD_JSON "json"
 #define FIELD_TREL "trel"
+#define KEY_VLAN "vlan"
+#define KEY_IPV4 "ipv4"
+#define KEY_ROLES "roles"
 #define SECTION_SINGLE "single"
 #define SECTION_MGMT "mgmt"
 #define SECTION_THREAD_BB "thread_bb"
 #define MODE_SINGLE "single"
 #define MODE_SPLIT "split"
+#define NAME_ONLY "eth"            /* the only VLAN */
+#define NAME_OTHER "mgmt"          /* of two VLANs, the one without thread-backbone */
+#define NAME_BACKBONE "thread_bb"  /* of two VLANs, the one with thread-backbone */
+#define WHERE_ONLY "single"
+#define WHERE_BOTH "both"
+#define WHERE_NONE "none"
 #define OCTETS 4
 #define OCTET_MAX 255
 #define BITS_PER_OCTET 8
 #define MULTICAST_FIRST 224 /* first octet of the multicast and reserved ranges (224.0.0.0/3) */
 #define LOOPBACK_FIRST 127
 #define ADDR_TEXT_MAX 16
+
+/* Today's two modes as roles (the old shape's mapping, and the configs the stored text keeps in today's shape). */
+#define ROLES_SPLIT_MGMT (NETCFG_ROLE_ADMIN | NETCFG_ROLE_RCP_PROXY | NETCFG_ROLE_USB_IP | NETCFG_ROLE_ZIGBEE)
+#define ROLES_SPLIT_BACKBONE (NETCFG_ROLE_THREAD_MGMT | NETCFG_ROLE_THREAD_BACKBONE | NETCFG_ROLE_RCP_PROXY)
+
+/* The field names one VLAN's errors use: static strings, one row per index, and today's names for the old shape. */
+typedef struct {
+    const char *entry, *vlan, *ipv4, *addr, *mask, *gw, *dns, *roles;
+} vlan_fields_t;
+
+#define VLAN_FIELDS(i)                                                                                                       \
+    {                                                                                                                        \
+        "vlans[" #i "]", "vlans[" #i "].vlan", "vlans[" #i "].ipv4", "vlans[" #i "].ipv4.addr", "vlans[" #i "].ipv4.mask",   \
+        "vlans[" #i "].ipv4.gw", "vlans[" #i "].ipv4.dns", "vlans[" #i "].roles"                                              \
+    }
+
+_Static_assert(NETCFG_VLANS_MAX == 2, "one VLAN_FIELDS row per VLAN");
+static const vlan_fields_t s_fields[NETCFG_VLANS_MAX] = {VLAN_FIELDS(0), VLAN_FIELDS(1)};
+static const vlan_fields_t s_old_fields = {
+    .entry = NULL, .vlan = "vlan", .ipv4 = "ipv4", .addr = "ipv4.addr", .mask = "ipv4.mask", .gw = "ipv4.gw", .dns = "ipv4.dns",
+    .roles = NULL,
+};
+#define VLAN_PREFIX "vlans["
+
+/* The roles in matrix order, with their wire names. */
+static const struct {
+    netcfg_roles_t role;
+    const char *name;
+} s_roles[] = {
+    {NETCFG_ROLE_ADMIN, "admin"},
+    {NETCFG_ROLE_THREAD_MGMT, "thread-mgmt"},
+    {NETCFG_ROLE_THREAD_BACKBONE, "thread-backbone"},
+    {NETCFG_ROLE_RCP_PROXY, "rcp-proxy"},
+    {NETCFG_ROLE_USB_IP, "usb-ip"},
+    {NETCFG_ROLE_ZIGBEE, "zigbee"},
+};
+#define ROLE_COUNT (sizeof(s_roles) / sizeof(s_roles[0]))
 
 /* ---- IPv4 helpers: host-order 32-bit values, independent of the byte order of esp_ip4_addr_t ---- */
 
@@ -102,20 +144,21 @@ static void format_ipv4(uint32_t v, char *buf, size_t cap)
 
 /* ---- defaults, validation ---- */
 
-static void iface_defaults(netcfg_iface_cfg_t *iface)
+static void vlan_defaults(netcfg_vlan_cfg_t *vlan)
 {
-    memset(iface, 0, sizeof(*iface));
-    iface->vlan = NETCFG_VLAN_UNTAGGED;
-    iface->dhcp = true;
+    memset(vlan, 0, sizeof(*vlan));
+    vlan->vlan = NETCFG_VLAN_UNTAGGED;
+    vlan->dhcp = true;
 }
 
 void netcfg_defaults(netcfg_config_t *out)
 {
     memset(out, 0, sizeof(*out));
-    out->mode = NETCFG_MODE_SINGLE;
-    iface_defaults(&out->single);
-    iface_defaults(&out->mgmt);
-    iface_defaults(&out->thread_bb);
+    for (size_t i = 0; i < NETCFG_VLANS_MAX; i++) {
+        vlan_defaults(&out->vlans[i]);
+    }
+    out->vlans[0].roles = NETCFG_ROLES_ALL;
+    out->count = 1;
     out->trel = true;
 }
 
@@ -127,107 +170,206 @@ static esp_err_t fail(const char **bad_field, const char *field)
     return ESP_ERR_INVALID_ARG;
 }
 
-static esp_err_t validate_iface(const netcfg_iface_cfg_t *iface, const char **bad_field)
+static esp_err_t validate_ipv4(const netcfg_vlan_cfg_t *vlan, const vlan_fields_t *fields, const char **bad_field)
 {
-    if (iface->vlan > NETCFG_VLAN_MAX) {
-        return fail(bad_field, FIELD_VLAN);
-    }
-    if (iface->dhcp) {
+    if (vlan->dhcp) {
         return ESP_OK;
     }
-    const uint32_t addr = to_host(iface->addr);
-    const uint32_t mask = to_host(iface->mask);
+    const uint32_t addr = to_host(vlan->addr);
+    const uint32_t mask = to_host(vlan->mask);
 
     if (!usable_unicast(addr)) {
-        return fail(bad_field, FIELD_ADDR);
+        return fail(bad_field, fields->addr);
     }
     if (!mask_contiguous(mask) || mask == UINT32_MAX) {
-        return fail(bad_field, FIELD_MASK);
+        return fail(bad_field, fields->mask);
     }
     const uint32_t host_bits = ~mask;
 
     if ((addr & host_bits) == 0 || (addr & host_bits) == host_bits) { /* network or broadcast address */
-        return fail(bad_field, FIELD_ADDR);
+        return fail(bad_field, fields->addr);
     }
-    const uint32_t gw = to_host(iface->gw);
+    const uint32_t gw = to_host(vlan->gw);
 
     if (gw != 0 && (!usable_unicast(gw) || gw == addr || (gw & mask) != (addr & mask) || (gw & host_bits) == 0 ||
                     (gw & host_bits) == host_bits)) {
-        return fail(bad_field, FIELD_GW);
+        return fail(bad_field, fields->gw);
     }
-    const uint32_t dns = to_host(iface->dns);
+    const uint32_t dns = to_host(vlan->dns);
 
     if (dns != 0 && !usable_unicast(dns)) {
-        return fail(bad_field, FIELD_DNS);
+        return fail(bad_field, fields->dns);
     }
     return ESP_OK;
 }
 
-static bool same_subnet(const netcfg_iface_cfg_t *a, const netcfg_iface_cfg_t *b)
+// One VLAN on its own; `only` says it is the only VLAN of the config, which then carries every role.
+static esp_err_t validate_vlan(const netcfg_vlan_cfg_t *vlan, const vlan_fields_t *fields, bool only, const char **bad_field)
+{
+    if (vlan->vlan > NETCFG_VLAN_MAX) {
+        return fail(bad_field, fields->vlan);
+    }
+    const esp_err_t err = validate_ipv4(vlan, fields, bad_field);
+
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (vlan->roles == 0 || (vlan->roles & (netcfg_roles_t)~NETCFG_ROLES_ALL) != 0 || (only && vlan->roles != NETCFG_ROLES_ALL)) {
+        return fail(bad_field, fields->roles);
+    }
+    return ESP_OK;
+}
+
+static bool same_subnet(const netcfg_vlan_cfg_t *a, const netcfg_vlan_cfg_t *b)
 {
     const uint32_t mask = to_host(a->mask) & to_host(b->mask); /* the shorter prefix */
 
     return (to_host(a->addr) & mask) == (to_host(b->addr) & mask);
 }
 
+static size_t count_with(const netcfg_config_t *cfg, netcfg_roles_t role)
+{
+    size_t n = 0;
+
+    for (size_t i = 0; i < cfg->count; i++) {
+        n += (cfg->vlans[i].roles & role) != 0;
+    }
+    return n;
+}
+
 esp_err_t netcfg_validate(const netcfg_config_t *cfg, const char **bad_field)
 {
-    if (cfg->mode == NETCFG_MODE_SINGLE) {
-        return validate_iface(&cfg->single, bad_field);
+    if (cfg->count < 1 || cfg->count > NETCFG_VLANS_MAX) {
+        return fail(bad_field, FIELD_VLANS);
     }
-    if (cfg->mode != NETCFG_MODE_SPLIT) {
-        return fail(bad_field, FIELD_MODE);
-    }
-    esp_err_t err = validate_iface(&cfg->mgmt, bad_field);
+    for (size_t i = 0; i < cfg->count; i++) {
+        const esp_err_t err = validate_vlan(&cfg->vlans[i], &s_fields[i], cfg->count == 1, bad_field);
 
-    if (err != ESP_OK) {
-        return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
-    err = validate_iface(&cfg->thread_bb, bad_field);
-    if (err != ESP_OK) {
-        return err;
+    // Pairs: the later VLAN of a pair is named.
+    for (size_t i = 1; i < cfg->count; i++) {
+        const netcfg_vlan_cfg_t *b = &cfg->vlans[i];
+
+        for (size_t j = 0; j < i; j++) {
+            const netcfg_vlan_cfg_t *a = &cfg->vlans[j];
+
+            if (a->vlan == b->vlan) { /* also covers two untagged VLANs */
+                return fail(bad_field, s_fields[i].vlan);
+            }
+            if (!a->dhcp && !b->dhcp && same_subnet(a, b)) {
+                return fail(bad_field, s_fields[i].addr);
+            }
+        }
     }
-    if (cfg->mgmt.vlan == cfg->thread_bb.vlan) { /* also covers two untagged interfaces */
-        return fail(bad_field, FIELD_VLAN);
-    }
-    if (!cfg->mgmt.dhcp && !cfg->thread_bb.dhcp && same_subnet(&cfg->mgmt, &cfg->thread_bb)) {
-        return fail(bad_field, FIELD_ADDR);
+    if (count_with(cfg, NETCFG_ROLE_THREAD_BACKBONE) != 1 || count_with(cfg, NETCFG_ROLE_ADMIN) == 0) {
+        return fail(bad_field, FIELD_VLANS);
     }
     return ESP_OK;
 }
 
-static bool iface_equal(const netcfg_iface_cfg_t *a, const netcfg_iface_cfg_t *b)
+static bool vlan_equal(const netcfg_vlan_cfg_t *a, const netcfg_vlan_cfg_t *b)
 {
-    if (a->vlan != b->vlan || a->dhcp != b->dhcp) {
+    if (a->vlan != b->vlan || a->dhcp != b->dhcp || a->roles != b->roles) {
         return false;
     }
     return a->dhcp || (a->addr.addr == b->addr.addr && a->mask.addr == b->mask.addr && a->gw.addr == b->gw.addr &&
                        a->dns.addr == b->dns.addr);
 }
 
-// The interfaces only: mode and the interfaces that mode uses.
-static bool ifaces_equal(const netcfg_config_t *a, const netcfg_config_t *b)
+// The VLANs only, as a set: the same count, and each VLAN of `a` matched by its own VLAN of `b`.
+static bool vlans_equal(const netcfg_config_t *a, const netcfg_config_t *b)
 {
-    if (a->mode != b->mode) {
+    bool used[NETCFG_VLANS_MAX] = {false};
+
+    if (a->count != b->count || a->count > NETCFG_VLANS_MAX) {
         return false;
     }
-    if (a->mode == NETCFG_MODE_SINGLE) {
-        return iface_equal(&a->single, &b->single);
+    for (size_t i = 0; i < a->count; i++) {
+        size_t j = 0;
+
+        while (j < b->count && (used[j] || !vlan_equal(&a->vlans[i], &b->vlans[j]))) {
+            j++;
+        }
+        if (j == b->count) {
+            return false;
+        }
+        used[j] = true;
     }
-    return iface_equal(&a->mgmt, &b->mgmt) && iface_equal(&a->thread_bb, &b->thread_bb);
+    return true;
 }
 
 bool netcfg_equal(const netcfg_config_t *a, const netcfg_config_t *b)
 {
-    return a->trel == b->trel && ifaces_equal(a, b);
+    return a->trel == b->trel && vlans_equal(a, b);
 }
 
 bool netcfg_diff_only_trel(const netcfg_config_t *a, const netcfg_config_t *b)
 {
-    return a->trel != b->trel && ifaces_equal(a, b);
+    return a->trel != b->trel && vlans_equal(a, b);
 }
 
-/* ---- JSON ---- */
+/* ---- names ---- */
+
+int netcfg_backbone_index(const netcfg_config_t *cfg)
+{
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        if (cfg->vlans[i].roles & NETCFG_ROLE_THREAD_BACKBONE) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+const char *netcfg_vlan_name(const netcfg_config_t *cfg, size_t index)
+{
+    if (index >= cfg->count || index >= NETCFG_VLANS_MAX) {
+        return NULL;
+    }
+    if (cfg->count == 1) {
+        return NAME_ONLY;
+    }
+    return (cfg->vlans[index].roles & NETCFG_ROLE_THREAD_BACKBONE) ? NAME_BACKBONE : NAME_OTHER;
+}
+
+const char *netcfg_role_iface_name(const netcfg_config_t *cfg, netcfg_roles_t role)
+{
+    bool on_backbone = false, on_other = false;
+
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        const netcfg_roles_t roles = cfg->vlans[i].roles;
+
+        if ((roles & role) == 0) {
+            continue;
+        }
+        if (cfg->count == 1) {
+            return WHERE_ONLY;
+        }
+        if (roles & NETCFG_ROLE_THREAD_BACKBONE) {
+            on_backbone = true;
+        } else {
+            on_other = true;
+        }
+    }
+    if (on_backbone && on_other) {
+        return WHERE_BOTH;
+    }
+    return on_backbone ? NAME_BACKBONE : on_other ? NAME_OTHER : WHERE_NONE;
+}
+
+const char *netcfg_role_name(netcfg_roles_t one_role)
+{
+    for (size_t i = 0; i < ROLE_COUNT; i++) {
+        if (s_roles[i].role == one_role) {
+            return s_roles[i].name;
+        }
+    }
+    return NULL;
+}
+
+/* ---- JSON in ---- */
 
 static esp_err_t parse_addr_field(const cJSON *ipv4, const char *key, bool required, const char *field, uint32_t *out,
                                   const char **bad_field)
@@ -244,38 +386,39 @@ static esp_err_t parse_addr_field(const cJSON *ipv4, const char *key, bool requi
     return ESP_OK;
 }
 
-static esp_err_t parse_iface(const cJSON *section, netcfg_iface_cfg_t *out, const char **bad_field)
+// "vlan" and "ipv4" of a VLAN entry or of an old-shape section; the roles are left to the caller.
+static esp_err_t parse_iface(const cJSON *section, const vlan_fields_t *fields, netcfg_vlan_cfg_t *out, const char **bad_field)
 {
-    iface_defaults(out);
-    const cJSON *vlan = cJSON_GetObjectItemCaseSensitive(section, FIELD_VLAN);
+    vlan_defaults(out);
+    const cJSON *vlan = cJSON_GetObjectItemCaseSensitive(section, KEY_VLAN);
 
     // Required: a missing key must not silently mean "untagged" (a typo would drop the VLAN).
     if (!cJSON_IsNumber(vlan) || vlan->valuedouble < 0 || vlan->valuedouble > NETCFG_VLAN_MAX ||
             vlan->valuedouble != (double)(int)vlan->valuedouble) {
-        return fail(bad_field, FIELD_VLAN);
+        return fail(bad_field, fields->vlan);
     }
     out->vlan = (uint16_t)vlan->valueint;
-    const cJSON *ipv4 = cJSON_GetObjectItemCaseSensitive(section, FIELD_IPV4);
+    const cJSON *ipv4 = cJSON_GetObjectItemCaseSensitive(section, KEY_IPV4);
     const cJSON *dhcp = cJSON_IsObject(ipv4) ? cJSON_GetObjectItemCaseSensitive(ipv4, "dhcp") : NULL;
 
     if (!cJSON_IsBool(dhcp)) {
-        return fail(bad_field, FIELD_IPV4);
+        return fail(bad_field, fields->ipv4);
     }
     out->dhcp = cJSON_IsTrue(dhcp);
     if (out->dhcp) {
         return ESP_OK;
     }
     uint32_t addr, mask, gw, dns;
-    esp_err_t err = parse_addr_field(ipv4, "addr", true, FIELD_ADDR, &addr, bad_field);
+    esp_err_t err = parse_addr_field(ipv4, "addr", true, fields->addr, &addr, bad_field);
 
     if (err == ESP_OK) {
-        err = parse_addr_field(ipv4, "mask", true, FIELD_MASK, &mask, bad_field);
+        err = parse_addr_field(ipv4, "mask", true, fields->mask, &mask, bad_field);
     }
     if (err == ESP_OK) {
-        err = parse_addr_field(ipv4, "gw", false, FIELD_GW, &gw, bad_field);
+        err = parse_addr_field(ipv4, "gw", false, fields->gw, &gw, bad_field);
     }
     if (err == ESP_OK) {
-        err = parse_addr_field(ipv4, "dns", false, FIELD_DNS, &dns, bad_field);
+        err = parse_addr_field(ipv4, "dns", false, fields->dns, &dns, bad_field);
     }
     if (err != ESP_OK) {
         return err;
@@ -287,14 +430,108 @@ static esp_err_t parse_iface(const cJSON *section, netcfg_iface_cfg_t *out, cons
     return ESP_OK;
 }
 
-static esp_err_t parse_section(const cJSON *root, const char *name, netcfg_iface_cfg_t *out, const char **bad_field)
+static netcfg_roles_t role_by_name(const char *name)
+{
+    for (size_t i = 0; i < ROLE_COUNT; i++) {
+        if (strcmp(s_roles[i].name, name) == 0) {
+            return s_roles[i].role;
+        }
+    }
+    return 0;
+}
+
+// "roles": an array of distinct wire names, case as written; an empty array parses (netcfg_validate refuses it).
+static esp_err_t parse_roles(const cJSON *entry, const vlan_fields_t *fields, netcfg_roles_t *out, const char **bad_field)
+{
+    const cJSON *roles = cJSON_GetObjectItemCaseSensitive(entry, KEY_ROLES);
+    const cJSON *item;
+
+    *out = 0;
+    if (!cJSON_IsArray(roles)) {
+        return fail(bad_field, fields->roles);
+    }
+    cJSON_ArrayForEach(item, roles) {
+        const netcfg_roles_t role = cJSON_IsString(item) ? role_by_name(item->valuestring) : 0;
+
+        if (role == 0 || (*out & role) != 0) {
+            return fail(bad_field, fields->roles);
+        }
+        *out |= role;
+    }
+    return ESP_OK;
+}
+
+static bool known_entry_keys(const cJSON *entry)
+{
+    const cJSON *item;
+
+    cJSON_ArrayForEach(item, entry) {
+        if (strcmp(item->string, KEY_VLAN) != 0 && strcmp(item->string, KEY_IPV4) != 0 && strcmp(item->string, KEY_ROLES) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static esp_err_t parse_entry(const cJSON *entry, const vlan_fields_t *fields, netcfg_vlan_cfg_t *out, const char **bad_field)
+{
+    if (!cJSON_IsObject(entry) || !known_entry_keys(entry)) {
+        return fail(bad_field, fields->entry);
+    }
+    const esp_err_t err = parse_iface(entry, fields, out, bad_field);
+
+    return err == ESP_OK ? parse_roles(entry, fields, &out->roles, bad_field) : err;
+}
+
+static esp_err_t parse_new_shape(const cJSON *vlans, netcfg_config_t *out, const char **bad_field)
+{
+    const int count = cJSON_IsArray(vlans) ? cJSON_GetArraySize(vlans) : 0;
+    const cJSON *entry;
+    size_t i = 0;
+
+    if (count < 1 || count > NETCFG_VLANS_MAX) {
+        return fail(bad_field, FIELD_VLANS);
+    }
+    cJSON_ArrayForEach(entry, vlans) {
+        const esp_err_t err = parse_entry(entry, &s_fields[i], &out->vlans[i], bad_field);
+
+        if (err != ESP_OK) {
+            return err;
+        }
+        i++;
+    }
+    out->count = (size_t)count;
+    return ESP_OK;
+}
+
+static esp_err_t parse_section(const cJSON *root, const char *name, netcfg_vlan_cfg_t *out, netcfg_roles_t roles,
+                               const char **bad_field)
 {
     const cJSON *section = cJSON_GetObjectItemCaseSensitive(root, name);
 
     if (!cJSON_IsObject(section)) {
         return fail(bad_field, name);
     }
-    return parse_iface(section, out, bad_field);
+    const esp_err_t err = parse_iface(section, &s_old_fields, out, bad_field);
+
+    out->roles = roles;
+    return err;
+}
+
+// Today's shape, mapped: single is one VLAN with every role; split is mgmt, then thread_bb, with today's split roles.
+static esp_err_t parse_old_shape(const cJSON *root, const cJSON *mode, netcfg_config_t *out, const char **bad_field)
+{
+    if (cJSON_IsString(mode) && strcmp(mode->valuestring, MODE_SINGLE) == 0) {
+        out->count = 1;
+        return parse_section(root, SECTION_SINGLE, &out->vlans[0], NETCFG_ROLES_ALL, bad_field);
+    }
+    if (cJSON_IsString(mode) && strcmp(mode->valuestring, MODE_SPLIT) == 0) {
+        out->count = 2;
+        const esp_err_t err = parse_section(root, SECTION_MGMT, &out->vlans[0], ROLES_SPLIT_MGMT, bad_field);
+
+        return err == ESP_OK ? parse_section(root, SECTION_THREAD_BB, &out->vlans[1], ROLES_SPLIT_BACKBONE, bad_field) : err;
+    }
+    return fail(bad_field, FIELD_MODE);
 }
 
 static esp_err_t parse_trel(const cJSON *root, bool *out, const char **bad_field)
@@ -309,6 +546,19 @@ static esp_err_t parse_trel(const cJSON *root, bool *out, const char **bad_field
     }
     *out = cJSON_IsTrue(trel);
     return ESP_OK;
+}
+
+// A rule broken by an old-shape config reports today's name: "vlans[1].ipv4.addr" -> "ipv4.addr" (a static suffix).
+static void to_old_field(const char **bad_field)
+{
+    if (!bad_field || !*bad_field || strncmp(*bad_field, VLAN_PREFIX, strlen(VLAN_PREFIX)) != 0) {
+        return;
+    }
+    const char *rest = strstr(*bad_field, "].");
+
+    if (rest) {
+        *bad_field = rest + 2;
+    }
 }
 
 esp_err_t netcfg_from_json(const char *json, netcfg_config_t *out, const char **bad_field)
@@ -331,29 +581,36 @@ esp_err_t netcfg_from_json_over(const char *json, const netcfg_config_t *base, n
         cJSON_Delete(root);
         return fail(bad_field, FIELD_JSON);
     }
-    esp_err_t err = ESP_OK;
     const cJSON *mode = cJSON_GetObjectItemCaseSensitive(root, FIELD_MODE);
+    const cJSON *vlans = cJSON_GetObjectItemCaseSensitive(root, FIELD_VLANS);
+    const bool old_shape = mode && !vlans;
+    esp_err_t err;
 
-    if (cJSON_IsString(mode) && strcmp(mode->valuestring, MODE_SINGLE) == 0) {
-        out->mode = NETCFG_MODE_SINGLE;
-        err = parse_section(root, SECTION_SINGLE, &out->single, bad_field);
-    } else if (cJSON_IsString(mode) && strcmp(mode->valuestring, MODE_SPLIT) == 0) {
-        out->mode = NETCFG_MODE_SPLIT;
-        err = parse_section(root, SECTION_MGMT, &out->mgmt, bad_field);
-        if (err == ESP_OK) {
-            err = parse_section(root, SECTION_THREAD_BB, &out->thread_bb, bad_field);
-        }
-    } else {
-        err = fail(bad_field, FIELD_MODE);
+    if (old_shape) {
+        err = parse_old_shape(root, mode, out, bad_field);
+    } else if (vlans && !mode) {
+        err = parse_new_shape(vlans, out, bad_field);
+    } else { /* both, or neither */
+        err = fail(bad_field, FIELD_VLANS);
     }
     if (err == ESP_OK) {
         err = parse_trel(root, &out->trel, bad_field);
     }
     cJSON_Delete(root);
-    return err == ESP_OK ? netcfg_validate(out, bad_field) : err;
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = netcfg_validate(out, bad_field);
+    if (err != ESP_OK && old_shape) {
+        to_old_field(bad_field);
+    }
+    return err;
 }
 
-static cJSON *iface_to_cjson(const netcfg_iface_cfg_t *iface)
+/* ---- JSON out ---- */
+
+// {"vlan": .., "ipv4": {..}}: an old-shape section, and the start of a new-shape entry.
+static cJSON *iface_to_cjson(const netcfg_vlan_cfg_t *vlan)
 {
     cJSON *section = cJSON_CreateObject();
     cJSON *ipv4 = cJSON_CreateObject();
@@ -364,36 +621,53 @@ static cJSON *iface_to_cjson(const netcfg_iface_cfg_t *iface)
         cJSON_Delete(ipv4);
         return NULL;
     }
-    cJSON_AddNumberToObject(section, FIELD_VLAN, iface->vlan);
-    cJSON_AddBoolToObject(ipv4, "dhcp", iface->dhcp);
-    if (!iface->dhcp) {
-        format_ipv4(to_host(iface->addr), text, sizeof(text));
+    cJSON_AddNumberToObject(section, KEY_VLAN, vlan->vlan);
+    cJSON_AddBoolToObject(ipv4, "dhcp", vlan->dhcp);
+    if (!vlan->dhcp) {
+        format_ipv4(to_host(vlan->addr), text, sizeof(text));
         cJSON_AddStringToObject(ipv4, "addr", text);
-        format_ipv4(to_host(iface->mask), text, sizeof(text));
+        format_ipv4(to_host(vlan->mask), text, sizeof(text));
         cJSON_AddStringToObject(ipv4, "mask", text);
-        format_ipv4(to_host(iface->gw), text, sizeof(text));
+        format_ipv4(to_host(vlan->gw), text, sizeof(text));
         cJSON_AddStringToObject(ipv4, "gw", text);
-        format_ipv4(to_host(iface->dns), text, sizeof(text));
+        format_ipv4(to_host(vlan->dns), text, sizeof(text));
         cJSON_AddStringToObject(ipv4, "dns", text);
     }
-    cJSON_AddItemToObject(section, FIELD_IPV4, ipv4);
+    cJSON_AddItemToObject(section, KEY_IPV4, ipv4);
     return section;
+}
+
+static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan)
+{
+    cJSON *entry = iface_to_cjson(vlan);
+    cJSON *roles = entry ? cJSON_AddArrayToObject(entry, KEY_ROLES) : NULL;
+    bool ok = roles != NULL;
+
+    for (size_t i = 0; ok && i < ROLE_COUNT; i++) { /* matrix order */
+        if (vlan->roles & s_roles[i].role) {
+            ok = cJSON_AddItemToArray(roles, cJSON_CreateString(s_roles[i].name));
+        }
+    }
+    if (!ok) {
+        cJSON_Delete(entry);
+        return NULL;
+    }
+    return entry;
 }
 
 cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
 {
     cJSON *root = cJSON_CreateObject();
-    bool ok = root != NULL;
+    cJSON *vlans = root ? cJSON_AddArrayToObject(root, FIELD_VLANS) : NULL;
+    bool ok = vlans != NULL;
 
-    if (!ok) {
-        return NULL;
-    }
-    ok = cJSON_AddStringToObject(root, FIELD_MODE, cfg->mode == NETCFG_MODE_SPLIT ? MODE_SPLIT : MODE_SINGLE) != NULL;
-    if (cfg->mode == NETCFG_MODE_SINGLE) {
-        ok = ok && cJSON_AddItemToObject(root, SECTION_SINGLE, iface_to_cjson(&cfg->single));
-    } else {
-        ok = ok && cJSON_AddItemToObject(root, SECTION_MGMT, iface_to_cjson(&cfg->mgmt)) &&
-             cJSON_AddItemToObject(root, SECTION_THREAD_BB, iface_to_cjson(&cfg->thread_bb));
+    for (size_t i = 0; ok && i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        cJSON *entry = vlan_to_cjson(&cfg->vlans[i]);
+
+        ok = entry && cJSON_AddItemToArray(vlans, entry);
+        if (entry && !ok) {
+            cJSON_Delete(entry);
+        }
     }
     ok = ok && cJSON_AddBoolToObject(root, FIELD_TREL, cfg->trel) != NULL;
     if (!ok) {
@@ -403,11 +677,64 @@ cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
     return root;
 }
 
-char *netcfg_to_json(const netcfg_config_t *cfg)
+// Today's writer: {"mode":"single","single":{..},"trel":..} or {"mode":"split","mgmt":{..},"thread_bb":{..},"trel":..}.
+// `mgmt` is NULL for single mode.
+static cJSON *old_shape_to_cjson(const netcfg_vlan_cfg_t *single_or_bb, const netcfg_vlan_cfg_t *mgmt, bool trel)
 {
-    cJSON *root = netcfg_config_to_cjson(cfg);
+    cJSON *root = cJSON_CreateObject();
+    bool ok = root != NULL;
+
+    if (!ok) {
+        return NULL;
+    }
+    ok = cJSON_AddStringToObject(root, FIELD_MODE, mgmt ? MODE_SPLIT : MODE_SINGLE) != NULL;
+    if (!mgmt) {
+        ok = ok && cJSON_AddItemToObject(root, SECTION_SINGLE, iface_to_cjson(single_or_bb));
+    } else {
+        ok = ok && cJSON_AddItemToObject(root, SECTION_MGMT, iface_to_cjson(mgmt)) &&
+             cJSON_AddItemToObject(root, SECTION_THREAD_BB, iface_to_cjson(single_or_bb));
+    }
+    ok = ok && cJSON_AddBoolToObject(root, FIELD_TREL, trel) != NULL;
+    if (!ok) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    return root;
+}
+
+static char *print(cJSON *root)
+{
     char *text = root ? cJSON_PrintUnformatted(root) : NULL;
 
     cJSON_Delete(root);
     return text;
+}
+
+char *netcfg_to_json(const netcfg_config_t *cfg)
+{
+    return print(netcfg_config_to_cjson(cfg));
+}
+
+static const netcfg_vlan_cfg_t *vlan_with_roles(const netcfg_config_t *cfg, netcfg_roles_t roles)
+{
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        if (cfg->vlans[i].roles == roles) {
+            return &cfg->vlans[i];
+        }
+    }
+    return NULL;
+}
+
+char *netcfg_to_stored_json(const netcfg_config_t *cfg)
+{
+    if (cfg->count == 1 && cfg->vlans[0].roles == NETCFG_ROLES_ALL) {
+        return print(old_shape_to_cjson(&cfg->vlans[0], NULL, cfg->trel));
+    }
+    const netcfg_vlan_cfg_t *mgmt = vlan_with_roles(cfg, ROLES_SPLIT_MGMT);
+    const netcfg_vlan_cfg_t *backbone = vlan_with_roles(cfg, ROLES_SPLIT_BACKBONE);
+
+    if (cfg->count == 2 && mgmt && backbone) {
+        return print(old_shape_to_cjson(backbone, mgmt, cfg->trel));
+    }
+    return print(netcfg_config_to_cjson(cfg));
 }

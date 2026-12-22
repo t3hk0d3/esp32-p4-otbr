@@ -69,7 +69,7 @@ esp_err_t netcfg_trial_apply(const netcfg_env_t *env, const netcfg_config_t *cfg
     if (err != ESP_OK) {
         return err;
     }
-    char *text = netcfg_to_json(cfg);
+    char *text = netcfg_to_stored_json(cfg);
 
     if (!text) {
         return ESP_ERR_NO_MEM;
@@ -93,7 +93,7 @@ esp_err_t netcfg_trial_confirm(netcfg_trial_t *t)
     if (!t->on_trial) {
         return ESP_ERR_INVALID_STATE;
     }
-    char *text = netcfg_to_json(&t->trial);
+    char *text = netcfg_to_stored_json(&t->trial);
 
     if (!text) {
         return ESP_ERR_NO_MEM;
@@ -165,7 +165,7 @@ esp_err_t netcfg_trial_set_trel(const netcfg_trial_t *t, bool enabled)
         return ESP_OK;
     }
     active.trel = enabled;
-    char *text = netcfg_to_json(&active);
+    char *text = netcfg_to_stored_json(&active);
 
     if (!text) {
         return ESP_ERR_NO_MEM;

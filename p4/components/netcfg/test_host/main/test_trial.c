@@ -120,19 +120,44 @@ static netcfg_config_t vlan_single(uint16_t vlan)
     netcfg_config_t cfg;
 
     netcfg_defaults(&cfg);
-    cfg.single.vlan = vlan;
+    cfg.vlans[0].vlan = vlan;
     return cfg;
 }
 
-static netcfg_config_t split(uint16_t mgmt_vlan, uint16_t bb_vlan)
+static netcfg_config_t two_vlans(uint16_t first_vlan, netcfg_roles_t first_roles, uint16_t second_vlan, netcfg_roles_t second_roles)
 {
     netcfg_config_t cfg;
 
     netcfg_defaults(&cfg);
-    cfg.mode = NETCFG_MODE_SPLIT;
-    cfg.mgmt.vlan = mgmt_vlan;
-    cfg.thread_bb.vlan = bb_vlan;
+    cfg.count = 2;
+    cfg.vlans[0] = (netcfg_vlan_cfg_t) {
+        .vlan = first_vlan, .dhcp = true, .roles = first_roles
+    };
+    cfg.vlans[1] = (netcfg_vlan_cfg_t) {
+        .vlan = second_vlan, .dhcp = true, .roles = second_roles
+    };
     return cfg;
+}
+
+// Today's split mode: mgmt first, thread_bb second.
+static netcfg_config_t split(uint16_t mgmt_vlan, uint16_t bb_vlan)
+{
+    return two_vlans(mgmt_vlan, NETCFG_ROLE_ADMIN | NETCFG_ROLE_RCP_PROXY | NETCFG_ROLE_USB_IP | NETCFG_ROLE_ZIGBEE, bb_vlan,
+                     NETCFG_ROLE_THREAD_MGMT | NETCFG_ROLE_THREAD_BACKBONE | NETCFG_ROLE_RCP_PROXY);
+}
+
+// Issue 83: admin and thread-mgmt on the first VLAN, thread-backbone alone on the second.
+static netcfg_config_t issue83(uint16_t first_vlan, uint16_t bb_vlan)
+{
+    return two_vlans(first_vlan, NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_MGMT, bb_vlan, NETCFG_ROLE_THREAD_BACKBONE);
+}
+
+static bool stored_in_old_shape(const char *key)
+{
+    char text[NETCFG_STORED_MAX];
+
+    TEST_ASSERT_EQUAL(ESP_OK, fake_read(NULL, key, text, sizeof(text)));
+    return strncmp(text, "{\"mode\":", 8) == 0 && strstr(text, "\"vlans\"") == NULL;
 }
 
 // Store `active` as the confirmed config through a full apply, boot, confirm cycle.
@@ -226,7 +251,7 @@ TEST_CASE("On PUT with an invalid config: it names the field, stores nothing and
 
     reset_fake();
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, netcfg_trial_apply(&s_env, &bad, &field));
-    TEST_ASSERT_EQUAL_STRING("vlan", field);
+    TEST_ASSERT_EQUAL_STRING("vlans[1].vlan", field);
     TEST_ASSERT_EQUAL(0, s_fake.writes);
     TEST_ASSERT_EQUAL(0, s_fake.restarts);
     TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, fake_read(NULL, NETCFG_KEY_TRIAL, (char[8]) {
@@ -450,7 +475,7 @@ TEST_CASE("On set_trel with nothing stored: the defaults with the new value beco
     TEST_ASSERT_EQUAL(ESP_OK, fake_read(NULL, NETCFG_KEY_ACTIVE, text, sizeof(text)));
     TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(text, &stored, NULL));
     TEST_ASSERT_FALSE(stored.trel);
-    TEST_ASSERT_EQUAL(NETCFG_MODE_SINGLE, stored.mode);
+    TEST_ASSERT_EQUAL(1, stored.count);
     TEST_ASSERT_EQUAL(0, s_fake.restarts);
 }
 
@@ -515,4 +540,42 @@ TEST_CASE("On set_trel with a storage error: the error is returned, the stored c
     TEST_ASSERT_EQUAL(ESP_OK, fake_read(NULL, NETCFG_KEY_ACTIVE, text, sizeof(text)));
     TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(text, &stored, NULL));
     TEST_ASSERT_TRUE(stored.trel);
+}
+
+TEST_CASE("On PUT, confirm and set_trel with today's split config: each stored text is in today's shape", "[netcfg]")
+{
+    netcfg_trial_t t;
+    netcfg_config_t use;
+    const netcfg_config_t cfg = split(10, 20);
+
+    reset_fake();
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_apply(&s_env, &cfg, NULL));
+    TEST_ASSERT_TRUE(stored_in_old_shape(NETCFG_KEY_TRIAL));
+    netcfg_trial_boot(&t, &s_env, &use);
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_confirm(&t));
+    TEST_ASSERT_TRUE(stored_in_old_shape(NETCFG_KEY_ACTIVE));
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_set_trel(&t, false));
+    TEST_ASSERT_TRUE(stored_in_old_shape(NETCFG_KEY_ACTIVE));
+}
+
+TEST_CASE("On PUT, confirm and set_trel with issue 83's roles: each stored text is in the new shape and reads back", "[netcfg]")
+{
+    netcfg_trial_t t;
+    netcfg_config_t use, stored;
+    char text[NETCFG_STORED_MAX];
+    const netcfg_config_t cfg = issue83(20, 49);
+
+    reset_fake();
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_apply(&s_env, &cfg, NULL));
+    TEST_ASSERT_FALSE(stored_in_old_shape(NETCFG_KEY_TRIAL));
+    netcfg_trial_boot(&t, &s_env, &use);
+    TEST_ASSERT_TRUE(t.on_trial);
+    TEST_ASSERT_TRUE(netcfg_equal(&cfg, &use));
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_confirm(&t));
+    TEST_ASSERT_FALSE(stored_in_old_shape(NETCFG_KEY_ACTIVE));
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_trial_set_trel(&t, false));
+    TEST_ASSERT_FALSE(stored_in_old_shape(NETCFG_KEY_ACTIVE));
+    TEST_ASSERT_EQUAL(ESP_OK, fake_read(NULL, NETCFG_KEY_ACTIVE, text, sizeof(text)));
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(text, &stored, NULL));
+    TEST_ASSERT_TRUE(netcfg_diff_only_trel(&cfg, &stored));
 }
