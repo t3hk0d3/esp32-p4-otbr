@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VLAN roles: Ethernet page mockup</title>
+<!-- Mockup agreed 2026-12-18 for docs/superpowers/specs/2026-12-18-vlan-roles-design.md, section 7: the role matrix.
+     Addresses and VLAN IDs are made up. The matrix in state 1 is live; the other states are static. -->
+<style>
+  body { margin:0; padding:24px; background:#f4f6f8; }
+  .m { --page:#e6eaed; --panel:#fff; --ink:#17212b; --muted:#5b6670; --rule:#d5dbe0; --accent:#0b6e79;
+       --accent-bg:#dceff1; --ok:#14733f; --ok-bg:#dff1e6; --warn:#8f5f00; --warn-bg:#fbf1da; --bad:#b3261e; --sel:#eef3f5;
+       font-family:"IBM Plex Sans",system-ui,sans-serif; color:var(--ink); font-size:14px; line-height:1.5;
+       max-width:760px; margin:0 auto; }
+  .m * { box-sizing:border-box; }
+  .m h1 { font-size:24px; margin:0 0 4px; }
+  .m-lead { color:var(--muted); margin:0 0 8px; }
+  .m-state { font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:28px 0 8px; }
+  .m-page { background:var(--page); padding:20px; border-radius:6px; }
+  .m-row { display:flex; align-items:center; gap:8px; }
+  .m-spacer { flex:1; }
+  .m-h { font-size:16px; font-weight:600; }
+  .m-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:10px; }
+  .m-card { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 16px; }
+  .m-card.edit { border:2px solid var(--accent); }
+  .m-btn { border:1px solid var(--rule); background:var(--panel); color:var(--ink); border-radius:5px; padding:5px 12px; font:inherit; cursor:pointer; }
+  .m-btn.p { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .m-btn:disabled { color:#9aa4ad; background:var(--sel); border-color:var(--rule); cursor:default; }
+  .m-chip { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12.5px; background:var(--ok-bg); color:var(--ok); }
+  .m-k { font-size:13px; color:var(--muted); }
+  .m-v { font-size:13px; font-family:"IBM Plex Mono",ui-monospace,monospace; }
+  .m-facts { display:grid; grid-template-columns:56px 1fr; gap:4px 8px; margin-top:10px; }
+  .m table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .m th, .m td { padding:8px 6px; border-top:1px solid var(--rule); vertical-align:middle; }
+  .m thead th { border-top:none; font-size:13px; font-weight:600; }
+  .m-matrix th, .m-matrix td { text-align:center; }
+  .m-matrix th:first-child, .m-matrix td:first-child { text-align:left; width:56%; }
+  .m-sub { display:block; font-size:12.5px; color:var(--muted); }
+  .m-err { color:var(--bad); font-size:13px; min-height:20px; margin-top:8px; }
+  .m-bar { display:flex; align-items:center; gap:10px; margin-top:8px; padding:10px 14px; background:var(--sel); border-radius:5px; }
+  .m-form { display:grid; grid-template-columns:110px 1fr; gap:12px 10px; align-items:center; margin-top:12px; }
+  .m-in { border:1px solid var(--rule); border-radius:5px; padding:5px 8px; background:var(--panel); font:inherit; width:200px; }
+  .m-seg { display:inline-flex; border:1px solid var(--rule); border-radius:5px; overflow:hidden; }
+  .m-seg span { padding:5px 12px; font-size:13px; }
+  .m-seg .on { background:var(--accent-bg); color:var(--accent); font-weight:600; }
+  .m-review th, .m-review td { text-align:left; font-size:13px; vertical-align:top; }
+  .m-review thead th { color:var(--muted); font-weight:500; }
+  .m-new { color:var(--accent); font-weight:600; }
+  .m-warn { margin-top:12px; padding:10px 12px; background:var(--warn-bg); color:var(--warn); border-radius:5px; font-size:13px; }
+</style>
+</head><body>
+<div class="m">
+  <h1>Ethernet</h1>
+  <p class="m-lead">Top of the page only. Thread over Ethernet, mDNS, hostname and time stay below as they are.</p>
+
+  <div class="m-state">State 1: two networks, issue 83's setup (the matrix is live)</div>
+  <div class="m-page">
+    <div class="m-row"><span class="m-h">Networks</span><span class="m-k">2 of 2</span><span class="m-spacer"></span>
+      <button class="m-btn" disabled title="The board supports two networks">+ Add network</button></div>
+    <div class="m-grid">
+      <div class="m-card">
+        <div class="m-row"><b>Untagged</b><span class="m-chip">Link up</span><span class="m-spacer"></span><button class="m-btn">Edit</button></div>
+        <div class="m-facts"><span class="m-k">IPv4</span><span class="m-v">192.168.1.7 <span class="m-k">DHCP</span></span>
+          <span class="m-k">IPv6</span><span class="m-v"><span class="m-k">Off</span></span></div>
+        <div class="m-k" id="sum0" style="margin-top:10px"></div>
+      </div>
+      <div class="m-card">
+        <div class="m-row"><b>VLAN 20</b><span class="m-chip">Link up</span><span class="m-spacer"></span><button class="m-btn">Edit</button><button class="m-btn">Remove</button></div>
+        <div class="m-facts"><span class="m-k">IPv4</span><span class="m-v">10.0.20.5 <span class="m-k">Static</span></span>
+          <span class="m-k">IPv6</span><span class="m-v">fd12:3456:789a:20:1a2b:3cff:fe4d:5e6f <span class="m-k">Automatic (SLAAC + RDNSS)</span></span></div>
+        <div class="m-k" id="sum1" style="margin-top:10px"></div>
+      </div>
+    </div>
+
+    <div class="m-h" style="margin:20px 0 8px">What each network carries</div>
+    <div class="m-card" style="padding:4px 16px">
+      <table class="m-matrix"><thead><tr><th></th><th>Untagged</th><th>VLAN 20</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+    <div class="m-err" id="err" role="alert"></div>
+    <div class="m-bar"><span class="m-k" id="chg">No changes</span><span class="m-spacer"></span>
+      <button class="m-btn" id="disc">Discard</button><button class="m-btn p" id="apply">Review and apply</button></div>
+  </div>
+
+  <div class="m-state">State 2: one network (the default)</div>
+  <div class="m-page">
+    <div class="m-row"><span class="m-h">Networks</span><span class="m-k">1 of 2</span><span class="m-spacer"></span><button class="m-btn">+ Add network</button></div>
+    <div class="m-card" style="margin-top:10px">
+      <div class="m-row"><b>Untagged</b><span class="m-chip">Link up</span><span class="m-spacer"></span><button class="m-btn">Edit</button></div>
+      <div class="m-facts"><span class="m-k">IPv4</span><span class="m-v">192.168.1.7 <span class="m-k">DHCP</span></span>
+        <span class="m-k">IPv6</span><span class="m-v">fd12:3456:789a:1:1a2b:3cff:fe4d:5e6f <span class="m-k">Automatic (SLAAC + RDNSS)</span></span></div>
+      <div class="m-k" style="margin-top:10px">Carries everything. Add a second network to separate services.</div>
+    </div>
+  </div>
+
+  <div class="m-state">State 3: adding or editing a network</div>
+  <div class="m-page">
+    <div class="m-card edit">
+      <b>New network</b>
+      <div class="m-form">
+        <span class="m-k">Tagging</span>
+        <div class="m-row" style="flex-wrap:wrap"><span class="m-seg"><span>Untagged</span><span class="on">Tagged</span></span>
+          <input class="m-in" style="width:80px" value="20" aria-label="VLAN ID"><span class="m-k">VLAN ID, 1 to 4094</span></div>
+        <span class="m-k">IPv4</span>
+        <div><span class="m-seg"><span>Automatic (DHCP)</span><span class="on">Static</span></span></div>
+        <span class="m-k">Address</span><input class="m-in" value="10.0.20.5/24" aria-label="Address and prefix length">
+        <span class="m-k">Gateway</span><input class="m-in" placeholder="10.0.20.1" aria-label="Gateway, optional">
+        <span class="m-k">DNS server</span><input class="m-in" placeholder="10.0.20.1" aria-label="DNS server, optional">
+        <span class="m-k">IPv6</span>
+        <div><span class="m-seg"><span class="on">Automatic (SLAAC + RDNSS)</span><span>Static</span><span>Off</span></span></div>
+        <span class="m-k"></span>
+        <span class="m-k">Automatic takes addresses and DNS servers from router advertisements; its DNS servers come after the IPv4 ones. Static has one address field. Off: no IPv6 on this network. The network with the Thread backbone is always Automatic.</span>
+      </div>
+      <div class="m-k" style="margin-top:12px">The other network is untagged, so this one must be tagged.</div>
+      <div class="m-row" style="justify-content:flex-end;margin-top:12px"><button class="m-btn">Cancel</button><button class="m-btn p">Done</button></div>
+    </div>
+    <div class="m-k" style="margin-top:8px">A new network starts with no roles. The matrix gets its column, and the page asks you to give it one.</div>
+  </div>
+
+  <div class="m-state">State 4: review before apply</div>
+  <div class="m-page">
+    <div class="m-card">
+      <b>Review changes</b>
+      <table class="m-review" style="margin-top:8px">
+        <thead><tr><th style="width:30%">Setting</th><th>Now</th><th>After apply</th></tr></thead>
+        <tbody>
+          <tr><td>Networks</td><td>Untagged</td><td class="m-new">Untagged, VLAN 20</td></tr>
+          <tr><td>VLAN 20 address</td><td class="m-k">none</td><td class="m-new">10.0.20.5/24, static</td></tr>
+          <tr><td>VLAN 20 IPv6</td><td class="m-k">none</td><td class="m-new">Automatic (SLAAC + RDNSS)</td></tr>
+          <tr><td>Untagged IPv6</td><td>Automatic (SLAAC + RDNSS)</td><td class="m-new">Off</td></tr>
+          <tr><td>Thread backbone</td><td>Untagged</td><td class="m-new">VLAN 20</td></tr>
+          <tr><td>Thread management</td><td>Untagged</td><td>Untagged</td></tr>
+          <tr><td>RCP proxy</td><td>Untagged</td><td class="m-new">off</td></tr>
+        </tbody>
+      </table>
+      <div class="m-warn">Thread devices and the Matter server must reach VLAN 20 after this. Home Assistant keeps using 192.168.1.7.</div>
+      <label class="m-row" style="margin-top:12px;font-size:13px"><input type="checkbox"> The switch port carries VLAN 20 tagged</label>
+      <div class="m-k" style="margin-top:8px">The board restarts into the new settings on trial. Open it at 192.168.1.7 within 5 minutes and keep them, or it goes back.</div>
+      <div class="m-row" style="justify-content:flex-end;margin-top:12px"><button class="m-btn">Back</button><button class="m-btn p" disabled>Apply and restart</button></div>
+    </div>
+  </div>
+</div>
+<script>
+var roles = [
+  ["admin", "Admin", "Web UI, device API, metrics"],
+  ["thread-mgmt", "Thread management", "REST API for Home Assistant, border agent announcement"],
+  ["thread-backbone", "Thread backbone", "Routing, TREL, Thread device discovery. One network only"],
+  ["rcp-proxy", "RCP proxy", "Radio access over TCP and UDP"],
+  ["usb-ip", "USB/IP", "USB devices over the network"],
+  ["zigbee", "Zigbee", "ZHA connection to the coordinator"]];
+var names = ["Untagged", "VLAN 20"];
+var init = [[1, 0], [1, 0], [0, 1], [0, 0], [1, 0], [1, 0]];
+var st = init.map(function (r) { return r.slice(); });
+var tb = document.getElementById("rows");
+function draw() {
+  tb.innerHTML = "";
+  roles.forEach(function (r, i) {
+    var tr = document.createElement("tr");
+    var kind = r[0] === "thread-backbone" ? "radio" : "checkbox";
+    tr.innerHTML = "<td>" + r[1] + '<span class="m-sub">' + r[2] + "</span></td>" + [0, 1].map(function (c) {
+      return '<td><input type="' + kind + '" name="r' + i + '" data-i="' + i + '" data-c="' + c + '" aria-label="' + r[1] +
+        " on " + names[c] + '"' + (st[i][c] ? " checked" : "") + "></td>";
+    }).join("");
+    tb.appendChild(tr);
+  });
+  [0, 1].forEach(function (c) {
+    var list = roles.filter(function (r, i) { return st[i][c]; }).map(function (r) { return r[1]; });
+    document.getElementById("sum" + c).textContent = list.length ? "Carries: " + list.join(", ") : "Carries nothing";
+  });
+  var err = "";
+  if (!st[0][0] && !st[0][1]) {
+    err = "No network carries Admin. You could not open this page or keep a trial.";
+  } else {
+    [0, 1].forEach(function (c) {
+      if (!st.some(function (r) { return r[c]; })) { err = names[c] + " carries nothing. Give it a role or remove it."; }
+    });
+  }
+  document.getElementById("err").textContent = err;
+  var n = 0;
+  st.forEach(function (r, i) { r.forEach(function (v, c) { if (v !== init[i][c]) { n++; } }); });
+  document.getElementById("chg").textContent = n ? n + (n === 1 ? " change" : " changes") + " not applied" : "No changes";
+  document.getElementById("apply").disabled = !n || !!err;
+  document.getElementById("disc").disabled = !n;
+}
+tb.addEventListener("change", function (ev) {
+  var t = ev.target, i = +t.dataset.i, c = +t.dataset.c;
+  if (t.type === "radio") { st[i] = [0, 0]; st[i][c] = 1; } else { st[i][c] = t.checked ? 1 : 0; }
+  draw();
+});
+document.getElementById("disc").addEventListener("click", function () {
+  st = init.map(function (r) { return r.slice(); });
+  draw();
+});
+draw();
+</script>
+</body></html>
