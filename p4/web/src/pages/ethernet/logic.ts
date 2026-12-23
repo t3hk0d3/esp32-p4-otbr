@@ -3,6 +3,7 @@
 
 import type {
   DeviceNetwork,
+  Ipv6Mode,
   NetworkConfig,
   NetworkInterface,
   Role,
@@ -11,9 +12,10 @@ import type {
   VlanConfig,
 } from '../../api/types';
 import { groupNumber } from '../../lib/format';
+import { cleanIpv6Input, formatIpv6, parseIpv6, staticIpv6Problem } from '../../lib/ipv6';
 import { ROLES, vlanLabel, withRole } from '../../lib/network_roles';
 import { preferenceParts } from '../../lib/radio_pref';
-import { ROLE_WORDS } from '../../lib/words';
+import { IP6_MODE_WORDS, ROLE_WORDS } from '../../lib/words';
 
 export type VlanDraft = {
   /** Identifies the network while the form edits it; the running draft and the edited one share it. */
@@ -24,6 +26,9 @@ export type VlanDraft = {
   cidr: string;
   gw: string;
   dns: string;
+  ipv6: Ipv6Mode;
+  /** The address field of the static mode; it keeps its text while another mode is chosen. */
+  ipv6addr: string;
   roles: readonly Role[];
 };
 
@@ -36,8 +41,12 @@ export type Tone = 'ok' | 'warn' | 'bad' | 'plain';
 
 const VLAN_MAX = 4094;
 const VLANS_MAX = 2;
+/** The DNS slot of the board that takes the advertised server; the ones before it are IPv4. */
+const ADVERTISED_SLOT = 2;
 const TREL_NAME = 'TREL (Thread over Ethernet)';
 const NO_ROLES = 'This network carries nothing. Give it a role or remove it.';
+const BACKBONE_IPV6 =
+  'IPv6: the Thread backbone needs automatic IPv6. Set IPv6 to Automatic here, or move the Thread backbone.';
 
 function wholeNumber(text: string, min: number, max: number): number | null {
   const t = String(text).trim();
@@ -99,7 +108,18 @@ export function parseCidr(text: string): { addr: string; mask: string } | null {
 }
 
 function defaultNetwork(key: number): VlanDraft {
-  return { key, tagged: false, vlan: '', dhcp: true, cidr: '', gw: '', dns: '', roles: [...ROLES] };
+  return {
+    key,
+    tagged: false,
+    vlan: '',
+    dhcp: true,
+    cidr: '',
+    gw: '',
+    dns: '',
+    ipv6: 'slaac',
+    ipv6addr: '',
+    roles: [...ROLES],
+  };
 }
 
 /** Roles in matrix order, each once. */
@@ -124,6 +144,8 @@ export function draftFromConfig(cfg: NetworkConfig | null | undefined): Draft {
       cidr: v4.dhcp ? '' : String(v4.addr ?? '') + (prefix === null ? '' : `/${prefix}`),
       gw: set(v4.gw),
       dns: set(v4.dns),
+      ipv6: c.ipv6?.mode ?? 'slaac',
+      ipv6addr: c.ipv6?.mode === 'static' ? String(c.ipv6.addr ?? '') : '',
       roles: inOrder(Array.isArray(c.roles) ? c.roles : []),
     };
   });
@@ -148,6 +170,32 @@ export function ipText(i: VlanDraft): string {
   const gw = String(i.gw).trim();
   const dns = String(i.dns).trim();
   return `Static ${String(i.cidr).trim() || '?'}${gw ? `, gateway ${gw}` : ''}${dns ? `, DNS ${dns}` : ''}`;
+}
+
+/** The static address field in the form the board prints; null while it does not parse. */
+function ipv6Address(n: VlanDraft): string | null {
+  const groups = parseIpv6(cleanIpv6Input(n.ipv6addr));
+  return groups ? formatIpv6(groups) : null;
+}
+
+/** The static address for a sentence: as typed while it does not parse. */
+function ipv6Shown(n: VlanDraft): string {
+  return ipv6Address(n) ?? (cleanIpv6Input(n.ipv6addr) || '?');
+}
+
+export function ipv6Text(n: VlanDraft): string {
+  const word = IP6_MODE_WORDS[n.ipv6];
+  return n.ipv6 === 'static' ? `${word} ${ipv6Shown(n)}` : word;
+}
+
+/** The board's checks of a network's IPv6 mode: only automatic on the Thread backbone, a usable static address. */
+function ipv6Problems(n: VlanDraft, e: string[]): void {
+  if (n.ipv6 !== 'slaac' && n.roles.includes('thread-backbone')) {
+    e.push(BACKBONE_IPV6);
+  } else if (n.ipv6 === 'static') {
+    const problem = staticIpv6Problem(cleanIpv6Input(n.ipv6addr));
+    if (problem) e.push(problem);
+  }
 }
 
 /** The board's checks of a static interface: address, prefix, gateway and DNS server. */
@@ -190,9 +238,9 @@ function staticProblems(i: VlanDraft, e: string[]): void {
 }
 
 /**
- * Problems of the draft, by the board's own rules (netcfg_validate): per network its tagging, its static IPv4 and
- * its roles; between the networks the tags and subnets (named on the second network, as the board does); for the
- * list the Admin, Thread backbone and one-network rules.
+ * Problems of the draft, by the board's own rules (netcfg_validate): per network its tagging, its static IPv4, its
+ * roles and its IPv6 mode; between the networks the tags and subnets (named on the second network, as the board
+ * does); for the list the Admin, Thread backbone and one-network rules.
  */
 export function validate(d: Draft): Validation {
   const out: Validation = { vlans: d.vlans.map(() => []), global: [], count: 0 };
@@ -202,6 +250,7 @@ export function validate(d: Draft): Validation {
       e.push('Enter a VLAN ID from 1 to 4094.');
     if (!n.dhcp) staticProblems(n, e);
     if (n.roles.length === 0) e.push(NO_ROLES);
+    ipv6Problems(n, e);
     for (let j = 0; j < idx; j++) {
       const o = d.vlans[j] as VlanDraft;
       if (!o.tagged && !n.tagged) {
@@ -258,6 +307,10 @@ export function changes(cur: Draft, d: Draft): ChangeRow[] {
     const was = before ? ipText(before) : 'Not in use';
     const now = ipText(n);
     if (was !== now) rows.push({ what: `${vlanText(n)} IPv4`, from: was, to: now });
+    const was6 = before ? ipv6Text(before) : 'Not in use';
+    const now6 = ipv6Text(n);
+    if (was6 !== now6 && (before || n.ipv6 !== 'slaac'))
+      rows.push({ what: `${vlanText(n)} IPv6`, from: was6, to: now6 });
   }
   for (const role of ROLES) {
     const was = carrierKeys(cur, role).join();
@@ -275,6 +328,15 @@ export function trelOnly(cur: Draft, d: Draft): boolean {
   return rows.length === 1 && rows[0]?.what === TREL_NAME;
 }
 
+/** The "ipv6" key of a network's body: none for automatic. */
+function ipv6Body(n: VlanDraft, name: string): Pick<VlanConfig, 'ipv6'> {
+  if (n.ipv6 === 'slaac') return {};
+  if (n.ipv6 === 'off') return { ipv6: { mode: 'off' } };
+  const addr = ipv6Address(n);
+  if (addr === null) throw new Error(`${name}: enter a valid IPv6 address.`);
+  return { ipv6: { mode: 'static', addr } };
+}
+
 /** PUT /device/network body of a draft (validate it first; throws an Error with a text the user can act on). */
 export function requestBody(d: Draft): NetworkConfig {
   const vlans = d.vlans.map((n): VlanConfig => {
@@ -282,7 +344,8 @@ export function requestBody(d: Draft): NetworkConfig {
     const vlan = n.tagged ? wholeNumber(n.vlan, 1, VLAN_MAX) : 0;
     if (vlan === null) throw new Error(`${name}: enter a VLAN ID from 1 to 4094.`);
     const roles = inOrder(n.roles);
-    if (n.dhcp) return { vlan, ipv4: { dhcp: true }, roles };
+    const ipv6 = ipv6Body(n, name);
+    if (n.dhcp) return { vlan, ipv4: { dhcp: true }, ...ipv6, roles };
     const p = parseCidr(n.cidr);
     if (!p) throw new Error(`${name}: enter the address with its prefix length.`);
     const ipv4: Record<string, unknown> = { dhcp: false, addr: p.addr, mask: p.mask };
@@ -292,7 +355,7 @@ export function requestBody(d: Draft): NetworkConfig {
     if (dns && !ipv4Valid(dns)) throw new Error(`${name}: the DNS server is not an IPv4 address.`);
     if (gw) ipv4.gw = gw;
     if (dns) ipv4.dns = dns;
-    return { vlan, ipv4, roles };
+    return { vlan, ipv4, ...ipv6, roles };
   });
   return { vlans, trel: d.trel };
 }
@@ -384,10 +447,15 @@ export function addNetwork(d: Draft): Draft {
   return { ...d, vlans: [...d.vlans, n] };
 }
 
-/** Remove a network; the one left carries every role. The draft unchanged for a single network or an unknown key. */
+/**
+ * Remove a network; the one left carries every role, the Thread backbone with them, so its IPv6 is automatic. The
+ * draft unchanged for a single network or an unknown key.
+ */
 export function removeNetwork(d: Draft, key: number): Draft {
   if (d.vlans.length < 2 || !d.vlans.some((n) => n.key === key)) return d;
-  const left = d.vlans.filter((n) => n.key !== key).map((n) => ({ ...n, roles: [...ROLES] }));
+  const left = d.vlans
+    .filter((n) => n.key !== key)
+    .map((n): VlanDraft => ({ ...n, ipv6: 'slaac', roles: [...ROLES] }));
   return { ...d, vlans: left };
 }
 
@@ -419,8 +487,9 @@ export function toggleRole(d: Draft, key: number, role: Role): Draft {
 
 /**
  * What the review warns about (it never blocks): the Thread backbone on another network (by tag, whatever the keys);
- * the last network with a service losing its role. Zigbee is warned about while it runs (`zigbeeRuns`); for Home
- * Assistant (Thread management), USB/IP and the RCP proxy the page cannot tell, so the text says "if you use".
+ * the last network with a service losing its role; a network losing IPv6 or its automatic addresses. Zigbee is
+ * warned about while it runs (`zigbeeRuns`); for Home Assistant (Thread management), USB/IP and the RCP proxy the
+ * page cannot tell, so the text says "if you use".
  */
 export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): string[] {
   const out: string[] = [];
@@ -451,6 +520,17 @@ export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): strin
     out.push(
       'If you use the RCP proxy, no network will carry it: its clients lose the connection.',
     );
+  for (const n of d.vlans) {
+    const before = cur.vlans.find((c) => c.key === n.key);
+    if (n.ipv6 === 'off' && before?.ipv6 !== 'off')
+      out.push(
+        `${vlanText(n)} will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.`,
+      );
+    else if (n.ipv6 === 'static' && before?.ipv6 === 'slaac')
+      out.push(
+        `${vlanText(n)} loses its automatic IPv6 addresses: the board answers at ${ipv6Shown(n)} and at its IPv4 address there.`,
+      );
+  }
   return out;
 }
 
@@ -484,6 +564,50 @@ export function networksHead(d: Draft): { count: string; canAdd: boolean; reason
   };
 }
 
+const IP6_MODES: readonly Ipv6Mode[] = ['slaac', 'static', 'off'];
+
+/**
+ * The IPv6 control of a network; null with one network, which has none. The Thread backbone's network takes
+ * Automatic only, with the reason.
+ */
+export function ipv6Choice(
+  d: Draft,
+  key: number,
+): {
+  value: Ipv6Mode;
+  options: { value: Ipv6Mode; text: string; disabled: boolean }[];
+  reason: string;
+} | null {
+  const n = d.vlans.find((x) => x.key === key);
+  if (d.vlans.length < 2 || !n) return null;
+  const backbone = n.roles.includes('thread-backbone');
+  return {
+    value: n.ipv6,
+    options: IP6_MODES.map((value) => ({
+      value,
+      text: IP6_MODE_WORDS[value],
+      disabled: backbone && value !== 'slaac',
+    })),
+    reason: backbone
+      ? "The Thread backbone's network always uses automatic IPv6: the border router needs router advertisements there."
+      : '',
+  };
+}
+
+/** What the chosen IPv6 mode of a network does. */
+export function ipv6Hint(d: Draft, key: number): string {
+  const n = d.vlans.find((x) => x.key === key);
+  if (d.vlans.length < 2)
+    return 'IPv6 is automatic. Static or Off is possible on a second network that does not carry the Thread backbone.';
+  if (!n) return '';
+  if (n.ipv6 === 'off') return 'No IPv6 on this network: the board is reached by IPv4 only here.';
+  if (n.ipv6 === 'static')
+    return "The prefix length is always /64. The board answers devices in that /64 directly, and others through your router when it announces itself on this network. Connections the board starts itself leave by the Thread backbone's network. A gateway or DNS server cannot be set.";
+  return n.roles.includes('thread-backbone')
+    ? "Addresses come from your router's advertisements, and so does a DNS server that is used when the IPv4 one does not answer."
+    : "Addresses come from your router's advertisements. A DNS server advertised here is not used.";
+}
+
 /** The accessible name of a matrix cell: the role on the network. */
 export function matrixLabel(role: Role, title: string): string {
   return `${ROLE_WORDS[role].name} on ${title}`;
@@ -515,6 +639,34 @@ export function ipv4Fact(live: NetworkInterface | null, running: VlanDraft): str
   return `${live?.ipv4 || 'none yet'} ${running.dhcp ? 'from DHCP' : 'static'}`;
 }
 
+/** Two address texts name the same address (the board prints live ones uncompressed). */
+function sameAddress(text: string, groups: readonly number[]): boolean {
+  return parseIpv6(text)?.join() === groups.join();
+}
+
+/** The IPv6 row of a running network: the live addresses and the mode; a configured address the board does not have. */
+export function ipv6Fact(live: NetworkInterface | null, running: VlanDraft): string {
+  if (running.ipv6 === 'off') return 'off';
+  const list = Array.isArray(live?.ipv6) ? live.ipv6 : [];
+  const mode = running.ipv6 === 'static' ? 'static' : 'automatic';
+  const fact = `${list.join(', ') || 'none yet'} ${mode}`;
+  const want = running.ipv6 === 'static' ? parseIpv6(cleanIpv6Input(running.ipv6addr)) : null;
+  return want && !list.some((a) => sameAddress(a, want))
+    ? `${fact} (${formatIpv6(want)} not in use)`
+    : fact;
+}
+
+/** The board's DNS servers in the order it asks them; null (no row) when the board does not say. */
+export function dnsServersText(net: DeviceNetwork | null): string | null {
+  const slots = net?.dns_servers;
+  if (!Array.isArray(slots)) return null;
+  const list = slots.flatMap((server, slot) => {
+    const from = slot === ADVERTISED_SLOT ? " (from the router's advertisements)" : '';
+    return server ? [`${server}${from}`] : [];
+  });
+  return list.length ? list.join(', then ') : 'none';
+}
+
 /** A static network's gateway and DNS server ('' for DHCP). */
 export function configuredText(running: VlanDraft): string {
   if (running.dhcp) return '';
@@ -527,7 +679,9 @@ export function configuredText(running: VlanDraft): string {
 
 /** A network of the draft that does not run yet: what it will be. */
 export function notInUseText(n: VlanDraft): string {
-  return `Not in use yet. After you apply: ${vlanText(n)}, IPv4 ${ipText(n)}.`;
+  const ipv6 =
+    n.ipv6 === 'static' ? `, IPv6 static ${ipv6Shown(n)}` : n.ipv6 === 'off' ? ', IPv6 off' : '';
+  return `Not in use yet. After you apply: ${vlanText(n)}, IPv4 ${ipText(n)}${ipv6}.`;
 }
 
 /* ---- TREL ---- */

@@ -1,7 +1,123 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isIpv6Address, prefixProblem } from '../../src/lib/ipv6';
+import {
+  cleanIpv6Input,
+  formatIpv6,
+  isIpv6Address,
+  parseIpv6,
+  prefixProblem,
+  staticIpv6Problem,
+} from '../../src/lib/ipv6';
+
+/** The vectors the firmware's parser and writer are tested with; a long text is written as `text` times `repeat`. */
+const VECTORS: {
+  parse: { text: string; repeat?: number; ok: boolean; groups?: number[]; canonical?: string }[];
+  write: { groups: number[]; canonical: string }[];
+} = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../components/netcfg/test_host/ip6_vectors.json'), 'utf8'),
+);
+const PARSE = VECTORS.parse.map((v) => ({
+  ...v,
+  label: v.repeat ? `${v.text} x ${v.repeat}` : v.text,
+  text: v.text.repeat(v.repeat ?? 1),
+}));
+
+const PLAIN = 'IPv6 address: enter one address in plain form, for example fd00:20::5.';
+const PREFIX_LENGTH = 'IPv6 address: only /64 is supported; leave the prefix length out.';
+const KIND =
+  'IPv6 address: use a global or unique-local address of the board, for example 2001:db8:20::5 or fd00:20::5.';
 
 describe('ipv6', () => {
+  describe('parseIpv6', () => {
+    describe('every text of the vector file', () => {
+      it.each(PARSE)('$label: eight groups or null, as the file says', ({ text, ok, groups }) => {
+        expect(parseIpv6(text)).toEqual(ok ? groups : null);
+      });
+    });
+  });
+
+  describe('formatIpv6', () => {
+    describe('every writer case of the vector file', () => {
+      it.each(VECTORS.write)('$canonical', ({ groups, canonical }) => {
+        expect(formatIpv6(groups)).toBe(canonical);
+      });
+    });
+    describe('an array that has not eight groups', () => {
+      it.each([0, 7, 9])('%i groups: throws', (n) => {
+        expect(() => formatIpv6(new Array<number>(n).fill(1))).toThrow();
+      });
+    });
+  });
+
+  describe('cleanIpv6Input', () => {
+    describe('what people type around an address', () => {
+      it.each([
+        [' fd00:20::5 ', 'fd00:20::5'],
+        ['fd00:20::5/64', 'fd00:20::5'],
+        ['fd00:20::5/48', 'fd00:20::5/48'],
+      ])('%j is %j', (text, out) => {
+        expect(cleanIpv6Input(text)).toBe(out);
+      });
+    });
+  });
+
+  describe('staticIpv6Problem', () => {
+    describe('an empty text', () => {
+      it('asks for an address', () => {
+        expect(staticIpv6Problem('')).toBe(
+          'IPv6 address: enter an address, for example fd00:20::5.',
+        );
+      });
+    });
+    describe('a text that ends in a prefix length other than /64', () => {
+      it.each(['fd00:20::5/48', 'fd00:20::5/128', 'x/0'])('%s: only /64', (text) => {
+        expect(staticIpv6Problem(text)).toBe(PREFIX_LENGTH);
+      });
+    });
+    describe('any other text that does not parse', () => {
+      it.each([
+        'fd00::5%eth0',
+        '[fd00::5]',
+        'fd00::1.2.3.4',
+        'fd00::1::2',
+        '1:2:3:4:5:6:7',
+        'fd00:12345::1',
+        'fd00:20::5/64/64',
+      ])('%s: one address in plain form', (text) => {
+        expect(staticIpv6Problem(text)).toBe(PLAIN);
+      });
+    });
+    describe('an address outside 2000::/3 and fc00::/7, or with a zero interface ID', () => {
+      it.each([
+        '::',
+        '::1',
+        'fe80::1',
+        'fec0::1',
+        'ff02::1',
+        '100::1',
+        '::ffff:c0a8:1',
+        '4000::1',
+        'fd00:20::',
+        '2001:db8:20:1::',
+      ])('%s: the kinds that are accepted', (text) => {
+        expect(staticIpv6Problem(text)).toBe(KIND);
+      });
+    });
+    describe('an accepted address', () => {
+      it.each([
+        '2001:db8:20::5',
+        'fd00:20::5',
+        'fc00::1',
+        '3fff::1',
+        '2002:c000:201::1',
+        'FD00:0020::0005',
+      ])('%s: no problem', (text) => {
+        expect(staticIpv6Problem(text)).toBeNull();
+      });
+    });
+  });
+
   describe('isIpv6Address', () => {
     it.each([
       '2001:db8:0:0:0:0:0:1',

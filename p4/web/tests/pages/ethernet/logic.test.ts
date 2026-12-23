@@ -6,10 +6,15 @@ import {
   changes,
   configuredText,
   type Draft,
+  dnsServersText,
   draftFromConfig,
   ipText,
   ipv4Fact,
   ipv4Valid,
+  ipv6Choice,
+  ipv6Fact,
+  ipv6Hint,
+  ipv6Text,
   liveInterface,
   maskToPrefix,
   maskValid,
@@ -47,7 +52,9 @@ import {
   NETWORK,
   NETWORK_CFG,
   net,
+  OFF6_CFG,
   SPLIT_ROLES_CFG,
+  STATIC6_CFG,
   splitDraft,
   TREL,
   TREL_TWO_NETWORKS,
@@ -116,6 +123,28 @@ describe('ethernet.logic', () => {
   });
 
   describe('draftFromConfig', () => {
+    describe('a VLAN without ipv6', () => {
+      it("is automatic, ipv6addr ''", () => {
+        const d = draftFromConfig(SPLIT_ROLES_CFG);
+        expect(d.vlans.map((n) => [n.ipv6, n.ipv6addr])).toEqual([
+          ['slaac', ''],
+          ['slaac', ''],
+        ]);
+      });
+    });
+    describe('a VLAN with static and an address', () => {
+      it('is static with the address', () => {
+        expect(draftFromConfig(STATIC6_CFG).vlans[0]).toMatchObject({
+          ipv6: 'static',
+          ipv6addr: 'fd00:20::5',
+        });
+      });
+    });
+    describe('a VLAN with off', () => {
+      it("is off, ipv6addr ''", () => {
+        expect(draftFromConfig(OFF6_CFG).vlans[0]).toMatchObject({ ipv6: 'off', ipv6addr: '' });
+      });
+    });
     describe('new shape with two VLANs', () => {
       const d = draftFromConfig(SPLIT_ROLES_CFG);
       it('has two network drafts in list order, with their roles', () => {
@@ -176,6 +205,52 @@ describe('ethernet.logic', () => {
   });
 
   describe('validate', () => {
+    describe('every network automatic, or the other network static with an accepted address', () => {
+      it.each([
+        ['automatic', splitDraft()],
+        ['static', splitDraft([{ ipv6: 'static', ipv6addr: ' FD00:20::5/64 ' }])],
+        ['off', splitDraft([{ ipv6: 'off' }])],
+        ['the static fixture', draftFromConfig(STATIC6_CFG)],
+        ['the off fixture', draftFromConfig(OFF6_CFG)],
+      ])('%s: no IPv6 error', (_n, d) => {
+        expect(validate(d).count).toBe(0);
+      });
+    });
+    describe('static with a bad address', () => {
+      it.each([
+        ['', 'IPv6 address: enter an address, for example fd00:20::5.'],
+        ['fd00::5/48', 'IPv6 address: only /64 is supported; leave the prefix length out.'],
+        ['fd00::5%eth0', 'IPv6 address: enter one address in plain form, for example fd00:20::5.'],
+        [
+          'fe80::5',
+          'IPv6 address: use a global or unique-local address of the board, for example 2001:db8:20::5 or fd00:20::5.',
+        ],
+      ])("%j is that network's error", (ipv6addr, text) => {
+        const v = validate(splitDraft([{ ipv6: 'static', ipv6addr }]));
+        expect(v.vlans).toEqual([[text], []]);
+        expect(v.count).toBe(1);
+      });
+    });
+    describe('static or off on the network with thread-backbone', () => {
+      it.each([
+        { ipv6: 'static' as const, ipv6addr: 'fd00:20::5' },
+        { ipv6: 'static' as const, ipv6addr: 'junk' },
+        { ipv6: 'off' as const },
+      ])("%j is that network's error, and the only one", (over) => {
+        const v = validate(splitDraft([{}, over]));
+        expect(v.vlans).toEqual([
+          [],
+          [
+            'IPv6: the Thread backbone needs automatic IPv6. Set IPv6 to Automatic here, or move the Thread backbone.',
+          ],
+        ]);
+      });
+    });
+    describe('automatic or off with a stale bad text in ipv6addr', () => {
+      it.each(['slaac', 'off'] as const)('%s: no error', (ipv6) => {
+        expect(validate(splitDraft([{ ipv6, ipv6addr: 'junk' }])).count).toBe(0);
+      });
+    });
     describe('a valid draft', () => {
       it.each([
         ['one network', draft()],
@@ -344,6 +419,12 @@ describe('ethernet.logic', () => {
   });
 
   describe('addNetwork', () => {
+    describe('the new network', () => {
+      it("is automatic, ipv6addr ''", () => {
+        const first = draft([{ ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
+        expect(addNetwork(first).vlans[1]).toMatchObject({ ipv6: 'slaac', ipv6addr: '' });
+      });
+    });
     describe('one network', () => {
       const d = draft([{ roles: ALL }]);
       const out = addNetwork(d);
@@ -370,6 +451,17 @@ describe('ethernet.logic', () => {
   });
 
   describe('removeNetwork', () => {
+    describe('the network left is Static or Off', () => {
+      it.each(['static', 'off'] as const)(
+        '%s becomes automatic; ipv6addr keeps its text',
+        (ipv6) => {
+          const d = splitDraft([{ ipv6, ipv6addr: 'fd00:20::5' }]);
+          const out = removeNetwork(d, 2);
+          expect(out.vlans[0]).toMatchObject({ ipv6: 'slaac', ipv6addr: 'fd00:20::5' });
+          expect(validate(out).count).toBe(0);
+        },
+      );
+    });
     describe('two networks', () => {
       const d = splitDraft();
       const [a, b] = d.vlans;
@@ -392,6 +484,22 @@ describe('ethernet.logic', () => {
   });
 
   describe('setBackbone', () => {
+    describe('onto a Static or Off network', () => {
+      const cases = [
+        { ipv6: 'static' as const, ipv6addr: 'fd00:20::5' },
+        { ipv6: 'off' as const, ipv6addr: '' },
+      ];
+      it.each(cases)('$ipv6: the mode stays', ({ ipv6, ipv6addr }) => {
+        const out = setBackbone(splitDraft([{ ipv6, ipv6addr }]), 1);
+        expect(out.vlans[0]).toMatchObject({ ipv6, ipv6addr });
+      });
+      it.each(cases)('$ipv6: validate names the rule', ({ ipv6, ipv6addr }) => {
+        const out = setBackbone(splitDraft([{ ipv6, ipv6addr }]), 1);
+        expect(validate(out).vlans[0]).toEqual([
+          'IPv6: the Thread backbone needs automatic IPv6. Set IPv6 to Automatic here, or move the Thread backbone.',
+        ]);
+      });
+    });
     describe('the radio moved to the other network', () => {
       const out = setBackbone(splitDraft(), 1);
       it('exactly one network has the Thread backbone', () => {
@@ -456,6 +564,46 @@ describe('ethernet.logic', () => {
   });
 
   describe('changes', () => {
+    describe("a network's mode or static address changed", () => {
+      it.each([
+        [{}, { ipv6: 'off' as const }, 'Automatic (SLAAC + RDNSS)', 'Off'],
+        [
+          { ipv6: 'static' as const, ipv6addr: 'fd00:20::5' },
+          { ipv6: 'static' as const, ipv6addr: 'fd00:20::6' },
+          'Static fd00:20::5',
+          'Static fd00:20::6',
+        ],
+      ])('%j to %j is one row', (was, now, from, to) => {
+        expect(changes(splitDraft([was]), splitDraft([now]))).toEqual([
+          { what: 'VLAN 10 IPv6', from, to },
+        ]);
+      });
+      it('the same address written in another form is no row', () => {
+        const cur = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
+        const d = splitDraft([{ ipv6: 'static', ipv6addr: ' FD00:20::0005/64 ' }]);
+        expect(changes(cur, d)).toEqual([]);
+      });
+    });
+    describe('only ipv6addr changed while the mode is not static', () => {
+      it.each(['slaac', 'off'] as const)('%s: no row', (ipv6) => {
+        const cur = splitDraft([{ ipv6 }]);
+        expect(changes(cur, splitDraft([{ ipv6, ipv6addr: 'fd00:20::9' }]))).toEqual([]);
+      });
+    });
+    describe('a network added', () => {
+      const added = (over: Partial<VlanDraft>) =>
+        changes(draft(), splitDraft([{ tagged: false }, over])).filter((r) =>
+          r.what.endsWith('IPv6'),
+        );
+      it('automatic: no IPv6 row', () => {
+        expect(added({})).toEqual([]);
+      });
+      it('not automatic: has its IPv6 row, from "Not in use"', () => {
+        expect(added({ key: 9, ipv6: 'off' })).toEqual([
+          { what: 'VLAN 20 IPv6', from: 'Not in use', to: 'Off' },
+        ]);
+      });
+    });
     it('none against the same draft; a leading zero is no change', () => {
       expect(changes(draft(), draft())).toEqual([]);
       expect(changes(splitDraft(), splitDraft([{ vlan: '010' }]))).toEqual([]);
@@ -556,6 +704,28 @@ describe('ethernet.logic', () => {
   });
 
   describe('requestBody', () => {
+    describe('the IPv6 mode of a network', () => {
+      const first = (over: Partial<VlanDraft>) => requestBody(splitDraft([over])).vlans[0];
+      it('automatic: no ipv6 key, whatever the address field holds', () => {
+        expect(first({ ipv6addr: 'junk' })).not.toHaveProperty('ipv6');
+      });
+      it('static: the address in the RFC 5952 form', () => {
+        expect(first({ ipv6: 'static', ipv6addr: ' FD00:20::0005/64 ' })?.ipv6).toEqual({
+          mode: 'static',
+          addr: 'fd00:20::5',
+        });
+      });
+      it('off: the mode only', () => {
+        expect(first({ ipv6: 'off', ipv6addr: 'fd00:20::5' })?.ipv6).toEqual({ mode: 'off' });
+      });
+    });
+    describe('static with an address that does not parse', () => {
+      it.each(['', 'junk', 'fd00::5/48'])('%j throws', (ipv6addr) => {
+        expect(() => requestBody(splitDraft([{ ipv6: 'static', ipv6addr }]))).toThrow(
+          /VLAN 10: .*IPv6 address/,
+        );
+      });
+    });
     describe('any valid draft', () => {
       it('has the new shape, with a mask and without empty gateway, trel kept', () => {
         expect(
@@ -647,6 +817,43 @@ describe('ethernet.logic', () => {
   });
 
   describe('reviewWarnings', () => {
+    describe('a network goes to Off', () => {
+      const off =
+        'VLAN 10 will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.';
+      it.each(['slaac', 'static'] as const)('from %s: the warning', (ipv6) => {
+        const cur = splitDraft([{ ipv6, ipv6addr: 'fd00:20::5' }]);
+        expect(reviewWarnings(cur, splitDraft([{ ipv6: 'off' }]), false)).toEqual([off]);
+      });
+      it('a new network that is Off has it too', () => {
+        const d = splitDraft([{ tagged: false }, { key: 9, ipv6: 'off' }]);
+        const w = reviewWarnings(draft(), d, false).filter((t) => t.includes('IPv6'));
+        expect(w).toEqual([off.replace('VLAN 10', 'VLAN 20')]);
+      });
+      it('a network that stays Off: none', () => {
+        const d = splitDraft([{ ipv6: 'off' }]);
+        expect(reviewWarnings(d, d, false)).toEqual([]);
+      });
+    });
+    describe('a running automatic network goes to Static', () => {
+      it('names the address the board answers at', () => {
+        const d = splitDraft([{ ipv6: 'static', ipv6addr: 'FD00:20::0005/64' }]);
+        expect(reviewWarnings(splitDraft(), d, false)).toEqual([
+          'VLAN 10 loses its automatic IPv6 addresses: the board answers at fd00:20::5 and at its IPv4 address there.',
+        ]);
+      });
+    });
+    describe('a new network that is Static, or Static to Static', () => {
+      it('has no IPv6 warning', () => {
+        const added = splitDraft([
+          { tagged: false },
+          { key: 9, ipv6: 'static', ipv6addr: 'fd00:20::5' },
+        ]);
+        expect(reviewWarnings(draft(), added, false).filter((t) => t.includes('IPv6'))).toEqual([]);
+        const cur = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
+        const d = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::6' }]);
+        expect(reviewWarnings(cur, d, false)).toEqual([]);
+      });
+    });
     describe('the Thread backbone on another network than now', () => {
       it('has the backbone warning naming the network', () => {
         const cur = splitDraft();
@@ -765,6 +972,26 @@ describe('ethernet.logic', () => {
   });
 
   describe('sameConfig', () => {
+    describe('the same static address written in two forms', () => {
+      it('is true', () => {
+        const a = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
+        const b = splitDraft([{ ipv6: 'static', ipv6addr: ' FD00:20::0005/64 ' }]);
+        expect(sameConfig(a, b)).toBe(true);
+      });
+    });
+    describe('modes that differ, or a draft requestBody throws on', () => {
+      it('is false', () => {
+        expect(sameConfig(splitDraft(), splitDraft([{ ipv6: 'off' }]))).toBe(false);
+        const bad = splitDraft([{ ipv6: 'static', ipv6addr: 'junk' }]);
+        expect(sameConfig(bad, bad)).toBe(false);
+      });
+    });
+    describe('off on both, ipv6addr differs', () => {
+      it('is true', () => {
+        const a = splitDraft([{ ipv6: 'off' }]);
+        expect(sameConfig(a, splitDraft([{ ipv6: 'off', ipv6addr: 'fd00:20::5' }]))).toBe(true);
+      });
+    });
     describe('the same settings under other keys', () => {
       it('is true', () => {
         const d = splitDraft();
@@ -980,10 +1207,175 @@ describe('ethernet.logic', () => {
   });
 
   describe('notInUseText', () => {
+    describe('a new network that is Static or Off', () => {
+      it('ends with its static IPv6 address', () => {
+        const n = net({ tagged: true, vlan: '20', ipv6: 'static', ipv6addr: 'FD00:20::5/64' });
+        expect(notInUseText(n)).toBe(
+          'Not in use yet. After you apply: VLAN 20, IPv4 Automatic (DHCP), IPv6 static fd00:20::5.',
+        );
+      });
+      it('ends with IPv6 off', () => {
+        expect(notInUseText(net({ tagged: true, vlan: '20', ipv6: 'off' }))).toBe(
+          'Not in use yet. After you apply: VLAN 20, IPv4 Automatic (DHCP), IPv6 off.',
+        );
+      });
+    });
     it('says what the network will be after apply', () => {
       expect(notInUseText(net({ tagged: true, vlan: '20' }))).toBe(
         'Not in use yet. After you apply: VLAN 20, IPv4 Automatic (DHCP).',
       );
+    });
+  });
+
+  describe('ipv6Text', () => {
+    describe('each mode', () => {
+      it.each([
+        [{}, 'Automatic (SLAAC + RDNSS)'],
+        [{ ipv6: 'static' as const, ipv6addr: 'fd00:20::5' }, 'Static fd00:20::5'],
+        [{ ipv6: 'off' as const }, 'Off'],
+      ])('%j reads %s', (over, text) => {
+        expect(ipv6Text(net(over))).toBe(text);
+      });
+    });
+  });
+
+  describe('ipv6Choice', () => {
+    const options = (disabled: boolean) => [
+      { value: 'slaac', text: 'Automatic (SLAAC + RDNSS)', disabled: false },
+      { value: 'static', text: 'Static', disabled },
+      { value: 'off', text: 'Off', disabled },
+    ];
+    const reason =
+      "The Thread backbone's network always uses automatic IPv6: the border router needs router advertisements there.";
+    describe('a draft with one network', () => {
+      it('has no control', () => {
+        expect(ipv6Choice(draft(), 1)).toBeNull();
+      });
+    });
+    describe('the network with thread-backbone, two networks', () => {
+      it('has Static and Off disabled, with the reason', () => {
+        expect(ipv6Choice(splitDraft(), 2)).toEqual({
+          value: 'slaac',
+          options: options(true),
+          reason,
+        });
+      });
+    });
+    describe('the same, its mode already Static or Off', () => {
+      it.each(['static', 'off'] as const)('%s is the value and Automatic is enabled', (ipv6) => {
+        expect(ipv6Choice(splitDraft([{}, { ipv6 }]), 2)).toEqual({
+          value: ipv6,
+          options: options(true),
+          reason,
+        });
+      });
+    });
+    describe('the other network', () => {
+      it('has all three enabled and no reason', () => {
+        expect(ipv6Choice(splitDraft(), 1)).toEqual({
+          value: 'slaac',
+          options: options(false),
+          reason: '',
+        });
+      });
+    });
+  });
+
+  describe('ipv6Hint', () => {
+    describe('a draft with one network', () => {
+      it('says where Static and Off are possible', () => {
+        expect(ipv6Hint(draft(), 1)).toBe(
+          'IPv6 is automatic. Static or Off is possible on a second network that does not carry the Thread backbone.',
+        );
+      });
+    });
+    describe('slaac on the network with thread-backbone', () => {
+      it('says the advertised DNS server is a fallback', () => {
+        expect(ipv6Hint(splitDraft(), 2)).toBe(
+          "Addresses come from your router's advertisements, and so does a DNS server that is used when the IPv4 one does not answer.",
+        );
+      });
+    });
+    describe('slaac on the other network', () => {
+      it('says an advertised DNS server is not used', () => {
+        expect(ipv6Hint(splitDraft(), 1)).toBe(
+          "Addresses come from your router's advertisements. A DNS server advertised here is not used.",
+        );
+      });
+    });
+    describe('static', () => {
+      it('says what a static network does', () => {
+        expect(ipv6Hint(splitDraft([{ ipv6: 'static' }]), 1)).toBe(
+          "The prefix length is always /64. The board answers devices in that /64 directly, and others through your router when it announces itself on this network. Connections the board starts itself leave by the Thread backbone's network. A gateway or DNS server cannot be set.",
+        );
+      });
+    });
+    describe('off', () => {
+      it('says the board is reached by IPv4 only', () => {
+        expect(ipv6Hint(splitDraft([{ ipv6: 'off' }]), 1)).toBe(
+          'No IPv6 on this network: the board is reached by IPv4 only here.',
+        );
+      });
+    });
+  });
+
+  describe('ipv6Fact', () => {
+    const eth = NETWORK.interfaces?.[0] ?? null;
+    const at = (ipv6addr: string) => net({ ipv6: 'static', ipv6addr });
+    describe('slaac, with the live addresses', () => {
+      it('lists them as automatic, or says none yet', () => {
+        expect(ipv6Fact(eth, net())).toBe('fe80::1, fdaa:1::1 automatic');
+        expect(ipv6Fact(null, net())).toBe('none yet automatic');
+      });
+    });
+    describe('static, with the live addresses', () => {
+      it('lists them as static, or says none yet', () => {
+        expect(ipv6Fact(eth, at('fdaa:1::1'))).toBe('fe80::1, fdaa:1::1 static');
+        expect(ipv6Fact(null, at(''))).toBe('none yet static');
+      });
+    });
+    describe('off', () => {
+      it('is "off"', () => {
+        expect(ipv6Fact(eth, net({ ipv6: 'off' }))).toBe('off');
+      });
+    });
+    describe('static, the configured address not among the live ones', () => {
+      it('ends with the address not in use', () => {
+        expect(ipv6Fact(eth, at('fd00:20::5'))).toBe(
+          'fe80::1, fdaa:1::1 static (fd00:20::5 not in use)',
+        );
+        expect(ipv6Fact(null, at('fd00:20::5'))).toBe('none yet static (fd00:20::5 not in use)');
+      });
+      it('compares parsed addresses, not texts', () => {
+        const live = { name: 'mgmt', vlan: 0, ipv6: ['FD00:20:0:0:0:0:0:5'] };
+        expect(ipv6Fact(live, at('fd00:20::5'))).toBe('FD00:20:0:0:0:0:0:5 static');
+      });
+    });
+  });
+
+  describe('dnsServersText', () => {
+    describe('an IPv4 server and an advertised one', () => {
+      it('lists them in slot order, naming the advertised one', () => {
+        expect(
+          dnsServersText({ ...NETWORK, dns_servers: ['192.168.1.1', null, 'fd00:49::1'] }),
+        ).toBe("192.168.1.1, then fd00:49::1 (from the router's advertisements)");
+      });
+      it('two IPv4 servers are not named as advertised', () => {
+        expect(dnsServersText({ ...NETWORK, dns_servers: ['10.0.0.1', '10.0.0.2', null] })).toBe(
+          '10.0.0.1, then 10.0.0.2',
+        );
+      });
+    });
+    describe('all null', () => {
+      it('is "none"', () => {
+        expect(dnsServersText({ ...NETWORK, dns_servers: [null, null, null] })).toBe('none');
+      });
+    });
+    describe('no dns_servers in the answer', () => {
+      it('is null (no row)', () => {
+        expect(dnsServersText(NETWORK)).toBeNull();
+        expect(dnsServersText(null)).toBeNull();
+      });
     });
   });
 
