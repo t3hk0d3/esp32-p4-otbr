@@ -88,6 +88,17 @@ bool netcfg_ifaces_netif_roles(const esp_netif_t *netif, netcfg_roles_t *roles);
 /** Number of VLANs of the running interfaces (0 before netcfg_ifaces_create and after netcfg_ifaces_destroy). */
 size_t netcfg_ifaces_vlan_count(void);
 
+/* ---- mdns_filter.c: what the mDNS library receives per VLAN ---- */
+
+/** What the filter took from received mDNS packets since the boot. */
+typedef struct {
+    uint32_t dropped_responses; /**< responses on a VLAN without thread-backbone */
+    uint32_t reflected_removed; /**< records (not packets) of the board's hostname with an address of its other VLAN */
+    uint32_t malformed;         /**< handed on as is: does not parse, or too large; or dropped: no memory */
+} netcfg_mdns_rx_counters_t;
+
+void netcfg_mdns_rx_counters(netcfg_mdns_rx_counters_t *out);
+
 /* ---- mdns_tx_filter.c: what mDNS sends per VLAN ---- */
 
 /** Packets the mDNS library sent, by what became of them, since the boot. */

@@ -158,6 +158,20 @@ reason, spec reference.
    patch: a VLAN with neither `thread-backbone` nor `thread-mgmt` is never registered with mDNS (`mdns_register_netif`), so it
    neither announces, answers nor joins the multicast groups; the library drops datagrams that arrive on an unregistered netif.
    (spec 5.13)
+   The same filter has two more receive rules since VLAN roles stage 2 (issue 83), applied after the one above. First, a
+   response on a VLAN without `thread-backbone` is dropped: the board only answers queries there. Second, A and AAAA records
+   of the board's hostname with an address of its other VLAN (and not of the VLAN the packet came in on) are taken out, in
+   queries and responses and in every section (`netcfg_mdns_is_other_vlan_record`, host-tested); a packet left empty is
+   dropped, the rest goes to the library. Reason: a gateway can send the board's own packets again, queries and name probes
+   included, on the other VLAN from its own address, which the source rule does not recognise. In the spike the backbone VLAN
+   then went silent 15 s after boot, and leaving out the reflected responses alone did not help. The rule applies on every
+   VLAN of a two-VLAN board; a packet is parsed only when a byte search finds an address of the other VLAN in it. The shared
+   link-local address is never searched for. A re-written packet goes to the library in a new buffer, with the IP and UDP
+   headers of the original in front of the data, because the library's `receive()` reads the destination address from there;
+   without memory for that buffer the packet is dropped and counted as malformed (the reflected record must not get through).
+   A packet that does not parse or is larger than one Ethernet frame is handed on unchanged and counted. The filter runs in
+   lwIP's thread, which the library waits for with its service lock held, so it reads the hostname with
+   `mdns_priv_get_global_hostname()` and takes no lock.
    Second interposition, for what is sent (issue 83, VLAN roles stage 2): `-Wl,--wrap=mdns_priv_if_write`
    (`-Wl,-u,__wrap_mdns_priv_if_write` keeps the archive member) and `p4/components/netcfg/mdns_tx_filter.c`. The library announces
    every service on every registered interface; on a VLAN that lacks `thread-backbone` or `thread-mgmt` the filter takes out the
@@ -166,7 +180,7 @@ reason, spec reference.
    parse. A VLAN with both roles and a packet with nothing to take out get the original bytes. A re-written packet has no name
    compression, so no pointer can lead into a removed record; it can be larger than the original, and records that no longer fit
    in the library's 1460 bytes are left out, additional records first.
-   It uses three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
+   The two use three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
    `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
    signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
