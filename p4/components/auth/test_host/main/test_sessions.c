@@ -496,3 +496,26 @@ TEST_CASE("On a blob of a wrong size: no sessions, and no error for the caller",
     auth_session_restore(NULL, sizeof(good), fake_now());
     TEST_ASSERT_FALSE(found(session.id));
 }
+
+/* ---- auth_session_erase_stored, auth_session_store ---- */
+
+TEST_CASE("On the stored table erased: the sessions go on, and storing it again brings them back after a boot", "[auth]")
+{
+    start();
+    const login_t session = login();
+    const fake_blob_t before = fake.blob[AUTH_BLOB_SESSIONS];
+
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_erase_stored(&fake_ops));
+    TEST_ASSERT_FALSE(fake.blob[AUTH_BLOB_SESSIONS].present);
+    TEST_ASSERT_TRUE(found(session.id));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_store(&fake_ops));
+    TEST_ASSERT_EQUAL_MEMORY(&before, &fake.blob[AUTH_BLOB_SESSIONS], sizeof(before));
+    reboot(-1);
+    TEST_ASSERT_TRUE(found(session.id));
+
+    fake.save_err = ESP_ERR_NO_MEM;
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_session_store(&fake_ops));
+    fake.erase_err = ESP_FAIL;
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_erase_stored(&fake_ops));
+    TEST_ASSERT_TRUE(found(session.id));
+}

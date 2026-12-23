@@ -147,16 +147,19 @@ static void end_conns(auth_cred_id_t cred)
     }
 }
 
-/* Ends what was opened with a password, a session, a deleted token or nothing. */
-static void end_conns_without_token(void)
+/*
+ * Ends what was opened with a session, a deleted token, nothing, or another password than `password_cred` (none: with
+ * any password).
+ */
+static void end_conns_without_token(auth_cred_id_t password_cred)
 {
     for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        bool has_token = false;
+        bool keep = password_cred != AUTH_CRED_ID_NONE && s_auth.conns[i].cred == password_cred;
 
         for (size_t t = 0; t < s_auth.tokens.count; t++) {
-            has_token = has_token || s_auth.conns[i].cred == s_auth.tokens.entry[t].cred;
+            keep = keep || s_auth.conns[i].cred == s_auth.tokens.entry[t].cred;
         }
-        if (!has_token) {
+        if (!keep) {
             s_auth.conns[i].ended = true;
         }
     }
@@ -197,8 +200,8 @@ static esp_err_t new_session(char session[AUTH_SESSION_ID_LEN + 1])
 }
 
 /*
- * No sessions while the login is off. Stored ones that cannot be erased do no harm: a boot with the login off does not
- * load them, and turning it on writes the table anew.
+ * No sessions while the login is off, or when they cannot be stored. Stored ones that cannot be erased do no harm while
+ * it is off: a boot then does not load them, and turning it on writes the table anew.
  */
 static void drop_sessions(void)
 {
@@ -341,7 +344,9 @@ static esp_err_t save_record(const auth_password_record_t *record)
     uint8_t blob[AUTH_RECORD_BLOB_LEN];
 
     auth_record_encode(record, blob);
-    return s_ops->save(AUTH_BLOB_PASSWORD, blob, sizeof(blob));
+    const esp_err_t err = s_ops->save(AUTH_BLOB_PASSWORD, blob, sizeof(blob));
+    mbedtls_platform_zeroize(blob, sizeof(blob));
+    return err;
 }
 
 /* Slow, so without s_lock. */
@@ -363,23 +368,20 @@ static void apply_record(const auth_password_record_t *record)
 }
 
 /*
- * Checks a password, with s_check and s_lock held; s_lock is released while PBKDF2 runs. `header` is the Authorization
- * header it came in, which then needs no check for a while, or NULL. When it returns ESP_OK, `password` is the password
- * of this moment, and stays it until the caller releases s_lock. Errors as auth_login().
+ * Checks a password, with s_check and s_lock held; s_lock is released while PBKDF2 runs. `header_hash` is the SHA-256 of
+ * the Authorization header it came in, which then needs no check for a while, or NULL. When it returns ESP_OK,
+ * `password` is the password of this moment, and stays it until the caller releases s_lock. Errors as auth_login().
  */
-static esp_err_t check_password(const char *password, const char *header, const uint8_t ip[16],
+static esp_err_t check_password(const char *password, const uint8_t *header_hash, const uint8_t ip[16],
                                 uint32_t *retry_after_s)
 {
-    uint8_t header_hash[AUTH_HASH_LEN];
-    const bool cacheable = header != NULL && auth_sha256(header, strlen(header), header_hash) == ESP_OK;
-
     if (!s_auth.on) {
         return ESP_ERR_INVALID_STATE;
     }
     if (!s_auth.readable) {
         return ESP_ERR_INVALID_RESPONSE; // nothing to guess, so nothing to count
     }
-    if (cacheable && auth_throttle_cached(header_hash, s_ops->mono_ms())) {
+    if (header_hash != NULL && auth_throttle_cached(header_hash, s_ops->mono_ms())) {
         return ESP_OK;
     }
     const auth_throttle_t throttle = auth_throttle_begin(ip, s_ops->mono_ms());
@@ -400,10 +402,21 @@ static esp_err_t check_password(const char *password, const char *header, const 
         return ESP_ERR_INVALID_RESPONSE; // changed or cleared meanwhile: this says nothing about the caller
     }
     auth_throttle_end(ip, ok, s_ops->mono_ms());
-    if (ok && cacheable) {
+    if (ok && header_hash != NULL) {
         auth_throttle_cache(header_hash, s_ops->mono_ms());
     }
     return ok ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+/* As check_password(), for a password from an Authorization header. */
+static esp_err_t check_basic(const char *password, const char *header, const uint8_t ip[16], uint32_t *retry_after_s)
+{
+    uint8_t hash[AUTH_HASH_LEN];
+    const bool hashed = auth_sha256(header, strlen(header), hash) == ESP_OK;
+    const esp_err_t err = check_password(password, hashed ? hash : NULL, ip, retry_after_s);
+
+    mbedtls_platform_zeroize(hash, sizeof(hash));
+    return err;
 }
 
 /* ---- loading ---- */
@@ -414,11 +427,12 @@ static void load_password(void)
     size_t len = sizeof(blob);
     esp_err_t err = s_ops->load(AUTH_BLOB_PASSWORD, blob, &len);
 
-    if (err == ESP_ERR_NOT_FOUND) {
-        return;
-    }
     if (err == ESP_OK) {
         err = auth_record_decode(blob, len, &s_auth.record);
+    }
+    mbedtls_platform_zeroize(blob, sizeof(blob));
+    if (err == ESP_ERR_NOT_FOUND) {
+        return;
     }
     // Damaged settings must not open the board.
     s_auth.on = true;
@@ -508,7 +522,7 @@ static esp_err_t turn_on(const auth_password_record_t *record, char session[AUTH
         return err;
     }
     apply_record(record);
-    end_conns_without_token();
+    end_conns_without_token(AUTH_CRED_ID_NONE);
     return ESP_OK;
 }
 
@@ -585,22 +599,23 @@ esp_err_t auth_logout(const char *session)
 /* With s_lock held. */
 static esp_err_t replace_record(const auth_password_record_t *record)
 {
-    esp_err_t err = save_record(record);
+    // The sessions first: a power cut in between must not leave them valid next to the new password.
+    esp_err_t err = auth_session_erase_stored(s_ops);
 
     if (err != ESP_OK) {
         return err;
     }
-    err = auth_session_end_all(s_ops);
-    if (err != ESP_OK) {
-        // The sessions of the old password would be back after a reboot, so the old password stays with them.
-        if (save_record(&s_auth.record) != ESP_OK) {
-            ESP_LOGE(TAG, "cannot store the old password again: the new one counts from the next boot");
-        }
-        return err;
+    err = save_record(record);
+    if (err == ESP_OK) {
+        auth_session_restore(NULL, 0, now());
+        apply_record(record);
+        end_conns_without_token(AUTH_CRED_ID_NONE);
+    } else if (auth_session_store(s_ops) != ESP_OK) {
+        ESP_LOGW(TAG, "cannot store the sessions again: everybody is logged out");
+        drop_sessions();
+        end_conns_without_token(s_auth.password_cred);
     }
-    apply_record(record);
-    end_conns_without_token();
-    return ESP_OK;
+    return err;
 }
 
 esp_err_t auth_set_password(const char *current, const char *next, const uint8_t ip[16], uint32_t *retry_after_s)
@@ -769,7 +784,7 @@ static bool needs_origin_check(const auth_request_t *rq)
 static auth_verdict_t judge(const auth_request_t *rq, const auth_cred_t *cred, caller_t *caller, auth_decision_t *out)
 {
     if (cred->kind == AUTH_CRED_PASSWORD) {
-        const esp_err_t err = check_password(cred->password, rq->authorization, rq->ip, &out->retry_after_s);
+        const esp_err_t err = check_basic(cred->password, rq->authorization, rq->ip, &out->retry_after_s);
 
         if (err != ESP_OK) {
             return err == ESP_ERR_TIMEOUT ? AUTH_TOO_MANY : AUTH_UNAUTHORIZED;
@@ -809,7 +824,13 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out)
     if (!public && s_auth.on) {
         out->verdict = judge(rq, &cred, &caller, out);
     } else if (!public && rq->conn != AUTH_CONN_REQUEST && find_caller(rq, &cred, true, &caller)) {
-        out->have = caller.scope; // allowed anyway; turning the login on keeps what a valid token opened
+        // Allowed anyway. Turning the login on keeps the connection only when it would allow the same request.
+        out->have = caller.scope;
+        if (!auth_scope_allows(caller.scope, out->need)) {
+            caller = (caller_t) {
+                0
+            };
+        }
     }
     if (out->verdict == AUTH_ALLOW && !track_conn(rq, caller.cred)) {
         ESP_LOGW(TAG, "too many open connections to remember another");

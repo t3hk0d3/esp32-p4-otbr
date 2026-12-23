@@ -175,6 +175,12 @@ esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t
 /** Ends every session. On an error nothing changes. */
 esp_err_t auth_session_end_all(const auth_ops_t *ops);
 
+/** Erases the stored table only: the sessions go on until a restart, or until auth_session_store(). */
+esp_err_t auth_session_erase_stored(const auth_ops_t *ops);
+
+/** Stores the table as it is. */
+esp_err_t auth_session_store(const auth_ops_t *ops);
+
 /**
  * Replaces the table with the stored one, at boot: idle time and the monotonic lifetime count from `now`. A blob that
  * is not a whole table of the known version, NULL included, gives an empty table.

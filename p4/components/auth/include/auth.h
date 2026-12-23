@@ -37,7 +37,7 @@ esp_err_t auth_scope_parse(const char *name, auth_scope_t *out);
 
 /*
  * Any task may call these. What NVS refuses is returned as its error and leaves the state as it was. A session id is
- * 32 characters and the NUL; an IP address is 16 bytes, IPv4 as IPv4-mapped IPv6.
+ * 32 characters and the NUL; an IP address is 16 bytes, IPv4 as IPv4-mapped IPv6. A password must not be NULL.
  */
 
 #define AUTH_TOKENS_MAX 8
@@ -83,6 +83,7 @@ esp_err_t auth_logout(const char *session);
 /**
  * Changes the password, and ends every session (the caller's too) and every connection but the tokens'. Errors as
  * auth_login() for `current`; ESP_ERR_INVALID_SIZE, with nothing checked, for a `next` that is not 8 to 64 bytes.
+ * When NVS refuses the password and then the sessions too, the old password stays but every session ends.
  */
 esp_err_t auth_set_password(const char *current, const char *next, const uint8_t ip[16], uint32_t *retry_after_s);
 

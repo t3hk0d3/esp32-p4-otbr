@@ -415,12 +415,13 @@ TEST_CASE("On auth off and a valid password: ends the connections opened without
 {
     start();
     const token_t zha = make_token("ZHA", AUTH_SCOPE_ZIGBEE);
+    const token_t script = make_token("script", AUTH_SCOPE_ADMIN);
     const token_t gone = make_token("old", AUTH_SCOPE_ADMIN);
 
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_zigbee(10, zha.header));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(11, AUTH_CONN_WEBSOCKET, NULL, NULL));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(12, AUTH_CONN_CAPTURE, NULL, NULL));
-    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(13, AUTH_CONN_CAPTURE, zha.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(13, AUTH_CONN_CAPTURE, script.header, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, auth_token_delete(gone.info.id));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(14, AUTH_CONN_WEBSOCKET, gone.header, NULL));
     expect_ended(0, 0);
@@ -433,6 +434,29 @@ TEST_CASE("On auth off and a valid password: ends the connections opened without
     TEST_ASSERT_FALSE(auth_conn_alive(12));
     TEST_ASSERT_TRUE(auth_conn_alive(13));
     expect_ended(11, 14);
+}
+
+TEST_CASE("On a connection opened with a token whose scope does not allow it: allowed while auth is off, then ended",
+          "[auth]")
+{
+    start();
+    const token_t reader = make_token("Monitoring", AUTH_SCOPE_READ);
+    const token_t zha = make_token("ZHA", AUTH_SCOPE_ZIGBEE);
+
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, reader.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(11, AUTH_CONN_CAPTURE, reader.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_zigbee(12, zha.header));
+    TEST_ASSERT_TRUE(auth_conn_alive(10));
+    TEST_ASSERT_TRUE(auth_conn_alive(11));
+    TEST_ASSERT_FALSE(state().tokens[0].connected);
+    TEST_ASSERT_TRUE(state().tokens[1].connected);
+
+    enable();
+
+    expect_ended(10, 0);
+    TEST_ASSERT_FALSE(auth_conn_alive(11));
+    TEST_ASSERT_TRUE(auth_conn_alive(12));
+    TEST_ASSERT_EQUAL(AUTH_FORBIDDEN, open_conn(10, AUTH_CONN_WEBSOCKET, reader.header, NULL));
 }
 
 TEST_CASE("On auth on: ESP_ERR_INVALID_STATE and nothing changes", "[auth]")
@@ -501,7 +525,9 @@ TEST_CASE("On any state, an unreadable blob included: erases the password and th
         const browser_t owner = enable();
         if (unreadable) {
             fake.blob[AUTH_BLOB_PASSWORD].data[0] = 9;
+            log_start();
             reboot();
+            log_stop();
         } else {
             basic("x", PASSWORD, header);
             TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(13, AUTH_CONN_CAPTURE, header, NULL));
@@ -792,6 +818,32 @@ TEST_CASE("On auth turned off while the new password is derived: ESP_ERR_INVALID
     TEST_ASSERT_FALSE(fake.blob[AUTH_BLOB_PASSWORD].present);
 }
 
+static void disable_and_enable_third(void)
+{
+    char id[33];
+
+    TEST_ASSERT_EQUAL(ESP_OK, auth_disable());
+    TEST_ASSERT_EQUAL(ESP_OK, auth_enable("a third password", id));
+}
+
+TEST_CASE("On auth turned off and on with another password while the new one is derived: ESP_ERR_INVALID_RESPONSE, and "
+          "that other password stays", "[auth]")
+{
+    uint32_t retry;
+    char id[33];
+
+    start();
+    enable();
+    s_in_derive = disable_and_enable_third;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
+    TEST_ASSERT_EQUAL(1, state().sessions);
+    for (int i = 0; i < 2; i++) {
+        TEST_ASSERT_EQUAL(ESP_OK, try_login("a third password", id));
+        TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(OTHER_PASSWORD, id));
+        reboot();
+    }
+}
+
 static SemaphoreHandle_t s_login_done;
 static token_t s_token;
 
@@ -951,7 +1003,10 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
         start();
         fake.save_err_of[i == 0 ? AUTH_BLOB_PASSWORD : AUTH_BLOB_SESSIONS] = ESP_ERR_NO_MEM;
         TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, NULL, NULL));
-        TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_enable(PASSWORD, id));
+        log_start();
+        const esp_err_t err = auth_enable(PASSWORD, id);
+        log_stop();
+        TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, err);
         TEST_ASSERT_EQUAL_STRING("", id);
         TEST_ASSERT_FALSE(state().enabled);
         TEST_ASSERT_EQUAL(0, state().sessions);
@@ -969,15 +1024,24 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_create("a", AUTH_SCOPE_READ, &info, text));
     TEST_ASSERT_EQUAL_STRING("", text);
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_delete(token.info.id));
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, try_login(PASSWORD, id));
+    log_start();
+    const esp_err_t login_err = try_login(PASSWORD, id);
+    log_stop();
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, login_err);
     TEST_ASSERT_EQUAL_STRING("", id);
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_logout(owner.id));
     fake.save_err = ESP_OK;
+    // The stored sessions are erased before the password is refused, and are stored again.
+    fake.save_err_of[AUTH_BLOB_PASSWORD] = ESP_ERR_NO_MEM;
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
+    fake.save_err_of[AUTH_BLOB_PASSWORD] = ESP_OK;
+    expect_nvs_unchanged();
     fake.erase_err = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_disable());
-    // The new password was stored before the sessions could not be erased.
+    // Never the new password next to the old sessions, wherever the power goes: they are erased first.
+    const int saves = fake.saves;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
+    TEST_ASSERT_EQUAL(saves, fake.saves);
     fake.erase_err = ESP_OK;
 
     expect_nvs_unchanged();
@@ -987,6 +1051,43 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
     TEST_ASSERT_EQUAL(1, state().token_count);
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", token.header, NULL));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    login();
+}
+
+TEST_CASE("On a new password that cannot be saved, nor the sessions again: the old password stays and everybody is "
+          "logged out", "[auth]")
+{
+    uint32_t retry;
+    char header[160];
+
+    start();
+    const token_t token = make_token("script", AUTH_SCOPE_ADMIN);
+    const browser_t owner = enable();
+    basic("x", PASSWORD, header);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, NULL, owner.cookie));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(11, AUTH_CONN_WEBSOCKET, header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(12, AUTH_CONN_WEBSOCKET, token.header, NULL));
+
+    fake.save_err_of[AUTH_BLOB_PASSWORD] = ESP_ERR_NO_MEM;
+    fake.save_err_of[AUTH_BLOB_SESSIONS] = ESP_FAIL;
+    log_start();
+    const esp_err_t err = auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry);
+    log_stop();
+    fake.save_err_of[AUTH_BLOB_PASSWORD] = ESP_OK;
+    fake.save_err_of[AUTH_BLOB_SESSIONS] = ESP_OK;
+
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, err);
+    TEST_ASSERT_FALSE(fake.blob[AUTH_BLOB_SESSIONS].present);
+    // Only what the sessions opened ends: the password is still right.
+    expect_ended(10, 0);
+    TEST_ASSERT_TRUE(auth_conn_alive(11));
+    TEST_ASSERT_TRUE(auth_conn_alive(12));
+    for (int i = 0; i < 2; i++) {
+        TEST_ASSERT_TRUE(state().enabled);
+        TEST_ASSERT_EQUAL(0, state().sessions);
+        TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+        reboot();
+    }
     login();
 }
 

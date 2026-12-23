@@ -228,16 +228,27 @@ esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t
     return ESP_OK;
 }
 
-esp_err_t auth_session_end_all(const auth_ops_t *ops)
+esp_err_t auth_session_erase_stored(const auth_ops_t *ops)
 {
     const esp_err_t err = ops->erase(AUTH_BLOB_SESSIONS);
 
     // Nothing stored is as good as erased.
-    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
-        return err;
+    return err == ESP_ERR_NOT_FOUND ? ESP_OK : err;
+}
+
+esp_err_t auth_session_store(const auth_ops_t *ops)
+{
+    return save(ops, &s_table);
+}
+
+esp_err_t auth_session_end_all(const auth_ops_t *ops)
+{
+    const esp_err_t err = auth_session_erase_stored(ops);
+
+    if (err == ESP_OK) {
+        s_table.count = 0;
     }
-    s_table.count = 0;
-    return ESP_OK;
+    return err;
 }
 
 void auth_session_restore(const void *blob, size_t len, auth_now_t now)
