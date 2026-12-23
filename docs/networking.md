@@ -27,8 +27,8 @@ Rules:
 - Exactly one network carries the Thread backbone, and at least one carries Admin.
 - Every network carries at least one role. With two networks, one of them may carry every role too.
 - At most one network is untagged, and VLAN IDs differ.
-- Nothing passes between two networks. [mDNS](glossary.md) runs on the Thread backbone network only, so the board's
-  `.local` name resolves there, and Home Assistant's Thread panel finds the board there.
+- Nothing passes between two networks. What the board announces with [mDNS](glossary.md) on a network depends on the
+  network's roles: see [mDNS on each network](#mdns-on-each-network).
 
 A few setups:
 
@@ -116,10 +116,29 @@ lower case; empty means the default. The Home Assistant name: at most 63 bytes o
   <img src="images/ethernet-mdns-conflict.png" width="640" alt="The mDNS section after a conflict: a Renamed chip and a note saying another device already uses esp-otbr-a1b2c3.local, so the board answers as esp-otbr-a1b2c3-2.local; Save is enabled to try the name again">
 
 - **Moving to the new name:** a page opened at the old `.local` name moves to the new one after a save.
-- **Two networks:** the hostname resolves on the Thread backbone network only (mDNS runs there). When that network
-  does not carry Admin, the web UI is not on it: open the page by the address of a network that carries Admin. For the
-  same reason the web UI advert is available only when the Thread backbone network carries Admin (the setting is kept
-  and applies again then).
+
+#### mDNS on each network
+
+mDNS runs on a network that carries the Thread backbone or Thread management. The roles decide what the board
+announces there:
+
+| The network carries | The board announces |
+| --- | --- |
+| Thread backbone and Thread management | everything. The default one network does, and so does the second network of management and Thread backbone apart |
+| Thread management, no Thread backbone | the hostname, with this network's addresses, and `_meshcop._udp`, which Home Assistant's Thread panel and Thread commissioners look for |
+| Thread backbone, no Thread management | everything except `_meshcop._udp` |
+| neither | nothing: there is no mDNS on this network |
+
+- **No Thread backbone:** on a network with Thread management only, the board announces no `_trel._udp`, no web UI
+  advert and nothing of the Thread devices. It ignores mDNS answers received there, so it finds no TREL peers or
+  anything else on that network.
+- **Border agent:** the port in the `_meshcop._udp` record answers only on the Thread backbone network. A Thread
+  commissioner, such as a phone app that adds the border router's network by its credentials, must be on that network.
+- **Web UI:** the hostname can resolve on a network without Admin, but the web UI is not there: open the page from a
+  network that carries Admin. The web UI advert is announced on the Thread backbone network only, and is available only
+  when that network carries Admin (the setting is kept and applies again then).
+- **A gateway that reflects mDNS** between the two networks shows each network's records on the other one: see
+  [Known limitations](troubleshooting.md#known-limitations).
 
 ### Hostname
 

@@ -480,13 +480,25 @@ Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-b
    <roles>`); the web UI shows them as one network and as two.
 2. Issue 83's setup (one network with Admin and Thread management, one with the Thread backbone only): Home Assistant
    adds the board by the first network's address; the Thread REST API answers 403 on the backbone network; mDNS
-   stays on the backbone network.
+   as in [mDNS per network](#mdns-per-network).
 3. A trial kept from a network with Admin works; from a network without it, and from a mesh address, 403
    `wrong_interface`.
 4. USB/IP `interface` for each placement of the role (`single`, `mgmt`, `thread_bb`, `both`, `none`), and the Zigbee
    WebSocket refused on a network without the Zigbee role (needs a radio in `ziggurat` mode).
 5. Downgrade: with today's split config stored by this build, update to v0.8.0 and the split is still in use.
 6. A real Home Assistant on the Thread management network: not covered by the rig.
+
+### mDNS per network
+
+Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, section 6.3 (stage 2). Not run on a board yet. To check
+on one board with the VLAN rig and the Thread test peer, with Admin and Thread management on one network and the
+Thread backbone only on the other:
+
+1. `test_vlan.py -m vlan_switch`, with the class `TestRolesIssue83Mdns` for what each network announces. It skips the
+   reflector effect, with a warning, when the gateway does not reflect mDNS between the two VLANs.
+2. By hand: Home Assistant's Thread panel, from the Thread management network, lists the board.
+3. By hand: a phone commissioner on the Thread management network does not reach the border agent.
+4. On the test build, read the `mdns_tx` and `mdns_rx` counters in `net show`: packets re-written, none malformed.
 
 ### Radio firmware from the browser flasher
 

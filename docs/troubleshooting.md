@@ -83,3 +83,6 @@ example the failed updates of firmware 0.6.0 and 0.7.0 on boards with a P4 of re
   together.
 - **mDNS names:** another device that claims the board's `.local` name can make it rename itself (standard mDNS); see
   [Networking](networking.md#mdns).
+- **mDNS reflectors:** a gateway that reflects mDNS between the board's two networks copies each network's records onto
+  the other, so every record shows on both. The board cannot prevent that. It ignores its own reflected records and
+  keeps its name. See [mDNS on each network](networking.md#mdns-on-each-network).
