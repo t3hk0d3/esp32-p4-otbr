@@ -175,8 +175,9 @@ The gate runs when a request or a WebSocket handshake arrives. Long-lived connec
   replaced). After 5 failures in a row, password checks from that IP are answered 429 `too_many_attempts` for 1 s,
   doubling per further failure up to 60 s. A success clears its entry. Comparisons are constant-time.
 - Source IPs are cheap on IPv6, so password checks also have a global budget: after any failure, at most 10 per minute
-  across all sources; beyond that 429 without checking. The cost: during an attack the owner's login may be refused for
-  up to a minute; `auth reset` on the serial console stays available.
+  across all sources; beyond that 429 without checking. The cost: while someone on the network keeps guessing, the
+  owner's login may be refused too, for as long as the attack lasts (each 429 names a wait of at most a minute).
+  Browsers already logged in and tokens keep working, and so does `auth reset` on the serial console.
 
 ### Performance
 
