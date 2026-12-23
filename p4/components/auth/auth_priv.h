@@ -108,7 +108,8 @@ typedef struct {
     int64_t (*wall_s)(void);   /**< Unix time, -1 while the clock is not set */
     /**
      * `*len` is the buffer's size going in and the stored blob's length coming out. ESP_ERR_NOT_FOUND for no blob. A
-     * blob larger than the buffer, or one that cannot be read, is another error, with the buffer untouched.
+     * blob larger than the buffer, or one that cannot be read, is another error. After any error the buffer may hold
+     * anything, a part of a damaged blob included: do not use it.
      */
     esp_err_t (*load)(auth_blob_t which, void *buf, size_t *len);
     esp_err_t (*save)(auth_blob_t which, const void *buf, size_t len);
@@ -155,6 +156,12 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
  * expired session stays in the table for auth_session_expire() to report.
  */
 bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred);
+
+/** As auth_session_find(), but the idle time goes on. */
+bool auth_session_peek(const char *id, auth_now_t now, auth_cred_id_t *cred);
+
+/** The sessions in the table, expired ones included until auth_session_expire(). */
+size_t auth_session_count(void);
 
 /** Drops up to `max` expired sessions, without a write to NVS. Returns how many ids went into `ended`. */
 size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max);
@@ -203,6 +210,62 @@ void auth_throttle_cache_clear(void);
 
 /** Forgets everything: failures, counted checks and remembered headers. */
 void auth_throttle_reset(void);
+
+/* ---- state and decisions ---- */
+
+/** The largest stored token table: version, count, and per token the id, scope, creation time, name and hash. */
+#define AUTH_TOKENS_BLOB_MAX (2 + AUTH_TOKENS_MAX * (8 + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN))
+
+/** Long-lived connections remembered at once; the web server has 7 sockets. */
+#define AUTH_CONNS_MAX 16
+
+/**
+ * Loads the state from `ops`, which must stay valid. To be called before everything in auth.h but the scope functions,
+ * and before what follows here.
+ */
+esp_err_t auth_core_init(const auth_ops_t *ops);
+
+/** A request as it arrived. A header that was not sent is NULL. */
+typedef struct {
+    const char *uri;
+    int method; /**< httpd_req_t's */
+    auth_conn_t conn;
+    int fd;
+    uint8_t ip[16]; /**< IPv4 as IPv4-mapped IPv6 */
+    const char *authorization, *cookie, *origin, *host;
+} auth_request_t;
+
+typedef enum {
+    AUTH_ALLOW,
+    AUTH_UNAUTHORIZED, /**< no credential, or one that is not valid */
+    AUTH_FORBIDDEN,    /**< a valid credential whose scope is not enough */
+    AUTH_BAD_ORIGIN,   /**< a session cookie sent from another site's page */
+    AUTH_TOO_MANY,     /**< password checks are refused for now, or no room to remember a WebSocket or capture */
+} auth_verdict_t;
+
+typedef struct {
+    auth_verdict_t verdict;
+    auth_scope_t have, need; /**< `have` is NONE without a valid credential, or when none was looked at */
+    uint32_t retry_after_s;  /**< AUTH_TOO_MANY only, else 0 */
+} auth_decision_t;
+
+/**
+ * Decides one request, and remembers an allowed WebSocket or capture with its credential. Whatever was known of the
+ * socket before is forgotten. Can take as long as a password check.
+ */
+void auth_decide(const auth_request_t *rq, auth_decision_t *out);
+
+/**
+ * Whether the request carries a valid token or session, and its scope (NONE when not). Never checks a password, and
+ * does not count as a use of the credential.
+ */
+bool auth_identify(const auth_request_t *rq, auth_scope_t *scope);
+
+/**
+ * Up to `max` sockets of WebSockets whose credential ended, each given out once: the caller closes them, before their
+ * numbers can be used again. Call it until it returns less than `max`.
+ */
+size_t auth_take_ended_websockets(int *fds, size_t max);
 
 #ifdef __cplusplus
 }

@@ -39,7 +39,7 @@ static esp_err_t fake_load(auth_blob_t which, void *buf, size_t *len)
     }
     memcpy(buf, blob->data, blob->len);
     *len = blob->len;
-    return ESP_OK;
+    return fake.load_err_of[which];
 }
 
 static esp_err_t fake_save(auth_blob_t which, const void *buf, size_t len)
@@ -47,6 +47,9 @@ static esp_err_t fake_save(auth_blob_t which, const void *buf, size_t len)
     fake.saves++;
     if (fake.save_err != ESP_OK) {
         return fake.save_err;
+    }
+    if (fake.save_err_of[which] != ESP_OK) {
+        return fake.save_err_of[which];
     }
     if (len > FAKE_BLOB_MAX) {
         return ESP_ERR_NO_MEM;
@@ -62,6 +65,9 @@ static esp_err_t fake_erase(auth_blob_t which)
     fake.erases++;
     if (fake.erase_err != ESP_OK) {
         return fake.erase_err;
+    }
+    if (fake.erase_err_of[which] != ESP_OK) {
+        return fake.erase_err_of[which];
     }
     memset(&fake.blob[which], 0, sizeof(fake.blob[which]));
     return ESP_OK;

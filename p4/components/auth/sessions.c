@@ -155,21 +155,39 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
     return ESP_OK;
 }
 
-bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred)
+/* The live session with this id, or NULL. */
+static session_t *find_live(const char *id, auth_now_t now)
 {
     size_t at = 0;
 
-    *cred = AUTH_CRED_ID_NONE;
     if (index_of(id, &at) != ESP_OK || is_expired(&s_table.entry[at], now)) {
-        return false;
+        return NULL;
     }
-    session_t *s = &s_table.entry[at];
+    return &s_table.entry[at];
+}
 
-    if (now.mono_ms > s->used_mono_ms) {
+bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred)
+{
+    session_t *s = find_live(id, now);
+
+    *cred = s != NULL ? s->cred : AUTH_CRED_ID_NONE;
+    if (s != NULL && now.mono_ms > s->used_mono_ms) {
         s->used_mono_ms = now.mono_ms;
     }
-    *cred = s->cred;
-    return true;
+    return s != NULL;
+}
+
+bool auth_session_peek(const char *id, auth_now_t now, auth_cred_id_t *cred)
+{
+    const session_t *s = find_live(id, now);
+
+    *cred = s != NULL ? s->cred : AUTH_CRED_ID_NONE;
+    return s != NULL;
+}
+
+size_t auth_session_count(void)
+{
+    return s_table.count;
 }
 
 size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max)

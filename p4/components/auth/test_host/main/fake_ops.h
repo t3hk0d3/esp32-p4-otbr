@@ -19,6 +19,9 @@ typedef struct {
     esp_err_t load_err;   /**< not ESP_OK: every load fails with it */
     esp_err_t save_err;   /**< not ESP_OK: every save fails with it */
     esp_err_t erase_err;  /**< not ESP_OK: every erase fails with it */
+    esp_err_t save_err_of[3];  /**< by auth_blob_t: the same for one blob */
+    esp_err_t erase_err_of[3]; /**< by auth_blob_t: the same for one blob */
+    esp_err_t load_err_of[3];  /**< by auth_blob_t: the same for one blob, whose data the buffer still gets */
     uint64_t mono_ms;
     int64_t wall_s;       /**< -1: not set */
     uint32_t randoms;     /**< calls; each gives other bytes */
