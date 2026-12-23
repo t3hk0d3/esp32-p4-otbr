@@ -39,6 +39,9 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 - Several user accounts, custom permission lists, OAuth, LDAP.
 - Raw TCP services: the RCP proxy (6638, ZHA `socket://`, Zigbee2MQTT) and USB/IP (3240) cannot carry credentials.
   An IP allowlist for them is a separate design.
+- A password reset without a serial console. `auth reset` is enough for now (owner, 2026-12-23). Looked at for later: the
+  BOOT button (GPIO 35 is also Ethernet TXD1, so it can be read only before Ethernet starts) and shorting header pins 7
+  and 9 (GPIO 23, which a wired radio may use, and ground).
 - Per-network auth rules. The VLAN roles (`netcfg`) stay as they are and are checked first; a token never opens a
   service on a network without its role.
 - Moving the board's API under `/api`. That comes later; the access rules sit in one file, so the move changes one table.
