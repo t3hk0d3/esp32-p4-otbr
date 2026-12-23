@@ -176,10 +176,14 @@ reason, spec reference.
    (`-Wl,-u,__wrap_mdns_priv_if_write` keeps the archive member) and `p4/components/netcfg/mdns_tx_filter.c`. The library announces
    every service on every registered interface; on a VLAN that lacks `thread-backbone` or `thread-mgmt` the filter takes out the
    questions and records its roles do not carry (`netcfg_mdns_record_class`, `netcfg_mdns_record_allowed` in `mdns_rules.c`,
-   `netcfg_dns_filter` in `dns_packet.c`, all host-tested), does not send a packet left empty, and does not send one it cannot
-   parse. A VLAN with both roles and a packet with nothing to take out get the original bytes. A re-written packet has no name
-   compression, so no pointer can lead into a removed record; it can be larger than the original, and records that no longer fit
-   in the library's 1460 bytes are left out, additional records first.
+   `netcfg_dns_filter` in `dns_packet.c`, all host-tested) and does not send a packet left empty. A packet it cannot parse, or
+   larger than the work buffer, is counted as malformed and sent as it is on a VLAN with `thread-backbone`; on a VLAN without
+   it the packet is not sent (`netcfg_mdns_tx_send_unparsed`). Reason: the library does not roll its write index back when a
+   record does not fit (`append_*` in `mdns_send.c`), so an overfull packet can hold damaged bytes after good records, and
+   the only class withheld on a backbone VLAN is `_meshcop._udp`. A VLAN with both roles and a packet with nothing to take
+   out get the original bytes. A re-written packet has no name compression, so no pointer can lead into a removed record; it
+   can be larger than the original, and records that no longer fit in the library's 1460 bytes are left out, additional
+   records first.
    The two use three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
    `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
    signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with

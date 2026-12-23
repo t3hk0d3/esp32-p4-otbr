@@ -35,7 +35,10 @@ typedef enum {
     NETCFG_DNS_ADDITIONAL,
 } netcfg_dns_section_t;
 
-/** One question or record, valid during the callback only. */
+/**
+ * One question or record, valid during the callback only. A dot or a NUL inside a label is copied into `name` and `target`
+ * as it is, so such a name reads like one with other labels, or like a shorter one.
+ */
 typedef struct {
     netcfg_dns_section_t section;
     uint16_t type;
@@ -62,7 +65,11 @@ typedef struct {
  *
  * A re-written packet has no name compression (owner names and the names in PTR, SRV and NSEC data are written out), so
  * it can be larger than the input. Entries that do not fit are left out from the end: additional records first, then
- * authority, then answers.
+ * authority, then answers. When no kept record fits, the result is still NETCFG_DNS_REWRITTEN: the header and the kept
+ * questions only.
+ *
+ * The data of every other type is copied as it is. A name inside it can hold a compression pointer, which is stale after a
+ * re-write; the mDNS library emits and parses only PTR, SRV, TXT, A and AAAA records.
  */
 netcfg_dns_result_t netcfg_dns_filter(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_cap, size_t *out_len,
                                       netcfg_dns_keep_fn keep, void *ctx, netcfg_dns_stats_t *stats);

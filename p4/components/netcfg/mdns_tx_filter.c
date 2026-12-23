@@ -3,6 +3,10 @@
 // puts this file in front of the one function that sends: on a VLAN without both thread-backbone and thread-mgmt the
 // questions and records its roles do not carry are taken out first (netcfg_dns_filter, the rules of netcfg_mdns.h).
 //
+// A packet that cannot be filtered is sent as it is on a VLAN with thread-backbone and withheld on one without
+// (netcfg_mdns_tx_send_unparsed). The library makes such packets: when a record does not fit it does not take its write
+// index back, so an overfull packet can hold damaged bytes after good records.
+//
 // LOCK: the library calls its write with its service lock held, from its own task and from tasks inside its API (removing a
 // service sends the goodbye there). So nothing here may call a public mdns_* function or wait for a lock that a caller of
 // that API can hold. The spike (branch spike/vlan-mdns-per-vlan) called mdns_hostname_get() here: the mDNS task locked
@@ -64,7 +68,7 @@ static void count(uint32_t *counter, uint32_t n)
     taskEXIT_CRITICAL(&s_counters_lock);
 }
 
-static void report_malformed(const esp_netif_t *netif, size_t len)
+static void report_malformed(const esp_netif_t *netif, size_t len, bool sent)
 {
     const int64_t now = esp_timer_get_time();
 
@@ -77,8 +81,8 @@ static void report_malformed(const esp_netif_t *netif, size_t len)
     }
     taskEXIT_CRITICAL(&s_counters_lock);
     if (log) {
-        ESP_LOGW(TAG, "mDNS on %s: a packet of %u bytes cannot be filtered, not sent (%u so far)",
-                 esp_netif_get_desc((esp_netif_t *)netif), (unsigned)len, (unsigned)total);
+        ESP_LOGW(TAG, "mDNS on %s: a packet of %u bytes cannot be filtered, %s (%u so far)",
+                 esp_netif_get_desc((esp_netif_t *)netif), (unsigned)len, sent ? "sent as it is" : "not sent", (unsigned)total);
     }
 }
 
@@ -126,9 +130,15 @@ size_t __wrap_mdns_priv_if_write(size_t tcpip_if, mdns_ip_protocol_t ip_protocol
     case NETCFG_DNS_EMPTY:
         count(&s_counters.emptied, 1);
         break;
-    default:
-        report_malformed(netif, len);
+    default: {
+        const bool send = netcfg_mdns_tx_send_unparsed(ctx.roles);
+
+        report_malformed(netif, len, send);
+        if (send) {
+            return __real_mdns_priv_if_write(tcpip_if, ip_protocol, ip, port, data, len);
+        }
         break;
+    }
     }
     return written;
 }

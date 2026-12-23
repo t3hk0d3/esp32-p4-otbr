@@ -40,12 +40,20 @@ netcfg_mdns_class_t netcfg_mdns_record_class(const char *name, const char *targe
 
 /**
  * May a VLAN carry a question or record of this class? The hostname needs thread-backbone or thread-mgmt, meshcop
- * thread-mgmt, everything else thread-backbone.
+ * thread-mgmt, everything else thread-backbone. Questions are judged like records, so on a backbone VLAN without thread-mgmt
+ * the board's own questions for _meshcop._udp are taken out too; nothing in the firmware browses it by mDNS today.
  */
 bool netcfg_mdns_record_allowed(netcfg_mdns_class_t cls, netcfg_roles_t vlan_roles);
 
 /** Is a sent packet never filtered? True on a VLAN with both thread-backbone and thread-mgmt. */
 bool netcfg_mdns_tx_passthrough(netcfg_roles_t vlan_roles);
+
+/**
+ * Is a packet that cannot be filtered (it does not parse, or is too large) sent as it is? True with thread-backbone: only
+ * _meshcop._udp is withheld there, and the mDNS library can damage the end of an overfull packet whose other records are
+ * good. False without it: that VLAN carries next to nothing, so the packet could hold anything it must not.
+ */
+bool netcfg_mdns_tx_send_unparsed(netcfg_roles_t vlan_roles);
 
 /**
  * Is a received mDNS packet our own announcement coming back (a reflector between two VLANs)? True when the source is an

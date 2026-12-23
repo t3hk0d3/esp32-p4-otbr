@@ -56,7 +56,7 @@ static uint8_t s_packet[PACKET_MAX];
 static uint8_t s_rewritten[REWRITTEN_MAX];
 static char s_hostname[MDNS_NAME_BUF_LEN];
 static netcfg_mdns_rx_counters_t s_counters;
-static int64_t s_logged_us = -LOG_INTERVAL_US;
+static int64_t s_malformed_logged_us = -LOG_INTERVAL_US;
 
 typedef struct {
     size_t input_count; /* addresses in s_input */
@@ -68,18 +68,25 @@ void netcfg_mdns_rx_counters(netcfg_mdns_rx_counters_t *out)
     *out = s_counters; // one writer, whole words: at worst the three are from two moments
 }
 
-// Every count comes through here, so a line is due only while a counter moves.
-static void count(uint32_t *counter, uint32_t n)
+// What is logged: a malformed packet at most once a minute, the first reflected record after the boot, and never a dropped
+// response (other hosts' answers are normal traffic there). `net show` has all the counters.
+static void count_malformed(const char *outcome)
 {
     const int64_t now = esp_timer_get_time();
 
-    *counter += n;
-    if (now - s_logged_us < LOG_INTERVAL_US) {
-        return;
+    s_counters.malformed++;
+    if (now - s_malformed_logged_us >= LOG_INTERVAL_US) {
+        s_malformed_logged_us = now;
+        ESP_LOGW(TAG, "mDNS received: a packet %s (%u malformed so far)", outcome, (unsigned)s_counters.malformed);
     }
-    s_logged_us = now;
-    ESP_LOGI(TAG, "mDNS received, so far: %u responses dropped, %u reflected records removed, %u packets not filtered",
-             (unsigned)s_counters.dropped_responses, (unsigned)s_counters.reflected_removed, (unsigned)s_counters.malformed);
+}
+
+static void count_reflected(uint32_t records)
+{
+    if (s_counters.reflected_removed == 0) {
+        ESP_LOGI(TAG, "mDNS received: a gateway reflects this board's own records between its VLANs, they are removed");
+    }
+    s_counters.reflected_removed += records;
 }
 
 static netcfg_addr_t from_ip(const ip_addr_t *ip)
@@ -195,25 +202,26 @@ static struct pbuf *without_reflected(struct pbuf *p, bool is_v6, keep_ctx_t *ct
     copy_hostname();
     if (p->tot_len <= sizeof(s_packet)) {
         pbuf_copy_partial(p, s_packet, p->tot_len, 0);
+        // stats.left_out is not reported: records that no longer fit in s_rewritten, twice the size, are dropped silently
         result = netcfg_dns_filter(s_packet, p->tot_len, s_rewritten, sizeof(s_rewritten), &len, keep_entry, ctx, &stats);
     }
     if (result == NETCFG_DNS_UNCHANGED) {
         return p;
     }
     if (result == NETCFG_DNS_MALFORMED) { // the library has its own checks
-        count(&s_counters.malformed, 1);
+        count_malformed("cannot be filtered, handed on as it is");
         return p;
     }
     if (result == NETCFG_DNS_REWRITTEN) {
         out = rewritten_pbuf(p, is_v6, len);
         if (!out) { // the original must not get through, it holds the reflected record
-            count(&s_counters.malformed, 1);
+            count_malformed("is dropped, no memory for its filtered copy");
         }
     }
     pbuf_free(p);
     if (out || result == NETCFG_DNS_EMPTY) {
-        count(&s_counters.reflected_removed, stats.removed[NETCFG_DNS_QUESTION] + stats.removed[NETCFG_DNS_ANSWER] +
-              stats.removed[NETCFG_DNS_AUTHORITY] + stats.removed[NETCFG_DNS_ADDITIONAL]);
+        count_reflected(stats.removed[NETCFG_DNS_QUESTION] + stats.removed[NETCFG_DNS_ANSWER] +
+                        stats.removed[NETCFG_DNS_AUTHORITY] + stats.removed[NETCFG_DNS_ADDITIONAL]);
     }
     return out;
 }
@@ -245,7 +253,7 @@ static void mdns_input_filter(void *arg, struct udp_pcb *pcb, struct pbuf *p, co
     if (vlan_roles(input, &roles)) { // not the OpenThread netif, whose packets the library ignores
         if (!(roles & NETCFG_ROLE_THREAD_BACKBONE) && is_response(p)) {
             pbuf_free(p);
-            count(&s_counters.dropped_responses, 1);
+            s_counters.dropped_responses++;
             return;
         }
         p = without_reflected(p, IP_IS_V6(addr), &ctx);

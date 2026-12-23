@@ -71,6 +71,11 @@ bool netcfg_mdns_tx_passthrough(netcfg_roles_t vlan_roles)
     return (vlan_roles & NETCFG_ROLE_THREAD_BACKBONE) != 0 && (vlan_roles & NETCFG_ROLE_THREAD_MGMT) != 0;
 }
 
+bool netcfg_mdns_tx_send_unparsed(netcfg_roles_t vlan_roles)
+{
+    return (vlan_roles & NETCFG_ROLE_THREAD_BACKBONE) != 0;
+}
+
 // Mapped IPv6 forms become IPv4.
 static netcfg_addr_t normalize(const netcfg_addr_t *addr)
 {

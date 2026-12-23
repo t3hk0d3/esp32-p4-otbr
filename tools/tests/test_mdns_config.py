@@ -24,9 +24,9 @@ def test_own_source_check_is_not_disabled_in_the_generated_sdkconfig():
     assert not enabled(generated)
 
 
-PINNED_VERSION = (
-    "1.14.1"  # patch 13 (--wrap=udp_recv) and R31 depend on this version's internals
-)
+# Patch 13 and R31 depend on this version's internals: --wrap=udp_recv, --wrap=mdns_priv_if_write and the private symbols
+# mdns_priv_if_write, mdns_priv_get_esp_netif and mdns_priv_get_global_hostname.
+PINNED_VERSION = "1.14.1"
 
 
 def test_mdns_is_pinned_to_the_exact_version_in_the_manifest():

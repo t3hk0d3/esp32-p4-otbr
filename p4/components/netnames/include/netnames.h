@@ -35,7 +35,7 @@ typedef struct {
     char hostname_live[NETNAMES_NAME_LEN];    /**< what the mDNS library uses; differs after a conflict rename */
     char ha_name[NETNAMES_NAME_LEN];          /**< effective Home Assistant (meshcop instance) name */
     char dhcp_name[NETNAMES_NAME_LEN];        /**< effective DHCP client name */
-    bool http_advert_available;               /**< false when the backbone VLAN (the mDNS one) has no admin role */
+    bool http_advert_available;               /**< false when the backbone VLAN has no admin role */
 } netnames_t;
 
 /** Outcome of netnames_set. */
@@ -56,8 +56,9 @@ esp_err_t netnames_init(void);
 esp_err_t netnames_mdns_started(void);
 
 /**
- * May the _http._tcp advert be published: true when the backbone VLAN (where mDNS runs) has admin. Called once netcfg has
- * started; until then the advert is not published and http_advert_available is true.
+ * May the _http._tcp advert be published: true when the backbone VLAN has admin (mDNS can also run on a thread-mgmt VLAN,
+ * which never carries this advert). Called once netcfg has started; until then the advert is not published and
+ * http_advert_available is true.
  */
 void netnames_set_http_advert_allowed(bool allowed);
 

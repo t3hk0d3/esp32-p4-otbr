@@ -233,6 +233,18 @@ TEST_CASE("On any other roles: a sent packet does not pass through", "[netcfg]")
     TEST_ASSERT_FALSE(netcfg_mdns_tx_passthrough(NETCFG_ROLE_ADMIN));
 }
 
+TEST_CASE("On an unparsed packet on a VLAN with thread-backbone: it is sent", "[netcfg]")
+{
+    TEST_ASSERT_TRUE(netcfg_mdns_tx_send_unparsed(NETCFG_ROLE_THREAD_BACKBONE));
+    TEST_ASSERT_TRUE(netcfg_mdns_tx_send_unparsed(NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_BACKBONE));
+}
+
+TEST_CASE("On an unparsed packet on a VLAN without thread-backbone: it is not sent", "[netcfg]")
+{
+    TEST_ASSERT_FALSE(netcfg_mdns_tx_send_unparsed(NETCFG_ROLE_ADMIN | NETCFG_ROLE_THREAD_MGMT));
+    TEST_ASSERT_FALSE(netcfg_mdns_tx_send_unparsed(0));
+}
+
 // The record is on a board with these addresses: the input VLAN has BB6, LL6 and 10.0.20.5, the other one MGMT6, LL6 and
 // 10.0.10.5.
 static bool other_vlan_record(const char *name, uint16_t type, const uint8_t *addr, size_t addr_len, const char *hostname)

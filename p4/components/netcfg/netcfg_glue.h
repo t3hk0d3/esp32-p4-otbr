@@ -101,12 +101,15 @@ void netcfg_mdns_rx_counters(netcfg_mdns_rx_counters_t *out);
 
 /* ---- mdns_tx_filter.c: what mDNS sends per VLAN ---- */
 
-/** Packets the mDNS library sent, by what became of them, since the boot. */
+/**
+ * Packets the mDNS library sent, by what became of them, since the boot. `passed` and `rewritten` were handed to the
+ * library's own write, which can still fail: they are not a count of packets on the wire.
+ */
 typedef struct {
-    uint32_t passed;    /**< sent as the original bytes */
-    uint32_t rewritten; /**< sent without the questions and records the VLAN's roles do not carry */
+    uint32_t passed;    /**< handed to the write as the original bytes */
+    uint32_t rewritten; /**< handed to the write without the questions and records the VLAN's roles do not carry */
     uint32_t emptied;   /**< not sent: nothing was left */
-    uint32_t malformed; /**< not sent: does not parse, or larger than the work buffer */
+    uint32_t malformed; /**< does not parse, or larger than the work buffer: sent as is with thread-backbone, else not sent */
     uint32_t left_out;  /**< records (not packets) that no longer fitted in a re-written packet */
 } netcfg_mdns_tx_counters_t;
 
