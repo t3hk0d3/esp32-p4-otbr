@@ -6,6 +6,8 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "netcfg.h"
+#include "netcfg_ip6.h"
 
 static const char *TAG = "eth";
 
@@ -30,12 +32,23 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&event->ip_info.ip));
 }
 
+// Where a global address comes from: the IPv6 mode of its VLAN. Only the VLAN without thread-backbone can be other than slaac.
+static const char *address_origin(const esp_netif_t *netif)
+{
+    netcfg_config_t cfg;
+
+    if (netif != netcfg_other_netif() || netcfg_get_running(&cfg) != ESP_OK) {
+        return netcfg_ip6_mode_name(NETCFG_IP6_SLAAC);
+    }
+    return netcfg_ip6_mode_name(netcfg_ip6_other_mode(&cfg));
+}
+
 static void on_got_ip6(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const ip_event_got_ip6_t *event = data;
     const bool link_local = esp_netif_ip6_get_addr_type(&event->ip6_info.ip) == ESP_IP6_ADDR_IS_LINK_LOCAL;
 
-    ESP_LOGI(TAG, "got ip6 " IPV6STR " %s", IPV62STR(event->ip6_info.ip), link_local ? "link-local" : "slaac");
+    ESP_LOGI(TAG, "got ip6 " IPV6STR " %s", IPV62STR(event->ip6_info.ip), link_local ? "link-local" : address_origin(event->esp_netif));
 }
 
 static esp_err_t install_driver(esp_eth_handle_t *out_handle)

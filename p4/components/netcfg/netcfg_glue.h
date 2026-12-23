@@ -123,9 +123,21 @@ void netcfg_mdns_tx_counters(netcfg_mdns_tx_counters_t *out);
 
 /**
  * Tell the hooks which netif is the VLAN without thread-backbone (`other`, two VLANs) or NULL (one VLAN: no isolation to
- * apply), and which is the backbone.
+ * apply), and which is the backbone. With `other_ip6_off` every IPv6 packet received on `other` is dropped. Called before the
+ * Ethernet driver starts and after it stops.
  */
-void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone);
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone, bool other_ip6_off);
+/**
+ * Let no IPv6 packet leave `netif`: lwIP's IPv6 output on it returns ERR_IF. Every start of the interface undoes it; a second
+ * call changes nothing. ESP_ERR_INVALID_ARG for NULL. Hops to the lwIP thread.
+ */
+esp_err_t netcfg_ip6_hooks_block_output(esp_netif_t *netif);
+/**
+ * Add a configured address to `netif`. It is tentative until duplicate address detection passes; then IP_EVENT_GOT_IP6 is
+ * posted. ESP_ERR_INVALID_STATE when another interface has an address in the same /64, ESP_ERR_NO_MEM when no address slot is
+ * free, ESP_ERR_INVALID_ARG for NULLs. Hops to the lwIP thread.
+ */
+esp_err_t netcfg_ip6_hooks_add_static(esp_netif_t *netif, const esp_ip6_addr_t *addr);
 
 /* ---- dns_glue.c: lwIP's DNS server slots ---- */
 

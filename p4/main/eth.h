@@ -14,7 +14,7 @@ extern "C" {
  *
  * Must be called from a task pinned to core 0 (the EMAC interrupt is allocated on the calling core), after
  * esp_netif_init() and the default event loop exist. Logs "eth: got ip <addr>" for each IPv4 address obtained and
- * "eth: got ip6 <addr> link-local|slaac" for IPv6 addresses.
+ * "eth: got ip6 <addr> link-local|slaac|static" for IPv6 addresses (the last two are the VLAN's IPv6 mode).
  *
  * @param out_eth receives the driver handle; must not be NULL
  */
