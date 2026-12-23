@@ -1,0 +1,138 @@
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  .ak { --chassis:#E6EAED; --panel:#FFFFFF; --bar:#17212B; --bartx:#E8EEF2; --barmut:#93A4B1; --ink:#17212B; --mut:#5B6670; --rule:#D5DBE0;
+        --ok:#1E9E5A; --warn:#C98500; --warnbg:#FBF1DA; --bad:#C8372D; --acc:#0B6E79; --accbg:#DCEFF1; --sel:#EEF3F5;
+        font-family:"IBM Plex Sans",system-ui,sans-serif; background:var(--chassis); color:var(--ink); font-size:12.5px; line-height:1.35; }
+  .ak.dark { --chassis:#131B22; --panel:#1B252E; --bar:#0E151B; --bartx:#E3EAEF; --barmut:#7F909C; --ink:#E3EAEF; --mut:#8D9BA6; --rule:#2A3640;
+        --ok:#34C47A; --warn:#E0A526; --warnbg:#3A3018; --bad:#E5594C; --acc:#46B9C3; --accbg:#183A40; --sel:#22303A; }
+  .ak * { box-sizing:border-box; }
+  .ak .top { display:flex; align-items:center; gap:12px; padding:9px 14px; background:var(--bar); color:var(--bartx); min-height:38px; }
+  .ak .top b { font-weight:600; white-space:nowrap; }
+  .ak .tr { margin-left:auto; display:flex; gap:10px; align-items:center; }
+  .ak .ico { width:24px; height:24px; border-radius:6px; border:1.5px solid var(--barmut); display:inline-grid; place-items:center; color:var(--bartx); font-size:12px; flex:none; }
+  .ak .led { width:9px; height:9px; border-radius:50%; display:inline-block; flex:none; }
+  .ak .led.ok { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent), 0 0 7px color-mix(in srgb, var(--ok) 60%, transparent); }
+  .ak .led.warn { background:var(--warn); box-shadow:0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+  .ak .led.off { background:transparent; box-shadow:inset 0 0 0 2px var(--mut); }
+  .ak .mini { display:flex; gap:7px; }
+  .ak .mini .led { width:8px; height:8px; }
+  .ak .board { display:flex; align-items:center; gap:10px; background:var(--panel); border-radius:6px; margin:10px; padding:10px 12px; }
+  .ak .board h4 { margin:0; font-size:14px; font-weight:600; }
+  .ak .board p { margin:0; color:var(--mut); font-size:11.5px; }
+  .ak .board::after { content:"›"; margin-left:auto; color:var(--mut); }
+  .ak .gh { margin:12px 14px 4px; color:var(--mut); font-size:11.5px; display:flex; align-items:center; gap:6px; }
+  .ak .list { background:var(--panel); border-radius:6px; margin:0 10px; overflow:hidden; }
+  .ak .li { display:flex; align-items:center; gap:8px; padding:7px 11px; border-top:1px solid var(--rule); }
+  .ak .li:first-child { border-top:0; }
+  .ak .li b { font-weight:500; white-space:nowrap; }
+  .ak .li span { margin-left:auto; color:var(--mut); text-align:right; font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ak .li::after { content:"›"; color:var(--mut); margin-left:2px; }
+  .ak .li.on { background:var(--sel); box-shadow:inset 3px 0 0 var(--acc); }
+  .ak .li.dim b, .ak .li.dim span { opacity:.55; }
+  .ak .att { background:var(--warnbg); border-radius:6px; margin:10px 10px 0; padding:8px 11px; display:flex; gap:8px; align-items:flex-start; }
+  .ak .att .led { margin-top:4px; }
+  .ak .att b { font-weight:600; display:block; }
+  .ak .att span { color:var(--mut); font-size:11.5px; }
+  .ak .att a { color:var(--acc); font-weight:500; margin-left:auto; white-space:nowrap; text-decoration:none; }
+  .ak .ptitle { margin:12px 12px 8px; font-size:17px; font-weight:600; }
+  .ak .ptitle small { display:block; font-size:11.5px; color:var(--mut); font-weight:400; }
+  .ak .panel { background:var(--panel); border-radius:6px; padding:4px 12px 8px; margin:0 12px 10px; }
+  .ak .panel h5 { margin:7px 0 3px; font-size:12.5px; font-weight:600; display:flex; }
+  .ak .panel h5 a { margin-left:auto; color:var(--acc); font-weight:500; text-decoration:none; }
+  .ak .row { display:flex; padding:4px 0; border-top:1px solid var(--rule); gap:8px; }
+  .ak .row span:first-child { color:var(--mut); }
+  .ak .row span:last-child { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+  .ak .btn { display:inline-block; padding:5px 10px; border-radius:5px; border:1px solid var(--rule); background:var(--panel); color:var(--ink); font-weight:500; font-size:12px; }
+  .ak .btn.pri { background:var(--acc); border-color:var(--acc); color:var(--panel); }
+  .ak .btn.sm { padding:2px 8px; font-size:11px; }
+  .ak .copy { display:flex; align-items:center; gap:8px; background:var(--accbg); border-radius:6px; padding:8px 10px; margin:6px 0 4px; }
+  .ak .copy code { font-family:inherit; font-weight:600; }
+  .ak .copy .btn { margin-left:auto; }
+  .stage { display:flex; gap:22px; align-items:flex-start; flex-wrap:wrap; margin:8px 0 10px; }
+  .desk { flex:1 1 640px; max-width:860px; border-radius:10px; overflow:hidden; box-shadow:0 0 0 1px rgba(127,127,127,.35); }
+  .phone { flex:0 0 240px; width:240px; height:500px; border-radius:28px; overflow:hidden; position:relative; box-shadow:0 0 0 6px #222, 0 0 0 7px #555; margin:7px; }
+  .phone .scroll { position:absolute; inset:0; overflow:hidden; }
+  .lbl { font-size:.78rem; color:var(--text-secondary); text-align:center; margin-top:4px; }
+  .note { font-size:.84rem; color:var(--text-secondary); max-width:900px; margin:4px 0; }
+  .themes { display:flex; gap:26px; align-items:center; flex-wrap:wrap; }
+  .themes .ak { padding:10px 14px; border-radius:8px; display:flex; align-items:center; gap:10px; background:var(--bar); color:var(--bartx); }
+  .themes .arrow { color:var(--text-secondary); font-size:18px; }
+  .themes small { color:var(--barmut); }
+</style>
+
+<h2>Live list, first pass</h2>
+<p class="subtitle">Home is the menu: every row is a page and shows its live value. Desktop keeps the list on the left; phones slide pages in. Tell me what's wrong or missing.</p>
+
+<h3>Theme icon</h3>
+<p class="note">One icon in the top bar. Each click moves to the next state; the icon shows the current one, and hovering says what the next click does.</p>
+<div class="themes">
+  <div class="ak"><span class="ico">◐</span><div>System<br><small>follows the device</small></div></div><span class="arrow">→</span>
+  <div class="ak"><span class="ico">☀</span><div>Light</div></div><span class="arrow">→</span>
+  <div class="ak dark"><span class="ico">☾</span><div>Dark</div></div><span class="arrow">→ back to System</span>
+</div>
+
+<h3 style="margin-top:26px">Desktop: list stays on the left, page on the right</h3>
+<div class="stage">
+  <div class="desk ak">
+    <div class="top"><b>esp-otbr-d2cafc</b><div class="tr"><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span><span class="ico">⌕</span><span class="ico">◐</span></div></div>
+    <div style="display:flex">
+      <div style="width:290px;flex:none;border-right:1px solid var(--rule);padding-bottom:12px">
+        <div class="att"><span class="led warn"></span><div><b>Firmware update available</b><span>2026-11-30, you run 2026-11-09</span></div><a>Open</a></div>
+        <div class="board"><span class="led ok"></span><div><h4>Board OK</h4><p>Up 8 h 19 min, 1.3 % CPU, 37.5 °C</p></div></div>
+        <div class="gh"><span class="led ok"></span>Thread, router of ha-thread-bbc1</div>
+        <div class="list"><div class="li on"><b>Network</b><span>ch 15, 0xbbc1</span></div><div class="li"><b>Topology</b><span>5 routers, 11 devices</span></div><div class="li"><b>Routing</b><span>Prefix delegated</span></div><div class="li"><b>Mesh tools</b><span></span></div><div class="li"><b>Console</b><span></span></div></div>
+        <div class="gh"><span class="led off"></span>Zigbee</div>
+        <div class="list"><div class="li dim"><b>Coordinator</b><span>No radio runs Zigbee</span></div></div>
+        <div class="gh">Hardware</div>
+        <div class="list"><div class="li"><b>Radios</b><span>C6 Thread, USB off</span></div><div class="li"><b>Ethernet</b><span>Split, 1 Gb/s</span></div><div class="li"><b>USB/IP</b><span>Nothing plugged in</span></div></div>
+        <div class="gh">System</div>
+        <div class="list"><div class="li"><b>Firmware</b><span style="color:var(--warn)">Update available</span></div><div class="li"><b>Logs</b><span>Syslog off</span></div><div class="li"><b>Packet capture</b><span>Idle</span></div><div class="li"><b>About</b><span>v0.7.0</span></div></div>
+      </div>
+      <div style="flex:1;min-width:0">
+        <div class="ptitle">Thread network<small>Form, join or share the network this board routes for</small></div>
+        <div class="panel"><h5>Home Assistant</h5>
+          <div class="copy"><span style="color:var(--mut)">URL to enter</span><code>http://192.168.50.49</code><span class="btn sm">Copy</span></div>
+          <div class="row"><span>Shown in Home Assistant as</span><span>esp-otbr-d2cafc</span></div></div>
+        <div class="panel"><h5>Active dataset <a>Copy dataset</a></h5>
+          <div class="row"><span>Network name</span><span>ha-thread-bbc1</span></div><div class="row"><span>Channel</span><span>15</span></div><div class="row"><span>PAN ID</span><span>0xbbc1</span></div><div class="row"><span>Extended PAN ID</span><span>5965b57e30c0def4</span></div><div class="row"><span>Network key</span><span>•••••••• <span class="btn sm">Show</span></span></div></div>
+        <div class="panel"><h5>This board</h5><div class="row"><span>Role</span><span>Router 0x3c00</span></div><div class="row"><span>Leader</span><span>0x5800</span></div>
+          <div style="padding-top:8px;display:flex;gap:6px"><span class="btn">Become leader</span><span class="btn">Leave network</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3 style="margin-top:22px">Phone: home, a page, and the board page</h3>
+<div class="stage">
+  <div>
+    <div class="phone ak"><div class="scroll">
+      <div class="top"><b>esp-otbr-d2cafc</b><div class="tr"><span class="ico">◐</span></div></div>
+      <div class="att"><span class="led warn"></span><div><b>Firmware update</b><span>2026-11-30 available</span></div><a>Open</a></div>
+      <div class="board"><span class="led ok"></span><div><h4>Board OK</h4><p>Up 8 h 19 min</p></div></div>
+      <div class="gh"><span class="led ok"></span>Thread, router of ha-thread-bbc1</div>
+      <div class="list"><div class="li"><b>Network</b><span>ch 15</span></div><div class="li"><b>Topology</b><span>16 nodes</span></div><div class="li"><b>Routing</b><span>Delegated</span></div><div class="li"><b>Mesh tools</b><span></span></div><div class="li"><b>Console</b><span></span></div></div>
+      <div class="gh"><span class="led off"></span>Zigbee</div>
+      <div class="list"><div class="li dim"><b>Coordinator</b><span>Off</span></div></div>
+      <div class="gh">Hardware</div>
+      <div class="list"><div class="li"><b>Radios</b><span>C6 Thread</span></div></div>
+    </div></div><p class="lbl">Home (scrolls on)</p>
+  </div>
+  <div>
+    <div class="phone ak dark"><div class="scroll">
+      <div class="top"><span class="ico">‹</span><b>Thread network</b><div class="tr"><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div></div>
+      <div style="height:10px"></div>
+      <div class="panel"><h5>Home Assistant</h5><div class="copy"><code>http://192.168.50.49</code><span class="btn sm">Copy</span></div></div>
+      <div class="panel"><h5>Active dataset <a>Copy</a></h5><div class="row"><span>Name</span><span>ha-thread-bbc1</span></div><div class="row"><span>Channel</span><span>15</span></div><div class="row"><span>PAN ID</span><span>0xbbc1</span></div><div class="row"><span>Ext PAN ID</span><span>5965b57e30c0def4</span></div></div>
+      <div class="panel"><h5>This board</h5><div class="row"><span>Role</span><span>Router 0x3c00</span></div><div style="padding-top:6px"><span class="btn">Become leader</span></div></div>
+    </div></div><p class="lbl">Tapped Network (dark)</p>
+  </div>
+  <div>
+    <div class="phone ak"><div class="scroll">
+      <div class="top"><span class="ico">‹</span><b>Board</b><div class="tr"><span class="mini"><span class="led ok"></span><span class="led ok"></span><span class="led off"></span></span></div></div>
+      <div style="height:10px"></div>
+      <div class="panel"><h5>Status</h5><div class="row"><span>Uptime</span><span>8 h 19 min</span></div><div class="row"><span>Last reset</span><span>Software</span></div><div style="padding-top:6px"><span class="btn" style="color:var(--bad);border-color:var(--bad)">Reboot</span></div></div>
+      <div class="panel"><h5>Load and memory</h5><div class="row"><span>CPU, 10 s</span><span>1.3 %, 1.2 %</span></div><div class="row"><span>Internal RAM free</span><span>209.1 KB</span></div><div class="row"><span>PSRAM free</span><span>29.5 MB</span></div><div class="row"><span>Chip temperature</span><span>37.5 °C</span></div></div>
+      <div class="panel"><h5>Tasks</h5><div class="row"><span>ot_task</span><span>0.6 %</span></div><div class="row"><span>httpd</span><span>0.2 %</span></div></div>
+    </div></div><p class="lbl">Tapped Board OK (was Diagnostics)</p>
+  </div>
+</div>

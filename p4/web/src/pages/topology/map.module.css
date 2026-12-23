@@ -1,0 +1,255 @@
+/* The Topology map and its card. Shapes and lines take their colour from `color` through currentColor, or from the
+   classes below; sizes are SVG attributes in map pixels. */
+
+.hint {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.wrap {
+  overflow-x: auto;
+}
+
+.map {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* ---- tones and colours (color, used through currentColor) ---- */
+
+.ok {
+  color: var(--ok);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.fault {
+  color: var(--fault);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.router {
+  color: var(--map-router);
+}
+
+.boardLine {
+  color: var(--map-board);
+}
+
+.trel {
+  color: var(--map-trel);
+}
+
+/* ---- lines ---- */
+
+.line {
+  fill: none;
+  stroke: currentColor;
+}
+
+.parent {
+  stroke: var(--muted);
+}
+
+/* ---- nodes ---- */
+
+.node {
+  cursor: pointer;
+}
+
+.dimmed {
+  opacity: 0.18;
+}
+
+.disc {
+  fill: currentColor;
+}
+
+.ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+}
+
+.boardRing {
+  fill: none;
+  stroke: var(--map-board);
+  stroke-width: 2.5px;
+}
+
+.board {
+  fill: var(--map-board);
+}
+
+.brText {
+  fill: var(--panel);
+  font-weight: 700;
+}
+
+.child {
+  fill: var(--panel);
+  stroke: var(--map-router);
+  stroke-width: 2.5px;
+}
+
+.selection {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3px;
+}
+
+/* ---- labels: an outline in the panel colour keeps a label readable over a line (M 4.5) ---- */
+
+.label {
+  fill: var(--ink);
+}
+
+.outline {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.note {
+  font-style: italic;
+  fill: var(--muted);
+}
+
+/* ---- the home box and the badges ---- */
+
+.home {
+  fill: var(--panel);
+  stroke: var(--map-board);
+  stroke-width: 1.5px;
+}
+
+.homeText {
+  fill: var(--ink);
+}
+
+.badge {
+  fill: var(--panel);
+  stroke: var(--rule);
+}
+
+.trelBadge {
+  fill: var(--panel);
+  stroke: var(--map-trel);
+}
+
+.badgeText {
+  fill: currentColor;
+  font-weight: 700;
+}
+
+/* ---- the legend (B 2.4) ---- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sample {
+  color: var(--ink);
+}
+
+.swBoard,
+.swRouter,
+.swLeader,
+.swOtherBr,
+.swStub,
+.swEnd,
+.swSleepy {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.swBoard {
+  border-radius: 3px;
+  background: var(--map-board);
+}
+
+.swRouter {
+  background: var(--map-router);
+}
+
+.swLeader {
+  background: var(--map-router);
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--map-router);
+}
+
+.swOtherBr {
+  background: var(--map-router);
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--map-board);
+}
+
+.swStub {
+  background: var(--muted);
+}
+
+.swEnd {
+  border: 2px solid var(--map-router);
+  background: var(--panel);
+}
+
+.swSleepy {
+  border: 2px dashed var(--map-router);
+  background: var(--panel);
+}
+
+.swLq3,
+.swLq2,
+.swLq1,
+.swParent,
+.swTrel {
+  display: inline-block;
+  width: 22px;
+}
+
+.swLq3 {
+  border-top: 3px solid var(--ok);
+}
+
+.swLq2 {
+  border-top: 2px solid var(--warn);
+}
+
+.swLq1 {
+  border-top: 2px dashed var(--fault);
+}
+
+.swParent {
+  border-top: 1.5px solid var(--muted);
+}
+
+.swTrel {
+  border-top: 3px dashed var(--map-trel);
+}

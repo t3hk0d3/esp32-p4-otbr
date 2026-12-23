@@ -74,10 +74,44 @@ static esp_err_t consume_web(ota_stream_t *stream, const uint8_t **data, size_t 
     return ESP_OK;
 }
 
+/* With app_check: buffer the app's head, check it, then open ota_M and write the head (patch 44). */
+static esp_err_t consume_app_head(ota_stream_t *stream, const uint8_t **data, size_t *len)
+{
+    size_t take = OTA_STREAM_APP_HEAD_LEN - stream->app_head_got;
+    if (take > *len) {
+        take = *len;
+    }
+    memcpy(stream->app_head + stream->app_head_got, *data, take);
+    stream->app_head_got += take;
+    *data += take;
+    *len -= take;
+    if (stream->app_head_got < OTA_STREAM_APP_HEAD_LEN) {
+        return ESP_OK;
+    }
+    esp_err_t err = stream->ops->app_check(stream->ctx, stream->app_head, OTA_STREAM_APP_HEAD_LEN);
+    if (err != ESP_OK) {
+        return fail(stream, err);
+    }
+    err = stream->ops->app_begin(stream->ctx);
+    if (err != ESP_OK) {
+        return fail(stream, err);
+    }
+    stream->app_open = true;
+    err = stream->ops->app_write(stream->ctx, stream->app_head, OTA_STREAM_APP_HEAD_LEN);
+    if (err != ESP_OK) {
+        return fail(stream, err);
+    }
+    stream->app_got += OTA_STREAM_APP_HEAD_LEN;
+    return ESP_OK;
+}
+
 static esp_err_t consume_app(ota_stream_t *stream, const uint8_t **data, size_t *len)
 {
     esp_err_t err = ESP_OK;
     if (!stream->app_open) {
+        if (stream->ops->app_check) {
+            return consume_app_head(stream, data, len);
+        }
         err = stream->ops->app_begin(stream->ctx);
         if (err != ESP_OK) {
             return fail(stream, err);

@@ -8,23 +8,34 @@ devices on the board's Thread network reach Home Assistant through it.
 
 - **Firmware v0.2.0 or later.** Older versions refuse a new network while Thread runs (409), so **Add to preferred
   network** fails.
-- **The border router runs.** The Dashboard says "Border router running", not "Radio fault" (see
+- **The border router runs.** The status strip's Thread light names the board's role ("Thread leader", "Thread
+  router", or "Thread disabled" on a board without a network), not "Radio fault" or "Thread cannot start" (see
   [First install](first-install.md)).
 - **A fixed address.** The integration stores the URL you type. Give the board a DHCP reservation, or a static address
-  on the Ethernet page.
+  on the **Hardware › Ethernet** page.
 - **Home Assistant reaches the board.** Home Assistant must reach port 80 for the REST API.
 - **The board and Home Assistant are on the same network.** Home Assistant finds border routers by [mDNS](glossary.md): the board
   announces itself as `_meshcop._udp`. mDNS is multicast and does not cross routers or VLANs, so the board must be on
   the same network segment (subnet or VLAN) as Home Assistant, or a gateway must reflect mDNS between the two. Without
   that, the integration can still connect by URL, but the board is missing from the Thread panel, together with its ⋮
   menu (**Add to preferred network**, **Change channel**, **Reset border router**).
-- **Split network mode:** use the `thread_bb` address. The `mgmt` interface refuses Thread REST changes with 403, and
-  mDNS runs only on `thread_bb` (see [Networking](networking.md)).
+- **Two networks:** use the address of a network that carries **Thread management**. A network without that role
+  refuses Thread REST changes with 403. The board announces `_meshcop._udp` only on a network with that role, so the
+  Thread panel lists the board when Home Assistant is on such a network (see
+  [Networking](networking.md#mdns-on-each-network)). To keep Home Assistant off the Thread VLAN, give the network Home
+  Assistant is on both **Admin** and **Thread management** and the other network the **Thread backbone**: add the board
+  by URL with its address on the first network. The Thread panel lists the board there too.
+- **Phone commissioners:** a Thread commissioner app that finds the border router by mDNS needs one network that carries
+  both **Thread management** and the **Thread backbone**, and the phone must be on it. The board announces its border
+  agent (the service a Thread commissioner connects to) only on a network with Thread management, but the border agent
+  answers only on the Thread backbone network. With the two roles on different networks, such an app does not work on
+  either.
 
 ## Add the integration
 
 1. In Home Assistant, open **Settings > Devices & services > Add integration** and pick **OpenThread Border Router**.
-2. Enter `http://<board>`, for example `http://192.168.1.117`.
+2. Enter `http://<board>`, for example `http://192.168.1.117`. The board's Overview and **Thread › Network** show
+   this URL under **URL to enter**, with a **Copy** button.
 
 What happens next depends on whether the board is already on a Thread network:
 
@@ -55,14 +66,14 @@ Open the Thread panel: **Settings > Devices & services > Thread > Configure**.
 </table>
 
 1. Find the board under **Other networks**. The board is listed by its Home Assistant name, which follows its mDNS
-   hostname, `esp-otbr-<last six hex digits of the MAC>`, unless you set one in the **mDNS** section of the Ethernet page (see
+   hostname, `esp-otbr-<last six hex digits of the MAC>`, unless you set one in the **mDNS** section of **Hardware › Ethernet** (see
    [Networking](networking.md#mdns)).
 2. Open its ⋮ menu (it offers **Reset border router**, **Change channel** and **Add to preferred network**), choose
    **Add to preferred network**, and confirm **Reconfigure border router?** with **OK**.
    Home Assistant writes the preferred network's dataset to the board. The board stops Thread, stores the new network,
    deletes any pending dataset of its old network, and starts Thread on the new one.
-3. The board attaches within a minute or so. It moves to **Preferred network**, and the Dashboard shows the new network
-   name.
+3. The board attaches within a minute or so. It moves to **Preferred network**, and the board's status strip and **Thread ›
+   Network** show the new network name.
 
 Devices that were joined to the board's old network do not follow: they stay on the old network and have to be
 re-joined.
@@ -93,9 +104,11 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 ## Troubleshooting
 
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
-  In split mode, use the `thread_bb` address. If the Dashboard is not "Border router running", the REST API answers 503.
+  With two networks, use the address of a network that carries Thread management. If the status strip's Thread light
+  says "Radio fault", "Thread cannot
+  start", "Thread starting" or "No Thread radio", the REST API answers 503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
-  the same network as the board (`thread_bb` in split mode), or behind a gateway that reflects mDNS.
+  a network of the board that carries Thread management, or behind a gateway that reflects mDNS from one.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a
   packet capture it answers 409 (stop the capture), and in `STARTING` or `RADIO_FAULT` it answers 503. On firmware
   older than v0.2.0 it always refused; update the board.

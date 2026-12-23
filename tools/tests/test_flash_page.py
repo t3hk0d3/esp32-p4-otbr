@@ -12,7 +12,7 @@ import zlib
 from pathlib import Path
 
 import pytest
-from device_js import REPO, needs_node
+from repo_paths import REPO, needs_node
 
 pytestmark = needs_node
 
@@ -55,6 +55,16 @@ def run_several_boards(body, **options):
     return node(
         f"const H = require({json.dumps(str(HARNESS))});"
         f"const t = H.makeFlow(Object.assign({json.dumps(options)}, {{targets: H.SEVERAL_BOARDS}}));"
+        f"(async () => {{ {body} process.stdout.write(JSON.stringify(t.result())); }})()"
+        ".catch(e => { console.error(e); process.exit(1); });"
+    )
+
+
+def run_sized(body, **options):
+    """As run, publishing the POE-ETH (32 MB) and three boards with 16 MB, for both chip generations."""
+    return node(
+        f"const H = require({json.dumps(str(HARNESS))});"
+        f"const t = H.makeFlow(Object.assign({json.dumps(options)}, {{targets: H.SIZED_TARGETS}}));"
         f"(async () => {{ {body} process.stdout.write(JSON.stringify(t.result())); }})()"
         ".catch(e => { console.error(e); process.exit(1); });"
     )
@@ -171,6 +181,7 @@ class TestDetectUncoveredRevision:
     def test_names_the_revision(self):
         view = self.result()["view"]
         assert view["stage"] == "no_firmware"
+        assert view["noFlashFirmware"] is False
         assert view["rev"] == "v2.50"
         assert 'data-text="rev"' in panel("no_firmware")
 
@@ -183,6 +194,117 @@ class TestDetectUncoveredRevision:
 
     def test_releases_the_port(self):
         assert released(self.result())
+
+
+SIZED_16 = [
+    "ESP32-P4-WIFI6-DEV-KIT",
+    "ESP32-P4-Module-DEV-KIT",
+    "ESP32-P4-NANO",
+]
+NANO_DB = "ESP32-P4-NANO-WIFI6-DB"
+
+
+class TestDetectV3With16Mb:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=16)
+
+    def test_offers_the_two_kits_the_nano_and_the_nano_db(self):
+        view = self.result()["view"]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16 + [NANO_DB]
+
+    def test_asks_which_board(self):
+        view = self.result()["view"]
+        assert view["showBoardChoices"] is True
+        assert view["canInstall"] is False
+
+    def test_names_each_choices_radio(self):
+        view = self.result()["view"]
+        assert [c["radio"] for c in view["boardChoices"]] == ["ESP32-C6"] * 3 + [
+            "ESP32-C5"
+        ]
+        assert 'data-list="boardChoices"' in panel("detected")
+
+    def test_shows_each_choices_radio_in_its_label(self):
+        view = self.result()["view"]
+        assert all(c["radio"] in c["label"] for c in view["boardChoices"])
+
+    def test_choose_by_hand_after_it_offers_only_boards_of_that_flash_size(self):
+        view = run_sized(DETECT + "t.flow.chooseByHand();", revision=302, flashSize=16)[
+            "view"
+        ]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16 + [NANO_DB]
+
+
+class TestDetectV1With16Mb:
+    def test_offers_the_two_kits_and_the_nano(self):
+        view = run_sized(DETECT, revision=103, flashSize=16)["view"]
+        assert [c["value"] for c in view["boardChoices"]] == SIZED_16
+
+
+class TestDetectV3With32Mb:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=32)
+
+    def test_offers_the_poe_eth_only(self):
+        view = self.result()["view"]
+        assert view["boardName"] == "Waveshare " + BOARD
+        assert view["showBoardChoices"] is False
+
+    def test_shows_install(self):
+        assert self.result()["view"]["canInstall"] is True
+
+
+class TestDetectFlashSizeNoBoardHas:
+    def result(self):
+        return run_sized(DETECT, revision=302, flashSize=8)
+
+    def test_says_so(self):
+        view = self.result()["view"]
+        assert view["stage"] == "no_firmware"
+        assert view["noFlashFirmware"] is True
+        assert view["flashLabel"] == "8 MB"
+        assert "flash size" in text_of("no_firmware")
+        assert 'data-text="flashLabel"' in panel("no_firmware")
+
+    def test_offers_no_install(self):
+        assert self.result()["view"]["canInstall"] is False
+        assert "install" not in actions("no_firmware")
+
+    def test_resets_the_board(self):
+        assert_reset_then_release(self.result()["events"])
+
+    def test_resets_the_board_choice(self):
+        view = self.result()["view"]
+        assert view["showBoardChoices"] is False
+        assert view["boardChoices"] == []
+
+    def test_releases_the_port(self):
+        assert released(self.result())
+
+
+class TestDetectFlashIdUnreadable:
+    @pytest.fixture(params=["fails", "unknown"])
+    def result(self, request):
+        if request.param == "fails":
+            return run_sized(DETECT, revision=302, failFlashId=True)
+        return run_sized(DETECT, revision=302, flashSize=None)
+
+    def test_says_so(self, result):
+        assert result["view"]["stage"] == "flash_unreadable"
+        assert "flash" in text_of("flash_unreadable")
+
+    def test_offers_no_install(self, result):
+        assert result["view"]["canInstall"] is False
+        assert "install" not in actions("flash_unreadable")
+
+    def test_resets_the_board(self, result):
+        assert_reset_then_release(result["events"])
+
+    def test_resets_the_board_choice(self, result):
+        assert result["view"]["boardChoices"] == []
+
+    def test_releases_the_port(self, result):
+        assert released(result)
 
 
 class TestDetectOtherChip:
@@ -639,6 +761,193 @@ class TestLiveBoard:
         assert run(INSTALL)["view"]["flashClass"] == "flash-part good"
 
 
+class TestPickOutline:
+    AVAILABLE = (BOARD, "ESP32-P4-NANO-WIFI6-DB", "any")
+
+    def test_a_board_with_a_drawing_gets_it(self):
+        assert (
+            logic(f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, '{BOARD}')")
+            == BOARD
+        )
+
+    def test_a_board_without_a_drawing_gets_any(self):
+        assert (
+            logic(
+                f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, 'ESP32-P4-FUTURE')"
+            )
+            == "any"
+        )
+
+    @pytest.mark.parametrize("board", ["''", "null"])
+    def test_no_board_gets_any(self, board):
+        assert (
+            logic(f"F.pickOutline({json.dumps(list(self.AVAILABLE))}, {board})")
+            == "any"
+        )
+
+
+class TestLiveBoardOutlineIdle:
+    def test_names_no_board(self):
+        view = run(INIT)["view"]
+        assert view["outline"] == ""
+        assert view["flashText"] == ""
+        assert "Waveshare" not in view["outlineLabel"]
+
+
+class TestLiveBoardOutlineOneBoard:
+    def test_shows_that_board(self):
+        assert run(DETECT)["view"]["outline"] == BOARD
+
+    def test_shows_its_flash_size(self):
+        assert run(DETECT)["view"]["flashText"] == "32 MB"
+
+    def test_names_it_in_the_label(self):
+        assert "Waveshare " + BOARD in run(DETECT)["view"]["outlineLabel"]
+
+
+class TestLiveBoardOutlineSeveralBoards:
+    def test_shows_no_board_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["outline"] == ""
+
+    def test_shows_the_detected_flash_size_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["flashText"] == "16 MB"
+
+    def test_shows_the_picked_board(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["outline"] == "ESP32-P4-NANO-WIFI6-DB"
+        assert view["radioName"] == "ESP32-C5"
+
+    def test_follows_a_second_pick(self):
+        body = (
+            DETECT
+            + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+            + "t.flow.pickBoard('ESP32-P4-NANO');"
+        )
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["outline"] == "ESP32-P4-NANO"
+        assert view["radioName"] == "ESP32-C6"
+
+    def test_follows_a_pick_by_hand(self):
+        body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
+        assert run_sized(body)["view"]["outline"] == "ESP32-P4-NANO"
+
+    def test_lights_the_radio_once_a_board_is_picked(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "c6"
+        assert view["radioChipClass"] == "chip pick c5"
+
+    def test_highlights_a_c6_board_in_another_colour(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO');"
+        view = run_sized(body, revision=302, flashSize=16)["view"]
+        assert view["radioChipClass"] == "chip pick c6"
+
+    def test_leaves_the_radio_dim_before_a_pick(self):
+        view = run_sized(DETECT, revision=302, flashSize=16)["view"]
+        assert view["radioGroupClass"] == "dim"
+        assert view["radioChipClass"] == "chip"
+
+    def test_lights_the_radio_of_a_board_picked_by_hand(self):
+        body = INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO');"
+        view = run_sized(body)["view"]
+        assert view["radioChipClass"] == "chip pick c6"
+
+    def test_a_pick_by_hand_before_a_chip_names_the_boards_radio(self):
+        body = (
+            INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        )
+        assert run_sized(body)["view"]["radioName"] == "ESP32-C5"
+
+    def test_a_pick_by_hand_before_a_chip_shows_the_boards_flash_size(self):
+        body = (
+            INIT + "t.flow.chooseByHand(); t.flow.pickBoard('ESP32-P4-NANO-WIFI6-DB');"
+        )
+        assert run_sized(body)["view"]["flashText"] == "16 MB"
+
+    def test_shows_no_board_after_restart(self):
+        body = DETECT + "t.flow.pickBoard('ESP32-P4-NANO');" + "await t.flow.restart();"
+        assert run_sized(body, revision=302, flashSize=16)["view"]["outline"] == ""
+
+
+def view_in(stage, body=INSTALL):
+    """The view after `body` with the flow put into `stage`."""
+    return run(body + f"t.flow.state.stage = '{stage}';")["view"]
+
+
+class TestLiveBoardRadioDuringP4Stages:
+    @pytest.mark.parametrize("stage", ["reading", "writing", "done", "write_failed"])
+    def test_usb_and_flash_traces_follow_the_p4_stage(self, stage):
+        view = view_in(stage)
+        assert view["usbTraceClass"] == view["flashTraceClass"]
+        assert view["usbTraceClass"].startswith("trace")
+
+    def test_writing_runs_the_usb_and_flash_traces(self):
+        view = view_in("writing")
+        assert view["usbTraceClass"] == "trace live run"
+        assert view["flashTraceClass"] == "trace live run"
+
+    @pytest.mark.parametrize("stage", ["reading", "writing", "done"])
+    def test_radio_trace_is_idle(self, stage):
+        assert view_in(stage)["radioTraceClass"] == "trace"
+
+
+class TestLiveBoardRadioChecking:
+    def test_radio_trace_is_live(self):
+        assert view_in("radio_checking")["radioTraceClass"] == "trace live"
+
+
+class TestLiveBoardRadioSending:
+    def test_runs_the_usb_traces(self):
+        assert view_in("radio_sending")["usbTraceClass"] == "trace live run"
+
+    def test_does_not_run_the_flash_trace(self):
+        assert view_in("radio_sending")["flashTraceClass"] == "trace good"
+
+    def test_radio_trace_is_live(self):
+        assert view_in("radio_sending")["radioTraceClass"] == "trace live"
+
+
+class TestLiveBoardRadioInstalling:
+    def test_usb_traces_stop_running(self):
+        assert view_in("radio_installing")["usbTraceClass"] == "trace live"
+
+    def test_does_not_run_the_flash_trace(self):
+        assert view_in("radio_installing")["flashTraceClass"] == "trace good"
+
+    def test_runs_the_radio_trace(self):
+        assert view_in("radio_installing")["radioTraceClass"] == "trace live run"
+
+    def test_the_radio_chip_is_busy(self):
+        assert view_in("radio_installing")["radioChipClass"] == "chip on"
+
+
+class TestLiveBoardRadioDone:
+    @pytest.mark.parametrize("stage", ["radio_done", "radio_current"])
+    def test_radio_trace_is_good(self, stage):
+        assert view_in(stage)["radioTraceClass"] == "trace good"
+
+    @pytest.mark.parametrize("stage", ["radio_done", "radio_current"])
+    def test_the_radio_chip_is_found(self, stage):
+        assert view_in(stage)["radioChipClass"] == "chip found"
+
+
+class TestLiveBoardRadioFailed:
+    STAGES = ("radio_failed", "radio_port_lost", "radio_fault")
+
+    @pytest.mark.parametrize("stage", STAGES)
+    def test_usb_and_radio_traces_are_bad(self, stage):
+        view = view_in(stage)
+        assert view["usbTraceClass"] == "trace bad"
+        assert view["radioTraceClass"] == "trace bad"
+
+    @pytest.mark.parametrize("stage", STAGES)
+    def test_flash_trace_stays_good(self, stage):
+        assert view_in(stage)["flashTraceClass"] == "trace good"
+
+
 class TestPreRelease:
     """Review focus 1: the latest release predates targets, so only p4-flash.zip is published."""
 
@@ -692,9 +1001,53 @@ class TestTemplate:
     def test_every_binding_is_in_the_view(self):
         keys = run(INIT)["view"].keys()
         used = set(
-            re.findall(r'data-(?:text|if|class|href|list|check)="(\w+)"', template())
+            re.findall(
+                r'data-(?:text|if|class|href|list|check|aria)="(\w+)"', template()
+            )
         )
         assert used and used <= set(keys)
+
+
+def outline_groups():
+    """board id -> markup of the data-board group that draws it (a group may list several ids)."""
+    return {
+        board: m.group(2)
+        for m in re.finditer(
+            r'<g data-board="([^"]+)"[^>]*>(.*?)</g><!-- /board -->',
+            template(),
+            re.DOTALL,
+        )
+        for board in m.group(1).split()
+    }
+
+
+class TestTemplateOutlines:
+    def test_has_a_group_per_registry_board_and_any(self):
+        registry = json.loads((REPO / "p4" / "targets" / "targets.json").read_text())
+        assert set(outline_groups()) == set(registry["boards"]) | {"any"}
+
+    @pytest.mark.parametrize(
+        "binding",
+        [
+            'data-class="portRing"',
+            'data-class="buttonRing"',
+            'data-class="chipClass"',
+            'data-class="flashClass"',
+            'data-class="radioChipClass"',
+            'data-class="usbTraceClass"',
+            'data-class="flashTraceClass"',
+            'data-class="radioTraceClass"',
+            'data-text="radioName"',
+            'data-text="flashText"',
+            'data-text="revLabel"',
+        ],
+    )
+    def test_every_group_carries_the_bindings(self, binding):
+        for board, markup in outline_groups().items():
+            assert binding in markup, board
+
+    def test_the_drawing_is_labelled_by_the_view(self):
+        assert 'data-aria="outlineLabel"' in template()
 
     def test_loads_the_pinned_libraries(self):
         html = template()
@@ -801,7 +1154,8 @@ class TestRadioAfterInstall:
         assert not result["portOpen"]
 
     def test_done_says_what_comes_next(self):
-        assert "checks the C6 radio" in text_of("done")
+        assert 'data-text="radioShort"' in panel("done")
+        assert "radio and offers its firmware" in text_of("done")
 
 
 class TestRadioCheck:
@@ -866,6 +1220,95 @@ class TestRadioCheck:
         assert result["view"]["stage"] == "radio_failed"
         assert result["view"]["radioCode"] == "download_failed"
         assert "c6_installer.bin" in result["view"]["radioDetail"]
+
+
+PICK_NANO_DB = f"t.flow.pickBoard('{NANO_DB}');"
+SIZED_DETECT = INIT + "await t.flow.detect();"
+
+
+def radio_sized(board_id, body="", **board):
+    """A v3 chip with 16 MB flash, board_id picked, installed; the radio step follows."""
+    return run_sized(
+        SIZED_DETECT
+        + f"t.flow.pickBoard('{board_id}'); t.flow.setErase(false); await t.flow.install();"
+        + body,
+        revision=302,
+        flashSize=16,
+        radio=True,
+        board=board,
+    )
+
+
+def fetched(result):
+    return [
+        e.removeprefix("fetch:") for e in result["events"] if e.startswith("fetch:")
+    ]
+
+
+class TestRadioFilesOfTheBoardsRadioChip:
+    def test_on_the_nano_db_loads_the_c5_files(self):
+        result = radio_sized(NANO_DB)
+        assert result["view"]["stage"] == "radio_ready"
+        assert "fw/c5/c5_installer.bin" in fetched(result)
+        assert "fw/c5/c5_rcp.bin" in fetched(result)
+
+    def test_on_the_nano_db_does_not_load_the_c6_files(self):
+        assert not [f for f in fetched(radio_sized(NANO_DB)) if "/c6/" in f]
+
+    def test_on_the_nano_db_names_the_c5_files_and_the_chip(self):
+        view = radio_sized(NANO_DB)["view"]
+        assert view["radioPlanText"] == "c5_installer.bin, then c5_rcp.bin"
+        assert view["radioName"] == "ESP32-C5"
+        assert view["radioShort"] == "C5"
+
+    def test_on_the_nano_db_sends_the_c5_images(self):
+        result = radio_sized(NANO_DB, "await t.flow.installRadio();")
+        assert result["view"]["stage"] == "radio_done"
+        assert [i["project"] for i in result["radio"]["images"]] == [
+            "c5_installer",
+            "c5_rcp",
+        ]
+
+    def test_on_a_c6_board_loads_the_c6_files(self):
+        result = radio_sized("ESP32-P4-NANO")
+        assert result["view"]["stage"] == "radio_ready"
+        assert "fw/c6/c6_installer.bin" in fetched(result)
+        assert not [f for f in fetched(result) if "/c5/" in f]
+        assert result["view"]["radioPlanText"] == "c6_installer.bin, then c6_rcp.bin"
+
+    def test_a_release_without_files_for_the_chip_ends_at_done(self):
+        result = run_sized(
+            SIZED_DETECT + PICK_NANO_DB + "await t.flow.install();",
+            revision=302,
+            flashSize=16,
+            radio=True,
+            radiosWithout="esp32c5",
+            console=[GOT_IP],
+        )
+        assert result["view"]["stage"] == "done"
+        assert result["view"]["radioAvailable"] is False
+
+
+class TestRadioStepFindsNoRadio:
+    def result(self):
+        return radio_sized(NANO_DB, state="fault")
+
+    def test_says_the_radio_does_not_answer(self):
+        view = self.result()["view"]
+        assert view["stage"] == "radio_fault"
+        assert view["radioShort"] == "C5"
+
+    def test_advises_checking_the_board_name_on_the_pcb(self):
+        text = text_of("radio_fault")
+        assert "check the board name printed on the PCB" in text
+        assert "install that board's firmware" in text
+
+    def test_a_silent_radio_step_gives_the_same_advice(self):
+        text = text_of("radio_failed")
+        assert "check the board name printed on the PCB" in text
+        view = radio_sized(NANO_DB, statusSilent=True)["view"]
+        assert view["stage"] == "radio_failed"
+        assert view["radioNoAnswer"] is True
 
 
 class TestRadioInstallFactoryC6:

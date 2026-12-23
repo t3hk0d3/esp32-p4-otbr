@@ -24,14 +24,16 @@
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
-#include "c6_board.h"
+#include "radio_board.h"
 #include "esp_partition.h"
 #include "ota_bundle.h"
 #ifdef OTBR_TEST_BUILD
 #include "board.h"
 #include "driver/gpio.h"
 #endif
+#include "board_header.h"
 #include "channels_json.h"
+#include "pins_json.h"
 #include "device_api_priv.h"
 #include "diag_handler.h"
 #include "mesh_scan.h"
@@ -50,10 +52,13 @@
 #include "logging_json.h"
 #include "logs_ws.h"
 #include "ot_console.h"
+#include "router_bans_json.h"
 #include "thread_json.h"
 #include "zigbee.h"
 #include "zigbee_json.h"
 #include "usbip.h"
+#include "usb_json.h"
+#include "usb_port.h"
 #include "usbip_json.h"
 #include "netnames.h"
 #include "radio_mux.h"
@@ -91,7 +96,6 @@ static const char *TAG = "device_api";
 #define URL_BODY_MAX 512
 #define HTTP_CLIENT_TIMEOUT_MS 15000
 #define OTA_URL_TIMEOUT_MS 30000
-#define STATUS_BODY_MAX 3072
 #define BASE_VERSION_MAX 32
 #define ETH_IFKEY "ETH_DEF" // used until netcfg has created the interfaces
 // url_source_open result (private): the response is larger than the C6 slot
@@ -238,10 +242,11 @@ static esp_err_t reboot_post_handler(httpd_req_t *req)
 
 /* ---- GET /device/status ---- */
 
-// The management interface (the only one in single mode), or the Ethernet netif until netcfg has created the interfaces.
+// The VLAN with admin (when both have it the one without thread-backbone; the only one with one VLAN), or the Ethernet
+// netif until netcfg has created the interfaces.
 static esp_netif_t *mgmt_netif(void)
 {
-    esp_netif_t *netif = netcfg_mgmt_netif();
+    esp_netif_t *netif = netcfg_admin_netif();
 
     return netif ? netif : esp_netif_get_handle_from_ifkey(ETH_IFKEY);
 }
@@ -394,7 +399,11 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     s->rcp_compatible = bs.rcp_compatible;
     s->rcp_compatible_known = bs.rcp_compatible_known;
     s->jumper_present = rs.jumper;
+    s->jumper_enabled = rcp_sync_jumper_stored();
+    s->jumper_restart_required = rcp_sync_jumper_stored() != rcp_sync_jumper_enabled();
     s->jumper_recovery_failed = rs.rom_recovery_failed;
+    s->radio_chip = RADIO_CHIP_ID;
+    s->radio_wrong_chip = rs.wrong_chip;
     s->base_expected = base_expected;
     s->base_installed = probe.updater_reachable ? probe.updater_version : "";
     fill_eth(s, ipv4_text, sizeof(ipv4_text));
@@ -413,6 +422,15 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     fill_routing(s);
     fill_trel(&s->trel);
     s->zigbee_channel = zigbee_channel();
+    s->thread.present = bs.mode == BR_MODE_BR_RUNNING;
+    s->thread.valid = bs.ot_state_valid;
+    s->thread.has_dataset = bs.has_dataset;
+    s->thread.role = bs.role;
+    strlcpy(s->thread.network_name, bs.network_name, sizeof(s->thread.network_name));
+    s->thread.channel = bs.channel;
+    s->thread.pan_id = bs.pan_id;
+    memcpy(s->thread.ext_pan_id, bs.ext_pan_id, sizeof(s->thread.ext_pan_id));
+    s->uptime_s = (uint32_t)(esp_timer_get_time() / 1000000); // as /device/diag
 
     esp_err_t err;
 
@@ -908,7 +926,7 @@ static void maybe_inject_reset(size_t offset, size_t len)
 
     if (at != 0 && offset <= at && at < offset + len) {
         s_inject_reset_at = 0;
-        ESP_LOGW(TAG, "test build: resetting the C6 at offset %u", (unsigned)offset);
+        ESP_LOGW(TAG, "test build: resetting the radio at offset %u", (unsigned)offset);
         gpio_set_level(P4_PIN_C6_RESET, 0);
         vTaskDelay(pdMS_TO_TICKS(20));
         gpio_set_level(P4_PIN_C6_RESET, 1);
@@ -979,7 +997,7 @@ static esp_err_t url_source_open(url_source_t *src)
         esp_http_client_close(src->client);
         return ESP_ERR_NOT_FOUND;
     }
-    if (length > C6_OTA_SLOT_SIZE) {
+    if (length > RADIO_OTA_SLOT_SIZE) {
         esp_http_client_close(src->client);
         return DEVICE_API_ERR_TOO_LARGE; // larger than the C6 slot: refused before anything is touched
     }
@@ -1031,7 +1049,7 @@ static device_api_error_t map_url_source_error(esp_err_t err)
 {
     if (err == DEVICE_API_ERR_TOO_LARGE) {
         return (device_api_error_t) {
-            413, "payload_too_large", "the image is larger than the C6 slot"
+            413, "payload_too_large", "the image is larger than the " RADIO_CHIP_NAME " slot"
         };
     }
     if (err == ESP_ERR_INVALID_SIZE) {
@@ -1156,10 +1174,10 @@ static esp_err_t radio_firmware_post_handler(httpd_req_t *req)
     }
     if (upload) {
         // Before the long-operation slot and before anything is torn down: the C6 slot size is the hard upper bound.
-        const int length_status = device_api_length_check(req->content_len, C6_OTA_SLOT_SIZE);
+        const int length_status = device_api_length_check(req->content_len, RADIO_OTA_SLOT_SIZE);
 
         if (length_status != 0) {
-            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the C6 slot"
+            return send_length_error(req, length_status, length_status == 413 ? "the image is larger than the " RADIO_CHIP_NAME " slot"
                                      : "the image needs a Content-Length");
         }
     }
@@ -1241,7 +1259,7 @@ static esp_err_t radio_recover_post_handler(httpd_req_t *req)
         return send_error(req, 400, "invalid_request", "the request takes no body", true);
     }
     if (!rcp_sync_jumper_present()) {
-        const device_api_error_t error = device_api_map_recover_error(ESP_ERR_NOT_SUPPORTED);
+        const device_api_error_t error = device_api_no_jumper_error(rcp_sync_jumper_enabled());
 
         return send_mapped_error(req, error, error.detail, false);
     }
@@ -1270,7 +1288,7 @@ static esp_err_t radio_recover_post_handler(httpd_req_t *req)
 static esp_err_t radio_log_get_handler(httpd_req_t *req)
 {
     if (!rcp_sync_jumper_present()) {
-        const device_api_error_t error = device_api_map_recover_error(ESP_ERR_NOT_SUPPORTED);
+        const device_api_error_t error = device_api_no_jumper_error(rcp_sync_jumper_enabled());
 
         return send_mapped_error(req, error, error.detail, false);
     }
@@ -1330,7 +1348,7 @@ static esp_err_t send_update_state(httpd_req_t *req)
     self_update_get(&snap);
     builtin_rcp_get_status(&rs);
     if (device_api_update_json(body, UPDATE_BODY_MAX, &snap, self_update_base(), esp_app_get_description()->version,
-                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID) < 0) {
+                               rs.installed_known, rs.installed, OTBR_BOARD_ID, OTBR_CHIP_ID, RADIO_CHIP_ID) < 0) {
         err = send_error(req, 500, "internal", "update state does not fit its buffer", false);
     } else {
         err = send_json(req, body);
@@ -1439,18 +1457,14 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "update: bundle failed: %s (%s)", esp_err_to_name(err), job->url);
-        // POST /device/update takes no arguments, so the OTA mapping's 400s do not fit: an asset URL that does not
-        // fit its buffer is our fault (500), a redirect without Location is the server's (502).
+        // POST /device/update takes no arguments: an asset URL that does not fit its buffer is our fault (500); the
+        // download's errors map as an upload's, except a redirect without Location (the server's, 502).
         if (url_failed) {
             *error = (device_api_error_t) {
                 500, "internal", NULL
             };
-        } else if (err == ESP_ERR_INVALID_ARG) {
-            *error = (device_api_error_t) {
-                502, "transfer_failed", NULL
-            };
         } else {
-            *error = device_api_map_ota_error(err);
+            *error = device_api_map_update_bundle_error(err);
         }
         snprintf(job->detail, sizeof(job->detail), "%s (%s)", error->detail ? error->detail : esp_err_to_name(err),
                  job->url);
@@ -1458,12 +1472,12 @@ static esp_err_t update_bundle(update_job_t *job, device_api_error_t *error)
     return err;
 }
 
-// RCP step: the release's c6_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
+// RCP step: the release's <short>_rcp.bin through url_source_* and builtin_rcp_push_firmware. On failure the reply error
 // (as POST /device/radio/firmware?from_url gives it) is in *error and job->detail says why.
 static esp_err_t update_rcp(update_job_t *job, device_api_error_t *error)
 {
     url_source_t src = {0};
-    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, "c6_rcp.bin", job->url, sizeof(job->url));
+    esp_err_t err = self_update_asset_url(self_update_base(), job->release.tag, device_api_radio_asset("rcp"), job->url, sizeof(job->url));
 
     if (err != ESP_OK) {
         *error = (device_api_error_t) {
@@ -1725,7 +1739,7 @@ static esp_err_t network_put_handler(httpd_req_t *req)
 
         return send_mapped_error(req, error, err == ESP_ERR_INVALID_ARG && bad_field ? bad_field : error.detail, false);
     }
-    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on the management interface\"}");
+    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on a network that carries the admin role\"}");
 }
 
 static esp_err_t network_confirm_post_handler(httpd_req_t *req)
@@ -1844,6 +1858,62 @@ static esp_err_t usbip_put_handler(httpd_req_t *req)
     }
 }
 
+/* ---- /device/usb ---- */
+
+#ifndef OTBR_USB_FULL_SPEED
+#error "OTBR_USB_FULL_SPEED is a board fact from tools/target.cmake"
+#endif
+
+static esp_err_t usb_get_handler(httpd_req_t *req)
+{
+    usb_json_status_t st = {
+        .board_default = usb_port_speed_resolve(NULL, OTBR_USB_FULL_SPEED),
+        .hub = usb_port_hub_attached(),
+    };
+    char body[USB_JSON_MAX];
+    size_t len;
+
+    if (usb_port_speed_get(&st.speed, &st.active) != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the USB port speed could not be read", false);
+    }
+    if (usb_json_status(&st, body, sizeof(body), &len) != ESP_OK) {
+        return send_error(req, 500, "internal", "the status does not fit its buffer", false);
+    }
+    return send_json(req, body);
+}
+
+// {"speed": "full"|"high"} stores the setting; it applies at the next USB host start, so the answer says whether that
+// needs a restart (the page offers it; this does not restart the board).
+static esp_err_t usb_put_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, USB_JSON_PUT_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the change as a JSON body", true);
+    }
+    char *in = read_small_body(req);
+
+    if (!in) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    usb_port_speed_t active;
+    char body[USB_JSON_MAX];
+    size_t len;
+    // A failed read still leaves `active` the board default: the write is what can repair the stored value.
+    (void)usb_port_speed_get(NULL, &active);
+    esp_err_t err = usb_json_put(in, active, usb_port_speed_set, body, sizeof(body), &len);
+
+    free(in);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_error(req, 400, "invalid_request", "send exactly {\"speed\": \"full\"|\"high\"}", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the setting could not be stored; nothing changed", false);
+    }
+    return send_json(req, body);
+}
+
 /* ---- /device/names ---- */
 
 #define NAMES_BODY_MAX 512
@@ -1855,7 +1925,7 @@ static esp_err_t send_names(httpd_req_t *req, const netnames_result_t *res)
     char body[NAMES_JSON_MAX];
 
     netnames_get(&names);
-    if (device_api_names_json(body, sizeof(body), &names, netcfg_running_mode() == NETCFG_MODE_SPLIT, res) < 0) {
+    if (device_api_names_json(body, sizeof(body), &names, netcfg_vlan_count() > 1, res) < 0) {
         return send_error(req, 500, "internal", "the names do not fit the reply", false);
     }
     return send_json(req, body);
@@ -2317,6 +2387,126 @@ static esp_err_t thread_put_handler(httpd_req_t *req)
     return send_json(req, body);
 }
 
+/* ---- /device/thread/router_bans (spec 2026-12-11 router ban list, section 5) ---- */
+
+#define ROUTER_BANS_BODY_MAX 128
+#define ROUTER_BANS_JSON_MAX 2048
+
+// The 400 reply of a bad body or path, built like the /device/thread one.
+static esp_err_t send_router_bans_invalid(httpd_req_t *req, const char *field)
+{
+    char error[256];
+    const char *reason = "a JSON object with ext_address and optionally release and router_id, no \\u0000"; // field "body"
+
+    if (strcmp(field, "ext_address") == 0) {
+        reason = "16 hex digits, not this board's own address";
+    } else if (strcmp(field, "release") == 0) {
+        reason = "true or false";
+    } else if (strcmp(field, "router_id") == 0) {
+        reason = "an integer from 0 to 62, not this board's own";
+    }
+    if (device_api_names_error_json(error, sizeof(error), field, reason) < 0) {
+        return send_error(req, 400, "invalid_config", field, false);
+    }
+    httpd_resp_set_status(req, device_api_status_line(400));
+    return send_json(req, error);
+}
+
+// The list as JSON, with the POST fields when `reply` is not NULL; `status` 200 or 201. The 2048-byte buffer and the
+// snapshot are on the heap, not on the HTTP task's stack.
+static esp_err_t send_router_bans(httpd_req_t *req, int status, const device_api_router_bans_reply_t *reply)
+{
+    char *body = malloc(ROUTER_BANS_JSON_MAX);
+    br_core_router_ban_snapshot_t *snapshot = malloc(sizeof(*snapshot));
+
+    if (!body || !snapshot) {
+        free(body);
+        free(snapshot);
+        return send_error(req, 500, "no_memory", "out of memory", false);
+    }
+    br_core_router_ban_read(snapshot);
+    esp_err_t err;
+
+    if (device_api_router_bans_json(body, ROUTER_BANS_JSON_MAX, snapshot, reply) < 0) {
+        err = send_error(req, 500, "internal", "the reply does not fit its buffer", false);
+    } else {
+        httpd_resp_set_status(req, device_api_status_line(status));
+        err = send_json(req, body);
+    }
+    free(snapshot);
+    free(body);
+    return err;
+}
+
+static esp_err_t router_bans_get_handler(httpd_req_t *req)
+{
+    return send_router_bans(req, 200, NULL);
+}
+
+static esp_err_t router_bans_post_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, ROUTER_BANS_BODY_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the address as a JSON body of at most 128 bytes", true);
+    }
+    char *raw = read_small_body(req);
+
+    if (!raw) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    device_api_router_bans_post_t post;
+    const char *field = NULL;
+    const esp_err_t parse_err = device_api_router_bans_parse(raw, &post, &field);
+
+    free(raw);
+    if (parse_err != ESP_OK) {
+        return send_router_bans_invalid(req, field);
+    }
+    br_core_router_ban_add_result_t result;
+    const esp_err_t err = br_core_router_ban_add(post.ext, post.release, post.router_id, &result);
+
+    if (err == ESP_ERR_INVALID_ARG) {
+        // The parser has checked the shape, so this is this board's own address or (with release) router ID.
+        const bool own_address = result.invalid == BR_CORE_ROUTER_BAN_INVALID_OWN_ADDRESS;
+
+        return send_router_bans_invalid(req, own_address ? "ext_address" : "router_id");
+    }
+    if (err == ESP_ERR_NO_MEM && result.full) { // storage can run out of memory too: that is a 500 below
+        return send_error(req, 409, "list_full", "the list holds 16 devices; remove one first", false);
+    }
+    if (err != ESP_OK) { // ESP_ERR_INVALID_STATE (storage degraded) or an NVS error
+        return send_error(req, 500, "storage_failed", "the router ban list could not be stored", false);
+    }
+    const device_api_router_bans_reply_t reply = {
+        .has_released = post.release,
+        .released = result.release == BR_CORE_ROUTER_BAN_RELEASE_DONE,
+        .detail = device_api_router_bans_release_detail(&result),
+    };
+
+    return send_router_bans(req, result.added ? 201 : 200, &reply);
+}
+
+static esp_err_t router_bans_delete_handler(httpd_req_t *req)
+{
+    uint8_t ext[8];
+
+    if (device_api_router_bans_path(req->uri, ext) != ESP_OK) {
+        return send_router_bans_invalid(req, "ext_address");
+    }
+    const esp_err_t err = br_core_router_ban_remove(ext);
+
+    if (err == ESP_ERR_NOT_FOUND) {
+        return send_error(req, 404, "unknown_ban", "that address is not on the list", false);
+    }
+    if (err != ESP_OK) {
+        return send_error(req, 500, "storage_failed", "the router ban list could not be stored", false);
+    }
+    httpd_resp_set_status(req, device_api_status_line(204));
+    return httpd_resp_send(req, NULL, 0);
+}
+
 /* ---- /device/channels (spec 2026-11-06 radio channel mux, section API) ---- */
 
 #define CHANNELS_PREFIX "/device/channels/"
@@ -2402,10 +2592,12 @@ static bool channel_id_from_uri(httpd_req_t *req, char id[RADIO_MUX_ID_MAX])
     return true;
 }
 
-// The 200 reply: the channel as it is after the change (proxy and board state filled in), "reboot" when it reboots.
-static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot)
+// The reply with `status` (200, or 201 for an add): the channel as it is after the change (proxy and board state filled
+// in), "reboot" when it reboots. `body` is the caller's DEVICE_API_CHANNEL_BODY_MAX buffer, NULL when it could not get
+// one.
+static esp_err_t send_channel_status(httpd_req_t *req, radio_mux_snapshot_t *s, char *body, const char *id, bool reboot,
+                                     int status)
 {
-    char *body = malloc(DEVICE_API_CHANNEL_BODY_MAX);
     esp_err_t err;
 
     radio_mux_get_snapshot(s);
@@ -2419,8 +2611,19 @@ static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const c
     } else if (device_api_channel_json(body, DEVICE_API_CHANNEL_BODY_MAX, c, reboot) < 0) {
         err = send_error(req, 500, "internal", "the reply does not fit its buffer", false);
     } else {
+        if (status != 200) {
+            httpd_resp_set_status(req, device_api_status_line(status));
+        }
         err = send_json(req, body);
     }
+    return err;
+}
+
+static esp_err_t send_channel(httpd_req_t *req, radio_mux_snapshot_t *s, const char *id, bool reboot)
+{
+    char *body = malloc(DEVICE_API_CHANNEL_BODY_MAX);
+    const esp_err_t err = send_channel_status(req, s, body, id, reboot, 200);
+
     free(body);
     return err;
 }
@@ -2446,7 +2649,8 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
         return send_error(req, 400, "bad_value", bad, false);
     }
     otbr_channel_id(otbr);
-    const char *mixed = device_api_channel_move_refusal(set, id, otbr[0] ? otbr : NULL, s->reboot_modes, c->mode);
+    const char *mixed = device_api_channel_move_refusal(set, id, otbr[0] ? otbr : NULL, s->reboot_modes, c->mode,
+                                                        c->kind == RADIO_MUX_KIND_UART ? &c->uart.pins : NULL);
 
     if (mixed) { // before port_taken: settings that go with a start, move or stop are never stored
         return send_error(req, 400, "bad_value", mixed, false);
@@ -2474,14 +2678,42 @@ static esp_err_t channel_apply(httpd_req_t *req, radio_mux_snapshot_t *s, const 
     if (move && !device_api_op_try_begin(DEVICE_API_OP_RADIO_MOVE)) {
         return send_error(req, 409, "busy", device_api_op_busy_detail(DEVICE_API_OP_RADIO_MOVE), false);
     }
+    // otbr on a dongle that runs rcp-proxy (how a new one is detected): rcp-proxy off first, back when otbr is refused.
+    const bool proxy_off = move && device_api_channel_proxy_off_first(set, id, otbr[0] ? otbr : NULL, s->reboot_modes,
+                                                                      c->mode);
+
+    if (proxy_off) {
+        const radio_mux_set_req_t off = {.has_mode = true, .mode = RADIO_MUX_MODE_OFF};
+        const radio_mux_verdict_t vo = radio_mux_set(id, &off, NULL, 0, reason, sizeof(reason));
+
+        if (vo != RADIO_MUX_APPLY && vo != RADIO_MUX_APPLY_SWITCH) {
+            int st;
+            const char *cd;
+
+            device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
+            device_api_channel_refusal(vo, &st, &cd);
+            return send_error(req, cd ? st : 500, cd ? cd : "failed",
+                              reason[0] ? reason : "rcp-proxy could not be set off before otbr", false);
+        }
+        reason[0] = '\0';
+    }
     const radio_mux_verdict_t v = radio_mux_set(id, set, moved_from, sizeof(moved_from), reason, sizeof(reason));
 
+    if (proxy_off && v != RADIO_MUX_MOVE) {
+        const radio_mux_set_req_t back = {.has_mode = true, .mode = RADIO_MUX_MODE_RCP_PROXY};
+        char why[RADIO_MUX_REASON_MAX];
+
+        if (radio_mux_set(id, &back, NULL, 0, why, sizeof(why)) != RADIO_MUX_APPLY) {
+            ESP_LOGW(TAG, "%s: otbr refused and rcp-proxy not put back: %s", id, why);
+        }
+    }
     if (move && v != RADIO_MUX_MOVE) {
         device_api_op_end(DEVICE_API_OP_RADIO_MOVE);
     } else if (!move && v == RADIO_MUX_MOVE) { // the OTBR channel changed under the request: runs without the slot
         ESP_LOGW(TAG, "%s: OpenThread moves without the long-operation slot", id);
     }
-    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_MOVE;
+    const bool accepted = v == RADIO_MUX_APPLY || v == RADIO_MUX_APPLY_REBOOT || v == RADIO_MUX_APPLY_SWITCH ||
+                          v == RADIO_MUX_MOVE;
 
     if (accepted && set->kick) {
         rcp_proxy_kick(id); // drops the current peer; never stored
@@ -2550,6 +2782,133 @@ static esp_err_t channel_put_handler(httpd_req_t *req)
     return err;
 }
 
+// POST /device/channels: adds a wired radio (spec 2026-12-08 wired UART radios, 5.7).
+static esp_err_t channels_post_handler(httpd_req_t *req)
+{
+    char label[RADIO_MUX_LABEL_MAX];
+    radio_mux_uart_pins_t pins;
+    radio_mux_set_req_t line;
+    const char *bad = NULL;
+
+    if (!radio_mux_started()) {
+        return send_error(req, 503, "not_started", "the radio mux is not running", true);
+    }
+    const int length_status = device_api_length_check(req->content_len, DEVICE_API_CHANNEL_PUT_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send the radio as a JSON body", true);
+    }
+    char *body = read_small_body(req);
+
+    if (!body) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    const esp_err_t parse_err = device_api_channel_post_parse(body, label, &pins, &line, &bad);
+
+    free(body);
+    if (parse_err != ESP_OK) {
+        return send_error(req, 400, "bad_value", bad, false);
+    }
+    // Everything that can fail for lack of memory comes before the radio is stored: a 500 means nothing was added.
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char *reply = malloc(DEVICE_API_CHANNEL_BODY_MAX);
+    char id[RADIO_MUX_ID_MAX];
+    char reason[RADIO_MUX_REASON_MAX] = "";
+    esp_err_t err;
+
+    if (!s || !reply) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else {
+        const radio_mux_verdict_t v = radio_mux_uart_add(label, &pins, &line, id, sizeof(id), reason, sizeof(reason));
+
+        if (v != RADIO_MUX_APPLY) {
+            int status;
+            const char *code;
+
+            device_api_channel_refusal(v, &status, &code);
+            err = send_error(req, status, code ? code : "failed", device_api_channel_add_detail(v, reason), false);
+        } else {
+            err = send_channel_status(req, s, reply, id, false, 201);
+        }
+    }
+    free(s);
+    free(reply);
+    return err;
+}
+
+// PUT /device/radio/jumper: the maintenance jumper setting (spec 5.12). Stored at once, running after the next restart.
+#define JUMPER_BODY_MAX 512
+
+static esp_err_t radio_jumper_put_handler(httpd_req_t *req)
+{
+    const int length_status = device_api_length_check(req->content_len, JUMPER_BODY_MAX);
+
+    if (length_status != 0) {
+        return send_error(req, length_status, length_status == 413 ? "payload_too_large" : "length_required",
+                          "send {\"enabled\": true|false}", true);
+    }
+    char *body = read_small_body(req);
+
+    if (!body) {
+        return send_error(req, 400, "invalid_request", "the body could not be read", true);
+    }
+    bool enabled = false;
+    const esp_err_t parse_err = device_api_jumper_put_parse(body, &enabled);
+
+    free(body);
+    if (parse_err != ESP_OK) {
+        return send_error(req, 400, "invalid_request", "send {\"enabled\": true|false}, nothing else", false);
+    }
+    // Everything that can fail for lack of memory comes before the setting is stored: a 500 means nothing changed.
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char (*ids)[RADIO_MUX_ID_MAX] = malloc(RADIO_MUX_UART_MAX * sizeof(*ids));
+    char *reply = malloc(DEVICE_API_JUMPER_REPLY_MAX);
+    esp_err_t err;
+
+    if (!s || !ids || !reply) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else if (rcp_sync_jumper_set_enabled(enabled) != ESP_OK) {
+        err = send_error(req, 500, "storage_failed", "the maintenance jumper setting could not be stored", false);
+    } else {
+        const bool running = rcp_sync_jumper_enabled();
+
+        radio_mux_set_jumper(running, enabled); // new pins are judged against both from now on
+        radio_mux_get_snapshot(s);
+        const size_t n = enabled ? device_api_jumper_disables(s, board_header_for(OTBR_BOARD_ID), ids, RADIO_MUX_UART_MAX) : 0;
+        const int len = device_api_jumper_json(reply, DEVICE_API_JUMPER_REPLY_MAX, enabled, enabled != running, ids, n);
+
+        // The reply is bounded by DEVICE_API_JUMPER_REPLY_MAX (host-tested at its largest), so len < 0 cannot happen.
+        err = len < 0 ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, reply);
+    }
+    free(s);
+    free(ids);
+    free(reply);
+    return err;
+}
+
+// GET /device/pins: this board's header table, with the pins the wired radios use.
+static esp_err_t pins_get_handler(httpd_req_t *req)
+{
+    radio_mux_snapshot_t *s = malloc(sizeof(*s));
+    char *body = malloc(DEVICE_API_PINS_BODY_MAX);
+    esp_err_t err;
+
+    if (!s || !body) {
+        err = send_error(req, 500, "no_memory", "out of memory", false);
+    } else {
+        radio_mux_get_snapshot(s);
+        // The jumper's pins stay reserved while the jumper is on now or will be after the restart (spec 5.12).
+        const bool jumper_reserved = rcp_sync_jumper_enabled() || rcp_sync_jumper_stored();
+
+        err = device_api_pins_json(body, DEVICE_API_PINS_BODY_MAX, board_header_for(OTBR_BOARD_ID), s, jumper_reserved) < 0
+              ? send_error(req, 500, "internal", "the reply does not fit its buffer", false) : send_json(req, body);
+    }
+    free(s);
+    free(body);
+    return err;
+}
+
 static esp_err_t channel_delete_handler(httpd_req_t *req)
 {
     char id[RADIO_MUX_ID_MAX];
@@ -2582,7 +2941,8 @@ static esp_err_t gated_handler(httpd_req_t *req)
 {
     const route_t *route = req->user_ctx;
 
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    // The confirm answers for itself: 403 wrong_interface on a network without the admin role (netcfg_confirm).
+    if (route->handler != network_confirm_post_handler && !netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
         return ESP_FAIL; // 403 is sent; failing the handler makes the server close the connection
     }
     return route->handler(req);
@@ -2661,12 +3021,16 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/zigbee", HTTP_GET, zigbee_get_handler},
         {"/device/usbip", HTTP_GET, usbip_get_handler},
         {"/device/usbip", HTTP_PUT, usbip_put_handler},
+        {"/device/usb", HTTP_GET, usb_get_handler},
+        {"/device/usb", HTTP_PUT, usb_put_handler},
         {"/device/names", HTTP_GET, names_get_handler},
         {"/device/names", HTTP_PUT, names_put_handler},
         {"/device/time", HTTP_GET, time_get_handler},
         {"/device/time", HTTP_PUT, time_put_handler},
         {"/device/thread", HTTP_GET, thread_get_handler},
         {"/device/thread", HTTP_PUT, thread_put_handler},
+        {"/device/thread/router_bans", HTTP_GET, router_bans_get_handler},
+        {"/device/thread/router_bans", HTTP_POST, router_bans_post_handler},
         {"/device/topology", HTTP_POST, topology_post_handler},
         {"/device/topology", HTTP_GET, topology_get_handler},
         {"/device/routing", HTTP_GET, routing_get_handler},
@@ -2676,8 +3040,12 @@ esp_err_t device_api_register(httpd_handle_t server)
         {"/device/logging", HTTP_GET, logging_get_handler},
         {"/device/logging", HTTP_PUT, logging_put_handler},
         {"/device/channels", HTTP_GET, channels_get_handler},
+        {"/device/channels", HTTP_POST, channels_post_handler},
+        {"/device/pins", HTTP_GET, pins_get_handler},
+        {"/device/radio/jumper", HTTP_PUT, radio_jumper_put_handler},
         {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler},
         {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
+        {DEVICE_API_ROUTER_BANS_PREFIX "*", HTTP_DELETE, router_bans_delete_handler},
         {"/metrics", HTTP_GET, metrics_get_handler},
     };
 

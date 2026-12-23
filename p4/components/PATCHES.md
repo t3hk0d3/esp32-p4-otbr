@@ -155,8 +155,43 @@ reason, spec reference.
    `CONFIG_MDNS_SKIP_SUPPRESSING_OWN_QUERIES` must stay unset (`tools/tests/test_mdns_config.py`). Every other `udp_recv` call passes through. The
    decision is `netcfg_mdns_source_is_foreign_own` (`mdns_rules.c`, host-tested). Reason: the V3 rig showed a rename storm
    (`esp-otbr-xxxxxx-N`, about 5 per second) behind a gateway that reflects mDNS between VLAN 10 and 20. Companion rule without
-   patch: in split mode `mgmt` is never registered with mDNS (`mdns_register_netif`), so it neither announces, answers nor joins
-   the multicast groups; the library drops datagrams that arrive on an unregistered netif. (spec 5.13)
+   patch: a VLAN with neither `thread-backbone` nor `thread-mgmt` is never registered with mDNS (`mdns_register_netif`), so it
+   neither announces, answers nor joins the multicast groups; the library drops datagrams that arrive on an unregistered netif.
+   (spec 5.13)
+   The same filter has two more receive rules since VLAN roles stage 2 (issue 83), applied after the one above. First, a
+   response on a VLAN without `thread-backbone` is dropped: the board only answers queries there. Second, A and AAAA records
+   of the board's hostname with an address of its other VLAN (and not of the VLAN the packet came in on) are taken out, in
+   queries and responses and in every section (`netcfg_mdns_is_other_vlan_record`, host-tested); a packet left empty is
+   dropped, the rest goes to the library. Reason: a gateway can send the board's own packets again, queries and name probes
+   included, on the other VLAN from its own address, which the source rule does not recognise. In the spike the backbone VLAN
+   then went silent 15 s after boot, and leaving out the reflected responses alone did not help. The rule applies on every
+   VLAN of a two-VLAN board; a packet is parsed only when a byte search finds an address of the other VLAN in it. The shared
+   link-local address is never searched for. A re-written packet goes to the library in a new buffer, with the IP and UDP
+   headers of the original in front of the data, because the library's `receive()` reads the destination address from there;
+   without memory for that buffer the packet is dropped and counted as malformed (the reflected record must not get through).
+   A packet that does not parse or is larger than one Ethernet frame is handed on unchanged and counted. The filter runs in
+   lwIP's thread, which the library waits for with its service lock held, so it reads the hostname with
+   `mdns_priv_get_global_hostname()` and takes no lock.
+   Second interposition, for what is sent (issue 83, VLAN roles stage 2): `-Wl,--wrap=mdns_priv_if_write`
+   (`-Wl,-u,__wrap_mdns_priv_if_write` keeps the archive member) and `p4/components/netcfg/mdns_tx_filter.c`. The library announces
+   every service on every registered interface; on a VLAN that lacks `thread-backbone` or `thread-mgmt` the filter takes out the
+   questions and records its roles do not carry (`netcfg_mdns_record_class`, `netcfg_mdns_record_allowed` in `mdns_rules.c`,
+   `netcfg_dns_filter` in `dns_packet.c`, all host-tested) and does not send a packet left empty. A packet it cannot parse, or
+   larger than the work buffer, is counted as malformed and sent as it is on a VLAN with `thread-backbone`; on a VLAN without
+   it the packet is not sent (`netcfg_mdns_tx_send_unparsed`). Reason: the library does not roll its write index back when a
+   record does not fit (`append_*` in `mdns_send.c`), so an overfull packet can hold damaged bytes after good records, and
+   the only class withheld on a backbone VLAN is `_meshcop._udp`. A VLAN with both roles and a packet with nothing to take
+   out get the original bytes. A re-written packet has no name compression, so no pointer can lead into a removed record; it
+   can be larger than the original, and records that no longer fit in the library's 1460 bytes are left out, additional
+   records first.
+   The two use three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
+   `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
+   signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
+   its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
+   hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
+   the supervisor rebooted the board every 160 s; `mdns_priv_get_global_hostname()` takes no lock. Why not a source patch: the
+   spike showed that the wrapped function sees every packet the library sends, as finished bytes, so the managed component stays
+   unmodified; a patched copy would have to be generated and carried through every version.
 14. Applied. `esp_ot_br_server/src/esp_br_web_api.c` `rest_dataset`: `PUT /node/dataset/active` is accepted while Thread runs
    (ot-br-posix and upstream answer 409 unless the role is `disabled`). With Thread running, a request that is not a whole
    network (Active Timestamp, Network Key, Network Name, Ext PAN ID, Mesh-Local Prefix, PAN ID and Channel all present in
@@ -429,6 +464,40 @@ reason, spec reference.
    `updateAfterWrongInstaller`; `updateHint` / `updateQuestion` take the fault reason and warn about power loss;
    `faultHint` and `installQuestion` texts of the factory C6 updated. Reason: the firmware's update refuses a factory C6
    ("upload c6_installer.bin first"). Host test: `tools/tests/test_firmware_page.py` (`TestFactoryInstall`).
+44. Applied (more P4 boards, Task 4). `esp_br_http_ota`: board check on updates. `include/ota_stream.h`: new op
+   `app_check(ctx, head, len)` at the end of `ota_stream_ops_t` (NULL: no check, the stream behaves as before),
+   `OTA_STREAM_APP_HEAD_LEN` 0x158 (a plain number, equal to `board_desc.h`'s `BOARD_DESC_END`), and the head buffer
+   `app_head` / `app_head_got` in `ota_stream_t`. `src/ota_stream.c`: with `app_check`, the app state buffers the
+   app's first `OTA_STREAM_APP_HEAD_LEN` bytes, calls `app_check` once, and only then `app_begin` and writes the head
+   followed by the rest (`consume_app_head`); an app shorter than the head fails `ota_stream_finish` with
+   `ESP_ERR_INVALID_SIZE`. `include/ota_bundle.h`: `ESP_BR_OTA_ERR_WRONG_BOARD` 0x7b02 and
+   `ESP_BR_OTA_ERR_WEB_TOO_LARGE` 0x7b03. `src/esp_br_ota.c`: `app_check` calls `board_desc_check(head, len,
+   OTBR_BOARD_ID)` and turns its `ESP_ERR_INVALID_ARG` into `ESP_BR_OTA_ERR_WRONG_BOARD` (other errors pass through:
+   `ESP_ERR_INVALID_VERSION` for a head that is not an app image); `_Static_assert` that the two head lengths agree;
+   `web_begin` returns `ESP_BR_OTA_ERR_WEB_TOO_LARGE` instead of `ESP_ERR_INVALID_SIZE` for a web image larger than
+   the web slot, so `device_api` can say the bundle may be for another board. `CMakeLists.txt`: `PRIV_REQUIRES
+   board_desc` (device build only). Reason: five boards share one P4 chip, so the chip revision range no longer stops a
+   bundle for another board; both install paths (upload and the GitHub update) run through this stream, which must not
+   depend on `self_update`. The translation happens here, before `device_api`'s bundle step could map
+   `ESP_ERR_INVALID_ARG` to 502. Host test: `test_host/main/test_ota_stream.c` (app_check cases). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.4)
+45. Applied (more P4 boards, Task 6). Frontend, the Radios page: `radios.html` gets a "USB port speed" card (the
+   High-Speed / Full-Speed control, the cost in one line, the note that radios behind a hub need Full-Speed, a Restart
+   button); `static/radios.js` gets `RadiosLogic` helpers `usbValid`, `usbCost`, `usbHubNote`, `usbRestartNeeded` and
+   the page code that reads `GET /device/usb`, sends `PUT /device/usb` and restarts through `POST /device/reboot`
+   (the card stays hidden on a board without the endpoint). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 43 -> 45, for
+   the two `device_api` routes `GET`/`PUT /device/usb` (40 registrations, the catch-all, `/zigbee` and three slots of
+   headroom). Reason: the setting applies at the next USB host start; without the card a user whose radio is behind a
+   hub has no way to see or change it. Review fix: `device_common.js` `errorMessage` leads `wrong_board` and `up_to_date`
+   with their own text instead of "The device is busy"; the restart confirm says "about 20 s" like the rest of the page.
+   Host tests: `tools/tests/test_radios_page.py` (`TestUsbSpeed`). (spec
+   docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.3)
+54. Applied (project icon). `esp_ot_br_server`: `favicon.ico` is the project's icon instead of the Espressif logo: a real
+   ICO with 16, 32, 48 and 64 px PNG images (upstream's file is a 46x46 PNG under that name). It is written by
+   `tools/icons.py` (`make icons`) from `docs/images/icon.svg`, never edited by hand; the same file is the documentation
+   site's favicon (`docs/images/favicon.ico`) and the preview recording's `/favicon.ico`. File name, `EMBED_FILES`, handler and `image/x-icon` type are unchanged.
+   Reason: the web UI is this project's, not Espressif's. Host tests: `tools/tests/test_icons.py`. (plan
+   docs/superpowers/plans/2026-12-08-project-icon.md)
 
 ### REST guard classification (patches 2 and 9)
 
@@ -467,7 +536,12 @@ configure, and that component overrides ESP-IDF's `openthread` (`EXTRA_COMPONENT
 `components/openthread` (v6.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
 `p4/ot_port/mux_spinel_interface.cpp`, `mux_spinel_interface.hpp`, `mux_gone_answer.{c,h}` (the answers after GONE,
 host-tested in `p4/ot_port/test_host`), `esp_openthread_mux.h` and radio_mux's header-only
-`radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and two patched copies.
+`radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and three patched copies.
+`src/port` also links `p4/ot_port/ot_port_solicit_filter.c` and `include` links `ot_port_solicit_filter.h` (the address
+solicit filter of the router ban list, host-tested in `p4/ot_port/test_host`). `openthread`, `openthread/src`,
+`openthread/src/core` and `openthread/src/core/thread` are real directories with symlinks to IDF's entries except the
+next one on the path (and `mle_ftd.cpp` in the last). A build directory from before, where `openthread` is one symlink
+into IDF, has that link removed before the directory is made, so nothing is ever written through it into IDF's tree.
 Each replaced text is looked up with `string(FIND)` first; a text that is not there any more (an IDF update) stops the
 configure with a `FATAL_ERROR` naming the IDF file. Kconfig stays `CONFIG_OPENTHREAD_RADIO_SPINEL_SPI`; the IDF tree is
 not touched. Upstream path: a runtime "custom spinel interface" radio mode with per-interface caps (spec section 5).
@@ -490,7 +564,19 @@ not touched. Upstream path: a runtime "custom spinel interface" radio mode with 
      C6 to a CC2652P would fail `CheckRadioCapabilities`.
 - `CMakeLists.txt`: the `git rev-parse` for `IDF_VERSION_FOR_OPENTHREAD_PACKAGE` runs in IDF's component directory
   instead of `${CMAKE_CURRENT_SOURCE_DIR}` (the generated directory lies in this repository, so the package version
-  would show this repository's commit).
+  would show this repository's commit), and the one for `OPENTHREAD_VERSION` runs in IDF's `openthread` directory
+  instead of `${CMAKE_CURRENT_SOURCE_DIR}/openthread` (a real directory in the build tree now, not IDF's git).
+- `openthread/src/core/thread/mle_ftd.cpp` (router ban list):
+  1. After the file's own `#include "mle.hpp"`: `#include "ot_port_solicit_filter.h"`.
+  2. In `Mle::ProcessAddressSolicit`, before `aInfo.mRouter = mRouterTable.FindRouter(aInfo.mExtAddress);`:
+     `VerifyOrExit(!ot_port_address_solicit_refused(aInfo.mExtAddress.m8));`. A refused device leaves with the
+     default answer set at the top of the function (no address available, status 1, no router), for every request
+     reason and also when it already holds a router ID; the router table is not changed. With no filter registered
+     the call returns false and upstream's path runs.
+
+A build directory that this version or a later one has configured cannot build an older commit until its
+`ot_port_components` is deleted (`rm -rf p4/build/ot_port_components`): the older script cannot replace the now-real
+`openthread` directory by its symlink.
 
 `tools/cache_arbitration_patch.cmake` (P4 v3.x L1 D-cache livelock, 2026-11-25) generates
 `<build dir>/idf_patch_components/hal` at every configure in the same way, and that component overrides ESP-IDF's `hal`
@@ -624,6 +710,176 @@ the sequence above.
    radio_mux keeps the handle of a failed close and closes it again (usb_transport.c, a few seconds of retries).
    The notification interface counts as separate only when open claimed it, i.e. with an interrupt transfer (a device
    whose notification element is EP0 has none and its interface is never claimed, so releasing it would fail forever).
+
+46. Applied (more P4 boards, Task 26, 2026-11-16). `usb_host_cdc_acm`: the VID/PID open selects a USB address.
+   `include/usb/cdc_host_types.h`: `cdc_acm_host_device_config_t` gains `dev_addr` (appended after `user_arg`, so no
+   upstream field moves; 0 is `CDC_HOST_ANY_DEV_ADDR`, so a config that does not set it, as every designated
+   initializer upstream and in `esp-serial-flasher` leaves it, still matches any address). `cdc_acm_host.c`
+   `cdc_acm_host_open_v1_dispatch` passes it on to `cdc_acm_host_open_v2` instead of `CDC_HOST_ANY_DEV_ADDR`.
+   Reason: the managed VCP drivers (`usb_host_cp210x_vcp` 2.2.0, `usb_host_ch34x_vcp` 2.2.1) open through the VID/PID
+   form and take no address, so with two identical bridges (two Sonoff 10c4:ea60 dongles behind a hub, one open and one
+   in standby) the open picked the first one enumerated; a switch to the other dongle then failed with "an identical
+   device at address N answered the open" and neither radio ran. radio_mux's `usb_transport.c` sets the slot's device
+   address in the config, so `cp210x_vcp_open` and `ch34x_vcp_open` pass it through unchanged (no change to the
+   managed components) and open the device the slot was given; its address check stays as a safety net. Host test:
+   none (no USB host mocks, see patch 30); not yet checked on the board with two identical dongles.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+47. Applied (more P4 boards, Task 27, 2026-11-16). Frontend: `radios.html` gains `#closeNote` under `#zigbeeNote`;
+   `static/radios.js` gains `RadiosLogic.standby`, `closingNote` and `savedMode`. A channel with `channel_state`
+   `standby` (a dongle plugged in while another is open) shows "Standby", its stored mode and the reason in its row and
+   is not greyed; choosing a mode on it is sent even when it equals the stored one (it is off); the dialog says
+   "Saving closes <label>; it goes off." (plus "The board also reboots." for otbr and ziggurat) while `usb_open_max`
+   has no free slot. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+48. Applied (more P4 boards, Task 18, 2026-11-16). Frontend: `static/status.js` gains the board fault reason
+   `wrong radio chip` (in `BOARD_FAULTS`, no firmware link) with `StatusLogic.wrongChipText` / `chipName`: "This
+   firmware is for a board with an ESP32-C6; this board has an ESP32-C5. Install the right board's firmware from the
+   Flash page." (chips swapped on a C5 build), from the `radio_chip` and `radio_wrong_chip` fields of `/device/status`;
+   `faultText` takes the status as a second argument. Page tests: `tools/tests/test_status_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.5)
+
+49. Applied (more P4 boards, Task 19, 2026-11-16). Frontend: the radio file names and the built-in radio's label come
+   from the board. `static/firmware.js` gains `FirmwareLogic.radioFiles(chip)` (`esp32c5` -> `c5_rcp.bin`,
+   `c5_installer.bin`, "ESP32-C5"; the C6 without a chip) and `installerDoneText`; `faultHint` takes `status.radio_chip`
+   as a third argument and answers `wrong radio chip` (no highlight, install the right board's firmware from the Flash
+   page); the Updates card texts use `radio_chip` of `/device/update`; `installerFailureText` takes the chip as a third
+   argument; a refused installer is recognised by `wrong c<N>_installer.bin`. `firmware.html` gets the ids `fn-chip`,
+   `fn-installer`, `fn-installer-2`, `fn-rcp` (set by the page) for the file names. `static/status.js` names the files in
+   the board fault texts by `radio_chip`, and `radiosView` takes the built-in row's label from `/device/channels`
+   (`index.html`: `#t-radio-c6-label`). Page tests: `tools/tests/test_status_page.py`, `test_firmware_page.py`.
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.8)
+
+50. Applied (more P4 boards, Task 22 review M1, 2026-11-16). Frontend: `static/status.js` `radiosView` shows the USB
+   channel that is open (`open` of `/device/channels`) in the Radios card's USB row, else the first present one as
+   before, so a standby dongle (mode off) never hides the dongle that runs Thread or Zigbee. Page test:
+   `tools/tests/test_status_page.py` (`test_usb_row_shows_the_open_dongle_before_a_standby_one`).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+51. Applied (more P4 boards, Task 22 review I3, 2026-11-16). Frontend: `static/radios.js` `closingNote` says what a
+   save does to the other USB radios. A switch that closes a dongle storing otbr or ziggurat (the pick does not take it
+   over) says "it goes off and Thread stops" (or Zigbee) and "The board reboots."; a remembered USB radio holding otbr
+   that the one-USB-mode rule stores off is named ("<label> stops holding Thread"), also on an open dongle; so is one
+   holding ziggurat ("<label> stops holding Zigbee", not when ziggurat is picked). New helpers `closedBy` and
+   `holdersOff`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, `TestUnpluggedThreadHolder`,
+   `TestUnpluggedZigbeeHolder`). (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+52. Applied (more P4 boards, Task 22 review I5, 2026-11-16). Frontend: `static/radios.js` `cardWhy` disables the otbr
+   card of a standby dongle whose firmware is unknown (no record, or type `unknown`) with "Detect it first: set
+   rcp-proxy, then otbr."; `CODE_TEXT` gains `undetected` (the board's 409 for the same case) with that text. New
+   helper `firmwareUnknown`. Page tests: `tools/tests/test_radios_page.py` (`TestStandbyRow`, the conflict-code table).
+   (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
+
+53. Applied (USB port recovery, Task 1, 2026-12-02). `usb_host_cdc_acm`: an open whose IN poll submit fails no
+   longer aborts. `cdc_acm_host.c`: `cdc_acm_start` returns the submit error through the new
+   `cdc_acm_start_failed` (callbacks cleared, `closing` set, the claimed interfaces released in rounds) instead of
+   `ESP_ERROR_CHECK`, for the bulk IN polls and the interrupt IN poll, and so does a failed claim of a separate
+   notification interface (the bulk IN polls run by then; before, it went to the error path that freed transfers in
+   flight); patch 33's halt, flush, clear and release
+   rounds moved from `cdc_acm_host_close` into `cdc_acm_release_rounds`, which both use. The open's error path frees
+   the device only when its interfaces are released (otherwise a transfer may be in flight: the unplugged device is
+   leaked and logged, not freed). `cdc_acm_resume`'s two `ESP_ERROR_CHECK`s stay (suspend is not used). Reason: on
+   moddevkit-a (2026-12-02) a dongle that vanished while radio_mux reopened it after a transfer error aborted the
+   board (`cdc_acm_start`, `cdc_acm_submit_in_polls` -> ESP_ERR_INVALID_STATE). Host test: none (no USB host mocks,
+   see patch 30); checked in the plan's on-board pass. (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md
+   section 3.3, plan docs/superpowers/plans/2026-12-02-usb-port-recovery.md)
+55. Applied (2026-12-08, found by code reading; not reproduced on a board). `esp_ot_br_server`: stack buffer overflow
+   in the Web GUI's prefix handlers and NULL dereferences in its form request parser. Before:
+   `handle_openthread_add_network_prefix_request` and `handle_openthread_delete_network_prefix_request`
+   (`POST /add_prefix`, `POST /delete_prefix`) copied a `prefix` of up to 43 characters into
+   `char str_prefix[OT_IP6_PREFIX_STRING_SIZE]` (45 bytes) and `add_prefix_field` then appended `"/64"` with `strcat`
+   when it had no `/`: 42 or 43 characters without `/` wrote 1 or 2 bytes past the buffer.
+   `network_formation_param_json_convert2_struct` called `strlen(temp->valuestring)` on `extPanId`, `prefix`,
+   `networkKey` and `passphrase` after checking only that the item exists: a number, boolean, array or object there
+   has a NULL `valuestring`. The HTTP server has no login, so any LAN client could send either request.
+   - New files `src/esp_br_web_params.c` and `private_include/esp_br_web_params.h`. Moved into them, unchanged, so
+     that the linux host build compiles them: `string_to_hex`, `network_formation_param_reset`,
+     `network_formation_param_json_convert2_struct`, `network_join_param_reset` and
+     `network_join_param_json_convert2_struct` (from `src/esp_br_web_base.c`), and `thread_network_formation_param_t`,
+     `thread_network_join_param_t`, `NETWORK_PASSPHRASE_MAX_SIZE`, `NETWORK_PSKD_MAX_SIZE` and those functions'
+     declarations (from `private_include/esp_br_web_base.h`, which now includes the new header).
+   - New `esp_err_t esp_br_web_prefix_normalize(const char *prefix, char *out, size_t out_size)` in the same files:
+     copies the prefix and appends `"/64"` when it has no `/`, `ESP_ERR_INVALID_SIZE` when the result with its
+     terminator does not fit `out_size`, `ESP_ERR_INVALID_ARG` without a prefix or a buffer.
+   - `src/esp_br_web_api.c`: both prefix handlers call it instead of the length check, `memset` and `memcpy`, and
+     answer `OT_ERROR_INVALID_ARGS` when it fails. So a prefix that does not fit with its `/64` is refused; one that
+     already has a `/` may now be 44 characters (was 43), which still fits. `add_prefix_field` is removed, with its
+     calls in `parse_ipv6_prefix_from_string` (every caller now passes a prefix that has its length) and in
+     `handle_openthread_form_network_request` (on a field nothing reads afterwards).
+   - `src/esp_br_web_params.c`, form request parser: the four fields are checked with `cJSON_IsString`. A non-string
+     `extPanId` or `networkKey` is refused with the field's existing error; a non-string `prefix` or `passphrase` is
+     ignored like a missing or too long one (both are optional and nothing reads them after the parser).
+   - Not changed, checked: the join request parser's own `strcat(param->prefix, "/64")` is bounded
+     (`param->prefix` is `OT_IP6_PREFIX_STRING_SIZE + 3` = 48 bytes, at most 43 + 3 characters are stored), and it
+     already tests `valuestring` for NULL.
+   - `CMakeLists.txt`: the `linux` branch also builds `src/esp_br_web_params.c` and adds OpenThread's public include
+     directory (types only; the openthread component is not built for linux).
+   - Host tests: `test_host/main/test_web_params.c` (`[web_params]`; `test_host/main/CMakeLists.txt` gets
+     `WHOLE_ARCHIVE` and `espressif__cjson`). The 42 and 43 character cases and the four non-string cases failed
+     on the old code (guard bytes behind the buffer overwritten; segmentation fault in `strlen`). The two handlers
+     themselves are not built on the host (they call OpenThread): their use of the helper is covered by the target
+     build only.
+
+56. Applied (wired UART radios, Task 6, 2026-12-08; numbered 56 because master took 54 and 55 first). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 45 -> 47, for the two
+   `device_api` routes `POST /device/channels` and `GET /device/pins` (42 registrations, the catch-all, `/zigbee` and three
+   slots of headroom). Reason: without them the slack of `max_uri_handlers` (+30) would hide a shortfall as before
+   (running out silently drops the later registrations). Host test: none (a constant); `device_api_register` logs a
+   failed registration. (docs/superpowers/specs/2026-12-08-wired-uart-radios-design.md section 5.7)
+   Updated (maintenance jumper setting, Task 12, 2026-12-08): 47 -> 48 for `PUT /device/radio/jumper` (43
+   registrations, the catch-all, `/zigbee` and three slots of headroom). (same spec, section 5.12)
+
+57. Applied (router ban list, 2026-12-13). `src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 48 -> 51, for the three
+   `device_api` routes `GET` and `POST /device/thread/router_bans` and `DELETE /device/thread/router_bans/{ext_address}`
+   (46 registrations, the catch-all, `/zigbee` and three slots of headroom). Reason: without them the slack of
+   `max_uri_handlers` (+30) would hide a shortfall as before (running out silently drops the later registrations).
+   Host test: none (a constant); `device_api_register` logs a failed registration.
+   (docs/superpowers/specs/2026-12-11-router-ban-design.md section 5, the routes)
+
+58. Applied (new web UI routing, 2026-12-03; numbered 58 because master took 56 and 57 first). `src/esp_br_web.c`, `private_include/esp_br_web_route.h` and
+   `src/esp_br_web_route.c` (new files, ours), `CMakeLists.txt`. `default_urls_get_handler`: a uri equal to `/ui` or
+   starting with `/ui/` (or `/ui?`) goes to the new `ui_get_handler` before the url parsing and the extension branches;
+   everything else is routed as before (the old UI at `/` and its `.html` names are unchanged). `esp_br_web_route` is a
+   pure function (no ESP-IDF calls, no allocation) that decides FILE / APP_INDEX / NOT_FOUND from the uri and an
+   `exists` callback (asked for the file and for `file.gz`, as `tools/pack_web.py` stores gzipped files): `/ui/a/...`
+   assets get `public, max-age=31536000, immutable`, everything else under `/ui` gets `no-cache`; an unknown path
+   without an extension in its last segment is an app route and gets `/ui/index.html`; a `..` segment, a path outside
+   `/ui` or one longer than `ESP_BR_WEB_ROUTE_PATH_MAX` (64) is NOT_FOUND (status 404). The handler sets the content type and cache
+   header from the result and sends the file with `httpd_resp_send_spiffs_file` (which already prefers `.gz`).
+   Content types by extension: html, css, js, woff2, svg, png, ico, json and txt (`text/plain; charset=utf-8`, the
+   About page's licence texts, added 2026-12-05); anything else is `application/octet-stream`.
+   `CMakeLists.txt`: the linux (host test) branch also compiles `src/esp_br_web_route.c`. Spec:
+   `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes". Host test:
+   `test_host/main/test_web_route.c`; the handler itself is checked on a board in a batched pass.
+   Superseded in part by patch 59 (the old UI's routing is gone; `ui_get_handler` gets every path).
+
+59. Applied (web UI switch-over, Task 2, 2026-12-15). `src/esp_br_web.c` serves only the new UI; the old page names
+   and `/` answer with a redirect. `esp_br_web_route` (patch 58's files) gained the kind `ESP_BR_WEB_ROUTE_REDIRECT`,
+   the field `location` and the 17-row table `REDIRECTS[]` (`/` and `/index.html` -> `/ui/`, each old `.html` page
+   name -> its new route; a query is dropped, only the exact names match). Changed:
+   - `default_urls_get_handler`: the interface gate (patch 12) and the Wi-Fi setup check run first as before; then
+     `/favicon.ico` (path without query or fragment) keeps `favicon_get_handler`, and every other path goes to
+     `ui_get_handler`. The url parsing (`http_parser_parse_url`), its 500 answer for an empty or too long path, the
+     root branch (`/` served `index.html`) and the extension branches (`.html`, `.css`, `.js` served from SPIFFS) are
+     gone.
+   - `ui_get_handler`: one `esp_br_web_route` call per request, as before. REDIRECT answers `302 Found` with
+     `Location` set to the table's target (a path, no host), `Cache-Control: no-cache` and an empty body. APP_INDEX
+     whose `/ui/index.html` (and `.gz`) is not in the image answers 404 like NOT_FOUND (before, the failed open made the
+     handler fail and the server closed the connection without an answer). FILE and APP_INDEX are otherwise served as in
+     patch 58 (content type, cache header, `httpd_resp_send_spiffs_file` with its gzip preference). NOT_FOUND answers
+     404 with upstream's JSON body as in patch 58; a path outside `/ui` that is no old name (`/static/...`,
+     `/wifi_configuration.html`) is now 404 (before: an `.html`, `.css` or `.js` name was served from the image or, when missing, the
+     connection was closed without an answer; any other name got 200 with a "404" body).
+   - Removed (nothing else in `p4/` called them; the Thread web GUI's handlers do not use them):
+     `index_html_get_handler`, `style_css_get_handler`, `script_js_get_handler`, `parse_request_url_information`, its
+     type `request_url_t`, `str_ends_with`, the constant `PROTLOCOL_MAX_SIZE` and the include `http_parser.h`.
+     `FILENAME_MAX_SIZE` and `FILEPATH_MAX_SIZE` stay (file paths of the image).
+   - Unchanged: the API and WebSocket routes, `EXTRA_HANDLER_SLOTS` (no new registration), and the Wi-Fi setup
+     portal, which runs its own server (`esp_br_wifi_config.c`) and embeds `wifi_configuration.html`.
+   Spec: `docs/superpowers/specs/2026-12-03-webui-redesign-design.md` "Server changes"; plan
+   `docs/superpowers/plans/2026-12-14-webui-switch-over.md`. Host test: `test_host/main/test_web_route.c` (the route
+   decision, the redirect table row by row); the handler itself cannot be host tested and is checked on a board in the
+   plan's batched pass (an interface that does not serve the UI must refuse `/`, not redirect it).
 
 ## Known upstream behaviour (not patches)
 

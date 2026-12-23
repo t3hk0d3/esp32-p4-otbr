@@ -26,15 +26,22 @@ device_api_error_t device_api_update_decide(self_update_cmp_t cmp, bool rcp_diff
                                             bool *install_app, bool *install_rcp);
 
 /**
+ * The release file of this board's radio chip for `role`: "rcp" gives "<short>_rcp.bin", "installer" gives
+ * "<short>_installer.bin" (<short> is RADIO_SHORT: "c6" keeps the names boards in the field fetch). NULL for any other
+ * role. The string is static.
+ */
+const char *device_api_radio_asset(const char *role);
+
+/**
  * The GET /device/update body (the endpoint contract) from the cached check `snap`. `base` is the releases base (for
  * the release page link), `running_app` the running P4 version, `rcp_known` / `rcp_installed` the radio firmware
- * installed in the C6 ("" or unknown: null). `board_id` and `chip_id` name the firmware target of this build; the body
- * carries them and the bundle file name they give. Returns the length, or -1 when it does not fit `cap` or the ids give
+ * installed in the radio ("" or unknown: null). `board_id` and `chip_id` name the firmware target of this build, `radio_chip`
+ * its radio chip id (RADIO_CHIP_ID); the body carries them and the bundle file name the first two give. Returns the length, or -1 when it does not fit `cap` or the ids give
  * no bundle name.
  */
 int device_api_update_json(char *buf, size_t cap, const self_update_snapshot_t *snap, const char *base,
                            const char *running_app, bool rcp_known, const char *rcp_installed,
-                           const char *board_id, const char *chip_id);
+                           const char *board_id, const char *chip_id, const char *radio_chip);
 
 /**
  * The 200 body of POST /device/update: `{"status":"ok","app":"installed"|"unchanged","rcp":<rcp_result>,

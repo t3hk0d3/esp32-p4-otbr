@@ -17,7 +17,7 @@
 
 // Network Diagnostic vendor TLVs (spec: device info). The SW version is set at run time by br_core
 // (otThreadSetVendorSwVersion), from the build stamp.
-#define OPENTHREAD_CONFIG_NET_DIAG_VENDOR_NAME "ESP32-P4-WIFI6-POE-ETH"
+#define OPENTHREAD_CONFIG_NET_DIAG_VENDOR_NAME OTBR_BOARD_ID
 #define OPENTHREAD_CONFIG_NET_DIAG_VENDOR_MODEL "OpenThread Border Router"
 #define OPENTHREAD_CONFIG_NET_DIAG_VENDOR_APP_URL "https://github.com/t3hk0d3/esp32-p4-otbr"
 #define OPENTHREAD_CONFIG_NET_DIAG_VENDOR_INFO_SET_API_ENABLE 1

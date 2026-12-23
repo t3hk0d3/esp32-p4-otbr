@@ -267,6 +267,19 @@ rcp_proxy_reinit_t rcp_proxy_reinit_verdict(bool peer_connected);
 // false for the same input again or an older one.
 bool rcp_proxy_input_current(uint32_t seen_seq, uint32_t input_seq);
 
+typedef enum {
+    RCP_PROXY_INPUT_SEEN,          // the input handled last again, or an older one of its channel: ignored
+    RCP_PROXY_INPUT_NEWER,         // a newer input of the channel handled last
+    RCP_PROXY_INPUT_OTHER_CHANNEL, // the first input of another channel: its seqs are counted afresh (new baselines)
+} rcp_proxy_input_t;
+
+// What a proxy slot's latest input (channel `id` in registry slot `chan_slot`, seq `seq`) is, against the last one the
+// slot handled (`seen_id`, `seen_chan_slot`, `seen_seq`; seen_id "" before the first). The orchestrator counts the seqs
+// per registry slot, so another id, or the same id in another registry slot (a channel deleted and created again
+// there), is another channel whatever its seq; within one channel rcp_proxy_input_current decides.
+rcp_proxy_input_t rcp_proxy_input_kind(const char *seen_id, size_t seen_chan_slot, uint32_t seen_seq, const char *id,
+                                       size_t chan_slot, uint32_t seq);
+
 // After the proxy answered a REINIT that arrived on top of a bind (BIND or BACK, `bind_seq`) it had not acted on yet
 // (`bind_seen` is the last bind it acted on): whether it acts on that bind now. Only after a refusal: a REINIT it let go
 // for supersedes the earlier bind (BACK binds it again at the maintenance's end).

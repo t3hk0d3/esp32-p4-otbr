@@ -1,0 +1,21 @@
+.address {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  user-select: text;
+}
+
+.address:hover {
+  text-decoration: underline;
+}
+
+.result {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}

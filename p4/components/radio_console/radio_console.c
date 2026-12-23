@@ -251,7 +251,7 @@ static int cmd_load(int argc, char **argv)
     const esp_err_t parse = radio_console_proto_parse_load(argc, argv, &size, &crc);
 
     if (parse == ESP_ERR_INVALID_SIZE) {
-        reply_error("image_too_large", "size is 0 or exceeds the C6 slot");
+        reply_error("image_too_large", "size is 0 or exceeds the radio slot");
         return 1;
     }
     if (parse != ESP_OK) {
@@ -316,7 +316,7 @@ esp_err_t radio_console_register(void)
 {
     const esp_console_cmd_t command = {
         .command = "radio-fw",
-        .help = "radio-fw status: the C6's state; radio-fw load <size> <crc32>: take a C6 image over this port (the "
+        .help = "radio-fw status: the radio's state; radio-fw load <size> <crc32>: take a radio image over this port (the "
         "browser flasher's protocol) and install it",
         .func = cmd_radio_fw,
     };

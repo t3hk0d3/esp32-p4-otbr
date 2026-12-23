@@ -1,10 +1,11 @@
 """Join with dataset TLVs (PATCHES.md items 14 and 15) on the board. Hardware-gated: written with the feature, run in
-the batched hardware pass after review. The page logic is covered on the host by tools/tests/test_network_page.py, the
+the batched hardware pass after review. The page logic is covered on the host by p4/web/tests/pages/network/ (unit) and p4/web/e2e (browser), the
 REST handler by esp_ot_br_server/tests/test_rest.c.
 
 Manual check list (browser, board in BR_RUNNING as leader, a second dataset at hand, e.g. from `ot dataset init new` +
 `ot dataset tlvs` on another device):
-  1. Open http://<board>/network.html: the "Join with Dataset" card sits between Discover and Form; Join is disabled.
+  1. Open http://<board>/ui/thread/network: under "Join another network" the sub-heading "Join with dataset"
+     follows Discover; Join is disabled.
   2. Paste garbage: the preview names the error ("Not a hex string"), Join stays disabled. Paste a dataset without the
      network key: "Not a complete active dataset: missing Network Key".
   3. Paste the second dataset split over several lines in upper case: the preview shows "Network: <name> (channel <n>,
@@ -79,23 +80,6 @@ def active_tlvs(base_url):
 
 def node_state(base_url):
     return requests.get(f"{base_url}/node/state", timeout=REQUEST_TIMEOUT_S).json()
-
-
-class TestServing:
-    """network.html and static/dataset_join.js"""
-
-    def test_network_page_has_the_join_card(self, base_url):
-        response = requests.get(f"{base_url}/network.html", timeout=REQUEST_TIMEOUT_S)
-        assert response.status_code == 200
-        assert 'id="datasetTlvs"' in response.text
-        assert '<script src="/static/dataset_join.js"></script>' in response.text
-
-    def test_script_is_served(self, base_url):
-        response = requests.get(
-            f"{base_url}/static/dataset_join.js", timeout=REQUEST_TIMEOUT_S
-        )
-        assert response.status_code == 200
-        assert "parseDatasetTlvs" in response.text
 
 
 class TestActiveDatasetWhileAttached:

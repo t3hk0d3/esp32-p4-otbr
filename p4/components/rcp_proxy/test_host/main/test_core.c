@@ -929,6 +929,41 @@ TEST_CASE("On an input older than the latest, or the one already handled: is ign
     TEST_ASSERT_FALSE(rcp_proxy_input_current(0, UINT32_MAX));
 }
 
+/* ---- rcp_proxy_input_kind: a proxy slot's latest input against the last one handled ---- */
+
+TEST_CASE("On an input of the channel handled last (same id and registry slot), its seq not newer: is ignored",
+          "[rcp_proxy]")
+{
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_SEEN, rcp_proxy_input_kind("uart-1", 2, 2, "uart-1", 2, 2));
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_SEEN, rcp_proxy_input_kind("uart-1", 2, 2, "uart-1", 2, 1));
+}
+
+TEST_CASE("On an input of the channel handled last with a newer seq: is a newer input", "[rcp_proxy]")
+{
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_NEWER, rcp_proxy_input_kind("uart-1", 2, 2, "uart-1", 2, 3));
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_NEWER, rcp_proxy_input_kind("uart-1", 2, UINT32_MAX, "uart-1", 2, 0)); // wraps
+}
+
+TEST_CASE("On the same id in another registry slot (deleted and created again), seq 1 under the seq seen: is another "
+          "channel's first input", "[rcp_proxy]")
+{
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_OTHER_CHANNEL, rcp_proxy_input_kind("uart-1", 2, 2, "uart-1", 1, 1));
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_OTHER_CHANNEL, rcp_proxy_input_kind("uart-1", 2, 2, "uart-1", 1, 2));
+}
+
+TEST_CASE("On an input of another id: is another channel's first input, whatever its seq", "[rcp_proxy]")
+{
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_OTHER_CHANNEL, rcp_proxy_input_kind("usb-1a86-55d4-a", 3, 5, "usb-10c4-ea60-b",
+                                                                          3, 1));
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_OTHER_CHANNEL, rcp_proxy_input_kind("usb-1a86-55d4-a", 3, 5, "usb-10c4-ea60-b",
+                                                                          4, 5));
+}
+
+TEST_CASE("On the first input (nothing handled yet): is another channel's first input", "[rcp_proxy]")
+{
+    TEST_ASSERT_EQUAL(RCP_PROXY_INPUT_OTHER_CHANNEL, rcp_proxy_input_kind("", 0, 0, "builtin-c6", 0, 1));
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();

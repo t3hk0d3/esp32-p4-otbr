@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and run every host test project (*/test_host/, */*/test_host/ and */*/*/test_host/) on the ESP-IDF linux
+# Build and run every host test project (test_host/ and test_host_c5/ at depth 1 to 3 below the root) on the ESP-IDF linux
 # target, HOST_TEST_JOBS projects at a time (default 4). Each project's output goes to a log that is printed only when
 # that project fails; every project runs, and the exit status is 1 when any failed.
 # idf.py set-target runs only when a project has no linux build yet or one of its sdkconfig.defaults* files is newer
@@ -57,7 +57,7 @@ run_project() {
 projects=()
 while IFS= read -r dir; do
     [[ -f "$dir/CMakeLists.txt" ]] && projects+=("$dir")
-done < <(find "$root" -mindepth 2 -maxdepth 4 -type d -name test_host \
+done < <(find "$root" -mindepth 2 -maxdepth 4 -type d \( -name test_host -o -name test_host_c5 \) \
     -not -path '*/build/*' -not -path '*/managed_components/*' | sort)
 
 if [[ ${#projects[@]} -eq 0 ]]; then

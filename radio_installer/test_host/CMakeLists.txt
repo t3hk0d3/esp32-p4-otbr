@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../common/radio_board")
+set(COMPONENTS main)
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../tools/version.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../tools/test_build.cmake)
+idf_build_set_property(COMPILE_DEFINITIONS "OTBR_RADIO_CHIP_ESP32C6=1" APPEND)
+project(test_installer_core)

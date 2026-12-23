@@ -9,15 +9,15 @@ The board can record the 802.15.4 radio traffic of one Thread or Zigbee channel 
 
 ## On the Packet capture page
 
-**Device > Packet capture**:
+**System › Packet capture**:
 
-<img src="images/capture.png" width="640" alt="Packet capture page: Channel (auto), Length 30 s, 1 min, 10 min or 1 h, Start capture, and Watch live in Wireshark with the curl | wireshark command">
+<img src="images/capture.png" width="640" alt="System › Packet capture page: the warning that the Thread network stops while a capture runs, Channel (auto), the lengths 30 s, 1 min, 10 min and 1 h, Start capture, and Watch live in Wireshark with the curl | wireshark command and Copy">
 
 1. **Channel:** 11 to 26. Leave it empty for the Thread network's channel.
-2. **Length:** 30 s, 1 min, 10 min or 1 h. You can stop early.
+2. Pick the length: 30 s, 1 min, 10 min or 1 h. You can stop early with **Stop capture**.
 3. **Start capture.** Your browser saves `sniffer.pcap` as the frames arrive. Open it in Wireshark.
 
-<img src="images/capture-running.png" width="640" alt="Packet capture page during a capture: channel, time left, frames and dropped frames, Stop capture">
+<img src="images/capture-running.png" width="640" alt="Packet capture page during a capture: Capturing on channel 15 with a progress bar, time left, frames and dropped frames, Stop capture; the status strip says Packet capture running">
 
 **Dropped** counts frames lost because the computer read too slowly.
 

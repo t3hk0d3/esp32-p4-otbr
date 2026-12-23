@@ -7,7 +7,6 @@ Rig: the board alone, running as a border router with a stored dataset. No Threa
 import asyncio
 import re
 import time
-from pathlib import Path
 
 import aiohttp
 import pytest
@@ -21,9 +20,7 @@ ANSWER_S = 15
 MODE_TIMEOUT_S = 30
 NO_ANSWER_CLOSE_S = 40
 KEEP_ALIVE_SOCKETS = 6
-FRONTEND = (
-    Path(__file__).resolve().parents[1] / "components" / "esp_ot_br_server" / "frontend"
-)
+UI_FILE = re.compile(r"""(?:src|href)=["'](/ui/[^"'?#]+)["']""")
 END = re.compile(r"^(Done|Error \d+: .*)$", re.MULTILINE)
 
 
@@ -265,7 +262,11 @@ def test_sniffer_refuses_lines_and_the_console_recovers(base_url, console, dut):
 def test_loading_every_page_leaves_the_console_open(base_url, console):
     """A browser's six keep-alive sockets plus the console fill the server's seven; every extra connection makes it
     close the least recently used one, which must not be the console that answers its pings."""
-    pages = sorted(p.name for p in FRONTEND.glob("*.html"))
+    index = requests.get(f"{base_url}/ui/", timeout=10)
+    assert index.status_code == 200
+    # The page and every file its index.html names: what a browser opening the UI loads.
+    pages = ["/ui/", *dict.fromkeys(UI_FILE.findall(index.text))]
+    assert len(pages) > 1, index.text
 
     async def go():
         async with aiohttp.ClientSession() as session:
@@ -275,7 +276,7 @@ def test_loading_every_page_leaves_the_console_open(base_url, console):
                 for name in pages:
                     replies = await asyncio.gather(
                         *(
-                            browser.get(f"{base_url}/{name}")
+                            browser.get(f"{base_url}{name}")
                             for _ in range(KEEP_ALIVE_SOCKETS)
                         )
                     )

@@ -382,6 +382,35 @@ TEST_CASE("On a device with only a CDC data interface and no communications clas
     TEST_ASSERT_EQUAL(RADIO_MUX_DRV_NONE, radio_mux_pick_driver(0x1234, 0x5678, 0x00, NULL, 0));
 }
 
+TEST_CASE("On a hub (device class 0x09) with an interface class 0x09: returns RADIO_MUX_DRV_NONE", "[radio_mux]")
+{
+    const uint8_t intf[] = {0x09};
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_DRV_NONE, radio_mux_pick_driver(0x2109, 0x2817, 0x09, intf, 1));
+}
+
+TEST_CASE("On a hub that also shows CDC interfaces: returns RADIO_MUX_DRV_NONE (a hub gets no driver)", "[radio_mux]")
+{
+    const uint8_t intf[] = {0x02, 0x0A};
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_DRV_NONE, radio_mux_pick_driver(0x1234, 0x5678, 0x09, intf, 2));
+}
+
+TEST_CASE("On a hub with a CP210x VID/PID: returns RADIO_MUX_DRV_NONE", "[radio_mux]")
+{
+    const uint8_t intf[] = {0x09};
+
+    TEST_ASSERT_EQUAL(RADIO_MUX_DRV_NONE, radio_mux_pick_driver(0x10C4, 0xEA60, 0x09, intf, 1));
+}
+
+TEST_CASE("On device class 0x09: radio_mux_class_is_hub is true, any other class false", "[radio_mux]")
+{
+    TEST_ASSERT_TRUE(radio_mux_class_is_hub(0x09));
+    TEST_ASSERT_FALSE(radio_mux_class_is_hub(0x00));
+    TEST_ASSERT_FALSE(radio_mux_class_is_hub(0x02));
+    TEST_ASSERT_FALSE(radio_mux_class_is_hub(0xEF));
+}
+
 /* ---- radio_mux_driver_name ---- */
 
 TEST_CASE("On each driver: returns \"cp210x\", \"ch34x\", \"cdc_acm\", or NULL for NONE", "[radio_mux]")
@@ -611,6 +640,11 @@ TEST_CASE("On a USB channel with the port external and a mode change: refused", 
 TEST_CASE("On a USB channel with the port external and only line or proxy settings: not refused", "[radio_mux]")
 {
     TEST_ASSERT_FALSE(radio_mux_usb_external_refuses(true, RADIO_MUX_KIND_USB, false));
+}
+
+TEST_CASE("Kind UART, mode change, USB/IP on: not refused (wired radios never use the USB port)", "[radio_mux]")
+{
+    TEST_ASSERT_FALSE(radio_mux_usb_external_refuses(true, RADIO_MUX_KIND_UART, true));
 }
 
 TEST_CASE("On the built-in channel with the port external: not refused", "[radio_mux]")

@@ -29,11 +29,11 @@ typedef struct {
     /** Version text of the embedded C6 base image, NUL-terminated; NULL or "" when none is embedded. */
     const char *(*base_version)(void);
     /**
-     * The factory ESP-Hosted firmware answers on SDIO (c6_hosted_detect): resets the C6 into its normal boot, writes
+     * The factory ESP-Hosted firmware answers on SDIO (radio_hosted_detect): resets the C6 into its normal boot, writes
      * nothing. Called with the SPI link released. NULL: never checked (the three ops below go together).
      */
     esp_err_t (*hosted_detect)(bool *present);
-    /** Send the source unchanged through the ESP-Hosted OTA (c6_hosted_ota). The C6 restarts into it by itself. */
+    /** Send the source unchanged through the ESP-Hosted OTA (radio_hosted_ota). The C6 restarts into it by itself. */
     esp_err_t (*hosted_ota)(const rcp_fw_source_t *source, char *detail, size_t cap);
     /** Bring the SPI link up with GPIO6 low WITHOUT resetting the C6: it may be busy installing; its next boot enters the updater. */
     esp_err_t (*attach_updater)(void);

@@ -176,6 +176,21 @@ TEST_CASE("fetch_release succeeds: release returned, the cache is not touched", 
     TEST_ASSERT_FALSE(s.has_release);
 }
 
+TEST_CASE("fetch_release of a release with both radio chips: the rcp is this build's radio chip's", "[self_update]")
+{
+    setup();
+    self_update_release_t r;
+    char detail[160] = "";
+    s_fake.result = ESP_OK;
+    s_fake.body = "release: v0.8.0\np4 app: " APP "\nc5_rcp: 20261103T185200Z-e41c14c\nc6_rcp: " RCP "\n";
+    TEST_ASSERT_EQUAL(ESP_OK, self_update_fetch_release(&r, detail, sizeof(detail)));
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_EQUAL_STRING("20261103T185200Z-e41c14c", r.rcp);
+#else
+    TEST_ASSERT_EQUAL_STRING(RCP, r.rcp);
+#endif
+}
+
 TEST_CASE("fetch_release fails: the error and the detail are returned", "[self_update]")
 {
     setup();

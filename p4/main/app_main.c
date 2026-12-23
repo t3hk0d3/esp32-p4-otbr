@@ -10,7 +10,7 @@
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
-#include "c6_base_image.h"
+#include "radio_base_image.h"
 #include "rcp_sync.h"
 #include "device_api.h"
 #include "ot_console.h"
@@ -79,7 +79,7 @@ static void net_init_task(void *arg)
         ESP_LOGE(TAG, "netcfg_start failed: %s: no network, the border router is NOT started (HTTP server and console stay; `net reset` + reboot)", esp_err_to_name(err));
         vTaskDelete(NULL);
     }
-    netnames_set_mode(netcfg_running_mode());
+    netnames_set_http_advert_allowed((netcfg_backbone_roles() & NETCFG_ROLE_ADMIN) != 0);
     err = timesync_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "timesync_init: %s, the clock is not set", esp_err_to_name(err));
@@ -170,15 +170,15 @@ void app_main(void)
         .bootloader_start = c6_base_bootloader_start, .bootloader_end = c6_base_bootloader_end,
         .ptable_start = c6_base_ptable_start, .ptable_end = c6_base_ptable_end,
         .updater_start = c6_base_updater_start, .updater_end = c6_base_updater_end,
-        .version_start = c6_base_version_start, .version_end = c6_base_version_end,
+        .version_start = radio_base_version_start, .version_end = radio_base_version_end,
     });
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "the embedded C6 base image is unusable, ROM recovery is off: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "the embedded radio base image is unusable, ROM recovery is off: %s", esp_err_to_name(err));
     }
     // The board's built-in RCP (the C6): its descriptor and maintenance ops, before the mux starts.
     err = builtin_rcp_register();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "builtin_rcp_register: %s, the C6 is listed without its probe", esp_err_to_name(err));
+        ESP_LOGE(TAG, "builtin_rcp_register: %s, the radio is listed without its probe", esp_err_to_name(err));
     }
     // The rcp-proxy instances register before the mux starts (the orchestrator binds one to each channel stored in
     // rcp-proxy).
@@ -202,6 +202,8 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "usbip_boot: %s, USB/IP is off", esp_err_to_name(err));
     }
+    // The maintenance jumper setting (running state, stored one): decides which wired radios start locked.
+    radio_mux_set_jumper(rcp_sync_jumper_enabled(), rcp_sync_jumper_stored());
     // The radio channel mux: the only USB host (unless USB/IP owns the port) and C6 SPI owner. Instances register before it starts.
     err = radio_mux_start();
     if (err != ESP_OK) {
@@ -216,7 +218,7 @@ void app_main(void)
     }
     // device_api registers its handlers while the server starts, before the catch-all GET handler (patch 10); it
     // needs no OpenThread, so it is also served in RADIO_FAULT.
-    device_api_set_base_expected(c6_base_version_start, c6_base_version_end);
+    device_api_set_base_expected(radio_base_version_start, radio_base_version_end);
     esp_br_web_set_extra_handlers(register_extra_handlers);
     esp_br_web_start(s_web_base_path);
     // A stuck OpenThread lock or HTTP server task aborts (core dump, reboot) instead of waiting for a power cycle.

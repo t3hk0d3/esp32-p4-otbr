@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "unity.h"
@@ -10,7 +11,12 @@
 
 static esp_err_t parse(const char *text, self_update_release_t *out)
 {
-    return self_update_parse_versions(text, strlen(text), out);
+    return self_update_parse_versions(text, strlen(text), "c6", out);
+}
+
+static esp_err_t parse_for(const char *radio_short, const char *text, self_update_release_t *out)
+{
+    return self_update_parse_versions(text, strlen(text), radio_short, out);
 }
 
 /* ---- self_update_parse_versions ---- */
@@ -42,6 +48,90 @@ TEST_CASE("versions.txt of a release with firmware targets (one p4 app line): sa
     TEST_ASSERT_EQUAL_STRING("v0.5.0", r.tag);
     TEST_ASSERT_EQUAL_STRING(APP, r.app);
     TEST_ASSERT_EQUAL_STRING(RCP, r.rcp);
+}
+
+#define RCP5 "20261103T185200Z-e41c14c"
+
+/* A release-shaped file of this change: both radio chips, the way tools/package_release.sh writes it. */
+#define BOTH_CHIPS "release:     v0.8.0\n" \
+                   "p4 app:      " APP "\n" \
+                   "c6_rcp:      " RCP "\n" \
+                   "c6 base:     base-d0c56989\n" \
+                   "c5_rcp:      " RCP5 "\n" \
+                   "c5 base:     base-5a5a5a5a\n" \
+                   "ESP-IDF:     v6.1\n"
+
+TEST_CASE("With c6 and c5 lines, radio c6: the rcp is the c6_rcp line", "[self_update]")
+{
+    self_update_release_t r;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c6", BOTH_CHIPS, &r));
+    TEST_ASSERT_EQUAL_STRING(APP, r.app);
+    TEST_ASSERT_EQUAL_STRING(RCP, r.rcp);
+}
+
+TEST_CASE("With c6 and c5 lines, radio c5: the rcp is the c5_rcp line", "[self_update]")
+{
+    self_update_release_t r;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c5", BOTH_CHIPS, &r));
+    TEST_ASSERT_EQUAL_STRING("v0.8.0", r.tag);
+    TEST_ASSERT_EQUAL_STRING(APP, r.app);
+    TEST_ASSERT_EQUAL_STRING(RCP5, r.rcp);
+}
+
+TEST_CASE("With the c5 lines before the c6 lines: each radio still takes its own", "[self_update]")
+{
+    self_update_release_t r;
+    const char *text = "p4 app: " APP "\nc5_rcp: " RCP5 "\nc6_rcp: " RCP "\n";
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c6", text, &r));
+    TEST_ASSERT_EQUAL_STRING(RCP, r.rcp);
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c5", text, &r));
+    TEST_ASSERT_EQUAL_STRING(RCP5, r.rcp);
+}
+
+TEST_CASE("With the c6 lines only (an older release), radio c6: read as today", "[self_update]")
+{
+    self_update_release_t r;
+    const char *text = "release: v0.7.0\np4 app: " APP "\nc6_rcp: " RCP "\nc6 base: base-d0c56989\n";
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c6", text, &r));
+    TEST_ASSERT_EQUAL_STRING(RCP, r.rcp);
+}
+
+TEST_CASE("With the c6 lines only (an older release), radio c5: rcp empty, so not different", "[self_update]")
+{
+    self_update_release_t r;
+    const char *text = "release: v0.7.0\np4 app: " APP "\nc6_rcp: " RCP "\nc6 base: base-d0c56989\n";
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c5", text, &r));
+    TEST_ASSERT_EQUAL_STRING(APP, r.app);
+    TEST_ASSERT_EQUAL_STRING("", r.rcp);
+    TEST_ASSERT_FALSE(self_update_rcp_differs(r.rcp, "20250101T000000Z-aaaaaaa", true));
+}
+
+TEST_CASE("A radio short name that is a prefix of another key: not matched", "[self_update]")
+{
+    self_update_release_t r;
+
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c", "p4 app: " APP "\nc6_rcp: " RCP "\n", &r));
+    TEST_ASSERT_EQUAL_STRING("", r.rcp);
+}
+
+TEST_CASE("Release-shaped versions.txt with both radio chips and the longest values: within 1024 bytes", "[self_update]")
+{
+    char text[SELF_UPDATE_VERSIONS_MAX + 64];
+    const char *v = "20261103T185311Z-e41c14c-dirty"; /* 30 characters: the longest a stamp gets */
+    const int n = snprintf(text, sizeof(text),
+                           "release:     v10.20.30-rc.1234567890123456\np4 app:      %s\nc6_rcp:      %s\n"
+                           "c6 base:     base-d0c56989\nc5_rcp:      %s\nc5 base:     base-5a5a5a5a\n"
+                           "ESP-IDF:     v6.1-1234-gabcdef0123\n", v, v, v);
+    self_update_release_t r;
+
+    TEST_ASSERT_LESS_OR_EQUAL(SELF_UPDATE_VERSIONS_MAX, n);
+    TEST_ASSERT_EQUAL(ESP_OK, parse_for("c5", text, &r));
+    TEST_ASSERT_EQUAL_STRING(v, r.rcp);
 }
 
 TEST_CASE("File without a release line: ESP_OK, tag is empty", "[self_update]")
@@ -144,7 +234,7 @@ TEST_CASE("Text of 1025 bytes: ESP_ERR_INVALID_SIZE", "[self_update]")
     TEST_ASSERT_NOT_NULL(big);
     memset(big, 'x', 2000);
     self_update_release_t r;
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, self_update_parse_versions(big, SELF_UPDATE_VERSIONS_MAX + 1, &r));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, self_update_parse_versions(big, SELF_UPDATE_VERSIONS_MAX + 1, "c6", &r));
     free(big);
 }
 
@@ -156,7 +246,7 @@ TEST_CASE("Text of exactly 1024 bytes: parsed", "[self_update]")
     const char *line = "p4 app: " APP "\n";
     memcpy(big, line, strlen(line));
     self_update_release_t r;
-    TEST_ASSERT_EQUAL(ESP_OK, self_update_parse_versions(big, SELF_UPDATE_VERSIONS_MAX, &r));
+    TEST_ASSERT_EQUAL(ESP_OK, self_update_parse_versions(big, SELF_UPDATE_VERSIONS_MAX, "c6", &r));
     TEST_ASSERT_EQUAL_STRING(APP, r.app);
     free(big);
 }
@@ -165,7 +255,7 @@ TEST_CASE("A NUL inside the text: ESP_ERR_INVALID_ARG", "[self_update]")
 {
     self_update_release_t r;
     const char text[] = "p4 app: " APP "\n\0release: v1\n";
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, self_update_parse_versions(text, sizeof(text) - 1, &r));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, self_update_parse_versions(text, sizeof(text) - 1, "c6", &r));
 }
 
 TEST_CASE("Text not NUL-terminated: nothing past len is read", "[self_update]")
@@ -176,7 +266,7 @@ TEST_CASE("Text not NUL-terminated: nothing past len is read", "[self_update]")
     memcpy(buf, line, n);
     memset(buf + n, '9', sizeof(buf) - n); /* digits would extend the value if read */
     self_update_release_t r;
-    TEST_ASSERT_EQUAL(ESP_OK, self_update_parse_versions(buf, n, &r));
+    TEST_ASSERT_EQUAL(ESP_OK, self_update_parse_versions(buf, n, "c6", &r));
     TEST_ASSERT_EQUAL_STRING(APP, r.app);
 }
 

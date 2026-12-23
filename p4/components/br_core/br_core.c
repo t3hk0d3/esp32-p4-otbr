@@ -60,8 +60,6 @@ static const char *TAG = "br_core";
 #define BRINGUP_TASK_STACK 6144
 #define BRINGUP_TASK_PRIORITY 4
 #define LOOP_STOP_WAIT_MS 5000
-#define STATUS_LOCK_MS 100
-#define LEADER_LOCK_MS 1000 // the PUT /device/thread wait for the OpenThread lock
 #define LEADER_NVS_NAMESPACE "thread"
 #define LEADER_NVS_KEY "leader_adj"
 #define FAULT_INCOMPATIBLE MODE_FSM_FAULT_INCOMPATIBLE
@@ -234,7 +232,7 @@ static esp_err_t reset_rcp(void)
     }
 #ifdef OTBR_TEST_BUILD
     if (strcmp(radio_mux_chan_id(ch), RADIO_MUX_BUILTIN_ID) == 0 && builtin_rcp_test_c6_hold()) {
-        ESP_LOGW(TAG, "test build: holding the C6 in reset");
+        ESP_LOGW(TAG, "test build: holding the radio in reset");
         gpio_set_level(P4_PIN_C6_RESET, 0);
         return ESP_OK;
     }
@@ -630,6 +628,7 @@ void br_core_note_storage_init(esp_err_t storage_init_err)
         return;
     }
     load_leader_adjustment();
+    core_router_ban_load();
 }
 
 esp_err_t br_core_start(esp_netif_t *backbone)
@@ -735,6 +734,10 @@ void br_core_get_status(br_core_status_t *out)
     if (otDatasetGetActive(instance, &dataset) == OT_ERROR_NONE && dataset.mComponents.mIsChannelPresent) {
         out->channel = (uint8_t)dataset.mChannel;
     }
+    out->role = (int)otThreadGetDeviceRole(instance);
+    strlcpy(out->network_name, otThreadGetNetworkName(instance), sizeof(out->network_name));
+    out->pan_id = otLinkGetPanId(instance);
+    memcpy(out->ext_pan_id, otThreadGetExtendedPanId(instance)->m8, sizeof(out->ext_pan_id));
     if (border_router && out->mode == BR_MODE_BR_RUNNING) {
         otBorderRoutingPrefixTableEntry entry;
         out->pd_state = (int)otBorderRoutingDhcp6PdGetState(instance);
@@ -1358,18 +1361,18 @@ static esp_err_t store_leader_adjustment(int8_t adj)
 
 // OpenThread takes calls (like br_core_get_status: every mode but RADIO_FAULT). Device properties live in the host
 // instance, so the leader weight adjustment can be read and set in STARTING and SNIFFER too.
-static bool ot_usable(void)
+bool core_ot_usable(void)
 {
     return core_ot_ready_now() && br_core_get_mode() != BR_MODE_RADIO_FAULT;
 }
 
-static bool br_running(void)
+bool core_br_running(void)
 {
     return core_ot_ready_now() && br_core_get_mode() == BR_MODE_BR_RUNNING;
 }
 
-// Releases the OpenThread lock taken by ot_lock_while and ends its session.
-static void ot_unlock(void)
+// Releases the OpenThread lock taken by core_ot_lock_while and ends its session.
+void core_ot_unlock(void)
 {
     esp_openthread_lock_release();
     br_core_ot_session_end();
@@ -1378,8 +1381,8 @@ static void ot_unlock(void)
 // Opens an OpenThread session and takes the OpenThread lock within `wait_ms` while `usable()` holds, checked before and
 // again after the wait (a push clears ot_ready under the lock before it tears OpenThread down). ESP_ERR_INVALID_STATE
 // when it does not hold or no session opens, ESP_ERR_TIMEOUT when the lock was not free in time; nothing stays open on
-// either. On ESP_OK the caller ends with ot_unlock.
-static esp_err_t ot_lock_while(bool (*usable)(void), uint32_t wait_ms)
+// either. On ESP_OK the caller ends with core_ot_unlock.
+esp_err_t core_ot_lock_while(bool (*usable)(void), uint32_t wait_ms)
 {
     if (!usable() || !br_core_ot_session_begin()) {
         return ESP_ERR_INVALID_STATE;
@@ -1389,7 +1392,7 @@ static esp_err_t ot_lock_while(bool (*usable)(void), uint32_t wait_ms)
         return ESP_ERR_TIMEOUT;
     }
     if (!usable()) {
-        ot_unlock();
+        core_ot_unlock();
         return ESP_ERR_INVALID_STATE;
     }
     return ESP_OK;
@@ -1430,7 +1433,7 @@ esp_err_t br_core_set_leader_adjustment(int8_t adj, br_core_leader_apply_t *resu
     xSemaphoreGive(s_leader_mutex);
     ESP_RETURN_ON_ERROR(store_err, TAG, "storing the leader weight adjustment");
 
-    const esp_err_t lock_err = ot_lock_while(ot_usable, LEADER_LOCK_MS);
+    const esp_err_t lock_err = core_ot_lock_while(core_ot_usable, LEADER_LOCK_MS);
     if (lock_err != ESP_OK) {
         if (changed) {
             ESP_LOGI(TAG, "leader weight adjustment %+d stored, applied at the next start or weight read", adj);
@@ -1439,7 +1442,7 @@ esp_err_t br_core_set_leader_adjustment(int8_t adj, br_core_leader_apply_t *resu
         return ESP_OK;
     }
     sync_leader_adjustment(esp_openthread_get_instance());
-    ot_unlock();
+    core_ot_unlock();
     *result = BR_CORE_LEADER_APPLIED;
     return ESP_OK;
 }
@@ -1452,14 +1455,14 @@ int8_t br_core_leader_adjustment(void)
 esp_err_t br_core_leader_weight(uint8_t *out)
 {
     ESP_RETURN_ON_FALSE(out, ESP_ERR_INVALID_ARG, TAG, "no output");
-    const esp_err_t err = ot_lock_while(ot_usable, STATUS_LOCK_MS);
+    const esp_err_t err = core_ot_lock_while(core_ot_usable, STATUS_LOCK_MS);
     if (err != ESP_OK) {
         return err; // not logged: the GET polls this every few seconds
     }
     otInstance *instance = esp_openthread_get_instance();
     sync_leader_adjustment(instance);
     *out = otThreadGetLocalLeaderWeight(instance);
-    ot_unlock();
+    core_ot_unlock();
     return ESP_OK;
 }
 
@@ -1468,7 +1471,7 @@ esp_err_t br_core_become_leader(br_core_leader_refusal_t *refusal, uint8_t *weig
     ESP_RETURN_ON_FALSE(refusal, ESP_ERR_INVALID_ARG, TAG, "no refusal output");
     *refusal = BR_CORE_LEADER_OK;
 
-    const esp_err_t lock_err = ot_lock_while(br_running, LEADER_LOCK_MS);
+    const esp_err_t lock_err = core_ot_lock_while(core_br_running, LEADER_LOCK_MS);
     if (lock_err == ESP_ERR_TIMEOUT) {
         return ESP_ERR_TIMEOUT;
     }
@@ -1489,11 +1492,11 @@ esp_err_t br_core_become_leader(br_core_leader_refusal_t *refusal, uint8_t *weig
     *refusal = br_core_leader_check(true, attached, role == OT_DEVICE_ROLE_LEADER, otThreadIsRouterEligible(instance), own,
                                     leader);
     if (*refusal != BR_CORE_LEADER_OK) {
-        ot_unlock();
+        core_ot_unlock();
         return ESP_ERR_INVALID_STATE;
     }
     const otError error = otThreadBecomeLeader(instance);
-    ot_unlock();
+    core_ot_unlock();
 
     switch (error) {
     case OT_ERROR_NONE:

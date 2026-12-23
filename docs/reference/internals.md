@@ -18,8 +18,22 @@ this section uses the API's words.
 
 - Ids are lowercase hex (`usb-10c4-ea60-abc123`); characters outside letters and digits are dropped from the serial,
   and an id has at most 47 characters. A stored mode follows the id, so the same dongle gets its settings back.
-- One dongle is supported at a time. Two identical bridges without serial numbers share an id; the second cannot be
-  opened while the first is attached.
+- Every supported dongle that is plugged in is listed; only `RADIO_MUX_USB_OPEN_MAX` of them (1 today, in
+  `radio_mux.h`) are open. The mux has that many open slots (a slot is the attach machine, the open device, detection
+  and the bound instance of one port); a USB channel records its slot (`open_slot`, -1 when not open). A dongle that is
+  plugged in but not open is in channel state `standby`, with the reason "<open id> is open" and its stored mode kept.
+  Which are open is decided by `radio_mux_usb_open_set` and what a mode change does by `radio_mux_usb_admit` (open in
+  a free slot, evict an open channel, already open, or store only): pure functions that take `open_max`. At most one
+  USB channel stores a mode other than `off`; a switch stores the closed dongle as `off` in the same commit. The
+  attach machine's `RELEASE` event closes a device but keeps it plugged in (standby), unlike `UNPLUG`.
+- Each USB channel has an owner, `mux` or `usbip` (`usb_owner` in the API; null on the built-in radio). USB/IP still
+  takes the whole USB host at boot, so every USB channel shows `usbip` while it is on. Two identical bridges without
+  serial numbers share an id; the second is refused, with a log line.
+- Deferred (not built): more than one open USB device (`RADIO_MUX_USB_OPEN_MAX` above 1), which needs more eventfds
+  (`RADIO_MUX_EVENTFD_COUNT`, 2 today, and the VFS total in `app_main.c`), one frame pool and PSRAM buffer set per slot
+  (memory unmeasured), and a check that two CDC-ACM devices and their bandwidth work through a Full-Speed hub; USB/IP
+  borrowing one device from a host shared with the mux; live moves of Thread or Zigbee between two USB dongles (a
+  stop-swap-detect-lease sequence with rollback).
 - Supported USB drivers: cp210x, ch34x and plain CDC-ACM. Anything else (FTDI, for example) is listed as `unavailable`.
 - A CH34x bridge (CH340, the OllyZig) reports receive errors on the dongle's UART (overrun, parity, framing) in its
   status packets: each one counts in the channel's `uart_errors` counter, and the log shows at most one warning per
@@ -86,7 +100,7 @@ The C6 is not probed this way; its boot steps report its firmware. They run at e
 detection and the automatic ROM recovery, as the C6's first maintenance (see [Maintenance](#maintenance-reinit)). A
 fault they find ("no rcp firmware", "rcp incompatible") stays: the C6 is listed unavailable, Thread on it shows
 `RADIO_FAULT` with that reason, and nothing starts on it until a push. Until the steps end the C6 is in `reinit`, listed
-`busy` ("the C6's boot steps run"), and nothing runs on it: its stored mode (`otbr`, `ziggurat`, `rcp-proxy`) starts
+`busy` ("the radio's boot steps run"), and nothing runs on it: its stored mode (`otbr`, `ziggurat`, `rcp-proxy`) starts
 once, after the steps, so a proxy peer never sees the RCP reset by the boot. The steps run on a task of their own, also
 when the network does not come up.
 
@@ -236,7 +250,7 @@ When the dongle that runs OpenThread is unplugged:
 - OpenThread is torn down after the sessions that are open finish (normally immediately; a slow HTTP client can hold it
   for up to 20 s per round, never longer than that client). The channel shows `unavailable`, the stored mode stays
   `otbr`, and the fault reason says the radio was unplugged.
-- Replug: the dongle is detected again (3 s), then OpenThread starts on it and the board returns to `BR_RUNNING` with the
+- Replug: the dongle is detected again (seconds), then OpenThread starts on it and the board returns to `BR_RUNNING` with the
   same network.
 - There is no automatic fallback to the C6; pick another channel to move Thread there.
 - Unplugging a dongle in any other mode drops its proxy peer or stops it, and nothing else changes.
@@ -263,21 +277,31 @@ When the dongle that runs OpenThread is unplugged:
   (OpenThread aborts the process if that task returns); no such path is known to be reachable.
 ## C6 base image and ROM recovery
 
-The C6 has a small, frozen program, the **updater**, next to two slots for the radio firmware. The updater, the C6
+This section is written for the C6; the C5 differs only in the facts of [Radio chip facts](#radio-chip-facts) below.
+The built-in radio has a small, frozen program, the **updater**, next to two slots for the radio firmware. The updater, the C6
 bootloader and the C6 partition table together are the **base image**; the P4 app carries a copy of it for the
 [maintenance jumper](../maintenance-jumper.md).
 
 - The embedded base image version is content-addressed (`base-<8 hex>`, `tools/base_version.cmake`: a hash of the
-  updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults`, the C6 partition table and
-  the IDF version), so an ordinary P4 update does not touch the C6. Only a P4 release whose base image really changed
+  updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults` (and the chip's
+  `sdkconfig.defaults.<target>`), the radio partition table and the IDF version), so an ordinary P4 update does not
+  touch the radio. **A base version is per radio chip**: the C6 and the C5 each have their own, since the C5's
+  `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
+  changes once with the release that adds the C5 (`base-d0c56989` up to v0.7.0, `base-c697b63d` after: the rename to
+  `radio_` and the new constants changed the hash). By design a board with the jumper rewrites its C6 base once at the
+  next boot, and a board without it shows "expected ..." on the Status page while RCP installs keep going through its
+  frozen updater; an older P4 firmware refuses the new `c6_installer.bin` (another base version) until the board
+  firmware is updated first ([Updates](../updates.md)). Neither old-base path was checked on a board. Only a P4 release
+  whose base image really changed
   runs the automatic ROM recovery once at boot.
 - The recovery erases the C6's `otadata`; the updater then follows the C6 bootloader, which boots the first valid slot
   (`ota_0`, then `ota_1`), so a radio firmware installed by a push into `ota_1` survives. If `rcp.installed` is empty
   afterwards, no valid image was left in either slot: upload `c6_rcp.bin`.
 - Each flash region is written and verified up to three times; every retry reconnects to the ROM loader and drops the
   link speed (1.5 Mbaud, then 460800, then 115200 baud), so a noisy wire costs time, not the recovery; the worst case
-  is about two minutes.
-- The C6 console over the jumper is logged as `c6:` lines, at most 20 per second; a C6 boot loop shows one
+  is about two minutes. On the C5 there is no speed change: the loader stays at 115200 baud (see below), a recovery takes
+  about a minute and a retry only reconnects.
+- The radio's console over the jumper is logged as `c6:` lines (the same prefix on the C5), at most 20 per second; a C6 boot loop shows one
   `c6: <n> lines suppressed` line per second instead.
 - A radio firmware push: the P4 resets the C6 into its updater, streams the image to it frame by frame (nothing is
   buffered on the P4), the C6 checks it and switches its boot slot only when the transfer is complete, then the C6
@@ -285,6 +309,119 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
   to three times.
 - Compatibility of `c6_rcp.bin` is decided by OpenThread when it starts: it rejects a radio firmware whose spinel/RCP
   API version does not match the P4's OpenThread build (`rcp incompatible`). The version string is only informative.
+
+## Boards
+
+Board facts come from `p4/targets/targets.json`: `flash_mb`, `radio_chip` and `usb_full_speed` per board. The P4 pins
+are the same on all five boards (checked from the schematics), so `p4/main/board.h` is one file; a board's overlay
+(`p4/targets/boards/<board_id>.defaults`) carries only what differs.
+
+### Flash layout, 16 MB
+
+The four 16 MB boards use `p4/partitions_16mb.csv`; the POE-ETH keeps `p4/partitions.csv` (32 MB).
+
+| Name | Offset | Size |
+| --- | --- | --- |
+| nvs | 0x9000 | 64 KB |
+| otadata | after nvs | 8 KB |
+| coredump | after otadata | 128 KB |
+| ota_0, ota_1 | 0x100000 | 6 MB each |
+| web_0, web_1 | after ota_1 | 1 MB each |
+| (free) | 0xF00000 | 1 MB |
+
+The partition names are the same as on the 32 MB layout, so the code that finds them by name and subtype is the same.
+Running `ota_N` uses `web_N`. The radio firmware is in the radio chip, not in the P4 flash.
+
+### Radio chip facts
+
+The registry's `radio_chip` (`esp32c6` or `esp32c5`) selects one header of `common/radio_board/`
+(`radio_esp32c6.h`, `radio_esp32c5.h`, included by `radio_board.h`), shared by the radio projects and the P4 firmware.
+The firmware reads them at compile time; nothing here is a Kconfig option.
+
+| Fact | ESP32-C6 | ESP32-C5 |
+| --- | --- | --- |
+| Short name, built-in channel id | `c6`, `builtin-c6` | `c5`, `builtin-c5` |
+| SPI pins SCLK, MOSI, MISO, CS, INT; UPDATE | 19, 18, 20, 21, 22; 2 | 9, 10, 8, 7, 14; 2 |
+| ROM loader target (`esp_loader`) | `ESP32C6_CHIP` | `ESP32C5_CHIP` |
+| App image header chip id | 0x000D | 0x0017 |
+| ESP-Hosted chip id | 0x0D | 0x17 |
+| Second-stage bootloader offset | 0x0 | 0x2000 |
+| ROM recovery baud change after connect | yes | no: stays at 115200 |
+| Factory ESP-Hosted slots the installer relocates into: `ota_0`, `ota_1`, size | 0x10000, 0x190000, 0x180000 | 0x20000, 0x200000, 0x1E0000 |
+| Factory partition table offset (`RADIO_STOCK_PTABLE_OFFSET`; the installer's build uses it) | 0x8000 | 0xC000 |
+
+The radio flash layout (`common/radio_board/partitions_radio.csv`, 4 MB, partition table at 0x8000) is shared. The C5's
+bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors only
+(`CONFIG_BOOTLOADER_LOG_LEVEL_ERROR`); ESP-IDF's size check fails the build if it does not fit.
+
+- **The C5 stock-slot layout** was read from a factory NANO-WIFI6-DB (ESP-Hosted-MCU 2.12.9). Its partition table sits
+  at 0xC000. The installer runs under the factory bootloader and finds its slots through `esp_partition`, which reads
+  the table at the build's `CONFIG_PARTITION_TABLE_OFFSET`: the C5 installer is built with 0xC000
+  (`radio_installer/sdkconfig.defaults.esp32c5`), and `installer_main.c` fails the build when that differs from
+  `RADIO_STOCK_PTABLE_OFFSET`. The factory table stays behind at 0xC000, inside our radio NVS region; the updater and
+  the RCP run unaffected.
+- **The ESP-Hosted push** (`radio_hosted`) sends OTABegin, OTAWrite in 1400-byte chunks, OTAEnd, then OTAActivate.
+  ESP-Hosted 2.x (the factory C5 runs 2.12.9) switches to the new image and restarts only on OTAActivate; older slaves
+  (0.0.x and 1.x, such as the C6 test slave 0.0.27) restart into it 5 s after OTAEnd by themselves and never answer
+  OTAActivate. The push waits 1.5 s for that answer, well before such a restart; no answer, "not supported" or a link
+  error then counts as done (the wait for the installer decides), and only a refused OTAActivate fails the push. A
+  push to an old slave takes 1.5 s longer than before.
+- **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
+  the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
+  minute.
+- **Radio builds.** The C6 builds into `<project>/build`, the C5 into `<project>/build_esp32c5` (with
+  `sdkconfig_esp32c5`); `tools/targets.py` resolves the paths. The release has `c5_rcp.bin`, `c5_installer.bin` and
+  `c5-updater-flash.zip` beside the C6 files, and `versions.txt` has a `c5_rcp:` and a `c5 base:` line after the C6's.
+- **Names that stay `c6`**: the release files and `versions.txt` lines of the C6, the NVS key, the error code `c6_busy`,
+  and the app project names `c6_rcp`, `c6_updater`, `c6_installer`, because P4 firmware in the field recognises an
+  installer by its project name. The C5's are `c5_rcp`, `c5_updater` and `c5_installer`.
+- **The image checks.** `rcp_sync` reads the radio image's header chip id before any image frame goes out (the
+  ESP-Hosted HELLO is sent, but no BEGIN, and nothing is erased) and refuses another chip's RCP or installer with
+  `wrong_radio_chip` (400) on both radio chips.
+- **A wrong radio chip.** When ESP-Hosted reports the other chip id, or the ROM loader reports the other target, the
+  board's `fault_reason` is `wrong radio chip` and `GET /device/status` has `radio_wrong_chip` with the chip found;
+  the status page and the Firmware page tell the user to install the right board's firmware. **Known limit:** a board
+  with the wrong chip's firmware whose radio runs no ESP-Hosted, with no maintenance jumper fitted, cannot be told from a
+  dead radio and shows only "updater not responding".
+
+### Board descriptor
+
+Every P4 app image carries a descriptor in the `.rodata_custom_desc` section, right after `esp_app_desc_t`, at offset
+0x120 of the image: a magic (`OTBD`), a format version (1), the `board_id` and the `radio_chip`. An update (GitHub or
+`POST /device/ota`) reads it from the app's first bytes, before the app slot is opened, and refuses a mismatch with 409
+`wrong_board`. An image without the descriptor is a release from before the check and is accepted only on the
+ESP32-P4-WIFI6-POE-ETH. Later formats may only append to the format-1 prefix. The check does not reach the web image,
+which streams first: a bundle whose web image is larger than this board's slot fails at that step with `invalid_bundle`,
+and a same-size bundle for another board rewrites the inactive web slot before the app check refuses it (the running
+slots are untouched). `tools/make_bundle.py --inspect` prints the descriptor.
+
+### USB port speed
+
+With Full-Speed set, the firmware installs the USB host with the root port unpowered, sets the DWC core's HCFG.FSLSSupp
+bit through the ESP-IDF LL call `usb_dwc_ll_hcfg_set_fsls_supp_only`, then powers the root port. The core then never
+negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behind it enumerate. Without it, the USB host
+(espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
+translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
+speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
+power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub.
+
+The port watcher (`usb_port`, task `usb_port_watch`, its own USB host client) polls once a second. A hub never reaches
+the USB host's clients as `NEW_DEV` (espressif/usb keeps it for its hub driver), so the watcher reads the class of
+every listed device; that gives `hub` in `GET /device/usb`. It asks each hub, and the device on the root port itself
+whatever its class, for its status (standard `GET_STATUS`, 500 ms): one that fails twice in a row is stuck. A hub
+whose interrupt endpoint failed without a disconnect on the root port waits for a removal the port never reports
+(`EXT_HUB: ... wait device removal`; the DEV-KITs' H3 switch moved at Full-Speed swaps a hub and a direct device with
+no disconnect, either way round), and only a root port power cycle clears it. A root port recovery soft-resets the
+DWC core and clears HCFG.FSLSSupp: with nothing connected and no device known the watcher sets the bit again (with
+interrupts masked: the HCD's interrupt writes HCFG too); a port that negotiated High-Speed at Full-Speed is
+power-cycled; a Full-Speed device under a cleared bit is left alone (the next power-on sets it). A cycle logs `root
+port power cycle: hub <addr> stuck`, `... device <addr> on the root port stuck` or `... Full-Speed lost after a
+recovery`; it is skipped (logged) when the stuck device left the list or esp-usb knows a device it does not list (its
+own recovery of the port runs: powering the port off then would make it abort). It keeps the port off at least 200 ms
+and until the USB host knows no device, and powers it on with the bit set; at most one cycle per 10 s. The port owner
+(USB/IP's device reset, `usb_port_root_port_power`) and the watcher each hold the port off on their own: it is powered
+off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF HAL
+versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
 
 ## Self-update
 
@@ -321,9 +458,12 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
   dongle). It moves in 1 °C steps on a given board even though it is shown with one decimal.
 - Tasks are pinned: core 0 for the network path (lwIP, Ethernet, OpenThread, mDNS), core 1 for management (HTTP,
   workers, `rcp_sync`, console).
-- A supervisor reboots the board when the OpenThread lock is not free for 2 minutes or the HTTP server task does not
-  answer for 2 minutes (console: `supervisor: the OpenThread lock is stuck` or `... the HTTP server task is stuck`). The
-  core dump is kept in the `coredump` partition.
+- A supervisor reboots the board when the OpenThread lock is not free for 2 minutes, the HTTP server task does not
+  answer for 2 minutes, or lwIP's thread runs no queued callback for 60 s (console: `supervisor: the OpenThread lock is
+  stuck`, `... the HTTP server task is stuck`, `... the lwIP thread is stuck`). A timer (`esp_timer`, every 5 s) also
+  aborts when the supervisor task itself hangs inside a probe (`supervisor: stuck in <step> for <s> s`; the HTTP probe
+  sends through lwIP, so a stuck lwIP blocks it): before it, a stuck lwIP hung the board silently. Nothing logs on the
+  abort path, in case stdout is the stuck lock. The core dump (every task's stack) is kept in the `coredump` partition.
 
 ## Logging
 

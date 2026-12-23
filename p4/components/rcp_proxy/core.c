@@ -448,6 +448,15 @@ bool rcp_proxy_input_current(uint32_t seen_seq, uint32_t input_seq)
     return (int32_t)(input_seq - seen_seq) > 0;
 }
 
+rcp_proxy_input_t rcp_proxy_input_kind(const char *seen_id, size_t seen_chan_slot, uint32_t seen_seq, const char *id,
+                                       size_t chan_slot, uint32_t seq)
+{
+    if (strcmp(id, seen_id) != 0 || chan_slot != seen_chan_slot) {
+        return RCP_PROXY_INPUT_OTHER_CHANNEL;
+    }
+    return rcp_proxy_input_current(seen_seq, seq) ? RCP_PROXY_INPUT_NEWER : RCP_PROXY_INPUT_SEEN;
+}
+
 bool rcp_proxy_bind_after_reinit(bool accepted, uint32_t bind_seq, uint32_t bind_seen)
 {
     return !accepted && rcp_proxy_input_current(bind_seen, bind_seq);

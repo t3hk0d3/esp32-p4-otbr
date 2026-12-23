@@ -14,16 +14,17 @@ extern "C" {
 #endif
 
 // The whole detection takes at most this long from radio_mux_detect_start.
-#define RADIO_MUX_DETECT_CAP_MS 3000
+#define RADIO_MUX_DETECT_CAP_MS 4500
 // Per-step budgets: spinel 460800, spinel 115200, ZNP 115200, EZSP ASH 115200, EZSP ASH 460800. The spinel step at
 // 460800 (the RCP default) asks RADIO_MUX_DETECT_SPINEL_TRIES times, RADIO_MUX_DETECT_SPINEL_MS apart, so an RCP that
-// is still booting when the device opens is asked again (the cap then leaves the last EZSP step 400 ms). A spinel
+// is still booting when the device opens is asked again (the cap then leaves the last EZSP step 700 ms). A spinel
 // RESET notice (TID 0 LAST_STATUS RESET_*) at a spinel step's baud counts as spinel: the version is asked once more
 // and, without an answer by the step's deadline, the result is spinel with no version.
 #define RADIO_MUX_DETECT_SPINEL_MS 350
 #define RADIO_MUX_DETECT_SPINEL_TRIES 3
 #define RADIO_MUX_DETECT_ZNP_MS 400
-#define RADIO_MUX_DETECT_EZSP_MS 800
+// An EmberZNet NCP answers an ASH RST only after it rebooted: 0.8-1.6 s on a SONOFF Dongle Plus MG24 (2026-12-02).
+#define RADIO_MUX_DETECT_EZSP_MS 2000
 // After a spinel answer: the wait for the answer to the Ziggurat property request.
 #define RADIO_MUX_DETECT_VENDOR_MS 200
 

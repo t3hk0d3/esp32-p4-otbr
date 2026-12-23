@@ -1,14 +1,20 @@
 // ROM recovery plan and runner (spec 5.10) against a scripted flasher.
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_log.h"
 #include "unity.h"
-#include "c6_board.h"
+#include "radio_board.h"
+#include "rcp_sync.h"
 #include "rom_plan.h"
 
 #define OK 0
 
-static const uint8_t blob[C6_FLASH_TEST_SIZE + 1];
+/* The room of the radio's bootloader: it starts at the chip's offset and ends where the partition table starts. */
+#define BOOTLOADER_ROOM (RADIO_FLASH_PTABLE_OFFSET - RADIO_FLASH_BOOTLOADER_OFFSET)
+
+static const uint8_t blob[RADIO_FLASH_TEST_SIZE + 1];
 
 /* ---- md5 text ---- */
 
@@ -42,33 +48,126 @@ TEST_CASE("On base image of valid sizes: plans bootloader, partition table, otad
     TEST_ASSERT_EQUAL(4, plan.count);
     TEST_ASSERT_EQUAL_STRING("bootloader", plan.regions[0].name);
     TEST_ASSERT_EQUAL(ROM_REGION_WRITE, plan.regions[0].kind);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_BOOTLOADER_OFFSET, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_BOOTLOADER_OFFSET, plan.regions[0].offset);
     TEST_ASSERT_EQUAL_UINT32(0x5000, plan.regions[0].size);
     TEST_ASSERT_EQUAL_STRING("partition table", plan.regions[1].name);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_PTABLE_OFFSET, plan.regions[1].offset);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_PTABLE_OFFSET, plan.regions[1].offset);
     TEST_ASSERT_EQUAL_STRING("otadata", plan.regions[2].name);
     TEST_ASSERT_EQUAL(ROM_REGION_ERASE, plan.regions[2].kind);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_OTADATA_OFFSET, plan.regions[2].offset);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_OTADATA_SIZE, plan.regions[2].size);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_OTADATA_OFFSET, plan.regions[2].offset);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_OTADATA_SIZE, plan.regions[2].size);
     TEST_ASSERT_EQUAL_STRING("updater", plan.regions[3].name);
     TEST_ASSERT_EQUAL(ROM_REGION_WRITE, plan.regions[3].kind);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_TEST_OFFSET, plan.regions[3].offset);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_TEST_OFFSET, plan.regions[3].offset);
     TEST_ASSERT_EQUAL_UINT32(0x30000, plan.regions[3].size);
+}
+
+#if OTBR_RADIO_CHIP_ESP32C5
+
+TEST_CASE("On an esp32c5 board: writes the bootloader at 0x2000 and the partition table at 0x8000", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL_STRING("bootloader", plan.regions[0].name);
+    TEST_ASSERT_EQUAL_UINT32(0x2000, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_STRING("partition table", plan.regions[1].name);
+    TEST_ASSERT_EQUAL_UINT32(0x8000, plan.regions[1].offset);
+}
+
+TEST_CASE("On an esp32c5 board: leaves ota_0 and everything after it untouched", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x6000, blob, 0x1000, blob, RADIO_FLASH_TEST_SIZE));
+    for (size_t i = 0; i < plan.count; i++) {
+        TEST_ASSERT_TRUE(plan.regions[i].offset + plan.regions[i].size <= 0xa0000);
+    }
+}
+
+TEST_CASE("On an esp32c5 board: a bootloader filling the 24 KB before the partition table fits, one byte more does not", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x6000, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x6001, blob, 0xc00, blob, 0x30000));
+}
+
+#else
+
+TEST_CASE("On an esp32c6 board: writes what it writes today", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL(4, plan.count);
+    TEST_ASSERT_EQUAL_UINT32(0x0, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_UINT32(0x8000, plan.regions[1].offset);
+    TEST_ASSERT_EQUAL_UINT32(0xf000, plan.regions[2].offset);
+    TEST_ASSERT_EQUAL_UINT32(0x2000, plan.regions[2].size);
+    TEST_ASSERT_EQUAL_UINT32(0x20000, plan.regions[3].offset);
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, 0x8000, blob, 0xc00, blob, 0x30000));
+}
+
+#endif
+
+/* ---- loader target check ---- */
+
+/* esp-serial-flasher's target_chip_t values (esp_loader.h), which the host build does not have. */
+#define LOADER_ESP32C5 6
+#define LOADER_ESP32C6 8
+
+static char s_log[512];
+
+static int capture_log(const char *fmt, va_list ap)
+{
+    const size_t used = strlen(s_log);
+
+    return vsnprintf(s_log + used, sizeof(s_log) - used, fmt, ap);
+}
+
+static esp_err_t target_check_logged(int found, int expected)
+{
+    s_log[0] = '\0';
+    vprintf_like_t prev = esp_log_set_vprintf(capture_log);
+    const esp_err_t err = rcp_sync_rom_target_check(found, expected);
+
+    esp_log_set_vprintf(prev);
+    return err;
+}
+
+TEST_CASE("With the expected loader target: returns ESP_OK", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, target_check_logged(LOADER_ESP32C5, LOADER_ESP32C5));
+    TEST_ASSERT_EQUAL(ESP_OK, target_check_logged(LOADER_ESP32C6, LOADER_ESP32C6));
+}
+
+TEST_CASE("With another loader target: returns ESP_ERR_NOT_SUPPORTED", "[rcp_sync][rom_plan]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(LOADER_ESP32C5, LOADER_ESP32C6));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, target_check_logged(42, LOADER_ESP32C6));
+}
+
+TEST_CASE("With another loader target: logs the found and the expected chip", "[rcp_sync][rom_plan]")
+{
+    target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5);
+    const char *found = strstr(s_log, "ESP32-C6");
+    const char *expected = strstr(s_log, "ESP32-C5");
+
+    TEST_ASSERT_NOT_NULL(found);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_TRUE(found < expected); /* the found chip first */
+    target_check_logged(42, LOADER_ESP32C6);
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "42"));
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "ESP32-C6"));
 }
 
 TEST_CASE("On base image of valid sizes: writes no RCP firmware and touches neither RCP slot", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, C6_FLASH_PTABLE_OFFSET, blob, C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET, blob,
-                                                  C6_FLASH_TEST_SIZE));
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, BOOTLOADER_ROOM, blob, RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET, blob,
+                                                  RADIO_FLASH_TEST_SIZE));
     for (size_t i = 0; i < plan.count; i++) {
-        TEST_ASSERT_TRUE(plan.regions[i].offset + plan.regions[i].size <= C6_FLASH_OTA0_OFFSET);
+        TEST_ASSERT_TRUE(plan.regions[i].offset + plan.regions[i].size <= RADIO_FLASH_OTA0_OFFSET);
     }
 }
 
 TEST_CASE("On base image with a blob at its exact limit: is accepted", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, C6_FLASH_PTABLE_OFFSET, blob, C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET, blob,
-                                                  C6_FLASH_TEST_SIZE));
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_base(&plan, blob, BOOTLOADER_ROOM, blob, RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET, blob,
+                                                  RADIO_FLASH_TEST_SIZE));
 }
 
 TEST_CASE("On an empty blob: returns ESP_ERR_INVALID_SIZE and plans nothing", "[rcp_sync][rom_plan]")
@@ -82,20 +181,20 @@ TEST_CASE("On an empty blob: returns ESP_ERR_INVALID_SIZE and plans nothing", "[
 
 TEST_CASE("On a bootloader larger than the room before the partition table: returns ESP_ERR_INVALID_SIZE and plans nothing", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, C6_FLASH_PTABLE_OFFSET + 1, blob, 0xc00, blob, 0x30000));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, BOOTLOADER_ROOM + 1, blob, 0xc00, blob, 0x30000));
     TEST_ASSERT_EQUAL(0, plan.count);
 }
 
 TEST_CASE("On a partition table larger than the room before nvs: returns ESP_ERR_INVALID_SIZE and plans nothing", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x5000, blob, C6_FLASH_NVS_OFFSET - C6_FLASH_PTABLE_OFFSET + 1, blob,
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x5000, blob, RADIO_FLASH_NVS_OFFSET - RADIO_FLASH_PTABLE_OFFSET + 1, blob,
                                                                 0x30000));
     TEST_ASSERT_EQUAL(0, plan.count);
 }
 
 TEST_CASE("On an updater larger than the test partition: returns ESP_ERR_INVALID_SIZE and plans nothing", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, C6_FLASH_TEST_SIZE + 1));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, rom_plan_build_base(&plan, blob, 0x5000, blob, 0xc00, blob, RADIO_FLASH_TEST_SIZE + 1));
     TEST_ASSERT_EQUAL(0, plan.count);
 }
 
@@ -107,11 +206,11 @@ TEST_CASE("On a NULL blob or plan: returns ESP_ERR_INVALID_ARG", "[rcp_sync][rom
 
 TEST_CASE("On an erase plan with aligned offset and size: plans one erase region", "[rcp_sync][rom_plan]")
 {
-    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_erase(&plan, "test", C6_FLASH_TEST_OFFSET, C6_FLASH_TEST_SIZE));
+    TEST_ASSERT_EQUAL(ESP_OK, rom_plan_build_erase(&plan, "test", RADIO_FLASH_TEST_OFFSET, RADIO_FLASH_TEST_SIZE));
     TEST_ASSERT_EQUAL(1, plan.count);
     TEST_ASSERT_EQUAL(ROM_REGION_ERASE, plan.regions[0].kind);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_TEST_OFFSET, plan.regions[0].offset);
-    TEST_ASSERT_EQUAL_UINT32(C6_FLASH_TEST_SIZE, plan.regions[0].size);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_TEST_OFFSET, plan.regions[0].offset);
+    TEST_ASSERT_EQUAL_UINT32(RADIO_FLASH_TEST_SIZE, plan.regions[0].size);
 }
 
 TEST_CASE("On an erase plan with an unaligned or empty range: returns ESP_ERR_INVALID_ARG", "[rcp_sync][rom_plan]")
@@ -366,4 +465,12 @@ TEST_CASE("On a reconnect that fails: returns its error, does not write again an
     TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, rom_plan_run(&run_plan, &ops));
     TEST_ASSERT_EQUAL(1, count_events("write bootloader"));
     TEST_ASSERT_EQUAL(1, fl.release_count);
+}
+
+TEST_CASE("On a target check: the loader target it saw is reported, whether it matched or not", "[rcp_sync][rom_plan]")
+{
+    target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5);
+    TEST_ASSERT_EQUAL_INT(LOADER_ESP32C6, rcp_sync_last_loader_target());
+    target_check_logged(LOADER_ESP32C5, LOADER_ESP32C5);
+    TEST_ASSERT_EQUAL_INT(LOADER_ESP32C5, rcp_sync_last_loader_target());
 }

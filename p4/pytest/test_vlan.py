@@ -17,6 +17,7 @@ Environment:
 The board starts every test in single mode and is put back with the console command `net reset`.
 """
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -24,6 +25,7 @@ import re
 import subprocess
 import textwrap
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -54,6 +56,38 @@ SYSCTLS = [
         ("accept_ra_rt_info_max_plen", 64),
     )
 ]
+# The role names on the wire, in the order of the web UI's matrix.
+ROLES = (
+    "admin",
+    "thread-mgmt",
+    "thread-backbone",
+    "rcp-proxy",
+    "usb-ip",
+    "zigbee",
+)
+USBIP_PORT = 3240
+OP_REQ_DEVLIST_HEX = "0111800500000000"  # USB/IP: version 1.1.1, code 0x8005, status 0
+MESHCOP = "_meshcop._udp.local"
+TREL = "_trel._udp.local"
+SERVICE_LIST = "_services._dns-sd._udp.local"
+# The service the Thread peer registers with the board's SRP server: a record of a Thread device on the backbone.
+PEER_SERVICE = "_otbrtest._udp"
+PEER_INSTANCE = "otbr-test-inst"
+PEER_HOST = "otbr-test-peer"
+PEER_SERVICE_PORT = 12345
+MDNS_READY_TIMEOUT_S = (
+    60  # for a service to be probed and announced after a boot or a registration
+)
+LISTEN_MAX_S = 900  # the listeners are killed by the test; this only bounds a lost one
+NAME_ROUND_S = 4
+NAME_ROUNDS = RENAME_WATCH_S // NAME_ROUND_S
+# The boot log of mDNS with VLAN A (admin, thread-mgmt) as `mgmt` and VLAN B (thread-backbone) as `thread_bb`.
+ROLES_MDNS_LOG = (
+    "mDNS active on mgmt",
+    "mDNS on mgmt: hostname and _meshcop._udp only",
+    "mDNS active on thread_bb",
+    "mDNS on thread_bb: without _meshcop._udp",
+)
 MODE_LOG = r"netcfg: mode (single|split)( \(trial\))?"
 
 # Runs in a container: one raw HTTP request, so that a closed connection is seen as EOF. Prints one JSON line.
@@ -86,9 +120,65 @@ HTTP_SNIPPET = textwrap.dedent("""
             pass
         raw_head, _, payload = data.partition(b"\\r\\n\\r\\n")
         status = int(raw_head.split()[1]) if raw_head else None
-        print(json.dumps({"status": status, "closed": closed, "body": payload.decode(errors="replace")}))
+        location = [line for line in raw_head.decode(errors="replace").split("\\r\\n") if line.lower().startswith("location:")]
+        print(json.dumps({"status": status, "closed": closed, "body": payload.decode(errors="replace"), "location": location}))
     except OSError as error:
         print(json.dumps({"status": None, "closed": True, "body": str(error)}))
+""")
+
+# Runs in a container: one TCP connection (optionally with a hex payload sent first), seen from the client. Prints
+# {"outcome": "refused" | "answered" | "open"}: refused is a failed connect, a reset or a close without a byte (how the
+# board refuses a client by its VLAN's roles), answered is a reply, open is a connection that stays up and silent.
+TCP_SNIPPET = textwrap.dedent("""
+    import json, socket, sys
+    host, port, payload = sys.argv[1], int(sys.argv[2]), bytes.fromhex(sys.argv[3])
+    outcome = "refused"
+    try:
+        # A fresh container has a tentative link-local address for a second: connect again instead of waiting.
+        for attempt in range(4):
+            try:
+                sock = socket.create_connection((host, port), timeout=4)
+                break
+            except socket.timeout:
+                if attempt == 3:
+                    raise
+        if payload:
+            sock.sendall(payload)
+        sock.settimeout(2)
+        try:
+            outcome = "answered" if sock.recv(64) else "refused"
+        except socket.timeout:
+            outcome = "open"
+        except ConnectionResetError:
+            outcome = "refused"
+    except OSError:
+        outcome = "refused"
+    print(json.dumps({"outcome": outcome}))
+""")
+
+# Runs in a container: a WebSocket upgrade request; prints {"status": <HTTP status or None>, "closed": <bool>}.
+WS_UPGRADE_SNIPPET = textwrap.dedent("""
+    import json, socket, sys
+    host, path = sys.argv[1:3]
+    head = f"GET {path} HTTP/1.1\\r\\nHost: board\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n"
+    head += "Sec-WebSocket-Version: 13\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n\\r\\n"
+    try:
+        sock = socket.create_connection((host, 80), timeout=4)
+        sock.sendall(head.encode())
+        sock.settimeout(2)
+        data, closed = b"", False
+        try:
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    closed = True
+                    break
+                data += chunk
+        except socket.timeout:
+            pass
+        print(json.dumps({"status": int(data.split()[1]) if data else None, "closed": closed}))
+    except OSError as error:
+        print(json.dumps({"status": None, "closed": True, "error": str(error)}))
 """)
 
 # Runs in a container: count ICMPv6 echo requests to an address seen on the wire for a while. Prints the count.
@@ -136,6 +226,66 @@ MDNS_SNIPPET = textwrap.dedent("""
             print(json.dumps({"source": source[0].split("%")[0], "records": records}), flush=True)
 """)
 
+# Runs in a container: joins the mDNS group on port 5353 and prints "ready", then one JSON line per packet heard
+# (announcements, multicast answers and queries): {"source": ..., "records": [[section, name, type, value]]}, the
+# questions as section "qd"; a packet that does not parse has "error" instead of "records". Usage: seconds
+LISTEN_SNIPPET = textwrap.dedent("""
+    import json, socket, struct, sys, time
+    sys.path.insert(0, "/t")
+    import mdns_query
+    seconds = float(sys.argv[1])
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("::", 5353))
+    interface = socket.if_nametoindex("eth0")
+    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP,
+                    socket.inet_pton(socket.AF_INET6, "ff02::fb") + struct.pack("@I", interface))
+    sock.settimeout(0.5)
+    print("ready", flush=True)
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            packet, source = sock.recvfrom(9000)
+        except socket.timeout:
+            continue
+        line = {"source": source[0].split("%")[0]}
+        try:
+            line["records"] = [[s, n, t, v if v is None or isinstance(v, str) else v.hex()]
+                               for s, n, t, v in mdns_query.records(packet, questions=True)]
+        except Exception as error:
+            line["error"] = repr(error)
+        print(json.dumps(line), flush=True)
+""")
+
+# Runs in a container: rounds of AAAA queries for a name, a fresh socket per round; prints 1 for a round in which one
+# of the board's addresses answered for the name, else 0. Usage: name rounds round_seconds board_address...
+NAME_WATCH_SNIPPET = textwrap.dedent("""
+    import ipaddress, socket, sys, time
+    sys.path.insert(0, "/t")
+    import mdns_query
+    name, rounds, length = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+    board = {ipaddress.ip_address(a) for a in sys.argv[4:]}
+    interface = socket.if_nametoindex("eth0")
+    for _ in range(rounds):
+        sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        sock.bind(("::", 0))
+        sock.settimeout(0.2)
+        end, last, answered = time.monotonic() + length, 0.0, False
+        while time.monotonic() < end:
+            if not answered and time.monotonic() - last >= 1:
+                sock.sendto(mdns_query.build_query(name, 28), ("ff02::fb", 5353, 0, interface))
+                last = time.monotonic()
+            try:
+                packet, source = sock.recvfrom(1500)
+            except socket.timeout:
+                continue
+            if ipaddress.ip_address(source[0].split("%")[0]) in board:
+                answered = answered or any(
+                    s == "an" and t == 28 and n.lower() == name.lower() for s, n, t, _ in mdns_query.records(packet))
+        sock.close()
+        print(int(answered), flush=True)
+""")
+
 # Runs in a container: answers multicast DNS queries for one AAAA name with a fixed address for N seconds (legacy unicast
 # reply to the asker). Prints "ready" once it listens. Usage: name address seconds
 RESPONDER_SNIPPET = textwrap.dedent("""
@@ -170,8 +320,9 @@ def sh(command, *args):
     return ["python", "-c", command, *map(str, args)]
 
 
-def docker_run(side, argv, setup="", timeout=90, wait=True, name=None):
-    """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route)."""
+def docker_run(side, argv, setup="", timeout=90, wait=True, name=None, stdout=None):
+    """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route). Without
+    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one."""
     sysctls = [x for s in SYSCTLS for x in ("--sysctl", s)]
     command = [
         "docker",
@@ -199,18 +350,45 @@ def docker_run(side, argv, setup="", timeout=90, wait=True, name=None):
         *argv,
     ]
     if not wait:
-        return subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+        return subprocess.Popen(command, stdout=stdout or subprocess.PIPE, text=True)
     return subprocess.run(
         command, capture_output=True, text=True, timeout=timeout, check=False
     )
 
 
-def http_from(side, host, method, path, body=""):
-    """(status, connection_closed_by_board, body) of one request from the segment `side` to `host` (address with zone)."""
+def http_reply_from(side, host, method, path, body=""):
+    """The reply of one request from the segment `side` to `host` (address with zone): a dict with status,
+    closed (the board closed the connection), body and location (the Location header lines, normally none)."""
     result = docker_run(side, sh(HTTP_SNIPPET, host, method, path, body))
     assert result.returncode == 0, result.stderr
-    reply = json.loads(result.stdout.strip().splitlines()[-1])
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def http_from(side, host, method, path, body=""):
+    """(status, connection_closed_by_board, body) of one request from the segment `side` to `host` (address with zone)."""
+    reply = http_reply_from(side, host, method, path, body)
     return reply["status"], reply["closed"], reply["body"]
+
+
+def tcp_outcome(side, host, port, payload_hex=""):
+    """What a TCP client on the segment `side` sees at host:port: "refused", "answered" or "open" (see TCP_SNIPPET)."""
+    result = docker_run(side, sh(TCP_SNIPPET, host, port, payload_hex))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])["outcome"]
+
+
+def ws_upgrade_from(side, host, path):
+    """{"status", "closed"} of a WebSocket upgrade request from the segment `side` to `host` (address with zone)."""
+    result = docker_run(side, sh(WS_UPGRADE_SNIPPET, host, path))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def json_from(side, host, path):
+    """The JSON body of a GET from the segment `side` to `host`, asserted to be a 200."""
+    status, _, body = http_from(side, host, "GET", path)
+    assert status == requests.codes.ok, (path, status, body)
+    return json.loads(body)
 
 
 @pytest.fixture(scope="session")
@@ -265,6 +443,22 @@ def split_config(rig, mgmt=None):
     }
 
 
+def roles_config(rig, a=("admin", "thread-mgmt"), b=("thread-backbone",)):
+    """Issue 83's two networks in the new shape: VLAN A (`VLAN_MGMT`, roles `a`) and VLAN B (`VLAN_THREAD`, roles `b`),
+    roles in matrix order. A is `mgmt` on the board when B has the Thread backbone, B is `thread_bb`."""
+    return {
+        "vlans": [
+            {
+                "vlan": rig[side],
+                "ipv4": {"dhcp": True},
+                "roles": [r for r in ROLES if r in roles],
+            }
+            for side, roles in (("mgmt", a), ("thread", b))
+        ],
+        "trel": True,
+    }
+
+
 def net_show(send):
     """`net show` on the board's console, parsed."""
     match = send("net show", rb"net: (\{[^\r\n]*\})\r?\n")
@@ -282,6 +476,20 @@ def net_show_settled(send, timeout=60):
         ):
             return state
         assert time.monotonic() < deadline, f"interfaces not ready: {state}"
+        time.sleep(2)
+
+
+def net_show_with_ipv4(send, timeout=60):
+    """net_show_settled once every interface has an IPv4 address too (DHCP can take longer than the link-local address)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        state = net_show_settled(send)
+        missing = [i["name"] for i in state["interfaces"] if not i["ipv4"]]
+        if not missing:
+            return state
+        assert time.monotonic() < deadline, (
+            f"no IPv4 address on {', '.join(missing)} after {timeout} s: {state}"
+        )
         time.sleep(2)
 
 
@@ -336,6 +544,34 @@ def split_board(to_split_trial, send, rig):
     )
     assert status == requests.codes.ok, body
     return net_show(send)
+
+
+@pytest.fixture
+def roles_board(to_split_trial, send):
+    """roles_board(config): put `config` (new shape, VLAN A on `mgmt`, VLAN B on `thread_bb`) into a trial, confirm it
+    from A; returns the parsed `net show`. The board goes back to its defaults with `net reset` afterwards (the
+    teardown of to_split_trial), also when the confirm failed."""
+
+    def apply(config):
+        to_split_trial(config)
+        state = net_show_settled(send)
+        status, _, body = http_from(
+            "mgmt", link_local(state, "mgmt"), "POST", "/device/network/confirm"
+        )
+        assert status == requests.codes.ok, body
+        return net_show(send)
+
+    return apply
+
+
+@pytest.fixture
+def roles_with_peer(thread_peer_address, roles_board, rig, dut, peer):  # noqa: F811
+    """VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone) with the Thread peer attached; yields (`net show`,
+    peer address). The peer fixture chain runs first (it erases and reboots the board)."""
+    state = roles_board(roles_config(rig))
+    wait_ot_state(dut, {"leader", "router"}, LEADER_TIMEOUT_S)
+    peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
+    return state, thread_peer_address
 
 
 @pytest.fixture
@@ -520,7 +756,8 @@ class TestSplitInterfaces:
         assert mdns_answers("thread", f"{name}.local", 28) > 0
         log = console_log(dut)
         assert f"{name}-" not in log
-        assert not re.search(r"(?i)conflict|renam", log), (
+        # GPIO setup logs "conflict found for GPIO[n]" at every boot
+        assert not re.search(r"(?i)conflict(?! found for GPIO)|renam", log), (
             "the board logged a name conflict"
         )
 
@@ -562,9 +799,13 @@ def ra_seen(side, seconds=SNIFF_SECONDS):
 
 
 def mdns_packets(side, name, qtype, full_window=False):
-    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]."""
+    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]. A query
+    that could not run fails here: its silence is not "no answer"."""
     result = docker_run(
         side, sh(MDNS_SNIPPET, name, qtype, int(full_window)), timeout=90
+    )
+    assert result.returncode == 0, (
+        f"the mDNS query for {name} on {side} failed: {result.stderr}"
     )
     packets = []
     for line in result.stdout.strip().splitlines():
@@ -640,6 +881,118 @@ def host_addresses(side, host):
         for _, rtype, value in mdns_records(side, host, qtype, full_window=True)
         if rtype in (1, 28)
     }
+
+
+def board_addresses(state, name):
+    """Every address of the board's interface `name`, the link-local one included (both VLANs share it)."""
+    iface = next(i for i in state["interfaces"] if i["name"] == name)
+    addresses = ([iface["ipv4"]] if iface["ipv4"] else []) + iface["ipv6"]
+    return {str(ipaddress.ip_address(a.split("%")[0])) for a in addresses}
+
+
+def from_board(packets, addresses):
+    """The packets the board sent itself, by their source. A reflector sends the board's records again from the
+    gateway's address; those are not the board's."""
+    return [
+        (source, records)
+        for source, records in packets
+        if str(ipaddress.ip_address(source)) in addresses
+    ]
+
+
+def entries(packets):
+    """Every (section, name, type, value) of `packets`."""
+    return [record for _, records in packets for record in records]
+
+
+def is_meshcop_entry(entry):
+    """Is the question or record of the _meshcop._udp service (the service list's entry for it included)?"""
+    _, name, rtype, value = entry
+    name = name.lower()
+    if name == MESHCOP or name.endswith("." + MESHCOP):
+        return True
+    return name == SERVICE_LIST and rtype == 12 and str(value).lower() == MESHCOP
+
+
+def heard_lines(path):
+    """The complete lines a listener has written so far."""
+    return path.read_text(errors="replace").split("\n")[:-1]
+
+
+def heard_packets(path):
+    """[(source, records)] a listener has heard so far; a packet that did not parse has its error as the record."""
+    packets = []
+    for line in heard_lines(path):
+        if line.startswith("{"):
+            packet = json.loads(line)
+            records = packet.get("records", [("error", packet.get("error"), 0, None)])
+            packets.append((packet["source"], [tuple(record) for record in records]))
+    return packets
+
+
+@contextlib.contextmanager
+def mdns_listener(side, path):
+    """A listener on the segment `side` (LISTEN_SNIPPET) that writes to `path` while the block runs."""
+    container = f"otbr-listen-{side}-{os.getpid()}"
+    with path.open("w") as output:
+        listener = docker_run(
+            side,
+            sh(LISTEN_SNIPPET, LISTEN_MAX_S),
+            wait=False,
+            name=container,
+            stdout=output,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while "ready" not in heard_lines(path):
+                assert listener.poll() is None and time.monotonic() < deadline, (
+                    f"the mDNS listener on {side} did not start"
+                )
+                time.sleep(0.2)
+            yield
+        finally:
+            subprocess.run(
+                ["docker", "kill", container], capture_output=True, check=False
+            )
+            listener.wait()
+
+
+def eventually(actual, holds=bool, timeout=MDNS_READY_TIMEOUT_S):
+    """The first result of `actual` for which `holds` is true, or the last one when `timeout` passes."""
+    deadline = time.monotonic() + timeout
+    while True:
+        got = actual()
+        if holds(got) or time.monotonic() >= deadline:
+            return got
+
+
+def name_watch(name, addresses):
+    """Ask for `name` on both VLANs at once for RENAME_WATCH_S; per side, one 1 or 0 per round (NAME_WATCH_SNIPPET).
+    `addresses` are the board's, per side."""
+    watchers = {
+        side: docker_run(
+            side,
+            sh(NAME_WATCH_SNIPPET, name, NAME_ROUNDS, NAME_ROUND_S, *sorted(own)),
+            wait=False,
+        )
+        for side, own in addresses.items()
+    }
+    return {
+        side: [
+            int(line)
+            for line in watcher.communicate(timeout=RENAME_WATCH_S + 60)[0].split()
+        ]
+        for side, watcher in watchers.items()
+    }
+
+
+def kept_answering(watched):
+    """Did the name of a name_watch answer on every side to the end? One lost round per side is allowed, so
+    never two in a row; the last round must answer."""
+    return all(
+        len(rounds) == NAME_ROUNDS and rounds.count(0) <= 1 and rounds[-1] == 1
+        for rounds in watched.values()
+    )
 
 
 CONTROL_NAME = "v3b-control.local"
@@ -774,16 +1127,21 @@ class TestSplitPolicy:
         # On /device/* or Web GUI request arriving on mgmt: is allowed.
         host = link_local(split_board, "mgmt")
         assert http_from("mgmt", host, "GET", "/device/status")[0] == requests.codes.ok
-        assert http_from("mgmt", host, "GET", "/index.html")[0] == requests.codes.ok
+        assert http_from("mgmt", host, "GET", "/ui/")[0] == requests.codes.ok
 
     def test_device_api_and_gui_are_refused_on_thread_bb_and_the_connection_closes(
         self, split_board
     ):
         # On /device/* or Web GUI request arriving on thread_bb: returns 403 and closes the connection.
         host = link_local(split_board, "thread_bb")
-        for path in ("/device/status", "/index.html"):
-            status, closed, _ = http_from("thread", host, "GET", path)
-            assert (status, closed) == (requests.codes.forbidden, True), path
+        # The UI paths are refused, not redirected: "/" must not answer 302 on an interface that does not serve the UI.
+        for path in ("/device/status", "/", "/ui/"):
+            reply = http_reply_from("thread", host, "GET", path)
+            assert (reply["status"], reply["closed"]) == (
+                requests.codes.forbidden,
+                True,
+            ), path
+            assert reply["location"] == [], path
 
     def test_dataset_write_is_refused_on_mgmt(self, split_board):
         # On PUT /node/dataset/active arriving on mgmt: returns 403.
@@ -837,7 +1195,8 @@ class TestSingleModePolicy:
     def test_any_request_is_allowed(self, http):
         # On any request: is allowed.
         assert http.get("/device/status").status_code == requests.codes.ok
-        assert http.get("/index.html").status_code == requests.codes.ok
+        assert http.get("/ui/").status_code == requests.codes.ok
+        assert http.get("/", allow_redirects=False).status_code == requests.codes.found
         assert http.get("/node/state").status_code != requests.codes.forbidden
         assert (
             http.put("/node/dataset/active", data="{}").status_code
@@ -853,9 +1212,9 @@ class TestConfirmOrRevert:
         to_split_trial()
         state = net_show(send)
         assert state["mode"] == "split"
-        assert state["trial"]["mode"] == "split"
+        assert len(state["trial"]["vlans"]) == 2
         assert 0 < state["trial"]["remaining_s"] <= CONFIRM_WINDOW_S
-        assert state["active"]["mode"] == "single"
+        assert len(state["active"]["vlans"]) == 1
 
     def test_put_with_an_invalid_config_names_the_field_and_stores_nothing(
         self, dut, board_ip, send
@@ -872,6 +1231,23 @@ class TestConfirmOrRevert:
         state = net_show(send)
         assert state["trial"] is None and state["mode"] == "single"
 
+    def test_put_with_a_new_shape_body_that_breaks_a_rule_names_the_field_and_stores_nothing(
+        self, dut, board_ip, send
+    ):
+        # On PUT /device/network with a new-shape body that breaks a rule: returns 400 naming the field and stores nothing.
+        body = {
+            "vlans": [
+                {"vlan": 0, "ipv4": {"dhcp": True}, "roles": list(ROLES)},
+                {"vlan": 20, "ipv4": {"dhcp": True}, "roles": []},
+            ],
+            "trel": True,
+        }
+        reply = requests.put(f"http://{board_ip}/device/network", json=body, timeout=10)
+        assert reply.status_code == requests.codes.bad_request
+        assert reply.json() == {"error": "invalid_config", "detail": "vlans[1].roles"}
+        state = net_show(send)
+        assert state["trial"] is None and len(state["active"]["vlans"]) == 1
+
     def test_confirm_on_the_mgmt_interface_makes_the_trial_active(
         self, to_split_trial, send
     ):
@@ -883,7 +1259,7 @@ class TestConfirmOrRevert:
         )
         assert status == requests.codes.ok, body
         state = net_show(send)
-        assert state["trial"] is None and state["active"]["mode"] == "split"
+        assert state["trial"] is None and len(state["active"]["vlans"]) == 2
 
     def test_confirm_on_the_wrong_interface_is_refused_and_the_trial_stays(
         self, to_split_trial, send
@@ -915,10 +1291,646 @@ class TestConfirmOrRevert:
 
     def test_console_net_reset_restores_the_defaults(self, dut, split_board, send):
         # On console "net reset": restores defaults (single, untagged, DHCPv4) and reboots.
-        assert split_board["active"]["mode"] == "split"
+        assert len(split_board["active"]["vlans"]) == 2
         send("net reset", rb"net: defaults restored")
         dut.expect(ROM_BANNER, timeout=BOOT_TIMEOUT_S)
         wait_mode(dut, "single", False)
         dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
         state = net_show(send)
-        assert state["active"]["single"] == {"vlan": 0, "ipv4": {"dhcp": True}}
+        assert state["active"]["vlans"] == [
+            {"vlan": 0, "ipv4": {"dhcp": True}, "roles": list(ROLES)}
+        ]
+
+
+def usbip_enabled(http):
+    """Whether USB/IP is stored on (the roles decide who may connect to a listener that exists)."""
+    return bool(http.get("/device/usbip").json()["enabled"])
+
+
+def rcp_proxy_port(http):
+    """The TCP port of a channel in `rcp-proxy` mode that listens; None when no channel does."""
+    for channel in http.get("/device/channels").json()["channels"]:
+        proxy = channel["rcp_proxy"]
+        if (
+            channel["mode"] == "rcp-proxy"
+            and proxy["direction"] == "listen"
+            and proxy["adapter"] == "tcp"
+        ):
+            return proxy["port"]
+    return None
+
+
+def zigbee_running(http):
+    """Whether a radio runs in `ziggurat` mode (the /zigbee WebSocket exists only then)."""
+    return http.get("/device/status").json()["zigbee_channel"] is not None
+
+
+def state_vlan(state, name):
+    """The log's VLAN text of the interface `name`: its tag, or `untagged`."""
+    vlan = next(i["vlan"] for i in state["interfaces"] if i["name"] == name)
+    return vlan or "untagged"
+
+
+def check_effects(effects):
+    """Run every (effect, actual, expected) of one trial; `actual` is a function, `expected` a value or a predicate.
+    A failed effect does not stop the others: the one failure lists each effect that did not hold."""
+    failed = {}
+    for effect, actual, expected in effects:
+        try:
+            got = actual()
+            holds = expected(got) if callable(expected) else got == expected
+        except Exception as error:  # noqa: BLE001  (any error is that effect's failure; the others still run)
+            got, holds = repr(error), False
+        if not holds:
+            failed[effect] = repr(got) if isinstance(got, Exception) else got
+    assert not failed, failed
+
+
+def not_forbidden(status):
+    return status is not None and status != requests.codes.forbidden
+
+
+def forwarded_count(sniff_side, target, probe_side, route_via):
+    """Echo requests for `target` seen on `sniff_side` while `probe_side` pings it through the board at `route_via`."""
+    sniffer = docker_run(
+        sniff_side, sh(SNIFF_SNIPPET, target, SNIFF_SECONDS), wait=False
+    )
+    time.sleep(2)
+    docker_run(
+        probe_side,
+        ["ping6", "-c", "5", "-W", "1", target],
+        setup=omr_route_setup(route_via, target),
+    )
+    return sniffer.communicate(timeout=60)[0].strip()
+
+
+# Each class is one board configuration: the board does a trial boot, a confirm and a `net reset` reboot per test, and
+# `dut` is function-scoped, so tests of one configuration cannot share a trial. One test per configuration therefore
+# checks the effects of its scenario one after the other (`check_effects`), each named.
+class TestRolesIssue83:
+    """HTTP on a board with VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone), issue 83"""
+
+    def test_a_and_b_serve_what_their_roles_allow(
+        self, http, to_split_trial, send, rig, dut
+    ):
+        # One trial, confirm refused on B first, then confirmed on A; the effects of the scenario listed in the spec.
+        usbip = usbip_enabled(http)
+        proxy_port = rcp_proxy_port(http)
+        target = os.environ.get("MGMT_HOST_ADDR")
+        to_split_trial(roles_config(rig))
+        state = net_show_settled(send)
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        # Errors here are those effects' failures, not the test's: the confirm on A below must still happen.
+        try:
+            refused_on_b = http_from(
+                "thread", b_host, "POST", "/device/network/confirm"
+            )
+        except Exception as error:  # noqa: BLE001
+            refused_on_b = error
+        try:
+            pending = net_show(send)["trial"] is not None
+        except Exception as error:  # noqa: BLE001
+            pending = error
+        status, _, body = http_from("mgmt", a_host, "POST", "/device/network/confirm")
+        assert status == requests.codes.ok, body
+        log = console_log(dut)
+        a_json = lambda path: json_from("mgmt", a_host, path)
+        effects = [
+            (
+                "confirm on B answers 403 wrong_interface",
+                lambda: (
+                    refused_on_b
+                    if isinstance(refused_on_b, Exception)
+                    else (refused_on_b[0], json.loads(refused_on_b[2])["error"])
+                ),
+                (requests.codes.forbidden, "wrong_interface"),
+            ),
+            ("the trial stays pending after the confirm on B", lambda: pending, True),
+            (
+                "GET /device/network: mode split",
+                lambda: a_json("/device/network")["mode"],
+                "split",
+            ),
+            (
+                "GET /device/network: interfaces with their roles",
+                lambda: {
+                    i["name"]: i["roles"]
+                    for i in a_json("/device/network")["interfaces"]
+                },
+                {"mgmt": ["admin", "thread-mgmt"], "thread_bb": ["thread-backbone"]},
+            ),
+            (
+                "GET /device/network: active has both VLANs with roles",
+                lambda: [
+                    v["roles"] for v in a_json("/device/network")["active"]["vlans"]
+                ],
+                [["admin", "thread-mgmt"], ["thread-backbone"]],
+            ),
+            (
+                "A: the web UI answers",
+                lambda: http_from("mgmt", a_host, "GET", "/ui/")[0],
+                requests.codes.ok,
+            ),
+            (
+                "A: /device/* answers",
+                lambda: http_from("mgmt", a_host, "GET", "/device/status")[0],
+                requests.codes.ok,
+            ),
+            (
+                "A: Thread REST read answers",
+                lambda: http_from("mgmt", a_host, "GET", "/node/state")[0],
+                not_forbidden,
+            ),
+            (
+                "A: Thread REST write answers (invalid body, not 403)",
+                lambda: http_from("mgmt", a_host, "PUT", "/node/dataset/pending", "{}")[
+                    0
+                ],
+                not_forbidden,
+            ),
+            (
+                "GET /device/names: http_advert_available false",
+                lambda: a_json("/device/names")["http_advert_available"],
+                False,
+            ),
+            (
+                "boot log: a line per VLAN with its roles",
+                lambda: bool(
+                    re.search(
+                        rf"netcfg: mgmt vlan {state_vlan(state, 'mgmt')} roles admin,thread-mgmt\b",
+                        log,
+                    )
+                    and re.search(
+                        rf"netcfg: thread_bb vlan {state_vlan(state, 'thread_bb')} roles thread-backbone\b",
+                        log,
+                    )
+                ),
+                True,
+            ),
+            (
+                "boot log: mDNS on both VLANs, each with what it carries",
+                lambda: [line for line in ROLES_MDNS_LOG if line not in log],
+                [],
+            ),
+        ]
+        for method, path, body in (
+            ("GET", "/device/status", ""),
+            ("GET", "/ui/", ""),
+            ("GET", "/node/state", ""),
+            ("GET", "/api/node", ""),
+            ("PUT", "/node/dataset/pending", "{}"),
+        ):
+            effects.append(
+                (
+                    f"B: {method} {path} gets 403 and the connection closes",
+                    lambda m=method, p=path, b=body: (
+                        (r := http_reply_from("thread", b_host, m, p, b))["status"],
+                        r["closed"],
+                    ),
+                    (requests.codes.forbidden, True),
+                )
+            )
+        if usbip:
+            for side, host, name in (("mgmt", a_host, "A"), ("thread", b_host, "B")):
+                effects.append(
+                    (
+                        f"{name}: USB/IP connections are refused",
+                        lambda s=side, h=host: tcp_outcome(
+                            s, h, USBIP_PORT, OP_REQ_DEVLIST_HEX
+                        ),
+                        "refused",
+                    )
+                )
+        if proxy_port:
+            for side, host, name in (("mgmt", a_host, "A"), ("thread", b_host, "B")):
+                effects.append(
+                    (
+                        f"{name}: RCP proxy connections are refused",
+                        lambda s=side, h=host: tcp_outcome(s, h, proxy_port),
+                        "refused",
+                    )
+                )
+        if target:
+            effects.append(
+                (
+                    "between B and A: nothing is forwarded",
+                    lambda: forwarded_count("mgmt", target, "thread", b_host),
+                    "0",
+                )
+            )
+        for missing, what in (
+            (not usbip, "USB/IP is not enabled (PUT /device/usbip {enabled: true})"),
+            (proxy_port is None, "no channel is in rcp-proxy mode with a TCP listener"),
+            (not target, "MGMT_HOST_ADDR is not set"),
+        ):
+            if missing:
+                warnings.warn(f"effects not checked: {what}", stacklevel=1)
+        check_effects(effects)
+
+    def test_packet_on_a_for_the_thread_network_is_not_forwarded(self, roles_with_peer):
+        # Between A and B: a packet on A for the Thread network is dropped, not forwarded.
+        state, peer_address = roles_with_peer
+        count = forwarded_count(
+            "thread", peer_address, "mgmt", link_local(state, "mgmt")
+        )
+        assert count == "0"
+
+    @pytest.mark.skip(
+        reason="the rig cannot send HTTP from a Thread mesh address of the board (it has no Thread host with a "
+        "route to the board's mesh address); not invented here"
+    )
+    def test_http_from_a_mesh_address_gets_403(self):
+        # From a Thread device to a mesh address of the board: every HTTP request gets 403.
+        raise AssertionError("skipped")
+
+    @pytest.mark.skip(
+        reason="the rig cannot send HTTP from a Thread mesh address of the board; a confirm from one needs that"
+    )
+    def test_confirm_from_a_mesh_address_during_a_one_vlan_trial_is_refused(self):
+        # During a one-VLAN trial, a confirm sent from a Thread mesh address answers 403 wrong_interface.
+        raise AssertionError("skipped")
+
+
+class TestRolesIssue83Mdns:
+    """mDNS on the wire with VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone), issue 83
+
+    manual, no script does these:
+    - Home Assistant on VLAN A: the Thread panel lists the board.
+    - A phone commissioner on VLAN A does not reach the border agent.
+    """
+
+    def test_a_and_b_announce_what_their_roles_allow(
+        self,
+        thread_peer_address,  # noqa: F811
+        peer,
+        roles_board,
+        rig,
+        dut,
+        send,
+        tmp_path,
+    ):
+        # A carries the hostname and _meshcop._udp, B everything except _meshcop._udp, and the name is kept.
+        heard_path = {side: tmp_path / f"mdns-{side}.jsonl" for side in NETWORK}
+        with (
+            mdns_listener("mgmt", heard_path["mgmt"]),
+            mdns_listener("thread", heard_path["thread"]),
+        ):
+            # the listeners run before the trial boot, so they hear the announcements that follow it
+            roles_board(roles_config(rig))
+            wait_ot_state(dut, {"leader", "router"}, LEADER_TIMEOUT_S)
+            peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
+            for command in (
+                f"srp client host name {PEER_HOST}",
+                "srp client host address auto",
+                f"srp client service add {PEER_INSTANCE} {PEER_SERVICE} {PEER_SERVICE_PORT}",
+                "srp client autostart enable",
+            ):
+                peer.command(command)
+            try:
+                self.check_the_wire(send, dut, heard_path)
+            finally:
+                peer.command("srp client autostart disable")
+                peer.command("srp client stop")
+                peer.command("srp client host clear")
+
+    def check_the_wire(self, send, dut, heard_path):
+        state = net_show_with_ipv4(send)
+        name = hostname_of(state)
+        host = f"{name}.local"
+        own = {
+            "mgmt": board_addresses(state, "mgmt"),
+            "thread": board_addresses(state, "thread_bb"),
+        }
+        ipv4 = {
+            side: next(i for i in state["interfaces"] if i["name"] == iface)["ipv4"]
+            for side, iface in (("mgmt", "mgmt"), ("thread", "thread_bb"))
+        }
+        answered = {"mgmt": [], "thread": []}  # the board's replies to this test
+
+        def ask(side, qname, qtype):
+            packets = from_board(
+                mdns_packets(side, qname, qtype, full_window=True), own[side]
+            )
+            answered[side] += packets
+            return entries(packets)
+
+        def answers(side, qname, qtype):
+            return [e for e in ask(side, qname, qtype) if e[0] == "an"]
+
+        def all_from_board(side):
+            return entries(
+                from_board(heard_packets(heard_path[side]), own[side]) + answered[side]
+            )
+
+        def host_values(side):
+            return {
+                value
+                for qtype in (1, 28)
+                for _, rname, rtype, value in eventually(
+                    lambda q=qtype: answers(side, host, q)
+                )
+                if rtype in (1, 28) and rname.lower() == host.lower()
+            }
+
+        def own_addresses_only(side):
+            def holds(values):
+                return (
+                    ipv4[side] in values
+                    and any(":" in v for v in values)
+                    and values <= own[side]
+                )
+
+            return holds
+
+        def pointers(side, service):
+            return {
+                value
+                for _, _, rtype, value in eventually(lambda: answers(side, service, 12))
+                if rtype == 12
+            }
+
+        def meshcop_on_a():
+            instances = pointers("mgmt", MESHCOP)
+            for instance in instances:
+                for qtype in (33, 16):
+                    ask("mgmt", instance, qtype)
+            records = entries(answered["mgmt"])
+            return {
+                "types": sorted(
+                    {t for _, n, t, _ in records if n in instances and t in (16, 33)}
+                    | ({12} if instances else set())
+                ),
+                "srv_targets": sorted(
+                    {v.lower() for _, n, t, v in records if n in instances and t == 33}
+                ),
+            }
+
+        def announced(side, wanted):
+            def missing():
+                records = [
+                    e
+                    for e in entries(
+                        from_board(heard_packets(heard_path[side]), own[side])
+                    )
+                    if e[0] == "an"
+                ]
+                return [
+                    label
+                    for label, matches in wanted.items()
+                    if not any(matches(e) for e in records)
+                ]
+
+            def poll():
+                time.sleep(1)
+                return missing()
+
+            return eventually(poll, holds=lambda got: not got)
+
+        def is_host(entry):
+            return entry[1].lower() == host.lower()
+
+        def not_for_a():
+            return sorted(
+                {
+                    str(e)
+                    for e in all_from_board("mgmt")
+                    if not (is_host(e) or is_meshcop_entry(e))
+                }
+            )
+
+        def meshcop_on_b():
+            ask("thread", MESHCOP, 12)
+            ask("thread", SERVICE_LIST, 12)
+            return sorted(
+                {str(e) for e in all_from_board("thread") if is_meshcop_entry(e)}
+            )
+
+        def renamed():
+            pattern = re.compile(rf"{re.escape(name)}-\d", re.IGNORECASE)
+            return sorted(
+                {
+                    str(e)
+                    for side in own
+                    for e in all_from_board(side)
+                    if pattern.search(f"{e[1]} {e[3]}")
+                }
+            ) + pattern.findall(console_log(dut))
+
+        def watch_behind_a_reflector():
+            # The control of TestSplitInterfaces, in both directions: a name served on one VLAN is answered on the other.
+            if control_answer("thread", "mgmt") and control_answer("mgmt", "thread"):
+                return name_watch(host, own)
+            warnings.warn(
+                "effects not checked: this gateway does not reflect mDNS between the VLANs, so that the name is kept "
+                "behind a reflector is not shown",
+                stacklevel=1,
+            )
+            return None
+
+        peer_instance = f"{PEER_INSTANCE}.{PEER_SERVICE}.local"
+        # The order matters: what must be there is waited for first, so that the silences checked after it mean something.
+        effects = [
+            (
+                "A: the hostname answers from the board with A's addresses only",
+                lambda: host_values("mgmt"),
+                own_addresses_only("mgmt"),
+            ),
+            (
+                "A: _meshcop._udp PTR, SRV and TXT from the board",
+                meshcop_on_a,
+                {"types": [12, 16, 33], "srv_targets": [host.lower()]},
+            ),
+            (
+                "A: the service list from the board names _meshcop._udp only",
+                lambda: pointers("mgmt", SERVICE_LIST),
+                {MESHCOP},
+            ),
+            (
+                "B: the hostname answers from the board with B's addresses only",
+                lambda: host_values("thread"),
+                own_addresses_only("thread"),
+            ),
+            (
+                "B: _trel._udp from the board",
+                lambda: pointers("thread", TREL),
+                bool,
+            ),
+            (
+                "B: the Thread device's service from the board",
+                lambda: pointers("thread", f"{PEER_SERVICE}.local"),
+                lambda got: peer_instance in got,
+            ),
+            (
+                "A: announcements of the hostname and _meshcop._udp were heard",
+                lambda: announced(
+                    "mgmt", {"hostname": is_host, "_meshcop._udp": is_meshcop_entry}
+                ),
+                [],
+            ),
+            (
+                "B: announcements of the hostname and _trel._udp were heard",
+                lambda: announced(
+                    "thread",
+                    {"hostname": is_host, "_trel._udp": lambda e: e[1].lower() == TREL},
+                ),
+                [],
+            ),
+            (
+                "A: a query for _trel._udp gets no answer from the board",
+                lambda: ask("mgmt", TREL, 12),
+                [],
+            ),
+            (
+                "A: a query for the Thread device's service gets no answer from the board",
+                lambda: ask("mgmt", f"{PEER_SERVICE}.local", 12),
+                [],
+            ),
+            ("B: no _meshcop._udp from the board", meshcop_on_b, []),
+            (
+                "behind a reflector: the hostname answers on A and on B for 60 s",
+                watch_behind_a_reflector,
+                lambda watched: watched is None or kept_answering(watched),
+            ),
+            # Last: these look at everything heard and counted up to here.
+            (
+                "A: every question and record from the board is of the hostname or _meshcop._udp",
+                not_for_a,
+                [],
+            ),
+            ("the board keeps its name", renamed, []),
+            (
+                "every packet from the board parses",
+                lambda: [
+                    e[1]
+                    for side in own
+                    for e in all_from_board(side)
+                    if e[0] == "error"
+                ],
+                [],
+            ),
+            (
+                "boot log: mDNS on both VLANs, each with what it carries",
+                lambda: [
+                    line for line in ROLES_MDNS_LOG if line not in console_log(dut)
+                ],
+                [],
+            ),
+            (
+                "net show: packets re-written, none malformed",
+                lambda: (
+                    (s := net_show(send))["mdns_tx"]["rewritten"] > 0,
+                    s["mdns_tx"]["malformed"],
+                    s["mdns_rx"]["malformed"],
+                ),
+                (True, 0, 0),
+            ),
+        ]
+        check_effects(effects)
+
+
+class TestRolesIssue83Services:
+    """USB/IP and the RCP proxy follow the roles of the VLAN a client arrives on (issue 83)"""
+
+    def test_usb_ip_on_a_and_rcp_proxy_on_b_are_accepted_only_there(
+        self, http, roles_board, rig
+    ):
+        # With usb-ip added to A and rcp-proxy added to B (one trial): USB/IP is accepted on A and refused on B; the
+        # RCP proxy is accepted on B and refused on A.
+        usbip = usbip_enabled(http)
+        port = rcp_proxy_port(http)
+        if not usbip and port is None:
+            pytest.skip(
+                "USB/IP is not enabled and no channel is in rcp-proxy mode with a TCP listener"
+            )
+        state = roles_board(
+            roles_config(
+                rig,
+                a=("admin", "thread-mgmt", "usb-ip"),
+                b=("thread-backbone", "rcp-proxy"),
+            )
+        )
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        effects = []
+        if usbip:
+            effects += [
+                (
+                    f"USB/IP on {name}",
+                    lambda s=side, h=host: tcp_outcome(
+                        s, h, USBIP_PORT, OP_REQ_DEVLIST_HEX
+                    ),
+                    expected,
+                )
+                for name, side, host, expected in (
+                    ("A is accepted", "mgmt", a_host, "answered"),
+                    ("B is refused", "thread", b_host, "refused"),
+                )
+            ]
+        if port is not None:
+            effects += [
+                (
+                    f"RCP proxy on {name}",
+                    lambda s=side, h=host: tcp_outcome(s, h, port),
+                    expected,
+                )
+                for name, side, host, expected in (
+                    ("B is accepted", "thread", b_host, "open"),
+                    ("A is refused", "mgmt", a_host, "refused"),
+                )
+            ]
+        check_effects(effects)
+
+
+class TestRolesIssue83Zigbee:
+    """The /zigbee WebSocket follows the zigbee role (issue 83; needs a radio in ziggurat mode)"""
+
+    def test_zigbee_on_b_is_upgraded_there_and_refused_on_a(
+        self, http, roles_board, rig
+    ):
+        # With zigbee on B only (admin on A): the upgrade succeeds on B (101; ZHA's own connection is test_zigbee.py's
+        # job), and on A, which has admin but not zigbee, it answers 403 and the connection closes.
+        if not zigbee_running(http):
+            pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
+        state = roles_board(roles_config(rig, b=("thread-backbone", "zigbee")))
+        a_host, b_host = link_local(state, "mgmt"), link_local(state, "thread_bb")
+        check_effects(
+            [
+                (
+                    "B (zigbee): the upgrade succeeds",
+                    lambda: ws_upgrade_from("thread", b_host, "/zigbee")["status"],
+                    requests.codes.switching_protocols,
+                ),
+                (
+                    "A (admin, no zigbee): 403 and the connection closes",
+                    lambda: (
+                        (r := ws_upgrade_from("mgmt", a_host, "/zigbee"))["status"],
+                        r["closed"],
+                    ),
+                    (requests.codes.forbidden, True),
+                ),
+            ]
+        )
+
+    def test_todays_split_roles_answer_on_mgmt_and_are_refused_on_thread_bb(
+        self, http, split_board
+    ):
+        # With today's split roles: /zigbee answers on mgmt and is refused on thread_bb, as today.
+        if not zigbee_running(http):
+            pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
+        check_effects(
+            [
+                (
+                    "mgmt: the upgrade succeeds",
+                    lambda: ws_upgrade_from(
+                        "mgmt", link_local(split_board, "mgmt"), "/zigbee"
+                    )["status"],
+                    requests.codes.switching_protocols,
+                ),
+                (
+                    "thread_bb: 403",
+                    lambda: ws_upgrade_from(
+                        "thread", link_local(split_board, "thread_bb"), "/zigbee"
+                    )["status"],
+                    requests.codes.forbidden,
+                ),
+            ]
+        )

@@ -31,11 +31,23 @@ esp_err_t netcfg_vlan_install_demux(esp_eth_handle_t eth, const netcfg_demux_t *
 /** Frames dropped by the demux (unknown VLAN ID, no untagged interface, malformed). */
 uint32_t netcfg_vlan_dropped(void);
 
+/* ---- mcast_glue.c: Ethernet multicast filter (issue 88) ---- */
+
+/** Bind the multicast group table to `eth`; called before the first netif is attached (creates the lock once). */
+void netcfg_mcast_glue_init(esp_eth_handle_t eth);
+/** esp_netif driver_set_mac_filter of every netcfg netif; `handle` is unused. */
+esp_err_t netcfg_mcast_set_mac_filter(void *handle, const uint8_t *mac, size_t mac_len, bool add);
+/** Join all-nodes ff02::1 (33:33:00:00:00:01), which lwIP never joins itself. */
+esp_err_t netcfg_mcast_glue_join_all_nodes(void);
+/** Free every filter slot, turn pass-all-multicast off, empty the table. */
+esp_err_t netcfg_mcast_glue_reset(void);
+
 /* ---- ifaces.c ---- */
 
 typedef struct {
     char name[NETCFG_IFACE_NAME_MAX];
     uint16_t vlan;
+    netcfg_roles_t roles;
     bool link;
     char ipv4[16];
     char ipv6[NETCFG_IP6_MAX][40];
@@ -48,27 +60,67 @@ esp_err_t netcfg_ifaces_start(void);
 void netcfg_ifaces_destroy(void);
 size_t netcfg_ifaces_state(netcfg_iface_state_t out[NETCFG_MAX_IFACES]);
 /**
- * Side of a connected socket by its local address; false when it matches no interface. `on_mesh` is set true only when the
- * match came from the OpenThread netif (a mesh address, reported as the Thread side); it is false in every other case.
+ * Roles of the VLAN of a connected socket, by its local address; false when it matches no interface. A mesh address (the
+ * OpenThread netif) gives the roles of the backbone VLAN and sets `on_mesh`; `on_mesh` is false in every other case.
  */
-bool netcfg_ifaces_socket_side(int fd, netcfg_side_t *side, bool *on_mesh);
+bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh);
 /**
- * Side of a remote address (a UDP source): the interface a reply to it leaves on, by lwIP's own route lookup (run in the
- * tcpip task); a link-local address goes by its zone. False when no route or no interface matches. `on_mesh` is true when the
- * route is the OpenThread netif (a mesh address, reported as the Thread side).
+ * Roles of the VLAN of a remote address (a UDP source): the interface a reply to it leaves on, by lwIP's own route lookup
+ * (run in the tcpip task); a link-local address goes by its zone. False when no route or no interface matches. A route to
+ * the OpenThread netif (a mesh address) gives the roles of the backbone VLAN and sets `on_mesh`.
  */
-bool netcfg_ifaces_peer_side(const struct sockaddr *peer, netcfg_side_t *side, bool *on_mesh);
-/** Side of the request by its local address (netcfg_ifaces_socket_side on the request's socket); false when it matches no interface. */
-bool netcfg_ifaces_request_side(httpd_req_t *req, netcfg_side_t *side);
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh);
+/**
+ * Roles of the VLAN of a request by its local address (netcfg_ifaces_socket_roles on the request's socket; a mesh address
+ * gives the backbone VLAN's roles); false when it matches no interface.
+ */
+bool netcfg_ifaces_request_roles(httpd_req_t *req, netcfg_roles_t *roles);
 /**
  * DHCP client name of the interfaces made from now on and of the existing ones; an interface with a running DHCP client
  * renews its lease to send it (the address stays). Returns the last error of an existing interface, the name is kept anyway.
  */
 esp_err_t netcfg_ifaces_set_dhcp_name(const char *name);
-/** Running mode (SINGLE before netcfg_ifaces_create). */
-netcfg_mode_t netcfg_ifaces_mode(void);
+/**
+ * Roles of the VLAN of a netif; false when it is not one of netcfg's (or NULL). For any task and lwIP's thread: it reads
+ * the interface table, which is fixed between netcfg_ifaces_create and netcfg_ifaces_destroy, and takes no lock.
+ */
+bool netcfg_ifaces_netif_roles(const esp_netif_t *netif, netcfg_roles_t *roles);
+/** Number of VLANs of the running interfaces (0 before netcfg_ifaces_create and after netcfg_ifaces_destroy). */
+size_t netcfg_ifaces_vlan_count(void);
+
+/* ---- mdns_filter.c: what the mDNS library receives per VLAN ---- */
+
+/** What the filter took from received mDNS packets since the boot. */
+typedef struct {
+    uint32_t dropped_responses; /**< responses on a VLAN without thread-backbone */
+    uint32_t reflected_removed; /**< records (not packets) of the board's hostname with an address of its other VLAN */
+    uint32_t malformed;         /**< handed on as is: does not parse, or too large; or dropped: no memory */
+} netcfg_mdns_rx_counters_t;
+
+void netcfg_mdns_rx_counters(netcfg_mdns_rx_counters_t *out);
+
+/* ---- mdns_tx_filter.c: what mDNS sends per VLAN ---- */
+
+/**
+ * Packets the mDNS library sent, by what became of them, since the boot. `passed` and `rewritten` were handed to the
+ * library's own write, which can still fail: they are not a count of packets on the wire.
+ */
+typedef struct {
+    uint32_t passed;    /**< handed to the write as the original bytes */
+    uint32_t rewritten; /**< handed to the write without the questions and records the VLAN's roles do not carry */
+    uint32_t emptied;   /**< not sent: nothing was left, or only additional records */
+    uint32_t malformed; /**< does not parse, or larger than the work buffer: sent as is with thread-backbone, else not sent */
+    uint32_t left_out;  /**< records (not packets) that no longer fitted in a re-written packet */
+} netcfg_mdns_tx_counters_t;
+
+/** Create the filter's lock (once); called before the first netif is registered with mDNS. */
+void netcfg_mdns_tx_init(void);
+void netcfg_mdns_tx_counters(netcfg_mdns_tx_counters_t *out);
 
 /* ---- ip6_hooks.c ---- */
 
-/** Tell the hooks which netif is mgmt (split mode) or NULL (no isolation to apply). */
-void netcfg_ip6_hooks_configure(esp_netif_t *mgmt, esp_netif_t *backbone);
+/**
+ * Tell the hooks which netif is the VLAN without thread-backbone (`other`, two VLANs) or NULL (one VLAN: no isolation to
+ * apply), and which is the backbone.
+ */
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone);

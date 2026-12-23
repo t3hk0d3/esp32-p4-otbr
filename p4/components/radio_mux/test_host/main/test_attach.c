@@ -246,6 +246,50 @@ TEST_CASE("replug of the same device after the close: GONE, present, attached ag
     step(&a, RADIO_MUX_AEV_REOPENED, WANT, RADIO_MUX_ACT_ATTACH, RADIO_MUX_AS_ATTACHED);
 }
 
+/* ---- RELEASE: the device is closed but stays plugged in (standby, spec 3.11) ---- */
+
+TEST_CASE("RELEASE while ATTACHED: state CLOSING, ACT_DETACH_CLOSE", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ATTACHED);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_DETACH_CLOSE, RADIO_MUX_AS_CLOSING);
+}
+
+TEST_CASE("RELEASE while IDLE, PROBING or REOPENING: state CLOSING, ACT_CLOSE", "[radio_mux]")
+{
+    const radio_mux_attach_state_t from[] = {RADIO_MUX_AS_IDLE, RADIO_MUX_AS_PROBING, RADIO_MUX_AS_REOPENING};
+
+    for (size_t i = 0; i < sizeof(from) / sizeof(from[0]); i++) {
+        radio_mux_attach_t a = at(from[i]);
+
+        step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_CLOSE, RADIO_MUX_AS_CLOSING);
+    }
+}
+
+TEST_CASE("RELEASE, then PLUG, then CLOSED: ACT_PROBE, state PROBING", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ATTACHED);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_DETACH_CLOSE, RADIO_MUX_AS_CLOSING);
+    step(&a, RADIO_MUX_AEV_PLUG, WANT, RADIO_MUX_ACT_DEFER, RADIO_MUX_AS_CLOSING);
+    step(&a, RADIO_MUX_AEV_CLOSED, WANT, RADIO_MUX_ACT_PROBE, RADIO_MUX_AS_PROBING);
+}
+
+TEST_CASE("RELEASE while ABSENT: ACT_NONE", "[radio_mux]")
+{
+    radio_mux_attach_t a = at(RADIO_MUX_AS_ABSENT);
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_NONE, RADIO_MUX_AS_ABSENT);
+}
+
+TEST_CASE("RELEASE while CLOSING with a deferred plug: ACT_NONE, the plug stays pending", "[radio_mux]")
+{
+    radio_mux_attach_t a = {.state = RADIO_MUX_AS_CLOSING, .plug_pending = true};
+
+    step(&a, RADIO_MUX_AEV_RELEASE, WANT, RADIO_MUX_ACT_NONE, RADIO_MUX_AS_CLOSING);
+    TEST_ASSERT_TRUE(a.plug_pending);
+}
+
 /* ---- stale events ---- */
 
 TEST_CASE("events that do not apply to the state: change nothing", "[radio_mux]")
@@ -286,7 +330,7 @@ static radio_mux_rules_t ziggurat_registered(void)
 static radio_mux_chan_view_t view(radio_mux_mode_t stored, radio_mux_fw_t fw)
 {
     return (radio_mux_chan_view_t) {
-        .id = "usb-10c4-ea60", .mode = stored, .present = true, .supported = true, .fw = fw
+        .id = "usb-10c4-ea60", .mode = stored, .present = true, .supported = true, .open = true, .fw = fw
     };
 }
 
@@ -305,7 +349,7 @@ TEST_CASE("the C6 with a registered consumer: attach wanted like any channel", "
     radio_mux_chan_view_t c6 = view(RADIO_MUX_MODE_ZIGGURAT, RADIO_MUX_FW_SPINEL);
     const radio_mux_rules_t r = ziggurat_registered();
 
-    c6.id = "builtin-c6";
+    c6.id = RADIO_MUX_BUILTIN_ID;
     TEST_ASSERT_TRUE(radio_mux_attach_wanted(&r, &c6, true));
 }
 
@@ -508,28 +552,46 @@ TEST_CASE("NVS key of the C6 id constant: the id itself", "[radio_mux]")
     TEST_ASSERT_EQUAL_STRING("c6", key);
 }
 
-TEST_CASE("NVS key of the built-in channel: builtin-c6, and c6 as older builds stored it, are both the key c6",
+#if OTBR_RADIO_CHIP_ESP32C5
+#define CHIP_BUILTIN_ID "builtin-c5"
+#else
+#define CHIP_BUILTIN_ID "builtin-c6"
+#endif
+
+TEST_CASE("On this board's radio chip: the built-in channel's id is builtin-<short>", "[radio_mux]")
+{
+    TEST_ASSERT_EQUAL_STRING(CHIP_BUILTIN_ID, RADIO_MUX_BUILTIN_ID);
+    TEST_ASSERT_EQUAL_STRING(RADIO_BUILTIN_ID, RADIO_MUX_BUILTIN_ID);
+}
+
+TEST_CASE("NVS key of the built-in channel: its id, and c6 as older builds stored it, are both the key c6 on every chip",
           "[radio_mux]")
 {
     char key[16];
 
-    TEST_ASSERT_EQUAL_STRING("builtin-c6", RADIO_MUX_BUILTIN_ID);
-    radio_mux_nvs_key("builtin-c6", key);
+    radio_mux_nvs_key(CHIP_BUILTIN_ID, key);
     TEST_ASSERT_EQUAL_STRING("c6", key);
     radio_mux_nvs_key("c6", key);
     TEST_ASSERT_EQUAL_STRING("c6", key);
+    TEST_ASSERT_EQUAL_STRING("c6", RADIO_MUX_BUILTIN_NVS_ID);
 }
 
 TEST_CASE("NVS id: the built-in channel is stored as c6 (an older build reads it); a USB channel as its id",
           "[radio_mux]")
 {
-    TEST_ASSERT_EQUAL_STRING("c6", radio_mux_nvs_id("builtin-c6"));
+    TEST_ASSERT_EQUAL_STRING("c6", radio_mux_nvs_id(CHIP_BUILTIN_ID));
     TEST_ASSERT_EQUAL_STRING("usb-10c4-ea60", radio_mux_nvs_id("usb-10c4-ea60"));
 }
 
-TEST_CASE("Built-in id: builtin-c6 and the stored c6 name the built-in channel, nothing else does", "[radio_mux]")
+TEST_CASE("Built-in id: this board's builtin id and the stored c6 name the built-in channel, nothing else does",
+          "[radio_mux]")
 {
-    TEST_ASSERT_TRUE(radio_mux_is_builtin_id("builtin-c6"));
+    TEST_ASSERT_TRUE(radio_mux_is_builtin_id(CHIP_BUILTIN_ID));
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_FALSE(radio_mux_is_builtin_id("builtin-c6")); // the other chip's id is not this board's channel
+#else
+    TEST_ASSERT_FALSE(radio_mux_is_builtin_id("builtin-c5"));
+#endif
     TEST_ASSERT_TRUE(radio_mux_is_builtin_id("c6"));
     TEST_ASSERT_FALSE(radio_mux_is_builtin_id("usb-10c4-ea60"));
     TEST_ASSERT_FALSE(radio_mux_is_builtin_id("builtin"));

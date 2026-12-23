@@ -85,6 +85,11 @@ typedef struct {
     size_t app_got;
     esp_err_t fail_app_end;
     esp_err_t fail_web_write;
+    int app_check_calls;
+    size_t app_check_len;
+    uint8_t app_check_head[OTA_STREAM_APP_HEAD_LEN];
+    int app_begin_calls_at_check;
+    esp_err_t app_check_result;
 } fake_t;
 
 static fake_t fk;
@@ -162,8 +167,19 @@ static esp_err_t f_commit(void *ctx)
     return ESP_OK;
 }
 
+static esp_err_t f_app_check(void *ctx, const uint8_t *head, size_t len)
+{
+    fk.app_check_calls++;
+    fk.app_check_len = len;
+    fk.app_begin_calls_at_check = fk.app_begin_calls;
+    memcpy(fk.app_check_head, head, len < OTA_STREAM_APP_HEAD_LEN ? len : OTA_STREAM_APP_HEAD_LEN);
+    return fk.app_check_result;
+}
+
 static const ota_stream_ops_t OPS = {f_web_begin, f_web_write, f_web_verify, f_app_begin,
-                                     f_app_write, f_app_end, f_app_abort, f_commit};
+                                     f_app_write, f_app_end, f_app_abort, f_commit, NULL};
+static const ota_stream_ops_t OPS_CHECK = {f_web_begin, f_web_write, f_web_verify, f_app_begin,
+                                           f_app_write, f_app_end, f_app_abort, f_commit, f_app_check};
 
 /* ---- bundle fixture ---- */
 
@@ -380,6 +396,87 @@ TEST_CASE("On finish after a finished stream: returns ESP_ERR_INVALID_STATE, com
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, ota_stream_finish(&s));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, ota_stream_write(&s, bundle, 1));
     TEST_ASSERT_EQUAL(1, fk.commit_calls);
+}
+
+/* ---- app_check ---- */
+
+TEST_CASE("With an app head for another board: returns ESP_BR_OTA_ERR_WRONG_BOARD from ota_stream_write", "[ota_stream]")
+{
+    setup(false);
+    fk.app_check_result = ESP_BR_OTA_ERR_WRONG_BOARD;
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS_CHECK, NULL);
+    TEST_ASSERT_EQUAL(ESP_BR_OTA_ERR_WRONG_BOARD, ota_stream_write(&s, bundle, bundle_len));
+    TEST_ASSERT_EQUAL(1, fk.app_check_calls);
+}
+
+TEST_CASE("With an app head for another board: never opens the app slot and never commits", "[ota_stream]")
+{
+    setup(false);
+    fk.app_check_result = ESP_BR_OTA_ERR_WRONG_BOARD;
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS_CHECK, NULL);
+    TEST_ASSERT_EQUAL(ESP_BR_OTA_ERR_WRONG_BOARD, ota_stream_write(&s, bundle, bundle_len));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, ota_stream_finish(&s));
+    ota_stream_abort(&s);
+    TEST_ASSERT_EQUAL(0, fk.app_begin_calls);
+    TEST_ASSERT_EQUAL(0, fk.app_abort_calls);
+    TEST_ASSERT_EQUAL(0, fk.app_got);
+    TEST_ASSERT_EQUAL(0, fk.commit_calls);
+    assert_running_pair_untouched();
+}
+
+TEST_CASE("With a matching head fed in 1-byte chunks: calls app_check once with exactly the head length, then passes every byte to app_write in order", "[ota_stream]")
+{
+    setup(false);
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS_CHECK, NULL);
+    TEST_ASSERT_EQUAL(ESP_OK, run_chunked(&s, bundle_len, 1));
+    TEST_ASSERT_EQUAL(ESP_OK, ota_stream_finish(&s));
+    TEST_ASSERT_EQUAL(1, fk.app_check_calls);
+    TEST_ASSERT_EQUAL_UINT(OTA_STREAM_APP_HEAD_LEN, fk.app_check_len);
+    TEST_ASSERT_EQUAL_MEMORY(app_img, fk.app_check_head, OTA_STREAM_APP_HEAD_LEN);
+    TEST_ASSERT_EQUAL(0, fk.app_begin_calls_at_check);
+    TEST_ASSERT_EQUAL(1, fk.app_begin_calls);
+    TEST_ASSERT_EQUAL_UINT(APP_LEN, fk.app_got);
+    TEST_ASSERT_EQUAL_MEMORY(app_img, fk.app_m, APP_LEN);
+    TEST_ASSERT_EQUAL(1, fk.commit_calls);
+}
+
+TEST_CASE("With a matching head in one write: passes every byte to app_write in order", "[ota_stream]")
+{
+    setup(false);
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS_CHECK, NULL);
+    TEST_ASSERT_EQUAL(ESP_OK, ota_stream_write(&s, bundle, bundle_len));
+    TEST_ASSERT_EQUAL(ESP_OK, ota_stream_finish(&s));
+    TEST_ASSERT_EQUAL(1, fk.app_check_calls);
+    TEST_ASSERT_EQUAL_UINT(APP_LEN, fk.app_got);
+    TEST_ASSERT_EQUAL_MEMORY(app_img, fk.app_m, APP_LEN);
+}
+
+TEST_CASE("With an app shorter than the head: fails ota_stream_finish with ESP_ERR_INVALID_SIZE and never commits", "[ota_stream]")
+{
+    setup(false);
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS_CHECK, NULL);
+    TEST_ASSERT_EQUAL(ESP_OK, ota_stream_write(&s, bundle, OTA_BUNDLE_HEADER_LEN + WEB_LEN + OTA_STREAM_APP_HEAD_LEN - 1));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, ota_stream_finish(&s));
+    ota_stream_abort(&s);
+    TEST_ASSERT_EQUAL(0, fk.app_check_calls);
+    TEST_ASSERT_EQUAL(0, fk.app_begin_calls);
+    TEST_ASSERT_EQUAL(0, fk.commit_calls);
+}
+
+TEST_CASE("With app_check NULL: app bytes reach app_write before a full head arrived", "[ota_stream]")
+{
+    setup(false);
+    ota_stream_t s;
+    ota_stream_init(&s, &OPS, NULL);
+    TEST_ASSERT_EQUAL(ESP_OK, ota_stream_write(&s, bundle, OTA_BUNDLE_HEADER_LEN + WEB_LEN + 10));
+    TEST_ASSERT_TRUE(fk.app_open);
+    TEST_ASSERT_EQUAL_UINT(10, fk.app_got);
+    ota_stream_abort(&s);
 }
 
 void app_main(void)

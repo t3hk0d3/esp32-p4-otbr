@@ -27,11 +27,20 @@
 **ESP-Hosted**
 :   Espressif's factory firmware on the board's C6, which this project replaces once at the first install.
 
+**Extended address**
+:   The 8-byte (16 hex digits) address that identifies one Thread device; it does not change when the device joins
+    another network, but a factory reset can give the device a new one.
+
 **Firmware target**
 :   A board and a chip the firmware is built for, named `<board_id>_<chip_id>`, for example
     `ESP32-P4-WIFI6-POE-ETH_ESP32-P4-rev1.3`. From v0.6.0 on, each release has an update file (`.ota`) and a full
     flash image (`full_....zip`) per target, and a board updates from the file of its own target. Older releases have
     only `otbr.bundle` and `p4-flash.zip`, for chips below v3. See [Updates](updates.md).
+
+**Full-Speed, High-Speed**
+:   The two USB speeds the P4's port can run at: High-Speed (480 Mbit/s) and Full-Speed (12 Mbit/s). Radio dongles are
+    Full-Speed devices, and a High-Speed hub drops them, so the DEV-KITs, whose port can sit behind a hub, start with
+    the port set to Full-Speed only. See [USB port speed](radios.md#usb-port-speed).
 
 **Leader**
 :   The one router in a Thread network that keeps the network's shared data. Any router can take the role.
@@ -65,12 +74,16 @@
 :   A mode in which the board hands a radio's serial line to another computer over the network. See
     [Radios](radios.md#rcp-proxy).
 
+**Role**
+:   A service the board offers on a network: Admin, Thread management, Thread backbone, RCP proxy, USB/IP or Zigbee.
+    A network answers a request only for the roles it carries. See [Networking](networking.md#networks-and-roles).
+
+**Router ID**
+:   A number from 0 to 62 that the Thread leader gives to a device when it becomes a router. A device with no router ID
+    stays a child of a router.
+
 **Spinel**
 :   The protocol between an OpenThread host and its RCP. A dongle that answers spinel runs OpenThread RCP firmware.
-
-**Split mode**
-:   A network setup with the management web UI and the Thread backbone on separate VLANs. See
-    [Networking](networking.md).
 
 **SRP**
 :   Service Registration Protocol: how Thread devices (Matter, HomeKit, ESPHome) register their services with a border

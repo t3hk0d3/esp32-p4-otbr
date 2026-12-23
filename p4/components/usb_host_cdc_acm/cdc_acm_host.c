@@ -231,6 +231,89 @@ static esp_err_t cdc_acm_submit_in_polls(cdc_dev_t *cdc_dev)
 }
 
 /**
+ * @brief Cancel the IN polls and release the claimed interfaces, in rounds [patch 33, patch 53]
+ *
+ * The caller has cleared the user callbacks and set `closing`, so a cancelled transfer is never resubmitted.
+ * [patch 32] The IN transfers share one endpoint: halting and flushing it once retires all of them.
+ * [patch 33] An IN callback that was already running on the CDC driver task (another core) when `closing` was set
+ * may still resubmit its transfer once; the interface release then fails (a transfer in flight). So the halt,
+ * flush, clear and release are retried a few ticks apart (the late transfer is cancelled in the next round), and
+ * the caller frees nothing while a release still fails.
+ * [patch 33] The notification interface (when it is a separate one) is released inside the same rounds: its
+ * interrupt transfer can be in flight just like a bulk IN one. Each interface's release is remembered in the
+ * device, so a later close of a device whose first close failed releases only what is still claimed.
+ * Claimed by open only with an interrupt transfer (a device whose notification element is EP0 has none): the same
+ * condition here, or such a device's close could never release it.
+ *
+ * @param[in] cdc_dev CDC device
+ * @param[out] release_err The last release error (unchanged when nothing was released)
+ * @return The number of rounds run
+ */
+static int cdc_acm_release_rounds(cdc_dev_t *cdc_dev, esp_err_t *release_err)
+{
+    const bool notif_separate = (cdc_dev->notif.xfer != NULL) && (cdc_dev->notif.intf_desc != NULL) &&
+                                (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc);
+    if (!notif_separate) {
+        cdc_dev->notif_released = true;
+    }
+    int attempt = 0;
+    for (; attempt < CDC_ACM_CLOSE_ATTEMPTS && !(cdc_dev->data_released && cdc_dev->notif_released); attempt++) {
+        if (attempt > 0) {
+            vTaskDelay(1);
+        }
+        for (int i = 0; i < CDC_ACM_IN_XFERS; i++) {
+            cdc_dev->data.in_polling[i] = false;
+        }
+        cdc_dev->notif.xfer_polling = false;
+        if (cdc_dev->data.in_xfer[0] && !cdc_dev->data_released) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->data.in_xfer[0]));
+        }
+        if (cdc_dev->notif.xfer != NULL && !(notif_separate ? cdc_dev->notif_released : cdc_dev->data_released)) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->notif.xfer));
+        }
+        if (!cdc_dev->data_released) {
+            *release_err = usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl,
+                           cdc_dev->data.intf_desc->bInterfaceNumber);
+            cdc_dev->data_released = (*release_err == ESP_OK);
+        }
+        if (!cdc_dev->notif_released) {
+            *release_err = usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl,
+                           cdc_dev->notif.intf_desc->bInterfaceNumber);
+            cdc_dev->notif_released = (*release_err == ESP_OK);
+        }
+    }
+    return attempt;
+}
+
+/**
+ * @brief A poll submit or the notification claim failed during the start (the device went away) [patch 53]
+ *
+ * Upstream aborted here (ESP_ERROR_CHECK). The device is not listed yet: its callbacks are cleared and the claimed
+ * interfaces released in rounds like a close. `notif_claimed` says whether the notification interface was claimed
+ * yet (it is claimed after the bulk IN polls start).
+ *
+ * @return `err`, the failed call's error
+ */
+static esp_err_t cdc_acm_start_failed(cdc_dev_t *cdc_dev, bool notif_claimed, esp_err_t err)
+{
+    CDC_ACM_ENTER_CRITICAL();
+    cdc_dev->notif.cb = NULL;
+    cdc_dev->data.in_cb = NULL;
+    cdc_dev->closing = true; // the open's error path frees the device only once both interfaces are released
+    CDC_ACM_EXIT_CRITICAL();
+    if (!notif_claimed) {
+        cdc_dev->notif_released = true;
+    }
+    esp_err_t release_err = ESP_OK;
+    cdc_acm_release_rounds(cdc_dev, &release_err);
+    if (!(cdc_dev->data_released && cdc_dev->notif_released)) {
+        ESP_LOGE(TAG, "open: polls did not start (%s) and an interface release failed (%s)", esp_err_to_name(err),
+                 esp_err_to_name(release_err));
+    }
+    return err;
+}
+
+/**
  * @brief Start CDC device
  *
  * After this call, USB host peripheral will continuously poll IN endpoints.
@@ -262,22 +345,32 @@ static esp_err_t cdc_acm_start(cdc_dev_t *cdc_dev, cdc_acm_host_dev_callback_t e
         err, TAG, "Could not claim interface");
     if (cdc_dev->data.in_xfer[0]) {
         ESP_LOGD(TAG, "Submitting poll for BULK IN transfers");
-        ESP_ERROR_CHECK(cdc_acm_submit_in_polls(cdc_dev));
+        const esp_err_t submit_err = cdc_acm_submit_in_polls(cdc_dev); // [patch 53] no abort
+        if (submit_err != ESP_OK) {
+            return cdc_acm_start_failed(cdc_dev, false, submit_err);
+        }
     }
 
     // If notification are supported, claim its interface and start polling its IN endpoint
     if (cdc_dev->notif.xfer) {
         if (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc) {
-            ESP_GOTO_ON_ERROR(
-                usb_host_interface_claim(
-                    p_cdc_acm_obj->cdc_acm_client_hdl,
-                    cdc_dev->dev_hdl,
-                    cdc_dev->notif.intf_desc->bInterfaceNumber,
-                    cdc_dev->notif.intf_desc->bAlternateSetting),
-                err, TAG, "Could not claim interface");
+            // [patch 53] The bulk IN polls run already: a failed claim (the device went away) releases in rounds too.
+            const esp_err_t claim_err = usb_host_interface_claim(
+                                            p_cdc_acm_obj->cdc_acm_client_hdl,
+                                            cdc_dev->dev_hdl,
+                                            cdc_dev->notif.intf_desc->bInterfaceNumber,
+                                            cdc_dev->notif.intf_desc->bAlternateSetting);
+            if (claim_err != ESP_OK) {
+                ESP_LOGE(TAG, "Could not claim interface");
+                return cdc_acm_start_failed(cdc_dev, false, claim_err);
+            }
         }
         ESP_LOGD(TAG, "Submitting poll for INTR IN transfer");
-        ESP_ERROR_CHECK(cdc_acm_submit_poll(cdc_dev->notif.xfer, &cdc_dev->notif.xfer_polling, "INTR IN"));
+        const esp_err_t submit_err = cdc_acm_submit_poll(cdc_dev->notif.xfer, &cdc_dev->notif.xfer_polling,
+                                     "INTR IN"); // [patch 53] no abort
+        if (submit_err != ESP_OK) {
+            return cdc_acm_start_failed(cdc_dev, true, submit_err);
+        }
     }
 
     // Everything OK, add the device into list and return
@@ -671,7 +764,7 @@ esp_err_t cdc_acm_host_open_v1_dispatch(uint16_t vid, uint16_t pid, uint8_t inte
         .vid = vid,
         .pid = pid,
         .interface_idx = interface_idx,
-        .dev_addr = CDC_HOST_ANY_DEV_ADDR,
+        .dev_addr = dev_config->dev_addr, // [patch 46] CDC_HOST_ANY_DEV_ADDR (0) unless the caller names one
         .connection_timeout_ms = dev_config->connection_timeout_ms,
         .out_buffer_size = dev_config->out_buffer_size,
         .in_buffer_size = dev_config->in_buffer_size,
@@ -742,7 +835,11 @@ esp_err_t cdc_acm_host_open_v2(const cdc_acm_host_open_config_t *open_config, cd
     return ESP_OK;
 
 err:
-    cdc_acm_device_remove(cdc_dev);
+    // [patch 53] A start that failed with an interface still claimed may have a transfer in flight: nothing is freed
+    // (a small leak of an unplugged device, logged by cdc_acm_start_failed) rather than a use-after-free.
+    if (!(cdc_dev->closing && !(cdc_dev->data_released && cdc_dev->notif_released))) {
+        cdc_acm_device_remove(cdc_dev);
+    }
 exit:
     xSemaphoreGive(p_cdc_acm_obj->open_close_mutex);
     *cdc_hdl_ret = NULL;
@@ -780,49 +877,8 @@ esp_err_t cdc_acm_host_close(cdc_acm_dev_hdl_t cdc_hdl)
     cdc_dev->closing = true; // [patch 33] and no resubmits from the IN callbacks
     CDC_ACM_EXIT_CRITICAL();
 
-    // Cancel polling of BULK IN and INTERRUPT IN
-    // [patch 32] The IN transfers share one endpoint: halting and flushing it once retires all of them.
-    // [patch 33] An IN callback that was already running on the CDC driver task (another core) when `closing` was set
-    // may still resubmit its transfer once; the interface release then fails (a transfer in flight). So the halt,
-    // flush, clear and release are retried a few ticks apart (the late transfer is cancelled in the next round, and a
-    // cancelled transfer is never resubmitted), and a close that still fails returns the error instead of aborting.
-    // [patch 33] The notification interface (when it is a separate one) is released inside the same rounds: its
-    // interrupt transfer can be in flight just like a bulk IN one. Each interface's release is remembered in the
-    // device, so a later close of a device whose first close failed releases only what is still claimed.
-    // Claimed by open only with an interrupt transfer (a device whose notification element is EP0 has none): the same
-    // condition here, or such a device's close could never release it.
-    const bool notif_separate = (cdc_dev->notif.xfer != NULL) && (cdc_dev->notif.intf_desc != NULL) &&
-                                (cdc_dev->notif.intf_desc != cdc_dev->data.intf_desc);
-    if (!notif_separate) {
-        cdc_dev->notif_released = true;
-    }
     esp_err_t release_err = ESP_FAIL;
-    int attempt = 0;
-    for (; attempt < CDC_ACM_CLOSE_ATTEMPTS && !(cdc_dev->data_released && cdc_dev->notif_released); attempt++) {
-        if (attempt > 0) {
-            vTaskDelay(1);
-        }
-        for (int i = 0; i < CDC_ACM_IN_XFERS; i++) {
-            cdc_dev->data.in_polling[i] = false;
-        }
-        cdc_dev->notif.xfer_polling = false;
-        if (cdc_dev->data.in_xfer[0] && !cdc_dev->data_released) {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->data.in_xfer[0]));
-        }
-        if (cdc_dev->notif.xfer != NULL && !(notif_separate ? cdc_dev->notif_released : cdc_dev->data_released)) {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(cdc_acm_reset_transfer_endpoint(cdc_dev->dev_hdl, cdc_dev->notif.xfer));
-        }
-        if (!cdc_dev->data_released) {
-            release_err = usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl,
-                          cdc_dev->data.intf_desc->bInterfaceNumber);
-            cdc_dev->data_released = (release_err == ESP_OK);
-        }
-        if (!cdc_dev->notif_released) {
-            release_err = usb_host_interface_release(p_cdc_acm_obj->cdc_acm_client_hdl, cdc_dev->dev_hdl,
-                          cdc_dev->notif.intf_desc->bInterfaceNumber);
-            cdc_dev->notif_released = (release_err == ESP_OK);
-        }
-    }
+    const int attempt = cdc_acm_release_rounds(cdc_dev, &release_err);
     const bool released = cdc_dev->data_released && cdc_dev->notif_released;
     if (released && attempt > 1) {
         ESP_LOGW(TAG, "close: a late transfer, interfaces released after %d rounds", attempt);

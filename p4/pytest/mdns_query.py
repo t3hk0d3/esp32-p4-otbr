@@ -71,16 +71,20 @@ def read_name(packet, offset):
         offset += 1 + length
 
 
-def records(packet):
+def records(packet, questions=False):
     """Every record of a DNS packet: (section, name, type, value).
 
     section is "an", "ns" or "ar"; value is the address for A/AAAA, the target name for PTR and SRV,
-    otherwise the raw rdata bytes."""
-    _, _, questions, *counts = struct.unpack(">HHHHHH", packet[:12])
+    otherwise the raw rdata bytes. With `questions` the questions come first, as ("qd", name, type, None)."""
+    _, _, question_count, *counts = struct.unpack(">HHHHHH", packet[:12])
     offset = 12
-    for _ in range(questions):
-        offset = skip_name(packet, offset) + 4
     found = []
+    for _ in range(question_count):
+        name, offset = read_name(packet, offset)
+        if questions:
+            qtype = struct.unpack(">H", packet[offset : offset + 2])[0]
+            found.append(("qd", name, qtype, None))
+        offset += 4
     for section, count in zip(("an", "ns", "ar"), counts):
         for _ in range(count):
             name, offset = read_name(packet, offset)

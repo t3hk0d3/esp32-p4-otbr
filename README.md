@@ -3,7 +3,7 @@
 **A full-featured Thread border router on one PoE board, for under $30.**
 
 This firmware turns the Waveshare ESP32-P4-WIFI6-POE-ETH into an OpenThread Border Router. The ESP32-P4 runs the
-border router, the ESP32-C6 on the same board is the 802.15.4 radio, and the board sits on your network over wired
+border router, the ESP32-C6 (or ESP32-C5, on the NANO-WIFI6-DB) on the same board is the 802.15.4 radio, and the board sits on your network over wired
 Ethernet. You don't need a Raspberry Pi, USB dongles or Wi-Fi, and it can be powered over PoE.
 
 Plug a radio dongle into its USB port and the same board becomes a small radio hub: Thread on either radio, a Zigbee
@@ -11,7 +11,8 @@ coordinator for ZHA (experimental) beside it, or a radio served to another host 
 the browser. Or export the USB port itself to a PC over the network with USB/IP.
 
 Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm),
-[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF).
+[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF). Three more Waveshare boards with
+the same chips run it too, see [Supported boards](#supported-boards).
 
 [![build](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml/badge.svg)](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/t3hk0d3/esp32-p4-otbr)](https://github.com/t3hk0d3/esp32-p4-otbr/releases)
@@ -20,13 +21,27 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
 
 ![Matter and Thread devices reach the ESP32-C6 radio over 802.15.4; the ESP32-P4 border router on the same board bridges them over Ethernet and PoE to Home Assistant, Matter controllers, Wireshark and the web UI](docs/images/hero.svg)
 
+## Supported boards
+
+| Board | Flash | Built-in radio | PoE |
+| --- | --- | --- | --- |
+| Waveshare ESP32-P4-WIFI6-POE-ETH | 32 MB | ESP32-C6 | on the board |
+| Waveshare ESP32-P4-WIFI6-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-Module-DEV-KIT | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-NANO | 16 MB | ESP32-C6 | add-on module |
+| Waveshare ESP32-P4-NANO-WIFI6-DB | 16 MB | ESP32-C5 | add-on module |
+
+Every board has Ethernet and a USB port for radio dongles (on the DEV-KITs it can sit behind a 3-port hub). The browser flasher picks the firmware by the chip's
+revision and the flash size, and asks which board it is when several fit. The list with the details, such as the
+DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.md#supported-boards).
+
 ## Why
 
 - **Works with Home Assistant.** It speaks the Thread REST API that Home Assistant's OpenThread Border Router
   integration uses: point it at `http://<board>` and it forms or imports the network.
 - **Wired and always on.** It uses Ethernet with IPv4 and IPv6, DHCPv6 prefix delegation, NAT64 and mDNS/SRP service
   advertising. One cable carries power and data.
-- **Every radio is a channel.** The on-board C6 and a USB dongle (cp210x, CH34x or CDC-ACM bridges; checked with the
+- **Every radio is a channel.** The on-board radio (C6, or C5 on the NANO-WIFI6-DB) and a USB dongle (cp210x, CH34x or CDC-ACM bridges; checked with the
   ZigStar OllyZig) each run in a mode you pick on the Radios page: `otbr`, `ziggurat` (Zigbee), `rcp-proxy` or `off`.
   The board detects the dongle's firmware when you plug it in (OpenThread RCP, Ziggurat, Z-Stack, EZSP) within 3 s and
   refuses a mode the firmware can't run. [Radios](docs/radios.md)
@@ -34,10 +49,10 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
   stored network, without a reboot. Unplug its dongle and the board stays up and waits; plug it back and Thread starts
   again.
 - **Zigbee coordinator (experimental).** A radio in Zigbee mode runs the Ziggurat stack on the P4 and serves Home
-  Assistant's ZHA over a WebSocket (`ws://<board>/zigbee`), with its own section on the Dashboard and metrics in
+  Assistant's ZHA over a WebSocket (`ws://<board>/zigbee`), with its own page in the web UI and metrics in
   `/metrics`. [Zigbee](docs/zigbee.md)
 - **Thread and Zigbee together.** Run the Thread border router on one radio and the Zigbee coordinator on the other,
-  in either order. The Dashboard warns when both networks sit on the same 802.15.4 channel.
+  in either order. The web UI warns when both networks sit on the same 802.15.4 channel.
   [Thread and Zigbee together](docs/zigbee.md#thread-and-zigbee-together)
 - **USB/IP server.** Use the device on the board's USB port from a Linux or Windows PC, as if it were plugged in there:
   a radio dongle, a serial adapter or a USB flash drive. Off by default. [USB/IP](docs/usbip.md)
@@ -47,23 +62,23 @@ Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.
   firmware and the web UI together with automatic rollback, then the radio firmware if it changed, then one reboot.
   Each board takes the file built for its own chip revision. You can still upload images from the browser.
   [Updates](docs/updates.md)
-- **Radio firmware updates without a reboot.** A push to the C6 restarts whatever runs on it (Thread, Zigbee or the
+- **Radio firmware updates without a reboot.** A push to the built-in radio restarts whatever runs on it (Thread, Zigbee or the
   proxy) on the new firmware and only answers once it runs again, or says why it didn't.
 - **Routes the mesh without prefix delegation.** No DHCPv6-PD from your ISP or router? Pick your own OMR prefix (a GUA
   /64 from your space, or the self-generated ULA) and announce it to your core router over **BGP** (iBGP or eBGP, up to
   2 peers) or **RIPng**, so hosts on other subnets reach Thread devices. Set live on the Routing page, no reboot.
 - **Joins border routers over Ethernet.** TREL (Thread over Ethernet) links border routers of the same Thread network
   over Ethernet, so radio islands in different rooms or floors become one mesh and traffic can route around weak radio
-  hops. Works with any TREL-capable border router on the same Ethernet link (the Thread backbone VLAN in split mode). On
+  hops. Works with any TREL-capable border router on the same Ethernet link (the network with the Thread backbone). On
   by default, switched live on the Ethernet page.
-- **Built for your network.** An optional VLAN split mode puts management and the Thread backbone on separate VLANs,
-  and confirm-or-revert means a bad network setting can't lock you out. The clock is set from NTP: the server your
+- **Built for your network.** Up to two networks (VLANs), each with the services it carries, can keep management and the Thread
+  backbone apart, and confirm-or-revert means a bad network setting can't lock you out. The clock is set from NTP: the server your
   DHCP lease names, `pool.ntp.org` or your own. [Networking](docs/networking.md)
 - **Sees what is on the air.** Sniffer mode streams 802.15.4 traffic as pcap straight into Wireshark, and the Thread
   Console runs OpenThread CLI commands on the board from the browser.
-- **Fixes its own radio.** With three optional jumper wires, the board repairs the C6 radio by itself and captures its
+- **Fixes its own radio.** With three optional jumper wires, the board repairs the built-in radio by itself and captures its
   console.
-- **Shows what it is doing.** The device pages and `/device/diag` report CPU load per core and task, memory, chip
+- **Shows what it is doing.** The web UI's Board page and `/device/diag` report CPU load per core and task, memory, chip
   temperature and OpenThread lock timings, and `/metrics` exports them with the Thread and Zigbee figures to
   Prometheus.
 - **Logs where you want them.** Levels per component, syslog to your server and a live log in the browser.
@@ -80,7 +95,7 @@ down, the others keep the network reachable.
 | --- | --- | --- | --- |
 | Border routers on one Thread network | ✅ as many as you like: add a board for each spot that needs coverage | ❌ one, since the add-on runs once per Home Assistant host | ❌ one, since the add-on runs once per Home Assistant host |
 | Border router keeps running when the Home Assistant host reboots or the add-on updates | ✅ yes | ❌ no | ❌ no |
-| Network setup | ✅ its own, on any VLAN; split mode keeps management and the Thread backbone on separate VLANs | ❌ the Home Assistant host's; another VLAN means reconfiguring the host | ❌ the Home Assistant host's; another VLAN means reconfiguring the host |
+| Network setup | ✅ its own, on any VLAN; networks and roles keep management and the Thread backbone on separate VLANs | ❌ the Home Assistant host's; another VLAN means reconfiguring the host | ❌ the Home Assistant host's; another VLAN means reconfiguring the host |
 | Radio placement | ✅ anywhere with Ethernet | ❌ at the Home Assistant host, on a USB extension cable | ✅ anywhere with Ethernet |
 | Routing to the mesh without DHCPv6-PD | ✅ custom OMR prefix announced over BGP or RIPng | ❌ PD, or a static route on your router | ❌ PD, or a static route on your router |
 | Link between border router and radio | ✅ on-board SPI | ✅ USB serial (passthrough needed in a VM) | ❌ spinel over TCP, sensitive to network delay |
@@ -92,33 +107,33 @@ down, the others keep the network reachable.
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/images/dashboard.png" alt="Dashboard while the border router runs: Board OK with uptime and Reboot; cards for the radios (ESP32-C6 runs Thread, USB radio off), Ethernet, board firmware, load and memory; Border router running, router of ha-thread-bbc1 on channel 15, with cards for the Thread network, identifiers, the radio co-processor, Home Assistant, prefix delegation, packet capture and the Thread addresses; Zigbee not active"></td>
-    <td width="25%"><img src="docs/images/topology.png" alt="Topology page: the Thread mesh with its leader and routers"></td>
-    <td width="25%"><img src="docs/images/diagnostics.png" alt="Diagnostics: CPU load per core, memory, OpenThread lock timings and tasks"></td>
-    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: channel, length and a curl-to-Wireshark command"></td>
+    <td width="25%"><img src="docs/images/dashboard.png" alt="Overview: the status strip with Board OK, Thread router of ha-thread-7c42 on channel 15 and Zigbee off; panels for Home Assistant, the Thread network, the hardware and the board"></td>
+    <td width="25%"><img src="docs/images/topology.png" alt="Topology map: the Thread mesh with this border router, the leader, the routers and their end devices"></td>
+    <td width="25%"><img src="docs/images/diagnostics.png" alt="Board page: status, CPU load per core, memory, chip temperature, tasks and OpenThread lock timings"></td>
+    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: channel, length, Start capture and a curl-to-Wireshark command"></td>
   </tr>
   <tr>
-    <td align="center">Dashboard</td>
+    <td align="center">Overview</td>
     <td align="center">Thread mesh topology</td>
-    <td align="center">Live diagnostics</td>
+    <td align="center">Board status</td>
     <td align="center">Packet capture</td>
   </tr>
 </table>
 
 ## Get started
 
-You need [the board](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm), a 2.4 GHz antenna on the C6's antenna
+You need [a supported board](#supported-boards), a 2.4 GHz antenna on the radio's antenna
 connector, a USB-C cable for the first flash, and Ethernet.
 
 1. Flash the board over USB-C from Chrome or Edge with the
    [browser flasher](https://t3hk0d3.github.io/esp32-p4-otbr/flash/): nothing to install. It reads the chip revision
    and picks the firmware built for it.
 2. Open the board's web page (`http://esp-otbr-<last six hex digits of the MAC>.local/`, or its IP address) and, on
-   the Firmware page, upload the radio firmware from the
+   System › Firmware, upload the radio firmware from the
    [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest): `c6_installer.bin` once on a new
-   board, then `c6_rcp.bin`.
+   board, then `c6_rcp.bin` (`c5_installer.bin` and `c5_rcp.bin` on the NANO-WIFI6-DB).
 3. Add the board to Home Assistant's OpenThread Border Router integration ([how](docs/home-assistant.md)), or form a
-   network on its Network page.
+   network on its Thread › Network page.
 
 [First install](docs/first-install.md) walks through every step, including the other ways to set up the radio (the
 maintenance jumper, or a USB-UART adapter).
@@ -129,7 +144,7 @@ maintenance jumper, or a USB-UART adapter).
 
 The same pages are in [`docs/`](docs/README.md): start with [First install](docs/first-install.md),
 [Home Assistant](docs/home-assistant.md) and the [Web UI tour](docs/web-ui.md); [Troubleshooting](docs/troubleshooting.md)
-when something is red on the Dashboard. To build the firmware yourself, see [Building and flashing](docs/building.md)
+when something is red on the Overview. To build the firmware yourself, see [Building and flashing](docs/building.md)
 (`make help` lists the targets).
 
 > There is no authentication: anyone on the network can reconfigure or update the board. Put it on a trusted network.

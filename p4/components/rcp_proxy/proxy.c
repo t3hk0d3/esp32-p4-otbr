@@ -32,11 +32,12 @@ static const char *TAG = "rcp_proxy";
 #define TASK_STACK 6144
 #define RESOLVER_PRIORITY 5 // below the proxy task: frames first
 #define RESOLVER_STACK 4096
-// One session per transport: the C6 and the one open USB device. The mux detaches before it attaches again on the
-// same transport, so a slot never has two channels.
-#define SLOTS 2
+// One session per transport: the C6, the one open USB device and each wired radio's UART. The mux detaches before it
+// attaches again on the same transport, so a slot never has two channels.
+#define SLOTS (2 + RADIO_MUX_UART_MAX)
 #define SLOT_C6 0
 #define SLOT_USB 1
+#define SLOT_UART_FIRST 2 // uart-1's; uart-2's next
 // The wait is set by the back-off, lock and connect timers and a new TCP client's first-bytes hold (50 ms); without one
 // it is a long safety wake. Never shorter than 10 ms, so a timer already due does not spin the task.
 #define WAIT_MIN_MS 10
@@ -54,6 +55,7 @@ static const char *TAG = "rcp_proxy";
 typedef struct {
     radio_mux_chan_t *ch; // the handle of the latest BIND or BACK; NULL after UNBIND or LOST
     char id[RADIO_MUX_ID_MAX]; // the latest input's channel
+    size_t chan_slot; // and its registry slot (its handle's): the orchestrator counts each one's seqs on their own
     bool frames; // radio_mux_chan_frames at the bind
     bool set_ok; // the stored settings passed radio_mux_proxy_check at the bind
     radio_mux_proxy_settings_t set;
@@ -104,6 +106,7 @@ static proxy_t s_px[SLOTS];
 static uint32_t s_seen[SLOTS];                 // the seq of the last input handled
 static uint32_t s_bind_seen[SLOTS];            // the seq of the last BIND or BACK acted on (proxy task)
 static char s_seen_id[SLOTS][RADIO_MUX_ID_MAX]; // and its channel (the USB slot serves one channel after another)
+static size_t s_seen_chan_slot[SLOTS];         // and that channel's registry slot (a wired radio created again moves)
 static proxy_state_t s_rep_state[SLOTS];       // what was last reported (radio_mux_report)
 static char s_rep_err[SLOTS][RADIO_MUX_PROXY_ERROR_MAX];
 static uint32_t s_lookup_seq; // rcp_proxy_lookup_ask's counter, shared by every session
@@ -759,10 +762,11 @@ static void bind_session(proxy_t *p, int i, const want_t *w)
     s_rep_state[i] = PROXY_IDLE; // the first state is reported
 }
 
-// Whether slot i's latest input is one not handled yet: a newer seq, or the first input of another channel.
-static bool input_current(int i, const want_t *w)
+// What slot i's latest input is against the last one handled: a newer seq, the first input of another channel (another
+// id, or the same id in another registry slot), or one already handled (rcp_proxy_input_kind).
+static rcp_proxy_input_t input_kind(int i, const want_t *w)
 {
-    return strcmp(w->id, s_seen_id[i]) != 0 || rcp_proxy_input_current(s_seen[i], w->seq);
+    return rcp_proxy_input_kind(s_seen_id[i], s_seen_chan_slot[i], s_seen[i], w->id, w->chan_slot, w->seq);
 }
 
 // Acts on the orchestrator's latest input per slot (an older one is never seen: the latest wins) and on kicks.
@@ -777,8 +781,14 @@ static void reconcile(void)
         taskEXIT_CRITICAL(&s_lock);
         proxy_t *p = &s_px[i];
 
-        if (w.seq != 0 && input_current(i, &w)) {
+        const rcp_proxy_input_t kind = w.seq != 0 ? input_kind(i, &w) : RCP_PROXY_INPUT_SEEN;
+
+        if (kind != RCP_PROXY_INPUT_SEEN) {
+            if (kind == RCP_PROXY_INPUT_OTHER_CHANNEL) {
+                s_bind_seen[i] = 0; // its binds are counted afresh as well
+            }
             s_seen[i] = w.seq;
+            s_seen_chan_slot[i] = w.chan_slot;
             strlcpy(s_seen_id[i], w.id, sizeof(s_seen_id[i]));
             switch (w.type) {
             case RADIO_MUX_IN_BIND:
@@ -932,7 +942,13 @@ static void proxy_task(void *arg)
 
 static int slot_of(const radio_mux_chan_t *ch)
 {
-    return strcmp(radio_mux_chan_id(ch), RADIO_MUX_BUILTIN_ID) == 0 ? SLOT_C6 : SLOT_USB;
+    const char *id = radio_mux_chan_id(ch);
+    const int uart = radio_mux_uart_index(id);
+
+    if (uart >= 0) {
+        return SLOT_UART_FIRST + uart; // a wired radio has its own transport
+    }
+    return strcmp(id, RADIO_MUX_BUILTIN_ID) == 0 ? SLOT_C6 : SLOT_USB;
 }
 
 // Owner task: the orchestrator's input is noted as the slot's latest and the proxy task woken; nothing waits. A bind
@@ -956,11 +972,16 @@ static void on_input(const radio_mux_input_t *in, void *ctx)
         ESP_LOGE(TAG, "%s: no proxy task: the input is not acted on", radio_mux_chan_id(in->ch));
     }
     const int i = slot_of(in->ch);
+    size_t chan_slot = 0;
+    uint32_t gen;
+
+    radio_mux_handle_unpack((uintptr_t)in->ch, &chan_slot, &gen); // in->ch is a handle the mux packed: never fails
 
     taskENTER_CRITICAL(&s_lock);
     want_t *w = &s_want[i];
 
     strlcpy(w->id, radio_mux_chan_id(in->ch), sizeof(w->id));
+    w->chan_slot = chan_slot;
     w->type = in->type;
     w->seq = in->seq;
     w->in_ch = in->ch;
@@ -1001,7 +1022,7 @@ esp_err_t rcp_proxy_register(void)
         .needs = RADIO_MUX_FW_UNKNOWN,
         .limit = 0,
         .reboot_on_change = false,
-        .frames = false, // USB channels: raw bytes; the C6 always delivers frames (radio_mux_chan_frames)
+        .frames = false, // byte channels (USB, wired radios): raw; the C6 always frames (radio_mux_chan_frames)
         .per_channel = true,
         .input = on_input,
         .ctx = NULL,

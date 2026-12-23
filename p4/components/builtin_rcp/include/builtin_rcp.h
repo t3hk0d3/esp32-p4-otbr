@@ -1,5 +1,5 @@
 // The board's built-in RCP: its descriptor and maintenance ops for the radio mux (radio_mux_builtin_t), and its
-// status. builtin_rcp.c is chip-independent; the board's RCP is one file next to it (c6.c: the ESP32-C6 on the
+// status. builtin_rcp.c is chip-independent; the board's RCP is one file next to it (radio.c: the ESP32-C6 on the
 // ESP32-P4 board). A board with another built-in RCP (an ESP32-H2) adds its own file and nothing else.
 #pragma once
 
@@ -19,6 +19,8 @@ typedef struct {
     char installed[32];       // the RCP version the last probe read; "" = none (or unknown)
     bool rom_recovery_failed; // a ROM recovery failed and none worked since
     bool jumper;              // the maintenance jumper is fitted
+    char wrong_chip[16];      // the registry id of the chip found when the radio is another chip family ("esp32c5" on a
+    // C6 build); "" = none seen
 } builtin_rcp_status_t;
 
 // Describes the built-in RCP to the radio mux (radio_mux_set_builtin). Before radio_mux_start.

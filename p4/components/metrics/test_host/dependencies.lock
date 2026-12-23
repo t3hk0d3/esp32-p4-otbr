@@ -15,6 +15,6 @@ dependencies:
     version: 6.1.0
 direct_dependencies:
 - espressif/cjson
-manifest_hash: e2722f650a17e117694580b5cc9d3fd818c1fd5c2dc84704114bcdd87523e482
+manifest_hash: 9f6062b6b8f6a561790ffa17ffaa4929f73f670a496cd547b052b37f2b9605a8
 target: linux
 version: 3.0.0

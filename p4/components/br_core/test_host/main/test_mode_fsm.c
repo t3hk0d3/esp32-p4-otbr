@@ -734,7 +734,7 @@ void app_main(void)
 
 /* ---- moving OpenThread to another channel ---- */
 
-#define SRC "builtin-c6"
+#define SRC MODE_FSM_BUILTIN_ID
 #define DST "usb-1a86-55d4"
 
 TEST_CASE("On a probe failure of the target: refuses with probe_failed and the probe's reason", "[mode_fsm]")
@@ -1093,9 +1093,14 @@ TEST_CASE("On boot with a dongle in otbr: NO_RADIO until it attaches, nothing st
     TEST_ASSERT_EQUAL(0, fake.count);
 }
 
-TEST_CASE("On the built-in channel's id: builtin-c6 (the stored c6 is mapped by the radio mux)", "[mode_fsm]")
+TEST_CASE("On the built-in channel's id: builtin-<short> of the radio chip (the stored c6 is mapped by the radio mux)",
+          "[mode_fsm]")
 {
+#if OTBR_RADIO_CHIP_ESP32C5
+    TEST_ASSERT_EQUAL_STRING("builtin-c5", MODE_FSM_BUILTIN_ID);
+#else
     TEST_ASSERT_EQUAL_STRING("builtin-c6", MODE_FSM_BUILTIN_ID);
+#endif
     TEST_ASSERT_FALSE(mode_fsm_probe_fault_incompatible("c6", ESP_FAIL)); /* no channel has that id any more */
 }
 
@@ -1231,7 +1236,7 @@ TEST_CASE("On Thread bound and waiting for the C6's boot steps, push or ROM reco
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.chan_state = RADIO_MUX_CS_REINIT;
     for (size_t i = 0; i < sizeof(works) / sizeof(works[0]); i++) {
         v.work = works[i];
@@ -1289,7 +1294,7 @@ TEST_CASE("On Thread's channel in a firmware fault: RADIO_FAULT with the channel
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.chan_state = RADIO_MUX_CS_FAULT;
     v.kind = RADIO_MUX_FAULT_FIRMWARE;
     v.chan_reason = "no rcp firmware";
@@ -1305,7 +1310,7 @@ TEST_CASE("On Thread in fault on a ready channel: RADIO_FAULT with the start's r
     mode_fsm_view_t v = view();
     char reason[96];
 
-    v.chan_id = "builtin-c6";
+    v.chan_id = MODE_FSM_BUILTIN_ID;
     v.thread = BR_MODE_RADIO_FAULT;
     v.thread_reason = MODE_FSM_FAULT_INCOMPATIBLE;
     TEST_ASSERT_EQUAL(BR_MODE_RADIO_FAULT, mode_for(&v, reason));
@@ -1558,4 +1563,62 @@ TEST_CASE("On a reinit with OpenThread not running (RADIO_FAULT, NO_RADIO): acce
     setup(BR_MODE_NO_RADIO);
     TEST_ASSERT_EQUAL(ESP_OK, mode_fsm_on_reinit(&fsm));
     TEST_ASSERT_EQUAL(BR_MODE_STARTING, mode_fsm_get_mode(&fsm));
+}
+
+/* ---- mode_fsm_retry_due: a USB radio's start tried again after a failure ---- */
+
+TEST_CASE("On a USB channel after 1 failed attempt and 2000 ms: a retry is due", "[mode_fsm]")
+{
+    TEST_ASSERT_TRUE(mode_fsm_retry_due(1, MODE_FSM_START_RETRY_MS, true));
+}
+
+TEST_CASE("On a USB channel after 2 failed attempts and 2000 ms: a retry is due", "[mode_fsm]")
+{
+    TEST_ASSERT_TRUE(mode_fsm_retry_due(2, MODE_FSM_START_RETRY_MS + 500, true));
+}
+
+TEST_CASE("On a USB channel after 3 failed attempts: no retry (RADIO_FAULT stays)", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(3, MODE_FSM_USB_START_ATTEMPTS);
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(MODE_FSM_USB_START_ATTEMPTS, 60000, true));
+}
+
+TEST_CASE("On the built-in radio: no retry", "[mode_fsm]")
+{
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(1, 60000, false));
+}
+
+TEST_CASE("On less than 2000 ms since the last attempt: no retry yet", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(2000, MODE_FSM_START_RETRY_MS);
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(1, MODE_FSM_START_RETRY_MS - 1, true));
+}
+
+TEST_CASE("On no failed attempt: no retry", "[mode_fsm]")
+{
+    TEST_ASSERT_FALSE(mode_fsm_retry_due(0, 60000, true));
+}
+
+/* ---- mode_fsm_move_result: what a move's PUT hears about its probe ---- */
+
+TEST_CASE("On a lease refused (in use, already moving, not open): the lease's own error, not a probe failure",
+          "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, mode_fsm_move_result(ESP_ERR_INVALID_STATE, ESP_OK));
+}
+
+TEST_CASE("On the mux not answering the lease: the timeout", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, mode_fsm_move_result(ESP_ERR_TIMEOUT, ESP_OK));
+}
+
+TEST_CASE("On a probe that ran and failed: ESP_ERR_INVALID_RESPONSE whatever the probe's error", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, mode_fsm_move_result(ESP_OK, ESP_ERR_TIMEOUT));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, mode_fsm_move_result(ESP_OK, ESP_ERR_INVALID_STATE));
+}
+
+TEST_CASE("On a lease and a probe that both worked: ESP_OK", "[mode_fsm]")
+{
+    TEST_ASSERT_EQUAL(ESP_OK, mode_fsm_move_result(ESP_OK, ESP_OK));
 }

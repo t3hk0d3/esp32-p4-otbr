@@ -14,7 +14,8 @@ extern "C" {
 
 /**
  * Install the UART receiver on JUMPER_RX (receive only: JUMPER_TX and JUMPER_BOOT are never configured here) and start
- * the capture task on core 1. Idempotent; returns once the receiver listens, so a C6 reset right after is seen.
+ * the capture task on core 1. With the jumper off in settings (rcp_sync_jumper_enabled) it does nothing and returns ESP_OK:
+ * no driver, no pin. Idempotent; returns once the receiver listens, so a C6 reset right after is seen.
  */
 esp_err_t jumper_start(void);
 

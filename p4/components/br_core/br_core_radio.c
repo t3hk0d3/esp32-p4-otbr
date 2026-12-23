@@ -71,6 +71,12 @@ static const esp_openthread_mux_ops_t s_mux_ops;
 static bool s_move_probe;   // br_radio: the next probe is a move's (its verdict answers the waiting PUT)
 static bool s_start_failed; // br_radio: the last start on the attached channel failed (RADIO_FAULT from it)
 static atomic_bool s_retry;   // br_core_retry_otbr: try the failed start on the attached channel again
+// br_radio: the starts tried on the attached channel since its bind (0: none failed), and when the last one ran. A USB
+// radio's failed start is tried again on its own (mode_fsm_retry_due), up to MODE_FSM_USB_START_ATTEMPTS in all.
+static int s_start_attempts;
+static int64_t s_last_start_ms;
+static int64_t now_ms(void);
+static bool is_usb_channel(radio_mux_chan_t *ch);
 static void (*_Atomic s_move_done)(void); // br_core_set_move_done_cb
 static char s_no_radio_reason[96]; // br_radio: why the mode is NO_RADIO
 static bool s_lost;                // br_radio: OpenThread's channel was lost, not unbound by a deliberate change
@@ -449,6 +455,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     radio_mux_chan_t *ch = id[0] ? channel_for(id) : NULL;
     radio_mux_fw_record_t fw;
     esp_err_t ret = ESP_OK;
+    esp_err_t lease_ret = ESP_OK; // a lease the mux refused: nothing was probed
     const bool move = s_move_probe; // a move's probe refuses and changes nothing; another's failure is a fault
 
     if (s_move_probe && atomic_load(&s_move.state) == MOVE_ABANDONED) {
@@ -468,6 +475,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     }
     if (!ch) { // not the attached channel: a move's target, taken from the mux until the move ends
         ret = radio_mux_lease(id, &s_lease, err, cap);
+        lease_ret = ret;
         ch = ret == ESP_OK ? s_lease : NULL;
     }
     if (ret == ESP_OK) {
@@ -490,7 +498,7 @@ esp_err_t core_radio_probe_channel(const char *id, char *err, size_t cap)
     }
     if (s_move_probe) {
         s_move_probe = false;
-        if (!move_signal(ret == ESP_OK ? ESP_OK : ESP_ERR_INVALID_RESPONSE, err) && ret == ESP_OK) {
+        if (!move_signal(mode_fsm_move_result(lease_ret, lease_ret == ESP_OK ? ret : ESP_OK), err) && ret == ESP_OK) {
             snprintf(err, cap, "the request gave up waiting for the probe");
             return ESP_ERR_TIMEOUT;
         }
@@ -734,7 +742,7 @@ static bool note_no_radio_reason(radio_mux_chan_t *ran_on, bool *fault)
 
     free(snap);
     if (stored && (!found || m == BR_MODE_STARTING)) { // no snapshot, or a C6 job holds it
-        snprintf(reason, sizeof(reason), "%s (%s)", busy ? "a C6 job holds the radio" : "the OTBR channel went away",
+        snprintf(reason, sizeof(reason), "%s (%s)", busy ? "a radio job holds the radio" : "the OTBR channel went away",
                  otbr);
     }
     strlcpy(s_no_radio_reason, reason, sizeof(s_no_radio_reason));
@@ -762,6 +770,7 @@ static void enter_firmware_fault(const char *reason)
         core_set_c6_compatible(false);
     }
     s_start_failed = false; // nothing a PUT of mode otbr could retry on: the channel is not usable
+    s_start_attempts = 0;
     core_enter_fault(reason);
 }
 
@@ -844,6 +853,7 @@ static void reconcile(void)
         s_lost = note_no_radio_reason(s_ot_chan, NULL);
         ESP_LOGW(TAG, "%s: NO_RADIO, OpenThread stops", s_no_radio_reason);
         s_start_failed = false;
+        s_start_attempts = 0;
         mode_fsm_on_channel_gone(&g_fsm); // NO_RADIO first: new sessions are refused while the open ones drain
         s_lost = false;
         // Again after the teardown: the channel's state may have moved on (an unplugged dongle is listed absent only
@@ -860,14 +870,27 @@ static void reconcile(void)
     }
     const bool retry = atomic_exchange(&s_retry, false) && s_start_failed; // a PUT of mode otbr (device_api)
     const bool bind = fresh && (in.type == RADIO_MUX_IN_BIND || in.type == RADIO_MUX_IN_BACK);
+    // A USB radio's failed start, tried again on its own (a dongle can miss the first spinel reset after it enumerates).
+    const bool again = !bind && !retry && s_start_failed && is_usb_channel(att) &&
+                       mode_fsm_retry_due(s_start_attempts, now_ms() - s_last_start_ms, true);
 
-    if (!s_ot_chan && att && (bind || retry)) {
+    if (!s_ot_chan && att && (bind || retry || again)) {
+        s_start_attempts = again ? s_start_attempts + 1 : 1; // a bind or a PUT starts the count again
         radio_busy_begin("the RCP probe");
         note_refusal(NULL, NULL);
         s_probe_err[0] = '\0';
-        ESP_LOGI(TAG, "%s: starting OpenThread", radio_mux_chan_id(att));
+        if (is_usb_channel(att)) {
+            ESP_LOGI(TAG, "%s: starting OpenThread (attempt %d of %d)", radio_mux_chan_id(att), s_start_attempts,
+                     MODE_FSM_USB_START_ATTEMPTS);
+        } else {
+            ESP_LOGI(TAG, "%s: starting OpenThread", radio_mux_chan_id(att));
+        }
         mode_fsm_on_channel_back(&g_fsm, radio_mux_chan_id(att));
         s_start_failed = br_core_get_mode() == BR_MODE_RADIO_FAULT;
+        s_last_start_ms = now_ms();
+        if (!s_start_failed) {
+            s_start_attempts = 0;
+        }
         after_channel_op();
         radio_busy_end();
     }
@@ -941,10 +964,32 @@ static void run_move(void)
     move_finished();
 }
 
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
+
+static bool is_usb_channel(radio_mux_chan_t *ch)
+{
+    return ch != NULL && strcmp(radio_mux_chan_id(ch), RADIO_MUX_BUILTIN_ID) != 0;
+}
+
+// How long br_radio sleeps: until a USB radio's failed start is due again (mode_fsm_retry_due), else until notified.
+static TickType_t retry_wait(void)
+{
+    if (!s_start_failed || s_ot_chan || s_start_attempts < 1 || s_start_attempts >= MODE_FSM_USB_START_ATTEMPTS ||
+            !is_usb_channel(atomic_load(&s_attached))) {
+        return portMAX_DELAY;
+    }
+    const int64_t left = MODE_FSM_START_RETRY_MS - (now_ms() - s_last_start_ms);
+
+    return left > 0 ? pdMS_TO_TICKS(left) + 1 : 0;
+}
+
 static void radio_task(void *arg)
 {
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        ulTaskNotifyTake(pdTRUE, retry_wait());
         if (atomic_exchange(&s_move.queued, false)) {
             run_move();
         }
@@ -1042,7 +1087,7 @@ esp_err_t br_core_move_otbr(const char *from, const char *to, char *reason, size
     if (radio_mux_maintenance_running() && ((from && strcmp(from, RADIO_MUX_BUILTIN_ID) == 0) ||
                                             strcmp(to, RADIO_MUX_BUILTIN_ID) == 0)) {
         atomic_store(&s_move.running, false);
-        snprintf(reason, cap, "a C6 firmware push or recovery runs");
+        snprintf(reason, cap, "a radio firmware push or recovery runs");
         return ESP_ERR_INVALID_STATE;
     }
     strlcpy(s_move.from, from ? from : "", sizeof(s_move.from));

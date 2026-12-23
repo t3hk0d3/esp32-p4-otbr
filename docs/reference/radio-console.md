@@ -29,7 +29,7 @@ them straight from the UART, so they never reach the line editor.
 | --- | --- |
 | `probing` | the boot steps have not probed the C6 yet; ask again |
 | `busy` | a radio maintenance runs (a push, a ROM recovery, the boot steps); ask again |
-| `esp_hosted` | the C6 runs its factory ESP-Hosted firmware: it needs `c6_installer.bin` first |
+| `esp_hosted` | the radio chip (ESP32-C6, or ESP32-C5 on the NANO-WIFI6-DB) runs its factory ESP-Hosted firmware: it needs `c6_installer.bin` (`c5_installer.bin`) first |
 | `updater` | the updater answers; `installed` is its RCP firmware, `-` for none |
 | `fault` | nothing answers |
 
@@ -99,7 +99,7 @@ still has power (PoE), the push runs to its end; reconnect and read the `busy` l
 1. `radio-fw status`: `esp_hosted`. Compare `base` with the version in `c6_installer.bin`'s app description.
 2. `radio-fw load` of `c6_installer.bin`, frames, wait for `done installed=-`. Power must not fail meanwhile: a power
    cut while the installer writes leaves a C6 that only the [maintenance jumper](../maintenance-jumper.md) or a
-   USB-UART adapter can repair ([First install](../first-install.md#2-put-the-radio-firmware-on-the-c6)).
+   USB-UART adapter can repair ([First install](../first-install.md#2-put-the-radio-firmware-on-the-radio-chip)).
 3. `radio-fw status`: `updater`.
 4. `radio-fw load` of `c6_rcp.bin`, frames, `done installed=<version>`.
 

@@ -11,11 +11,17 @@ extern "C" {
 #endif
 
 /**
+ * Bytes of the app image's head handed to app_check: up to the end of the board descriptor (0x120 + 56, board_desc.h's
+ * BOARD_DESC_END; a plain number so this vendored header needs no project include).
+ */
+#define OTA_STREAM_APP_HEAD_LEN 0x158
+
+/**
  * Flash backend of the bundle stream. The stream only knows the order of the steps; the backend owns the partitions
  * (the inactive web_M and ota_M, never the running pair) so the state machine runs on the host.
  */
 typedef struct {
-    /** Erase the whole inactive web partition. ESP_ERR_INVALID_SIZE if web_len does not fit in it. */
+    /** Erase the whole inactive web partition. ESP_BR_OTA_ERR_WEB_TOO_LARGE if web_len does not fit in it. */
     esp_err_t (*web_begin)(void *ctx, uint32_t web_len);
     /** Raw write at `offset` within web_M. */
     esp_err_t (*web_write)(void *ctx, uint32_t offset, const void *data, size_t len);
@@ -30,6 +36,11 @@ typedef struct {
     void (*app_abort)(void *ctx);
     /** Select ota_M as boot partition: the only commit point. */
     esp_err_t (*commit)(void *ctx);
+    /**
+     * Check the app image's first OTA_STREAM_APP_HEAD_LEN bytes before ota_M is opened; any error ends the stream
+     * with that error and nothing is written to ota_M. NULL: no check, app bytes go straight to app_write.
+     */
+    esp_err_t (*app_check)(void *ctx, const uint8_t *head, size_t len);
 } ota_stream_ops_t;
 
 /**
@@ -58,6 +69,8 @@ typedef struct {
     uint32_t web_got;
     uint64_t app_got;
     bool app_open;
+    uint8_t app_head[OTA_STREAM_APP_HEAD_LEN]; /* buffered until app_check ran (only with app_check) */
+    size_t app_head_got;
 } ota_stream_t;
 
 void ota_stream_init(ota_stream_t *stream, const ota_stream_ops_t *ops, void *ctx);
@@ -71,8 +84,9 @@ esp_err_t ota_stream_write(ota_stream_t *stream, const void *data, size_t len);
 
 /**
  * End of the bundle: validate the app image and commit. ESP_ERR_INVALID_SIZE if the bundle is truncated (header, web
- * or no app bytes); ESP_ERR_INVALID_STATE after a failure or a finished stream. Commit is reached only after the
- * header was valid, the web image fully written and verified, and the app image validated.
+ * or no app bytes; with app_check also an app shorter than OTA_STREAM_APP_HEAD_LEN); ESP_ERR_INVALID_STATE after a
+ * failure or a finished stream. Commit is reached only after the header was valid, the web image fully written and
+ * verified, and the app image validated.
  */
 esp_err_t ota_stream_finish(ota_stream_t *stream);
 

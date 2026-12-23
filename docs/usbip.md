@@ -9,13 +9,13 @@ on (see [Radios and USB/IP](#radios-and-usbip)).
 
 !!! warning "No authentication, no encryption"
     Anyone who can reach TCP port 3240 on the board can take the device and talk to it. There is no password, no
-    encryption and no allowlist. Turn USB/IP on only on a network you trust, keep the board's management interface
-    off untrusted networks (see [Networking](networking.md#single-port-or-split-vlans)), and turn it off when you are
+    encryption and no allowlist. Turn USB/IP on only on a network you trust, keep the networks that carry the
+    USB/IP role off untrusted networks (see [Networking](networking.md#networks-and-roles)), and turn it off when you are
     done. The server refuses connections from the Thread mesh.
 
 ## Turning it on
 
-On the **USB/IP** page (Device menu) use the switch, or `PUT /device/usbip` with `{"enabled": true}`
+On **Hardware › USB/IP** use the **Export the USB port** switch, or `PUT /device/usbip` with `{"enabled": true}`
 ([API](api.md#usbip)). Turning it on or off **reboots the board**: flip the switch, then press **Save and Reboot**.
 
 Turning it on is refused with 409 `usb_channel_in_use` while a USB channel's stored mode is `otbr` or `ziggurat`
@@ -28,7 +28,7 @@ shows the state `blocked` with the reason, and nothing is exported.
 
 ## What is exported
 
-- TCP port 3240. In `single` network mode on the one interface; in `split` mode on `mgmt` only
+- TCP port 3240. On the networks that carry the USB/IP role
   ([Networking](networking.md#usbip)). Connections from the Thread mesh are refused. A connection whose first byte is
   not a USB/IP request (a browser, a scanner) is refused.
 - One device, always with the bus id `1-1`, and one client at a time. A second client that tries to import it is told
@@ -153,16 +153,16 @@ JetFlash, 2026-11-10; writes not tried).
 
 ## The USB/IP page
 
-`/usbip.html`, in the Device menu.
+**Hardware › USB/IP** (`http://<board>/ui/usbip`).
 
-- The **switch** only stages the change: **Save and Reboot** appears next to it, says what the reboot does, stores the
+- The **Export the USB port** switch only stages the change: **Save and Reboot** appears next to it, says what the reboot does, stores the
   value and follows the reboot. Flipping the switch back drops the change. A refused switch-on (409
   `usb_channel_in_use`) links to the Radios page.
-- The **device card** shows the product, ids, speed and state, with the reason when `unsupported` or `blocked`.
-- The **client card** shows the address and since when, with a **Kick** button that ends the session.
-- Four tiles show **Sessions**, **Transfers**, **From device** and **Buffers in use**. The numbers count since boot;
+- **Device on the port** shows the product, ids, speed and state, with the reason when `unsupported` or `blocked`.
+- **Client** shows the computer's address and since when, with a **Kick** button that ends the session.
+- **Since boot** shows **Sessions**, **Transfers**, **From device** and **Buffers in use**. The numbers count since boot;
   the API has the full set.
-- **How to attach** shows the client commands with the board's address.
+- **How to attach** shows the client commands for Linux or Windows with the board's address.
 
 ## Radios and USB/IP
 
@@ -179,4 +179,4 @@ line and proxy settings and Forget still work. Their modes come back when USB/IP
 | The device vanished after a flash or reset | It re-enumerated; attach again. |
 | `usbip list` shows nothing, state `unsupported` | See the reason: a hub, too many endpoints, or the device would not open. |
 | State `blocked` | A USB channel runs Thread or Zigbee. Move it, then reboot. |
-| Connection refused or reset at once | USB/IP is off, the request came from the wrong interface (split mode: use `mgmt`) or from the Thread mesh. |
+| Connection refused or reset at once | USB/IP is off, the request came from a network without the USB/IP role or from the Thread mesh. |

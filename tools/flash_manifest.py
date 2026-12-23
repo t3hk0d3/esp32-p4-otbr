@@ -5,8 +5,10 @@ Usage: tools/flash_manifest.py <dir of downloaded release files> <firmware dir> 
 Unpacks each full_<board_id>_<chip_id>.zip of a target in the registry into <firmware dir>/<board_id>/<chip_id>/ and
 writes a manifest.json there, with one part per image line of its flash_args, paths relative to the manifest. A release
 from before targets has only p4-flash.zip, which is published as the default target. Writes <firmware dir>/targets.json,
-the list of what was published. The release's C6 images (c6_rcp.bin, and c6_installer.bin when it has one) go to
-<firmware dir>/c6/ with <firmware dir>/radio.json, which names their versions from their app descriptions.
+the list of what was published, with each board's flash_mb and its radio chip (radio_chip, radio_name). The release's
+radio images (<short>_rcp.bin, and <short>_installer.bin when it has one; c6 and c5) go to <firmware dir>/<short>/ with
+<firmware dir>/radio.json: a `radios` object keyed by radio chip (esp32c6, esp32c5), each with its rcp and installer
+versions from their app descriptions.
 """
 
 import json
@@ -80,25 +82,36 @@ def app_desc(path: Path) -> tuple:
     return text(48), text(16)
 
 
-def publish_radio(release: Path, firmware: Path, version: str) -> None:
-    """The C6 images of the release and radio.json; nothing when the release has no c6_rcp.bin."""
-    rcp = release / "c6_rcp.bin"
+def radio_entry(release: Path, firmware: Path, short: str) -> dict | None:
+    """Copy the <short>_* images of the release to <firmware>/<short>/; the index entry, None without <short>_rcp.bin."""
+    rcp = release / f"{short}_rcp.bin"
     if not rcp.is_file():
-        return
-    installer = release / "c6_installer.bin"
-    index = {
-        "version": version,
-        "rcp": {"path": "c6/c6_rcp.bin", "version": app_desc(rcp)[1]},
-    }
+        return None
+    entry = {"rcp": {"path": f"{short}/{rcp.name}", "version": app_desc(rcp)[1]}}
+    installer = release / f"{short}_installer.bin"
     if installer.is_file():
         project, base = app_desc(installer)
-        if project != "c6_installer":
-            raise ValueError(f"c6_installer.bin is {project}, not c6_installer")
-        index["installer"] = {"path": "c6/c6_installer.bin", "base_version": base}
-    (firmware / "c6").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(rcp, firmware / "c6" / "c6_rcp.bin")
+        if project != f"{short}_installer":
+            raise ValueError(f"{installer.name} is {project}, not {short}_installer")
+        entry["installer"] = {"path": f"{short}/{installer.name}", "base_version": base}
+    (firmware / short).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(rcp, firmware / short / rcp.name)
     if installer.is_file():
-        shutil.copyfile(installer, firmware / "c6" / "c6_installer.bin")
+        shutil.copyfile(installer, firmware / short / installer.name)
+    return entry
+
+
+def publish_radios(release: Path, firmware: Path, version: str, registry: dict) -> None:
+    """The radio images of the release and radio.json: a `radios` object keyed by radio chip.
+    Nothing when the release has no <short>_rcp.bin."""
+    radios = {}
+    for chip, facts in registry["radios"].items():
+        entry = radio_entry(release, firmware, facts["short"])
+        if entry:
+            radios[chip] = entry
+    if not radios:
+        return
+    index = {"version": version, "radios": radios}
     (firmware / "radio.json").write_text(json.dumps(index, indent=2) + "\n")
 
 
@@ -109,11 +122,15 @@ def publish(zips: Path, firmware: Path, version: str, registry: dict) -> None:
     index = []
     for target, zip_path in found:
         board, chip = target["board"], target["chip"]
+        radio_chip = registry["boards"][board]["radio_chip"]
         unpack(zip_path, firmware / board / chip, version)
         index.append(
             {
                 "board": board,
                 "board_name": registry["boards"][board]["name"],
+                "flash_mb": registry["boards"][board]["flash_mb"],
+                "radio_chip": radio_chip,
+                "radio_name": registry["radios"][radio_chip]["name"],
                 "chip": chip,
                 "chip_name": registry["chips"][chip]["name"],
                 "min_rev": registry["chips"][chip]["min_rev"],
@@ -122,7 +139,7 @@ def publish(zips: Path, firmware: Path, version: str, registry: dict) -> None:
                 "version": version,
             }
         )
-    publish_radio(zips, firmware, version)
+    publish_radios(zips, firmware, version, registry)
     (firmware / "targets.json").write_text(json.dumps(index, indent=2) + "\n")
 
 

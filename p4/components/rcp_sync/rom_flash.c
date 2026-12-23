@@ -12,6 +12,7 @@
 #include "board.h"
 #include "base_image.h"
 #include "jumper.h"
+#include "radio_board.h"
 #include "rcp_sync.h"
 #include "rom_plan.h"
 
@@ -21,6 +22,9 @@ static const char *TAG = "rcp_sync";
 #define BLOCK_SIZE        4096u
 #define MD5_LEN           16
 #define ERASED_BYTE       0xff
+
+// rom_plan.c names the loader targets by these values.
+_Static_assert(ESP32C5_CHIP == 6 && ESP32C6_CHIP == 8, "esp-serial-flasher target_chip_t values changed");
 
 static struct {
     bool port_up;   // loader_port_esp32_init succeeded: its UART is to be deleted, the C6 can be reset
@@ -36,6 +40,9 @@ static void release_pin(int pin)
 
 // Fresh ROM download session at `baud` (rom_plan.h). The first call sets up the buffer, the UART and the pins; later ones (a
 // retry after an error) switch the UART back to the ROM's default rate and connect again, which resets the C6 into its loader.
+/* builtin_rcp_core.c (host-testable, so without esp_loader.h) compares loader targets by these numbers. */
+_Static_assert(ESP32C5_CHIP == 6 && ESP32C6_CHIP == 8, "esp_loader's target_chip_t values moved: update builtin_rcp_core.c");
+
 static esp_err_t op_connect(uint32_t baud)
 {
     const loader_esp32_config_t config = {
@@ -60,10 +67,11 @@ static esp_err_t op_connect(uint32_t baud)
     }
     esp_loader_error_t err = esp_loader_connect(&args);
 
-    ESP_RETURN_ON_FALSE(err == ESP_LOADER_SUCCESS, ESP_FAIL, TAG, "no ROM download mode on the C6 (%d)", err);
-    ESP_RETURN_ON_FALSE(esp_loader_get_target() == ESP32C6_CHIP, ESP_ERR_NOT_SUPPORTED, TAG, "the target is not an ESP32-C6 (%d)",
-                        (int)esp_loader_get_target());
-    if (baud == CONNECT_BAUD) {
+    ESP_RETURN_ON_FALSE(err == ESP_LOADER_SUCCESS, ESP_FAIL, TAG, "no ROM download mode on the " RADIO_CHIP_NAME " (%d)", err);
+    ESP_RETURN_ON_ERROR(rcp_sync_rom_target_check((int)esp_loader_get_target(), (int)RADIO_LOADER_TARGET), TAG,
+                        "wrong radio chip");
+    if (baud == CONNECT_BAUD || !RADIO_ROM_BAUD_CHANGE) {
+        // Without RADIO_ROM_BAUD_CHANGE (the C5) every rung of the ladder stays at the ROM's own rate (spec 3.8).
         return ESP_OK;
     }
     if (esp_loader_change_transmission_rate(baud) == ESP_LOADER_SUCCESS) {
@@ -72,7 +80,7 @@ static esp_err_t op_connect(uint32_t baud)
                             "switching the UART to %u baud failed", (unsigned)baud);
         ESP_LOGI(TAG, "ROM loader link at %u baud", (unsigned)baud);
     } else {
-        ESP_LOGW(TAG, "the C6 stays at %u baud (slow)", (unsigned)CONNECT_BAUD);
+        ESP_LOGW(TAG, "the " RADIO_CHIP_NAME " stays at %u baud (slow)", (unsigned)CONNECT_BAUD);
     }
     return ESP_OK;
 }
@@ -166,7 +174,7 @@ static esp_err_t run_plan(const rom_plan_t *plan)
     if (err == ESP_OK) {
         err = rom_plan_run(plan, &s_ops);
     } else {
-        ESP_LOGE(TAG, "the C6 log receiver did not release the UART");
+        ESP_LOGE(TAG, "the " RADIO_CHIP_NAME " log receiver did not release the UART");
     }
     jumper_log_resume();
     atomic_store(&s_busy, false);
@@ -192,8 +200,8 @@ esp_err_t rcp_sync_rom_recover(void)
     ESP_RETURN_ON_ERROR(rom_plan_build_base(&plan, image->bootloader_start, (size_t)(image->bootloader_end - image->bootloader_start),
                                             image->ptable_start, (size_t)(image->ptable_end - image->ptable_start),
                                             image->updater_start, (size_t)(image->updater_end - image->updater_start)),
-                        TAG, "the embedded base image does not fit the C6 layout");
-    ESP_LOGW(TAG, "ROM recovery: rewriting the C6 base image");
+                        TAG, "the embedded base image does not fit the " RADIO_CHIP_NAME " layout");
+    ESP_LOGW(TAG, "ROM recovery: rewriting the " RADIO_CHIP_NAME " base image");
     const esp_err_t err = run_plan(&plan);
 
     if (err == ESP_OK) {

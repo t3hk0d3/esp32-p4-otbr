@@ -1,0 +1,18 @@
+.line {
+  min-height: 1lh;
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.line:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+.plain {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--fault);
+}

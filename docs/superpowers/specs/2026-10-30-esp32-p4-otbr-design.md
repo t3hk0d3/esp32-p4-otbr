@@ -663,6 +663,10 @@ The device page shows per-core load and the task table, refreshed every 2 s.
 
 ### 5.13 Network interfaces and VLANs (`netcfg`)
 
+> Since 2026-12-21 the two modes below are two configs of a list of at most two VLANs, each with a set of roles; the
+> service table is derived from the roles. See `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`. The rules
+> below describe today's two configs, which behave unchanged.
+
 **Modes**
 
 | Mode | Interfaces | Carries |

@@ -9,12 +9,93 @@ release's `versions.txt`.
 
 ### Added
 
+- mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and
+  `_meshcop._udp`, so Home Assistant's Thread panel lists the board there; the board ignores mDNS answers received on
+  it. A Thread backbone network without Thread management announces everything except `_meshcop._udp`. No change for a
+  board with one network or with today's two-network setup. The border agent answers only on the Thread backbone
+  network. See `docs/networking.md`.
+- Networks and roles: the Ethernet page and `/device/network` take a list of at most two networks (VLANs), each with
+  its own IPv4 settings and the roles it carries: Admin, Thread management, Thread backbone, RCP proxy, USB/IP and
+  Zigbee. Today's single and split setups are two such configs and behave as before, also after an update. A network
+  with Admin and Thread management and another with the Thread backbone only lets Home Assistant manage the Thread
+  network over the admin VLAN while Thread devices stay on a VLAN it is not on. `GET /device/network` has `roles` in
+  `interfaces[]`, USB/IP's `interface` can say `both` or `none`, and the web UI advert is available when the Thread
+  backbone network carries Admin. A network trial is kept from a network with Admin. See `docs/networking.md` and
+  `docs/api.md`.
+- Router ban list (`GET`/`POST /device/thread/router_bans`, `DELETE /device/thread/router_bans/{ext_address}`): while
+  this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
+  device holds. In the web UI: the Router bans section of Thread › Mesh tools, and Ban as router in a device's details
+  on Thread › Topology.
+
+### Changed
+
+- **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
+  "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
+  `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or today's split roles) is stored in today's shape and
+  survives a downgrade. Any other config is stored in the new shape, which a release before this one does not read: the
+  board then starts with the default network (one untagged network, DHCP), which can lock out a tagged-only switch
+  port. Re-apply a config or use `net reset` on the console. This follows from the design; it was not checked on a board.
+- A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
+  Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
+  strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.
+  Mesh tools replaces the Commissioner, Addresses and Tools pages; Board replaces Diagnostics. The old pages are gone:
+  `/` and their addresses (`/index.html`, `/network.html`, `/firmware.html` and the others) answer 302 to the new
+  page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
+- The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
+  favicon and logo.
+
+### Fixed
+
+- The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
+  address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
+  filter is full, it falls back to receiving all multicast.
+
+## [0.8.0] - 2026-12-08
+
+### Added
+
+- Four more Waveshare boards: ESP32-P4-WIFI6-DEV-KIT, ESP32-P4-Module-DEV-KIT, ESP32-P4-NANO (all with an ESP32-C6)
+  and ESP32-P4-NANO-WIFI6-DB (with an ESP32-C5). Each has its own firmware per P4 chip revision
+  (`<board_id>_<chip_id>.ota`, `full_<board_id>_<chip_id>.zip`); the browser flasher picks it from the chip revision
+  and flash size and asks when several boards fit. The release gains the C5's `c5_rcp.bin`, `c5_installer.bin` and
+  `c5-updater-flash.zip`, and `versions.txt` their lines. `otbr.bundle` stays the ESP32-P4-WIFI6-POE-ETH's.
+- Bundles name their board: an update for another board is refused (409 `wrong_board`, or 400 `invalid_bundle` when its
+  web image does not fit). A bundle from before this release is accepted only on the ESP32-P4-WIFI6-POE-ETH.
+- A radio image for the other radio chip (`c6_rcp.bin` on a C5 board, or the reverse) is refused before anything is
+  erased (400 `wrong_radio_chip`); a board whose radio turns out to be the other chip says so (`radio_wrong_chip`).
+- USB port speed setting (`GET`/`PUT /device/usb`, the Radios page): Full-Speed only lets radio dongles work behind a
+  USB hub; the two DEV-KITs start at Full-Speed. A port watcher keeps Full-Speed after a reconnect and recovers a hub
+  that stops answering by switching the port off and on.
+- Several USB radios at once: one is open, the others wait in standby and take over when it is unplugged; switching
+  between them in `rcp-proxy` takes no restart. Hubs (also two levels) are supported.
+- Wired radios: a radio module connected to the board's header over a serial line (UART) is a radio channel of kind
+  `uart` (`uart-1`, `uart-2`; at most 2, counted in the 8 remembered channels). Firmware is detected as on a USB
+  dongle; a spinel RCP runs Thread, Zigbee or the RCP proxy, EZSP or ZNP firmware the RCP proxy. Optional RTS/CTS flow
+  control and an open-drain active-low reset pin. Added over the API for now (`POST /device/channels`, `label` and
+  `pins` on `PUT`, `GET /device/pins`, `uart` and `uart_max` in `GET /device/channels`); every pin is checked against a
+  per-board table of the header, read from the schematics and not yet checked on a board. `uart_errors` also counts a
+  wired radio's receive FIFO overflows. See `docs/wired-radios.md`. Before going back to an older release, set wired
+  radios off: an older build never sees them, and they come back after updating again.
+- Maintenance jumper setting (`PUT /device/radio/jumper`, API only for now; `jumper.enabled` and `restart_required` in
+  `GET /device/status`): on by default, also after updating; it applies at the next restart. Off, the board never uses
+  GPIO 4, 5 and 22 for the jumper (no detection, radio log or recovery: 412 `no_jumper`), and a wired radio may use
+  them. On, those pins are refused for wired radios; one already on them is locked (mode off, in fault, `uart.locked`)
+  at the restart. Remove the jumper wires before turning it off. Not checked on a board.
 - 3D-printable case for the board (`case/`, `make case`): a one-piece base with keyholes for two wall screws and a
   honeycomb lid on snap-in corner tabs, checked against the vendor 3D model for fit and printability. See
   `docs/case.md`.
 
 ### Changed
 
+- The C6's base image (its frozen updater) changes once with this release (`base-d0c56989` → `base-c697b63d`). With the
+  maintenance jumper, the board rewrites it once at the first boot after the update; without it, the Status page shows
+  the expected base and radio firmware updates keep working. A board still on an older release refuses the new
+  `c6_installer.bin` until its own firmware is updated first.
+- A USB radio's failed start is tried again on its own (3 attempts, 2 s apart): a dongle that misses the first reset
+  after it opens no longer needs the mode set again. Firmware detection waits longer for an EZSP coordinator (an
+  EmberZNet NCP answers a reset after about a second), so a SONOFF Dongle Plus MG24 is detected as `ezsp`.
+- `otbr` on a dongle that runs `rcp-proxy` now works as documented (rcp-proxy is set off first and put back if `otbr`
+  is refused); a radio the board could not take for Thread is 409 `busy`, no longer `probe_failed`.
 - Zigbee stack (Ziggurat) updated to upstream `7dbd47e`. Router devices (bulbs, plugs) pair in about 10 s, without
   the 20 to 60 s leave-and-rejoin loop ([zigpy/ziggurat#88](https://github.com/zigpy/ziggurat/issues/88)); routing,
   broadcast and leave/rejoin fixes; quieter logs; lower heap use. Green Power devices that listen after they send now
@@ -26,6 +107,10 @@ release's `versions.txt`.
 
 ### Fixed
 
+- A USB dongle that disappears while it is being opened no longer crashes the board.
+- Factory radios with ESP-Hosted 2.x (the ESP32-C5 of the NANO-WIFI6-DB runs 2.12.9) take the installer: the board
+  now asks the radio to switch to it after sending it, as these versions require. Older ESP-Hosted firmware works as
+  before (its install takes 1.5 s longer).
 - Boards with a P4 of chip revision v3.1 and later no longer panic on the first boot after an update or a USB flash,
   and no longer risk the rare crash while running that has the same cause. Before, an update on these boards was
   rolled back by the bootloader and the board stayed on its old version. The cause is a chip flaw Espressif confirmed
@@ -331,7 +416,8 @@ on-board ESP32-C6 as the radio co-processor over SPI.
 
 See `docs/troubleshooting.md` for the full list.
 
-[Unreleased]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.4.0...v0.5.0

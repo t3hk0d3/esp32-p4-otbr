@@ -60,11 +60,19 @@ void rom_plan_md5_hex(const uint8_t digest[16], char out[33]);
  */
 uint32_t rom_plan_baud_for_rung(unsigned rung);
 
+/**
+ * Whether the ROM loader found the radio's chip: `found` is what esp_loader_get_target() reports, `expected` the radio's
+ * RADIO_LOADER_TARGET (both esp-serial-flasher target_chip_t values). ESP_OK when they are equal; otherwise
+ * ESP_ERR_NOT_SUPPORTED, and the found and the expected chip are logged by name (the number for one it does not know).
+ */
+esp_err_t rcp_sync_rom_target_check(int found, int expected);
+
 /** What the loop needs from the flasher. */
 typedef struct {
     /**
-     * Enter ROM download from scratch (reset the C6 into its loader, sync at the ROM's default 115200 baud), check the target is an
-     * ESP32-C6 (ESP_ERR_NOT_SUPPORTED otherwise), then switch both ends to `baud` (115200 = leave it). Called again with a lower
+     * Enter ROM download from scratch (reset the radio into its loader, sync at the ROM's default 115200 baud), check the target
+     * is the radio's chip (rcp_sync_rom_target_check), then switch both ends to `baud` (115200 = leave it; a radio without
+     * RADIO_ROM_BAUD_CHANGE always stays at 115200). Called again with a lower
      * baud rate before every retry: a failed transfer can leave the loader or the UART out of step, a fresh connect always
      * resynchronises. The UART and pins are set up by the first call only.
      */

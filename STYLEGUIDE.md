@@ -18,7 +18,8 @@ see `.pre-commit-config.yaml`).
 - `snake_case` everywhere.
 - Public symbols are prefixed with their component name: `br_core_`, `rcp_sync_`, `sniffer_`,
   `device_api_`, `self_update_`, `diag_`, `netcfg_`, `netnames_`, `metrics_`, `rcp_sync_proto_`, `radio_mux_`, `rcp_proxy_`,
-  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`; `c6_hosted` uses `c6_hosted_`.
+  `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`, `usb_port_`, `board_header_`;
+  `radio_hosted` uses `radio_hosted_`.
 - One `static const char *TAG` per file, named after the component.
 
 ## Errors
@@ -40,6 +41,9 @@ see `.pre-commit-config.yaml`).
 
 - Host tests live in `<component>/test_host/`, use Unity on the ESP-IDF `linux` target, and are
   named `TEST_CASE("<scenario>: <effect>", "[<component>]")`.
+- A host test project defines the radio chip it is built for (`OTBR_RADIO_CHIP_ESP32C6=1` in its top-level
+  `CMakeLists.txt`). Code whose behaviour depends on the chip also has `<component>/test_host_c5/`, a project whose
+  `main` lists the `test_host/main` sources by path and defines `OTBR_RADIO_CHIP_ESP32C5=1`; `make test-host` runs both.
 - Target tests live in `p4/pytest/test_<feature>.py` and use `pytest-embedded`.
 - Test seams (ops structs) are allowed only where a host test needs them.
 
@@ -47,13 +51,14 @@ see `.pre-commit-config.yaml`).
 
 - Every project's top-level `CMakeLists.txt` includes, in this order: ESP-IDF's `project.cmake`,
   `tools/version.cmake`, `tools/test_build.cmake`, then calls `project()`. `p4` also includes `tools/target.cmake`
-  after `tools/test_build.cmake`, `tools/ot_radio_port.cmake` (the generated openthread component) after that, and
+  after `tools/test_build.cmake`, `tools/ot_radio_port.cmake` (the generated openthread component: real directories
+  down to every patched copy, symlinks into IDF for the rest, never a file written through a symlink) after that, and
   `tools/cache_arbitration_patch.cmake` (the generated hal component) after that.
 - `tools/version.cmake` sets `PROJECT_VER`. The stamp is taken at CMake configure time, not at
   every build, or is the `OTBR_BUILD_STAMP` passed to CMake when set (so that all targets of a release share one); the
   git HEAD files are configure dependencies, so a new commit reconfigures by itself. `-dirty` is as of
   the last configure (`make reconfigure` refreshes it).
-- `c6_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
+- `radio_updater` includes `tools/base_version.cmake` instead of `tools/version.cmake`: its version is content-addressed
   (`base-<8 hex>`, a hash of the sources that define the base image), so it does not change with the build time or git.
 - **Firmware targets:** a target is a `board_id` and a `chip_id` (ids never contain `_`), listed in
   `p4/targets/targets.json` with the chip's revision range (ESP-IDF numbers: major * 100 + minor). `tools/targets.py`
@@ -66,9 +71,58 @@ see `.pre-commit-config.yaml`).
   pass the ids as `-DOTBR_BOARD_ID` and `-DOTBR_CHIP_ID`; `tools/target.cmake` makes them C string macros of the same
   names and fails the configure step without them. `make build-release` builds every target with one
   `OTBR_BUILD_STAMP` (see `tools/version.cmake`).
+- **Radio builds:** the radio projects (`radio_updater`, `radio_rcp`, `radio_installer`) name no target in their
+  `sdkconfig.defaults`; what differs per radio chip goes into `sdkconfig.defaults.<radio_chip>`, which ESP-IDF adds by
+  itself. Every build of a radio project passes `-DIDF_TARGET=<radio_chip>` and the build dir and sdkconfig from
+  `tools/targets.py radio-build <project> <radio_chip>` (`esp32c6`: `<project>/build`, `<project>/sdkconfig`; any other
+  chip: `<project>/build_<radio_chip>`, `<project>/sdkconfig_<radio_chip>`); without it ESP-IDF builds for the esp32.
+  Each radio chip of a listed target (`tools/targets.py radio-chips`) is built once. The app name is the chip's short
+  name plus the role (`c6_rcp`, `c5_updater`), from `tools/radio_chip.cmake`.
 - `tools/test_build.cmake` turns the CMake variable `OTBR_TEST_BUILD` into the C macro
   `OTBR_TEST_BUILD=1` for all components. `tools/build_all.sh` passes `-DOTBR_TEST_BUILD=0|1` on
   every run, so the cached value never sticks. Test-only code is guarded by `#ifdef OTBR_TEST_BUILD`.
+
+## Web UI (`p4/web/`)
+
+- **Location:** `p4/web/`, Node 22. `package-lock.json` is committed and installs use `npm ci` (`make web-install`).
+- **Layout of `p4/web/src/`:**
+    - `api/`: typed client and endpoint types mirroring `docs/api.md`.
+    - `state/`: signal stores and pollers.
+    - `shell/`: layout, navigation, strip, top bar, banners, search.
+    - `pages/<page>/`: the page component plus a `logic.ts` of pure functions.
+    - `ui/`: shared primitives such as Panel, Row, Led, CopyField, Button and the icons.
+    - `lib/`: formatting, theme, time.
+    - `styles/`: `tokens.css` and `base.css`.
+- **Naming:** file names are `snake_case` (repo rule). Components and types are `PascalCase`, functions and
+  variables `camelCase`, constants `UPPER_SNAKE`. API field names stay `snake_case` as the board sends them.
+- **Logic and views:** every decision (texts, states, which row shows) is a pure function in a `logic.ts` or `lib/`
+  module and unit tested; components only render and wire events.
+- **Shared words:** mode, stack and radio names come from `lib/words.ts`; links to pages from `hrefFor()` in
+  `shell/nav.ts`; percentages, byte sizes and grouped numbers from `lib/format.ts`. Intervals and waits use
+  `monotonicMs()` from `lib/clock.ts`; the wall clock only for what shows a date or time.
+- **Server text:** rendered as text only; `dangerouslySetInnerHTML` is a lint error.
+- **Lazy pages:** the Thread and Zigbee pages are imported only through `pages/thread_pages.ts`, and Topology only
+  through `pages/topology_chunk.ts`: the two lazy chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
+  entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them. What two lazy chunks share lives in
+  the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own. The router ban list's
+  state (`pages/router_bans/`), `CopyAddress` and the nickname reader are shared this way: they are in
+  `SHARED_WITH_LAZY_CHUNKS` (`shell/lazy_pages.ts`) and stay in the entry chunk.
+- **Thread calls:** Thread web GUI calls go through `api/thread.ts` (`guiRequest`, `threadErrorMessage`); Thread REST
+  calls (`/node/...`) through `request()`.
+- **Errors:** the API client never throws for HTTP or network failures and returns `ApiResult<T>`. Messages for people
+  come from `errorMessage()`.
+- **CSS:**
+    - CSS Modules (`*.module.css`) per component.
+    - Colours, spacing and type only through custom properties defined in `styles/tokens.css`; no raw hex elsewhere.
+    - Themes via `:root[data-theme="light|dark"]`.
+- **Dependencies:** only MIT, ISC, BSD, Apache-2.0 or OFL licences; each runtime dependency is added to `NOTICE`. No
+  runtime dependency is added without a task that needs it.
+- **Tests:**
+    - Vitest files are `p4/web/tests/<mirror of src path>/<name>.test.ts(x)`.
+    - Nesting is `describe('<module>')` > `describe('<function>')` > `describe('<scenario>')` > one `it('<effect>')`
+      per effect, mirroring the BDD skeletons of the plans.
+    - End-to-end tests are `p4/web/e2e/<area>.spec.ts`.
+- **Lint and format:** Biome (`p4/web/biome.json`), run by `make lint` (pre-commit) and `make web-lint`; both need `make web-install` first.
 
 ## Case model (`case/`)
 
@@ -105,7 +159,12 @@ see `.pre-commit-config.yaml`).
 - Words: **radio** is a radio on the board (the C6 or a USB dongle, `builtin-c6` / `usb-...` in the API); **Thread
   channel** or **Zigbee channel** is the 802.15.4 channel 11 to 26. Jargon is defined in `docs/glossary.md` and linked
   at its first use on a page.
-- Images live in `docs/images/`. Diagrams come from `tools/docs_diagrams.py docs/images`. Screenshots are PNG, taken from the preview server (`tools/docs_preview.py`) where it
-  can show the page, and carry an `alt` text that says what the reader should notice. Diagrams are standalone SVG in
-  the style of `docs/images/hero.svg`: their own `<style>` with a light and a dark scheme, teal for radio, copper for
-  wire.
+- Images live in `docs/images/`. Diagrams come from `tools/docs_diagrams.py docs/images`. The Flash page's board
+  drawings come from `tools/flash_outlines.py` (`make flash-outlines`), never edited by hand. The project icon is
+  `docs/images/icon.svg`; the two `favicon.ico` files (the web UI's in `p4/components/esp_ot_br_server/`, the site's in
+  `docs/images/`) come from it through `tools/icons.py` (`make icons`), never edited by hand; the same run puts the
+  favicon into the preview's recording. The new web UI draws the same shapes inline in its top bar
+  (`p4/web/src/ui/brand_mark.tsx`, changed by hand with the icon; its test fails when the two differ). Screenshots are
+  PNG, taken from the preview server (`tools/docs_preview.py`) where it can show the page, and carry an `alt` text that
+  says what the reader should notice. Diagrams are standalone SVG in the style of `docs/images/hero.svg`: their own
+  `<style>` with a light and a dark scheme, teal for radio, copper for wire.

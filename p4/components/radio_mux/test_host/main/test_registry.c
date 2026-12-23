@@ -105,3 +105,128 @@ TEST_CASE("On a detection that found a firmware: it replaces the record", "[radi
     TEST_ASSERT_FALSE(radio_mux_detect_keeps_record(RADIO_MUX_FW_SPINEL, RADIO_MUX_FW_ZNP));
     TEST_ASSERT_FALSE(radio_mux_detect_keeps_record(RADIO_MUX_FW_UNKNOWN, RADIO_MUX_FW_SPINEL));
 }
+
+/* ---- radio_mux_usb_stored_limit: the load-time rule of several USB radios (spec 3.11) ---- */
+
+#define SEEN_OLD 1762000000 // epoch seconds: a clock that was set
+#define SEEN_NEW 1762430000
+
+TEST_CASE("On old NVS with two USB channels stored non-off and the clock set: the most recently seen keeps its mode, "
+          "the other is off", "[radio_mux]")
+{
+    radio_mux_mode_t m[4] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_ZIGGURAT};
+    const bool usb[4] = {false, true, true, true};
+    const int64_t seen[4] = {SEEN_NEW, SEEN_NEW, SEEN_NEW, SEEN_OLD};
+    bool changed[4] = {true, true, true, false};
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 4, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[0]); // the built-in channel never counts
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[2]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[3]);
+    TEST_ASSERT_FALSE(changed[0] || changed[1] || changed[2]);
+    TEST_ASSERT_TRUE(changed[3]);
+}
+
+TEST_CASE("On A rcp-proxy seen long ago and B ziggurat seen recently: B keeps ziggurat, A is off", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_ZIGGURAT};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, SEEN_OLD, SEEN_NEW};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[0]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_ZIGGURAT, m[2]);
+    TEST_ASSERT_TRUE(changed[1]);
+    TEST_ASSERT_FALSE(changed[0] || changed[2]);
+}
+
+TEST_CASE("On the C6 off, A ziggurat, B otbr, the clock never set: B keeps otbr, A is off", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_ZIGGURAT, RADIO_MUX_MODE_OTBR};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, 0, 0};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[2]);
+    TEST_ASSERT_TRUE(changed[1]);
+}
+
+TEST_CASE("On A rcp-proxy, B ziggurat, the clock never set: B keeps ziggurat, A is off", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_ZIGGURAT};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, 0, 0};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_ZIGGURAT, m[2]);
+}
+
+TEST_CASE("On two USB channels in rcp-proxy, the clock never set: the lower slot keeps its mode", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_RCP_PROXY};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, 0, 0};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[2]);
+}
+
+TEST_CASE("On one of them seen while the clock was unset: the mode order decides, not the other's time", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, 0, SEEN_NEW};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[2]);
+}
+
+TEST_CASE("On two USB channels seen at the same time: the mode order decides", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_RCP_PROXY, RADIO_MUX_MODE_OTBR};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, SEEN_NEW, SEEN_NEW};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OTBR, m[2]);
+}
+
+TEST_CASE("On open_max 2 with three USB channels in a mode: the two most recently seen keep theirs", "[radio_mux]")
+{
+    radio_mux_mode_t m[4] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_OTBR, RADIO_MUX_MODE_RCP_PROXY,
+                             RADIO_MUX_MODE_RCP_PROXY
+                            };
+    const bool usb[4] = {false, true, true, true};
+    const int64_t seen[4] = {0, SEEN_OLD, SEEN_NEW, SEEN_NEW + 1};
+    bool changed[4];
+
+    TEST_ASSERT_EQUAL_UINT32(1, radio_mux_usb_stored_limit(m, usb, seen, changed, 4, 2));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_OFF, m[1]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[2]);
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[3]);
+}
+
+TEST_CASE("On NVS with one USB channel stored non-off: nothing changes", "[radio_mux]")
+{
+    radio_mux_mode_t m[3] = {RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_OFF, RADIO_MUX_MODE_RCP_PROXY};
+    const bool usb[3] = {false, true, true};
+    const int64_t seen[3] = {0, SEEN_NEW, SEEN_OLD};
+    bool changed[3];
+
+    TEST_ASSERT_EQUAL_UINT32(0, radio_mux_usb_stored_limit(m, usb, seen, changed, 3, 1));
+    TEST_ASSERT_EQUAL(RADIO_MUX_MODE_RCP_PROXY, m[2]);
+    TEST_ASSERT_FALSE(changed[0] || changed[1] || changed[2]);
+}

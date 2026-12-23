@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "builtin_rcp_core.h"
+#include "radio_board.h"
 #include "unity.h"
 #include "unity_test_runner.h"
 
@@ -40,7 +41,7 @@ TEST_CASE("On the factory ESP-Hosted firmware: unavailable, the reason names it"
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("the C6 runs its factory ESP-Hosted firmware", why);
+    TEST_ASSERT_EQUAL_STRING("the " RADIO_CHIP_NAME " runs its factory ESP-Hosted firmware", why);
 }
 
 TEST_CASE("On a failed ROM recovery with a silent updater: unavailable, the reason names it", "[builtin_rcp]")
@@ -49,7 +50,7 @@ TEST_CASE("On a failed ROM recovery with a silent updater: unavailable, the reas
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("the ROM recovery of the C6 failed", why);
+    TEST_ASSERT_EQUAL_STRING("the ROM recovery of the " RADIO_CHIP_NAME " failed", why);
 }
 
 TEST_CASE("On a failed ROM recovery with the updater answering and an RCP installed: present", "[builtin_rcp]")
@@ -65,7 +66,7 @@ TEST_CASE("On the updater answering with no RCP installed: unavailable, the reas
     char why[64];
 
     TEST_ASSERT_FALSE(builtin_rcp_present(&p, NULL, why, sizeof(why)));
-    TEST_ASSERT_EQUAL_STRING("no RCP firmware on the C6", why);
+    TEST_ASSERT_EQUAL_STRING("no RCP firmware on the " RADIO_CHIP_NAME, why);
 }
 
 TEST_CASE("On no RCP firmware, the ESP-Hosted image or a failed ROM recovery: a firmware fault with today's reason",
@@ -288,4 +289,51 @@ TEST_CASE("On the longest reason a mode can report: the detail fits BUILTIN_RCP_
     builtin_rcp_restart_detail(out, sizeof(out), &m);
     TEST_ASSERT_EQUAL(strlen("the image is installed, but OpenThread did not start on it: ") + strlen(reason),
                       strlen(out));
+}
+
+/* ---- builtin_rcp_wrong_family ---- */
+
+/* esp-serial-flasher's target_chip_t values (esp_loader.h), which the host build does not have. */
+#define LOADER_ESP32C5 6
+#define LOADER_ESP32C6 8
+
+#ifdef RADIO_CHIP_C6
+#define OWN_LOADER LOADER_ESP32C6
+#define OTHER_LOADER LOADER_ESP32C5
+#define OTHER_NAME "esp32c5"
+#else
+#define OWN_LOADER LOADER_ESP32C5
+#define OTHER_LOADER LOADER_ESP32C6
+#define OTHER_NAME "esp32c6"
+#endif
+
+TEST_CASE("On the other radio family's ESP-Hosted chip id: the radio is the wrong family", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_TRUE(builtin_rcp_wrong_family(RADIO_OTHER_HOSTED_CHIP_ID, -1));
+}
+
+TEST_CASE("On the other radio family's ROM loader target: the radio is the wrong family", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_TRUE(builtin_rcp_wrong_family(-1, OTHER_LOADER));
+}
+
+TEST_CASE("On the board's own chip ids: not the wrong family", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_FALSE(builtin_rcp_wrong_family(RADIO_HOSTED_CHIP_ID, OWN_LOADER));
+}
+
+TEST_CASE("On nothing seen: not the wrong family", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_FALSE(builtin_rcp_wrong_family(-1, -1));
+}
+
+TEST_CASE("On another chip that is neither family: not the wrong family", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_FALSE(builtin_rcp_wrong_family(0x12, 9)); /* ESP32-P4 on both */
+}
+
+TEST_CASE("The chip found by a wrong family is the other radio chip's id", "[builtin_rcp][wrong_chip]")
+{
+    TEST_ASSERT_EQUAL_STRING(OTHER_NAME, RADIO_OTHER_CHIP_ID);
+    TEST_ASSERT_EQUAL_STRING("wrong radio chip", BUILTIN_RCP_WRONG_CHIP_REASON);
 }

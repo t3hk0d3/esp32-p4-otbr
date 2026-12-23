@@ -48,6 +48,12 @@ const char *device_api_status_line(int http_status);
 device_api_error_t device_api_map_ota_error(esp_err_t err);
 
 /**
+ * Error of the GitHub update's bundle step (esp_br_http_ota): as device_api_map_ota_error, except ESP_ERR_INVALID_ARG
+ * (a redirect without Location: the server's fault, as POST /device/update takes no arguments) is 502 transfer_failed.
+ */
+device_api_error_t device_api_map_update_bundle_error(esp_err_t err);
+
+/**
  * GET /device/sniffer.pcap without a channel: the capture uses the channel of the active dataset. http_status 0 = go on;
  * 503 "busy" when the OpenThread state could not be read (retry; the dataset is unknown, not absent); 400 "no_channel"
  * when it was read and there is no dataset.
@@ -62,6 +68,12 @@ device_api_error_t device_api_map_push_error(esp_err_t err);
  * ESP_ERR_INVALID_STATE 409, anything else 502.
  */
 device_api_error_t device_api_map_recover_error(esp_err_t err);
+
+/**
+ * The 412 "no_jumper" of POST /device/radio/recover and GET /device/radio/log. `jumper_on` is the running state of the
+ * maintenance jumper setting: on, the detail says the jumper is not detected; off, that it is off in settings.
+ */
+device_api_error_t device_api_no_jumper_error(bool jumper_on);
 
 /**
  * Whole reply of POST /device/radio/recover from the result of builtin_rcp_rom_recover and the state after the restart.
@@ -187,6 +199,21 @@ typedef struct {
     device_api_trel_peer_t peer_list[DEVICE_API_TREL_PEERS_MAX];
 } device_api_trel_t;
 
+/**
+ * Thread identity of the status: JSON null unless the mode is BR_RUNNING; null fields and "partial" without the state;
+ * null fields but the role without an active dataset (the rest would be OpenThread's defaults).
+ */
+typedef struct {
+    bool present;     /**< the mode is BR_RUNNING; false: "thread" is null */
+    bool valid;       /**< OpenThread's state was read; false: every field is null and "partial" is true */
+    bool has_dataset; /**< with valid: an active dataset is stored; false: all but role are null (no "partial") */
+    int role;         /**< otDeviceRole; a value device_api_role_name does not know is written as null */
+    char network_name[17];
+    uint8_t channel;
+    uint16_t pan_id;
+    uint8_t ext_pan_id[8];
+} device_api_thread_status_t;
+
 typedef struct {
     int mode;                   /**< br_core_mode_t */
     const char *app_version;
@@ -196,6 +223,10 @@ typedef struct {
     bool rcp_compatible;
     bool rcp_compatible_known;  /**< false: OpenThread never ran on the C6 this boot, rcp.compatible is null */
     bool jumper_present;
+    bool jumper_enabled;        /**< the stored maintenance jumper setting (applies at the next restart) */
+    bool jumper_restart_required; /**< the stored setting differs from the running one */
+    const char *radio_chip;     /**< RADIO_CHIP_ID of this build ("esp32c6"/"esp32c5") */
+    const char *radio_wrong_chip; /**< the chip found when the radio is another family; NULL or "" = none (field absent) */
     bool jumper_recovery_failed; /**< a ROM recovery failed and none worked since */
     const char *base_expected;
     const char *base_installed;
@@ -220,9 +251,17 @@ typedef struct {
     uint8_t routing_peers_established; /**< written only with ROUTING_METHOD_BGP (null otherwise) */
     uint8_t routing_peers_configured;  /**< written only with ROUTING_METHOD_BGP (null otherwise) */
     device_api_trel_t trel;
+    device_api_thread_status_t thread;
+    uint32_t uptime_s;          /**< seconds since boot */
     const char *otbr_channel;   /**< id of the channel stored in mode otbr; NULL or "" = none (JSON null) */
     const char *zigbee_channel; /**< id of the channel in mode ziggurat; NULL or "" = none (JSON null) */
 } device_api_status_t;
+
+/** Size of the buffer of the /device/status body (the handler's, and the host test's widest-case check). */
+#define STATUS_BODY_MAX 3072
+
+/** Name of an otDeviceRole: "disabled", "detached", "child", "router", "leader"; NULL for any other value. */
+const char *device_api_role_name(int role);
 
 /** Name of a br_core_mode_t: "STARTING", "BR_RUNNING", "SNIFFER", "RADIO_FAULT", "NO_RADIO" ("UNKNOWN" otherwise). */
 const char *device_api_mode_name(int mode);

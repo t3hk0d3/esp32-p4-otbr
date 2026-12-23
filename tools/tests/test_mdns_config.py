@@ -24,9 +24,9 @@ def test_own_source_check_is_not_disabled_in_the_generated_sdkconfig():
     assert not enabled(generated)
 
 
-PINNED_VERSION = (
-    "1.14.1"  # patch 13 (--wrap=udp_recv) and R31 depend on this version's internals
-)
+# Patch 13 and R31 depend on this version's internals: --wrap=udp_recv, --wrap=mdns_priv_if_write and the private symbols
+# mdns_priv_if_write, mdns_priv_get_esp_netif and mdns_priv_get_global_hostname.
+PINNED_VERSION = "1.14.1"
 
 
 def test_mdns_is_pinned_to_the_exact_version_in_the_manifest():
@@ -43,3 +43,28 @@ def test_mdns_is_locked_to_the_pinned_version():
     entry = re.search(r"^  espressif/mdns:\n(?:    .*\n)+", lock, re.MULTILINE)
     assert entry is not None
     assert f"version: {PINNED_VERSION}" in entry.group(0)
+
+
+def define_value(path, name):
+    found = re.search(rf"^#define {name} (\d+)\b", path.read_text(), re.MULTILINE)
+    assert found is not None, f"{name} not defined in {path}"
+    return int(found.group(1))
+
+
+def option_value(path, option):
+    found = re.search(rf"^{option}=(\d+)$", path.read_text(), re.MULTILINE)
+    assert found is not None, f"{option} not set in {path}"
+    return int(found.group(1))
+
+
+class TestMdnsInterfaceCount:
+    """sdkconfig.defaults: CONFIG_MDNS_MAX_INTERFACES against netcfg's VLAN limit"""
+
+    def test_equals_netcfg_vlans_max(self):
+        vlans_max = define_value(
+            ROOT / "p4/components/netcfg/include/netcfg_config.h", "NETCFG_VLANS_MAX"
+        )
+        assert (
+            option_value(ROOT / "p4/sdkconfig.defaults", "CONFIG_MDNS_MAX_INTERFACES")
+            == vlans_max
+        )

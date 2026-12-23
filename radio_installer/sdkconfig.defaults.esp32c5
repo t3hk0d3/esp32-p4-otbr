@@ -1,0 +1,3 @@
+# The factory C5 bootloader (ESP-Hosted-MCU 2.12.9) keeps its partition table at 0xC000, and the installer runs under it:
+# esp_partition reads the table at this build's offset (RADIO_STOCK_PTABLE_OFFSET in radio_esp32c5.h).
+CONFIG_PARTITION_TABLE_OFFSET=0xC000

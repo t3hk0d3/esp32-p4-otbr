@@ -153,7 +153,10 @@ void usbip_get_status(usbip_status_t *out)
 
     out->pending_reboot = failed ? !out->enabled : out->enabled != out->active;
     out->port = USBIP_PORT;
-    out->iface = netcfg_running_mode() == NETCFG_MODE_SPLIT ? "mgmt" : "single";
+    netcfg_config_t running;
+
+    // "single" before netcfg runs, as before; with two VLANs where usb-ip is: mgmt, thread_bb, both or none.
+    out->iface = netcfg_get_running(&running) == ESP_OK ? netcfg_role_iface_name(&running, NETCFG_ROLE_USB_IP) : "single";
     if (out->active) {
         usbip_net_snapshot(out);
         return;

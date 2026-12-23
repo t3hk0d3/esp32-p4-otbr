@@ -79,9 +79,9 @@ static size_t trimmed_len(const char *v)
     return n;
 }
 
-esp_err_t self_update_parse_versions(const char *text, size_t len, self_update_release_t *out)
+esp_err_t self_update_parse_versions(const char *text, size_t len, const char *radio_short, self_update_release_t *out)
 {
-    if (!text || !out) {
+    if (!text || !radio_short || !radio_short[0] || !out) {
         return ESP_ERR_INVALID_ARG;
     }
     if (len > SELF_UPDATE_VERSIONS_MAX) {
@@ -94,6 +94,10 @@ esp_err_t self_update_parse_versions(const char *text, size_t len, self_update_r
     memcpy(buf, text, len);
     buf[len] = '\0';
 
+    char rcp_key[16]; /* "<short>_rcp": the radio firmware line of this board's radio chip */
+    if (snprintf(rcp_key, sizeof(rcp_key), "%s_rcp", radio_short) >= (int)sizeof(rcp_key)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     self_update_release_t found = {0};
     bool seen_tag = false, seen_app = false, seen_rcp = false;
     char *line = buf;
@@ -117,7 +121,7 @@ esp_err_t self_update_parse_versions(const char *text, size_t len, self_update_r
                 return ESP_ERR_INVALID_SIZE;
             }
             memcpy(found.app, v, n);
-        } else if (!seen_rcp && (v = line_value(line, "c6_rcp"))) {
+        } else if (!seen_rcp && (v = line_value(line, rcp_key))) {
             seen_rcp = true;
             size_t n = trimmed_len(v);
             if (n > VERSION_MAX) {

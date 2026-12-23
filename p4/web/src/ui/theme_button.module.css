@@ -1,0 +1,21 @@
+.button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: 1.5px solid var(--bar-muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--bar-muted);
+  cursor: pointer;
+}
+
+.button:hover {
+  color: var(--bar-ink);
+  border-color: var(--bar-ink);
+}
+
+.button:focus-visible {
+  outline-color: var(--bar-focus);
+}

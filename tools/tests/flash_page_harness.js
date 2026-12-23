@@ -13,10 +13,14 @@ const OTHER_BOARD = 'Second-Board';
 const V1 = 'ESP32-P4-rev1.3';
 const V3 = 'ESP32-P4-rev3.0';
 
-function target(board, chip) {
+const NANO_DB = 'ESP32-P4-NANO-WIFI6-DB';
+
+function target(board, chip, flashMb) {
   const v1 = chip === V1;
+  const c5 = board === NANO_DB;
   return {
-    board, board_name: board === BOARD ? 'Waveshare ' + BOARD : 'Second board',
+    board, board_name: board === BOARD ? 'Waveshare ' + BOARD : board === OTHER_BOARD ? 'Second board' : 'Waveshare ' + board,
+    flash_mb: flashMb || 32, radio_chip: c5 ? 'esp32c5' : 'esp32c6', radio_name: c5 ? 'ESP32-C5' : 'ESP32-C6',
     chip, chip_name: v1 ? 'ESP32-P4 revision v1.x' : 'ESP32-P4 revision v3.1 and later',
     min_rev: v1 ? 0 : 301, max_rev: v1 ? 199 : 399,
     manifest: board + '/' + chip + '/manifest.json', version: 'v9.9.9',
@@ -25,6 +29,11 @@ function target(board, chip) {
 
 const TARGETS = [target(BOARD, V1), target(BOARD, V3)];
 const SEVERAL_BOARDS = TARGETS.concat([target(OTHER_BOARD, V1)]);
+/* The POE-ETH with 32 MB flash and three boards with 16 MB, each for both chip generations. */
+const SIZED_BOARDS = ['ESP32-P4-WIFI6-DEV-KIT', 'ESP32-P4-Module-DEV-KIT', 'ESP32-P4-NANO'];
+/* the NANO-DB (ESP32-C5 radio) is wired for v3 chips only */
+const SIZED_TARGETS = TARGETS.concat([].concat(...SIZED_BOARDS.map((b) => [target(b, V1, 16), target(b, V3, 16)])),
+                                     [target(NANO_DB, V3, 16)]);
 const PARTS = [
   {path: 'bootloader.bin', offset: 0x2000, size: 100},
   {path: 'p4.bin', offset: 0x100000, size: 300},
@@ -106,7 +115,7 @@ function makeBoard(b, t, log) {
       return;
     for (let i = 1; i <= board.busy; i++)
       reply('busy ' + i * 5);
-    const installer = project === 'c6_installer';
+    const installer = project.endsWith('_installer');
     const result = (installer ? board.installerResult : board.rcpResult) || 'done';
     if (result === 'done') {
       board.state = 'updater';
@@ -255,7 +264,8 @@ function makeBoard(b, t, log) {
 }
 
 /*
- * options: targets (the published list, null for no targets.json), revision, chipName, mac, noSerial, noEsptool, noMd5,
+ * options: targets (the published list, null for no targets.json), revision, flashSize (MB, default 32; null: the flash
+ * ID names no size), failFlashId, chipName, mac, noSerial, noEsptool, noMd5,
  * cancelPicker, failConnect, failRevision, failErase, failWrite (Error text, thrown half way through the second part),
  * failDownload (a file name), failDisconnect, console (chunks the board prints after the install, then the stream
  * ends), holdConsole (the board stays silent until the read is cancelled), failConsoleOpen, hangConsoleOpen,
@@ -345,6 +355,13 @@ function makeFlow(options) {
         },
         readMac: async () => o.mac,
       };
+      /* as esptool-js 0.7: the flash size read from the flash ID as text ("16MB"), undefined when it is not known */
+      this.detectFlashSize = async () => {
+        log('flash-size');
+        if (o.failFlashId)
+          throw new Error('Read timeout');
+        return o.flashSize === null ? undefined : (o.flashSize || 32) + 'MB';
+      };
       if (!o.noPostConnect)
         this.chip.postConnect = async (loader) => { log(loader === this ? 'postConnect' : 'postConnect:other-loader'); };
     }
@@ -403,17 +420,24 @@ function makeFlow(options) {
   }
 
   if (o.radio) {
-    const index = Object.assign({
-      version: 'v9.9.9',
-      rcp: {path: 'c6/c6_rcp.bin', version: RCP_VERSION},
-      installer: {path: 'c6/c6_installer.bin', base_version: o.installerVersion || BASE_VERSION},
-    }, o.radio === true ? {} : o.radio);
-    if (!index.installer)
-      delete index.installer;
-    routes['fw/radio.json'] = {json: index};
-    routes['fw/c6/c6_rcp.bin'] = {data: appImage('c6_rcp', RCP_VERSION, 2100), file: 'c6_rcp.bin'};
-    routes['fw/c6/c6_installer.bin'] = {data: appImage('c6_installer', o.installerVersion || BASE_VERSION, 2500),
-                                        file: 'c6_installer.bin'};
+    /* radio.json: a `radios` object keyed by radio chip; o.radio (an object) overrides the C6 entry's fields,
+     * {installer: null} leaves its installer out, radiosWithout (a radio chip) leaves that entry out */
+    const entry = (short, base) => ({
+      rcp: {path: short + '/' + short + '_rcp.bin', version: RCP_VERSION},
+      installer: {path: short + '/' + short + '_installer.bin', base_version: base},
+    });
+    const c6 = Object.assign(entry('c6', o.installerVersion || BASE_VERSION), o.radio === true ? {} : o.radio);
+    if (!c6.installer)
+      delete c6.installer;
+    const radios = {esp32c6: c6, esp32c5: entry('c5', o.installerVersion || BASE_VERSION)};
+    if (o.radiosWithout)
+      delete radios[o.radiosWithout];
+    routes['fw/radio.json'] = {json: {version: 'v9.9.9', radios}};
+    for (const short of ['c6', 'c5']) {
+      routes['fw/' + short + '/' + short + '_rcp.bin'] = {data: appImage(short + '_rcp', RCP_VERSION, 2100), file: short + '_rcp.bin'};
+      routes['fw/' + short + '/' + short + '_installer.bin'] = {data: appImage(short + '_installer', o.installerVersion || BASE_VERSION, 2500),
+                                                              file: short + '_installer.bin'};
+    }
   }
 
   async function fakeFetch(url) {
@@ -484,4 +508,4 @@ function makeFlow(options) {
   return t;
 }
 
-module.exports = {Flasher, makeFlow, appImage, TARGETS, SEVERAL_BOARDS, BOARD, OTHER_BOARD, V1, V3, RCP_VERSION, BASE_VERSION};
+module.exports = {Flasher, makeFlow, appImage, TARGETS, SEVERAL_BOARDS, SIZED_TARGETS, NANO_DB, BOARD, OTHER_BOARD, V1, V3, RCP_VERSION, BASE_VERSION};

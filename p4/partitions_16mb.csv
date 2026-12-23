@@ -1,0 +1,9 @@
+# P4 flash layout, 16 MB (spec 3.2). Running ota_N uses web_N. The RCP firmware lives in the C6 only (R14); the 1 MB at 0xF00000 is unallocated.
+# Name,    Type, SubType,  Offset,    Size,  Flags
+nvs,       data, nvs,      0x9000,    64K,
+otadata,   data, ota,      ,          8K,
+coredump,  data, coredump, ,          128K,
+ota_0,     app,  ota_0,    0x100000,  6M,
+ota_1,     app,  ota_1,    ,          6M,
+web_0,     data, spiffs,   ,          1M,
+web_1,     data, spiffs,   ,          1M,

@@ -1,0 +1,71 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2 * var(--space-3)));
+  margin: var(--space-6) auto auto;
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+@media (max-width: 699.98px) {
+  .dialog {
+    width: calc(100vw - 2 * var(--space-2));
+    max-width: none;
+    margin-top: var(--space-2);
+  }
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.list {
+  max-height: 50vh;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.active {
+  background: var(--accent-bg);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.group {
+  color: var(--muted);
+}
+
+.none {
+  margin: var(--space-3);
+  color: var(--muted);
+}

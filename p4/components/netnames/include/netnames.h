@@ -6,7 +6,6 @@
 
 #include <stdbool.h>
 #include "esp_err.h"
-#include "netcfg_config.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,7 +35,7 @@ typedef struct {
     char hostname_live[NETNAMES_NAME_LEN];    /**< what the mDNS library uses; differs after a conflict rename */
     char ha_name[NETNAMES_NAME_LEN];          /**< effective Home Assistant (meshcop instance) name */
     char dhcp_name[NETNAMES_NAME_LEN];        /**< effective DHCP client name */
-    bool http_advert_available;               /**< false in split mode: the web UI is not on the mDNS interface */
+    bool http_advert_available;               /**< false when the backbone VLAN has no admin role */
 } netnames_t;
 
 /** Outcome of netnames_set. */
@@ -56,8 +55,12 @@ esp_err_t netnames_init(void);
 /** Call once mDNS runs: reads the hostname in use and follows the library's renames from then on. */
 esp_err_t netnames_mdns_started(void);
 
-/** The running network mode, once netcfg has started: decides whether the _http._tcp advert can be published. */
-void netnames_set_mode(netcfg_mode_t mode);
+/**
+ * May the _http._tcp advert be published: true when the backbone VLAN has admin (mDNS can also run on a thread-mgmt VLAN,
+ * which never carries this advert). Called once netcfg has started; until then the advert is not published and
+ * http_advert_available is true.
+ */
+void netnames_set_http_advert_allowed(bool allowed);
 
 void netnames_get(netnames_t *out);
 

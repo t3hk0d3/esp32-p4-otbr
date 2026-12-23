@@ -162,6 +162,31 @@ void mux_rx_reset(mux_port_t *p)
     }
 }
 
+// rx_lock held: the RESET a reset pulse owes its holder (reset_wait), once: before the radio's first frame or bytes
+// (mux_rx_bytes), or at the owner's deadline (mux_reset_wait_end).
+static void reset_wait_post(mux_port_t *p)
+{
+    const radio_mux_ev_t ev = {.type = RADIO_MUX_EV_RESET, .slot = NULL, .len = 0, .rx_us = esp_timer_get_time()};
+
+    if (!p->reset_wait) {
+        return;
+    }
+    p->reset_wait = false;
+    if (!post_ev(p, &ev)) {
+        ESP_LOGE(TAG, "%s: RESET lost, the consumer's queue is full", p->chan ? p->chan->id : "?");
+    }
+}
+
+void mux_reset_wait_end(mux_port_t *p)
+{
+    xSemaphoreTake(p->rx_lock, portMAX_DELAY);
+    if (p->reset_wait) {
+        ESP_LOGW(TAG, "%s: no answer after the reset: RESET posted anyway", p->chan ? p->chan->id : "?");
+    }
+    reset_wait_post(p);
+    xSemaphoreGive(p->rx_lock);
+}
+
 void mux_count_rx_errors(mux_port_t *p, uint32_t n)
 {
     taskENTER_CRITICAL(&p->lock);
@@ -178,6 +203,9 @@ void mux_rx_bytes(mux_port_t *p, const uint8_t *data, size_t len)
         xRingbufferSend(p->ring, data, len, 0); // the detection takes what fits
         return;
     case MUX_RX_RAW: {
+        if (len > 0) {
+            reset_wait_post(p); // a reset pulse's RESET before the radio's first bytes
+        }
         const bool kept = xRingbufferSend(p->ring, data, len, 0) == pdTRUE;
 
         if (len > 0) {
@@ -209,6 +237,7 @@ void mux_rx_bytes(mux_port_t *p, const uint8_t *data, size_t len)
             continue;
         }
         radio_mux_reset_count_clear(&p->reset_count); // a whole frame (also one the pool had no room for)
+        reset_wait_post(p); // a reset pulse's RESET before the radio's first frame
         if (p->dec_slot) {
             deliver_frame(p, p->dec_slot + MUX_SLOT_HDR, p->dec.len);
         } else {
@@ -236,7 +265,11 @@ void mux_set_rx(mux_port_t *p, mux_rx_mode_t mode)
     }
     mux_ring_flush(p);
     p->rx_mode = mode;
-    if (mode == MUX_RX_FRAMES && p->kind == RADIO_MUX_KIND_USB) { // the C6 has frames, not bytes to decode
+    if (mode != MUX_RX_FRAMES && mode != MUX_RX_RAW) {
+        p->reset_wait = false; // nobody to tell: the holder let go, or the radio is closed or probed
+    }
+    // Every byte transport (USB, a wired radio's UART) decodes HDLC; the C6 has frames, not bytes to decode.
+    if (mode == MUX_RX_FRAMES && p->kind != RADIO_MUX_KIND_BUILTIN) {
         p->dec_slot = mux_slot_take(p);
         radio_mux_hdlc_dec_init(&p->dec, p->dec_slot ? p->dec_slot + MUX_SLOT_HDR : p->discard,
                                 MUX_SLOT_SIZE - MUX_SLOT_HDR);
