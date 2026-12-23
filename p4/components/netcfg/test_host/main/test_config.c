@@ -3,6 +3,7 @@
 #include "unity.h"
 #include "unity_test_runner.h"
 #include "netcfg_config.h"
+#include "ip6_vectors.h"
 
 #define ROLES_SPLIT_MGMT (NETCFG_ROLE_ADMIN | NETCFG_ROLE_RCP_PROXY | NETCFG_ROLE_USB_IP | NETCFG_ROLE_ZIGBEE)
 #define ROLES_SPLIT_BB (NETCFG_ROLE_THREAD_MGMT | NETCFG_ROLE_THREAD_BACKBONE | NETCFG_ROLE_RCP_PROXY)
@@ -901,4 +902,125 @@ TEST_CASE("On netcfg_pick_vlans with no VLAN carrying thread-backbone or admin: 
     const netcfg_config_t cfg = two_vlans(dhcp_vlan(10, NETCFG_ROLE_THREAD_MGMT), dhcp_vlan(20, NETCFG_ROLE_ZIGBEE));
 
     assert_pick(&cfg, -1, -1, -1);
+}
+
+/* ---- netcfg_ip6_addr_parse, netcfg_ip6_addr_text, netcfg_ip6_mode_name (vectors: ip6_vectors.json) ---- */
+
+#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+#define UNTOUCHED 0x5a
+
+// The address of eight 16-bit groups, as its 16 bytes in network order, zone 0.
+static esp_ip6_addr_t ip6_of(const uint16_t groups[8])
+{
+    esp_ip6_addr_t addr = {0};
+    uint8_t *bytes = (uint8_t *)addr.addr;
+
+    for (int i = 0; i < 8; i++) {
+        bytes[2 * i] = (uint8_t)(groups[i] >> 8);
+        bytes[2 * i + 1] = (uint8_t)groups[i];
+    }
+    return addr;
+}
+
+TEST_CASE("On an accepted address text: true, the 16 bytes of the address, zone 0", "[netcfg]")
+{
+    for (size_t i = 0; i < COUNT_OF(IP6_PARSE_VECTORS); i++) {
+        const ip6_parse_vector_t *v = &IP6_PARSE_VECTORS[i];
+
+        if (!v->ok) {
+            continue;
+        }
+        const esp_ip6_addr_t expected = ip6_of(v->groups);
+        esp_ip6_addr_t addr;
+
+        memset(&addr, UNTOUCHED, sizeof(addr));
+        TEST_ASSERT_TRUE_MESSAGE(netcfg_ip6_addr_parse(v->text, &addr), v->text);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(expected.addr, addr.addr, sizeof(addr.addr), v->text);
+        TEST_ASSERT_EQUAL_MESSAGE(0, addr.zone, v->text);
+    }
+}
+
+TEST_CASE("On an address in upper case with leading zeros: the same bytes as its short form", "[netcfg]")
+{
+    esp_ip6_addr_t upper, lower;
+
+    TEST_ASSERT_TRUE(netcfg_ip6_addr_parse("FD00:0020:0000:0000:0000:0000:0000:0005", &upper));
+    TEST_ASSERT_TRUE(netcfg_ip6_addr_parse("fd00:20::5", &lower));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(lower.addr, upper.addr, sizeof(lower.addr));
+}
+
+TEST_CASE("On a text that is not an address: false, and out is as it was", "[netcfg]")
+{
+    esp_ip6_addr_t untouched;
+
+    memset(&untouched, UNTOUCHED, sizeof(untouched));
+    for (size_t i = 0; i < COUNT_OF(IP6_PARSE_VECTORS); i++) {
+        const ip6_parse_vector_t *v = &IP6_PARSE_VECTORS[i];
+
+        if (v->ok) {
+            continue;
+        }
+        esp_ip6_addr_t addr = untouched;
+
+        TEST_ASSERT_FALSE_MESSAGE(netcfg_ip6_addr_parse(v->text, &addr), v->text);
+        TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&untouched, &addr, sizeof(addr), v->text);
+    }
+}
+
+TEST_CASE("On no address text or no out: false", "[netcfg]")
+{
+    esp_ip6_addr_t addr;
+
+    TEST_ASSERT_FALSE(netcfg_ip6_addr_parse(NULL, &addr));
+    TEST_ASSERT_FALSE(netcfg_ip6_addr_parse("::1", NULL));
+}
+
+TEST_CASE("On writing an address: the RFC 5952 text", "[netcfg]")
+{
+    for (size_t i = 0; i < COUNT_OF(IP6_WRITE_VECTORS); i++) {
+        const esp_ip6_addr_t addr = ip6_of(IP6_WRITE_VECTORS[i].groups);
+        char text[NETCFG_IP6_TEXT_MAX];
+
+        netcfg_ip6_addr_text(&addr, text);
+        TEST_ASSERT_EQUAL_STRING(IP6_WRITE_VECTORS[i].canonical, text);
+    }
+}
+
+TEST_CASE("On writing the longest address: 39 characters and the terminator fit NETCFG_IP6_TEXT_MAX", "[netcfg]")
+{
+    esp_ip6_addr_t addr = {0};
+    char text[NETCFG_IP6_TEXT_MAX];
+
+    memset(addr.addr, 0xff, sizeof(addr.addr));
+    memset(text, UNTOUCHED, sizeof(text));
+    netcfg_ip6_addr_text(&addr, text);
+    TEST_ASSERT_EQUAL(39, strnlen(text, sizeof(text)));
+}
+
+TEST_CASE("On writing any accepted address: netcfg_ip6_addr_parse of the text gives the address back", "[netcfg]")
+{
+    for (size_t i = 0; i < COUNT_OF(IP6_PARSE_VECTORS); i++) {
+        const ip6_parse_vector_t *v = &IP6_PARSE_VECTORS[i];
+
+        if (!v->ok) {
+            continue;
+        }
+        const esp_ip6_addr_t addr = ip6_of(v->groups);
+        esp_ip6_addr_t back;
+        char text[NETCFG_IP6_TEXT_MAX];
+
+        netcfg_ip6_addr_text(&addr, text);
+        TEST_ASSERT_EQUAL_STRING(v->canonical, text);
+        TEST_ASSERT_TRUE_MESSAGE(netcfg_ip6_addr_parse(text, &back), text);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(addr.addr, back.addr, sizeof(addr.addr), text);
+    }
+}
+
+TEST_CASE("On netcfg_ip6_mode_name: the wire name of each mode, NULL for any other value", "[netcfg]")
+{
+    TEST_ASSERT_EQUAL_STRING("slaac", netcfg_ip6_mode_name(NETCFG_IP6_SLAAC));
+    TEST_ASSERT_EQUAL_STRING("static", netcfg_ip6_mode_name(NETCFG_IP6_STATIC));
+    TEST_ASSERT_EQUAL_STRING("off", netcfg_ip6_mode_name(NETCFG_IP6_OFF));
+    TEST_ASSERT_NULL(netcfg_ip6_mode_name((netcfg_ip6_mode_t)3));
+    TEST_ASSERT_NULL(netcfg_ip6_mode_name((netcfg_ip6_mode_t)255));
 }

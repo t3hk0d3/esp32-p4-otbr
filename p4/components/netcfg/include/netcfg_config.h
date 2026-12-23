@@ -32,6 +32,16 @@ typedef uint8_t netcfg_roles_t;
 #define NETCFG_ROLE_ZIGBEE ((netcfg_roles_t)1u << 5)          /**< "zigbee": the /zigbee WebSocket */
 #define NETCFG_ROLES_ALL ((netcfg_roles_t)0x3f)
 
+/** IPv6 of a VLAN: "slaac" (0, so a zeroed VLAN has it), "static" (one configured address) or "off" (no IPv6). */
+typedef enum {
+    NETCFG_IP6_SLAAC = 0,
+    NETCFG_IP6_STATIC,
+    NETCFG_IP6_OFF,
+} netcfg_ip6_mode_t;
+
+/** Longest address text and its terminator (eight groups of four digits). */
+#define NETCFG_IP6_TEXT_MAX 40
+
 typedef struct {
     uint16_t vlan; /**< 0 = untagged */
     bool dhcp;
@@ -44,6 +54,18 @@ typedef struct {
     size_t count;
     bool trel; /**< Thread Radio Encapsulation Link on the backbone interface; changes apply live, without a trial */
 } netcfg_config_t;
+
+/**
+ * Parse an IPv6 address: hex groups with at most one "::" for one or more zero groups; no zone, prefix length, brackets,
+ * dotted IPv4 tail or spaces. True writes `out` (network byte order, zone 0); false leaves it as it was, also for NULLs.
+ */
+bool netcfg_ip6_addr_parse(const char *text, esp_ip6_addr_t *out);
+
+/** The RFC 5952 text of an address; the zone is not written. */
+void netcfg_ip6_addr_text(const esp_ip6_addr_t *addr, char buf[NETCFG_IP6_TEXT_MAX]);
+
+/** The wire name of a mode ("slaac", "static", "off"); NULL for any other value. */
+const char *netcfg_ip6_mode_name(netcfg_ip6_mode_t mode);
 
 /** Build-time defaults: one untagged DHCPv4 VLAN with every role, TREL on. */
 void netcfg_defaults(netcfg_config_t *out);

@@ -1,0 +1,41 @@
+{
+  "parse": [
+    {"text": "fd00:20::5", "ok": true, "groups": [64768, 32, 0, 0, 0, 0, 0, 5], "canonical": "fd00:20::5"},
+    {"text": "2001:db8::", "ok": true, "groups": [8193, 3512, 0, 0, 0, 0, 0, 0], "canonical": "2001:db8::"},
+    {"text": "::1", "ok": true, "groups": [0, 0, 0, 0, 0, 0, 0, 1], "canonical": "::1"},
+    {"text": "::", "ok": true, "groups": [0, 0, 0, 0, 0, 0, 0, 0], "canonical": "::"},
+    {"text": "1:2:3:4:5:6:7::", "ok": true, "groups": [1, 2, 3, 4, 5, 6, 7, 0], "canonical": "1:2:3:4:5:6:7:0"},
+    {"text": "1::3:4:5:6:7:8", "ok": true, "groups": [1, 0, 3, 4, 5, 6, 7, 8], "canonical": "1:0:3:4:5:6:7:8"},
+    {"text": "::2:3:4:5:6:7:8", "ok": true, "groups": [0, 2, 3, 4, 5, 6, 7, 8], "canonical": "0:2:3:4:5:6:7:8"},
+    {"text": "1:2:3:4:5:6:7:8", "ok": true, "groups": [1, 2, 3, 4, 5, 6, 7, 8], "canonical": "1:2:3:4:5:6:7:8"},
+    {"text": "FD00:0020:0000:0000:0000:0000:0000:0005", "ok": true, "groups": [64768, 32, 0, 0, 0, 0, 0, 5], "canonical": "fd00:20::5"},
+    {"text": "", "ok": false},
+    {"text": "fd00::5%eth0", "ok": false},
+    {"text": "fd00::5/64", "ok": false},
+    {"text": "[fd00::5]", "ok": false},
+    {"text": "fd00::1.2.3.4", "ok": false},
+    {"text": " fd00::5", "ok": false},
+    {"text": "fd00::5 ", "ok": false},
+    {"text": "fd00::1::2", "ok": false},
+    {"text": "1:2:3:4:5:6:7", "ok": false},
+    {"text": "1:2:3:4:5:6:7:8:9", "ok": false},
+    {"text": "1:2:3:4:5:6:7:8::", "ok": false},
+    {"text": "1:2:3:4:5:6:7::8", "ok": false},
+    {"text": ":::", "ok": false},
+    {"text": "fd00:12345::1", "ok": false},
+    {"text": "fd00:g::1", "ok": false},
+    {"text": ":fd00::1", "ok": false},
+    {"text": "fd00::1:", "ok": false},
+    {"text": "f", "repeat": 1000, "ok": false}
+  ],
+  "write": [
+    {"groups": [64768, 32, 0, 0, 0, 0, 0, 5], "canonical": "fd00:20::5"},
+    {"groups": [0, 0, 0, 0, 0, 0, 0, 0], "canonical": "::"},
+    {"groups": [0, 0, 0, 0, 0, 0, 0, 1], "canonical": "::1"},
+    {"groups": [8193, 3512, 0, 0, 0, 0, 0, 0], "canonical": "2001:db8::"},
+    {"groups": [8193, 3512, 0, 0, 1, 0, 0, 1], "canonical": "2001:db8::1:0:0:1"},
+    {"groups": [8193, 0, 0, 1, 0, 0, 0, 1], "canonical": "2001:0:0:1::1"},
+    {"groups": [8193, 3512, 0, 1, 1, 1, 1, 1], "canonical": "2001:db8:0:1:1:1:1:1"},
+    {"groups": [65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535], "canonical": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}
+  ]
+}

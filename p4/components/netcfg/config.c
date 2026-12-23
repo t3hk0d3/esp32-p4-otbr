@@ -32,6 +32,8 @@
 #define MULTICAST_FIRST 224 /* first octet of the multicast and reserved ranges (224.0.0.0/3) */
 #define LOOPBACK_FIRST 127
 #define ADDR_TEXT_MAX 16
+#define IP6_GROUPS 8
+#define IP6_GROUP_DIGITS_MAX 4
 
 /* Today's two modes as roles (the old shape's mapping, and the configs the stored text keeps in today's shape). */
 #define ROLES_SPLIT_MGMT (NETCFG_ROLE_ADMIN | NETCFG_ROLE_RCP_PROXY | NETCFG_ROLE_USB_IP | NETCFG_ROLE_ZIGBEE)
@@ -140,6 +142,123 @@ static void format_ipv4(uint32_t v, char *buf, size_t cap)
 {
     snprintf(buf, cap, "%u.%u.%u.%u", (unsigned)(v >> 24), (unsigned)((v >> 16) & OCTET_MAX), (unsigned)((v >> 8) & OCTET_MAX),
              (unsigned)(v & OCTET_MAX));
+}
+
+/* ---- IPv6 address text ---- */
+
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+bool netcfg_ip6_addr_parse(const char *text, esp_ip6_addr_t *out)
+{
+    uint16_t groups[IP6_GROUPS];
+    int count = 0;
+    int gap = -1; /* number of groups before "::", -1 without one */
+
+    if (!text || !out) {
+        return false;
+    }
+    if (text[0] == ':') {
+        if (text[1] != ':') {
+            return false;
+        }
+        gap = 0;
+        text += 2;
+    }
+    while (*text != '\0') {
+        unsigned value = 0;
+        int digits = 0;
+
+        while (digits < IP6_GROUP_DIGITS_MAX && hex_value(*text) >= 0) {
+            value = (value << 4) | (unsigned)hex_value(*text);
+            text++;
+            digits++;
+        }
+        if (digits == 0 || count == IP6_GROUPS) {
+            return false;
+        }
+        groups[count++] = (uint16_t)value;
+        if (*text == '\0') {
+            break;
+        }
+        if (*text != ':') { /* also a fifth digit */
+            return false;
+        }
+        text++;
+        if (*text == ':') {
+            if (gap >= 0) {
+                return false;
+            }
+            gap = count;
+            text++;
+        } else if (*text == '\0') {
+            return false;
+        }
+    }
+    const int zeros = IP6_GROUPS - count;
+
+    if (gap < 0 ? zeros != 0 : zeros == 0) {
+        return false;
+    }
+    uint8_t *bytes = (uint8_t *)out->addr;
+
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; i < count; i++) {
+        const int at = gap >= 0 && i >= gap ? i + zeros : i;
+
+        bytes[2 * at] = (uint8_t)(groups[i] >> 8);
+        bytes[2 * at + 1] = (uint8_t)groups[i];
+    }
+    return true;
+}
+
+void netcfg_ip6_addr_text(const esp_ip6_addr_t *addr, char buf[NETCFG_IP6_TEXT_MAX])
+{
+    const uint8_t *bytes = (const uint8_t *)addr->addr;
+    uint16_t groups[IP6_GROUPS];
+    int run = -1, run_len = 1; /* the longest run of zero groups, the first on a tie; one zero group alone stays */
+    size_t len = 0;
+
+    for (int i = 0, zeros = 0; i < IP6_GROUPS; i++) {
+        groups[i] = (uint16_t)((bytes[2 * i] << 8) | bytes[2 * i + 1]);
+        zeros = groups[i] == 0 ? zeros + 1 : 0;
+        if (zeros > run_len) {
+            run_len = zeros;
+            run = i + 1 - zeros;
+        }
+    }
+    for (int i = 0; i < IP6_GROUPS; i++) {
+        if (i == run) {
+            len += (size_t)snprintf(buf + len, NETCFG_IP6_TEXT_MAX - len, "::");
+            i += run_len - 1;
+            continue;
+        }
+        const char *separator = i == 0 || (run >= 0 && i == run + run_len) ? "" : ":";
+
+        len += (size_t)snprintf(buf + len, NETCFG_IP6_TEXT_MAX - len, "%s%x", separator, groups[i]);
+    }
+}
+
+const char *netcfg_ip6_mode_name(netcfg_ip6_mode_t mode)
+{
+    switch (mode) {
+    case NETCFG_IP6_SLAAC:
+        return "slaac";
+    case NETCFG_IP6_STATIC:
+        return "static";
+    case NETCFG_IP6_OFF:
+        return "off";
+    default:
+        return NULL;
+    }
 }
 
 /* ---- defaults, validation ---- */
