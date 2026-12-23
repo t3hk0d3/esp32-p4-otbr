@@ -7,6 +7,8 @@
 #include "esp_http_server.h"
 #include "esp_eth_driver.h"
 #include "esp_netif.h"
+#include "netcfg_config.h"
+#include "netcfg_ip6.h"
 #include "netcfg_policy.h"
 #include "netcfg_vlan.h"
 
@@ -50,7 +52,7 @@ typedef struct {
     netcfg_roles_t roles;
     bool link;
     char ipv4[16];
-    char ipv6[NETCFG_IP6_MAX][40];
+    char ipv6[NETCFG_IP6_MAX][NETCFG_IP6_TEXT_MAX];
     size_t ipv6_count;
 } netcfg_iface_state_t;
 
@@ -124,3 +126,20 @@ void netcfg_mdns_tx_counters(netcfg_mdns_tx_counters_t *out);
  * apply), and which is the backbone.
  */
 void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone);
+
+/* ---- dns_glue.c: lwIP's DNS server slots ---- */
+
+/**
+ * Register lwIP's DNS server callback: from then on every DNS server lwIP's DHCP, PPP and router advertisement code sets
+ * goes through netcfg_dns_target_slot. Once, after esp_netif_init(). ESP_ERR_INVALID_STATE when the callback is taken.
+ */
+esp_err_t netcfg_dns_glue_init(void);
+/**
+ * The one interface whose advertised DNS server is taken (the Thread backbone's); NULL for none. Called before the Ethernet
+ * driver starts and after it stops, like netcfg_ip6_hooks_configure.
+ */
+void netcfg_dns_glue_configure(esp_netif_t *backbone);
+/** Empty the last DNS slot if it holds an advertised server. Hops to the lwIP thread: never call it from there. */
+esp_err_t netcfg_dns_glue_clear_advertised(void);
+/** The DNS slots as address texts, "" for an empty one. Hops to the lwIP thread: never call it from there. */
+esp_err_t netcfg_dns_glue_servers(char out[NETCFG_DNS_SLOTS][NETCFG_IP6_TEXT_MAX]);

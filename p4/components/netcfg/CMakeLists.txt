@@ -7,7 +7,7 @@ if(IDF_TARGET STREQUAL "linux")
 endif()
 
 idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "dns_packet.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c" "mdns_tx_filter.c" "mcast_glue.c"
-                              "console.c" "ip6_rules.c"
+                              "console.c" "ip6_rules.c" "dns_glue.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
                        REQUIRES esp_eth esp_netif esp_http_server

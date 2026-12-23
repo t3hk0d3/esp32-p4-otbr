@@ -130,10 +130,11 @@ bool netcfg_trial_pending(void);
 
 /**
  * JSON for GET /device/network: `mode` ("single" for one running VLAN, "split" for two), the active config, the trial
- * (config plus remaining_s) or null, both in the shape of netcfg_to_json, the number of received frames the VLAN demux
- * dropped (vlan_rx_dropped), `fallback` (true, with `error`, when the stored config could not be applied and the defaults
- * run instead) and per interface name, VLAN ID (0 untagged), roles (wire names in matrix order), link, IPv4 and IPv6
- * addresses. Caller frees with free(). NULL when out of memory.
+ * (config plus remaining_s) or null, both in the shape of netcfg_to_json, `dns_servers` (one entry per DNS slot of lwIP, an
+ * address text or null: the IPv4 servers, then the one from router advertisements on the backbone's network), the number of
+ * received frames the VLAN demux dropped (vlan_rx_dropped), `fallback` (true, with `error`, when the stored config could not
+ * be applied and the defaults run instead) and per interface name, VLAN ID (0 untagged), roles (wire names in matrix order),
+ * link, IPv4 and IPv6 addresses. Caller frees with free(). NULL when out of memory.
  */
 char *netcfg_state_json(void);
 

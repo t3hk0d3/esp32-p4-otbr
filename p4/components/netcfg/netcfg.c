@@ -201,6 +201,8 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
         }
         ESP_LOGW(TAG, "network trial: POST /device/network/confirm within %d s or the previous config returns", NETCFG_TRIAL_TIMEOUT_S);
     }
+    // Before the first interface, so that no DNS server is set around it. On a trial the confirm timer already runs.
+    ESP_RETURN_ON_ERROR(netcfg_dns_glue_init(), TAG, "DNS server callback failed");
     esp_err_t err = bring_up(eth);
     netcfg_apply_action_t action = netcfg_apply_decide(err == ESP_OK, s.trial.on_trial, running_is_defaults());
 
@@ -536,6 +538,7 @@ char *netcfg_state_json(void)
     netcfg_config_t running, active;
     netcfg_trial_t trial;
     netcfg_iface_state_t ifaces[NETCFG_MAX_IFACES];
+    char dns_servers[NETCFG_DNS_SLOTS][NETCFG_IP6_TEXT_MAX] = {0};
 
     if (!s.ready) {
         return NULL;
@@ -556,12 +559,18 @@ char *netcfg_state_json(void)
     }
     xSemaphoreGive(s.lock);
     const size_t count = netcfg_ifaces_state(ifaces);
+    const esp_err_t dns_err = netcfg_dns_glue_servers(dns_servers);
+
+    if (dns_err != ESP_OK) {
+        ESP_LOGW(TAG, "reading the DNS servers failed: %s", esp_err_to_name(dns_err));
+    }
 
     cJSON *root = cJSON_CreateObject();
     cJSON *list = cJSON_CreateArray();
     bool ok = root && list && cJSON_AddStringToObject(root, "mode", mode_name(&running)) &&
               attach(root, "active", netcfg_config_to_cjson(&active)) &&
               attach(root, "trial", trial.on_trial ? trial_json(&trial.trial, remaining) : cJSON_CreateNull()) &&
+              attach(root, "dns_servers", netcfg_dns_servers_cjson(dns_servers)) &&
               cJSON_AddNumberToObject(root, "vlan_rx_dropped", netcfg_vlan_dropped()) && cJSON_AddBoolToObject(root, "fallback", fallback) &&
               (!fallback || cJSON_AddStringToObject(root, "error", fallback_error));
 
