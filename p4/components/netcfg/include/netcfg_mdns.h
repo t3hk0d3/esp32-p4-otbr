@@ -19,10 +19,10 @@ typedef struct {
 } netcfg_addr_t;
 
 /**
- * Is mDNS (hostname and every service) active on an interface? Single mode: yes. Split mode: only on the Thread side
- * (thread_bb); never on mgmt, which is not registered with the mDNS library at all.
+ * Is mDNS (hostname and every service) active on a VLAN? Only on the one with thread-backbone (the only VLAN of a one-VLAN
+ * config has it); the other VLAN is not registered with the mDNS library at all, as mgmt in today's split mode.
  */
-bool netcfg_mdns_allowed(netcfg_mode_t mode, netcfg_side_t side);
+bool netcfg_mdns_allowed(netcfg_roles_t vlan_roles);
 
 /**
  * Is a received mDNS packet our own announcement coming back (a reflector between two VLANs)? True when the source is an

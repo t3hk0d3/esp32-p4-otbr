@@ -93,11 +93,11 @@ static void session_free(void *ctx)
     s->active = false;
 }
 
-// Before the upgrade: the per-interface policy, as for /device/console/ws (the device API's service), then no stack,
-// no client (the skeleton's "no channel running ziggurat: refused").
+// Before the upgrade: the per-VLAN policy (NETCFG_SVC_ZIGBEE: a VLAN with the zigbee role), then no stack, no client
+// (the skeleton's "no channel running ziggurat: refused").
 static esp_err_t ws_handshake(httpd_req_t *req)
 {
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    if (!netcfg_request_allowed(req, NETCFG_SVC_ZIGBEE)) {
         return ESP_FAIL; // 403 is sent; the server closes the connection without upgrading it
     }
     if (!atomic_load(&g_zigbee.started)) {

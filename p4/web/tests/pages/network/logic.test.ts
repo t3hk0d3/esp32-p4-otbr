@@ -21,6 +21,7 @@ import {
   validateForm,
   validateJoinKey,
 } from '../../../src/pages/network/logic';
+import { ISSUE83 } from './fixtures';
 
 const STATUS: DeviceStatus = {
   mode: 'BR_RUNNING',
@@ -411,6 +412,64 @@ describe('network.logic', () => {
       expect(haFacts({ mode: 'split', interfaces: [] } as never, names).iface).toBe(
         'Thread backbone (VLAN ?)',
       );
+    });
+
+    it('says None when no network carries Thread management', () => {
+      const none = {
+        mode: 'split',
+        interfaces: [
+          { name: 'mgmt', vlan: 10, roles: ['admin'] },
+          { name: 'thread_bb', vlan: 20, roles: ['thread-backbone'] },
+        ],
+      } as never;
+      expect(haFacts(none, names).iface).toBe('None');
+    });
+
+    it('names the VLAN with Thread management, its tag and its IPv4 source (issue 83)', () => {
+      expect(haFacts(ISSUE83, names).iface).toBe(
+        'Untagged, with Thread management (IPv4 from DHCP)',
+      );
+      const tagged = {
+        ...ISSUE83,
+        active: {
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: false }, roles: ['admin'] },
+            { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-mgmt', 'thread-backbone'] },
+          ],
+        },
+        interfaces: [
+          { name: 'mgmt', vlan: 10, roles: ['admin'] },
+          { name: 'thread_bb', vlan: 20, roles: ['thread-mgmt', 'thread-backbone'] },
+        ],
+      } as never;
+      expect(haFacts(tagged, names).iface).toBe('Thread backbone (VLAN 20)');
+    });
+
+    it('names a carrier with Admin, Thread management and the backbone by its tag, as the Overview does', () => {
+      const net = {
+        ...ISSUE83,
+        interfaces: [
+          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['rcp-proxy'] },
+          {
+            name: 'thread_bb',
+            vlan: 20,
+            ipv4: '10.0.20.7',
+            roles: ['admin', 'thread-mgmt', 'thread-backbone'],
+          },
+        ],
+        active: {
+          vlans: [
+            { vlan: 10, ipv4: { dhcp: true }, roles: ['rcp-proxy'] },
+            { vlan: 20, ipv4: { dhcp: false }, roles: ['admin', 'thread-mgmt', 'thread-backbone'] },
+          ],
+        },
+      } as never;
+      expect(haFacts(net, names).iface).toBe('VLAN 20, with Thread management (IPv4 static)');
+    });
+
+    it('leaves the source out when the stored config does not say', () => {
+      const bare = { ...ISSUE83, active: null } as never;
+      expect(haFacts(bare, names).iface).toBe('Untagged, with Thread management');
     });
 
     it('shows a dash and the Ethernet port while nothing was read', () => {

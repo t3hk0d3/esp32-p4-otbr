@@ -45,7 +45,7 @@ describe('TrialBanner', () => {
 
   describe('on a trial', () => {
     it('shows the countdown and "Keep new settings"', () => {
-      network.value = { trial: { remaining_s: 299 } };
+      network.value = { trial: { vlans: [], remaining_s: 299 } };
       render(<TrialBanner />);
       expect(banner()).not.toBeNull();
       expect(screen.getByText('4:59')).toBeTruthy();
@@ -56,9 +56,19 @@ describe('TrialBanner', () => {
       );
     });
 
+    it('says the settings are kept from a network that carries Admin', () => {
+      network.value = { trial: { vlans: [], remaining_s: 299 } };
+      render(<TrialBanner />);
+      const text = banner()?.textContent ?? '';
+      expect(text).toContain(
+        'The board goes back to the previous settings unless you keep them from a network that carries Admin.',
+      );
+      expect(text).not.toContain('management interface');
+    });
+
     it('counts down every second and re-syncs on a new answer', () => {
       vi.useFakeTimers();
-      network.value = { trial: { remaining_s: 100 } };
+      network.value = { trial: { vlans: [], remaining_s: 100 } };
       render(<TrialBanner />);
       expect(screen.getByText('1:40')).toBeTruthy();
       act(() => {
@@ -66,14 +76,14 @@ describe('TrialBanner', () => {
       });
       expect(screen.getByText('1:00')).toBeTruthy();
       act(() => {
-        network.value = { trial: { remaining_s: 90 } };
+        network.value = { trial: { vlans: [], remaining_s: 90 } };
       });
       expect(screen.getByText('1:30')).toBeTruthy();
     });
 
     it('hides when the countdown runs out', () => {
       vi.useFakeTimers();
-      network.value = { trial: { remaining_s: 5 } };
+      network.value = { trial: { vlans: [], remaining_s: 5 } };
       render(<TrialBanner />);
       act(() => {
         vi.advanceTimersByTime(6000);
@@ -84,7 +94,7 @@ describe('TrialBanner', () => {
 
   describe('on Keep new settings answered 200', () => {
     it('hides the banner and refreshes the network store', async () => {
-      network.value = { trial: { remaining_s: 200 } };
+      network.value = { trial: { vlans: [], remaining_s: 200 } };
       render(<TrialBanner />);
       fireEvent.click(screen.getByRole('button', { name: 'Keep new settings' }));
       await waitFor(() => expect(network.value?.trial).toBeNull());
@@ -104,16 +114,16 @@ describe('TrialBanner', () => {
         json(
           {
             error: 'wrong_interface',
-            detail: 'confirm on the management interface of the new configuration',
+            detail: 'confirm on a network that carries the admin role in the new configuration',
           },
           403,
         );
-      network.value = { trial: { remaining_s: 200 } };
+      network.value = { trial: { vlans: [], remaining_s: 200 } };
       render(<TrialBanner />);
       fireEvent.click(screen.getByRole('button', { name: 'Keep new settings' }));
       await waitFor(() =>
         expect(screen.getByRole('status').textContent).toBe(
-          'Request failed (HTTP 403): confirm on the management interface of the new configuration',
+          'Request failed (HTTP 403): confirm on a network that carries the admin role in the new configuration',
         ),
       );
       expect(banner()).not.toBeNull();

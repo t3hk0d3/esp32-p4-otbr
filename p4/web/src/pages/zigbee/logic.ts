@@ -1,5 +1,6 @@
-import type { DeviceStatus, DeviceZigbee } from '../../api/types';
+import type { DeviceNetwork, DeviceStatus, DeviceZigbee } from '../../api/types';
 import { bytesText, epochText, extendedText, groupNumber, hex16 } from '../../lib/format';
+import { addressForRole, withRole } from '../../lib/network_roles';
 import { radioName } from '../../shell/status_logic';
 
 // What the Zigbee coordinator page shows: ported from ZigbeeLogic (static/zigbee.js) with today's texts. The state's
@@ -10,6 +11,26 @@ export type LabelValue = { label: string; value: string };
 /** The path Home Assistant's ZHA connects to, on the address this page was opened at. */
 export function zhaPath(host: string): string {
   return `ws://${host}/zigbee`;
+}
+
+/** The note when no network carries the Zigbee role. */
+export const NO_ZIGBEE_NETWORK =
+  'No network carries Zigbee. Give one the Zigbee role on the Ethernet page.';
+
+/**
+ * Where ZHA connects: the page host when the network the page was opened on carries Zigbee, else the address of one
+ * that does. `path` is null (with the note when no network has the role) when there is no address to give; before the
+ * network is read the page host stands in.
+ */
+export function zhaAddress(
+  net: DeviceNetwork | null,
+  pageHost: string,
+): { path: string | null; note: string | null } {
+  if (!Array.isArray(net?.interfaces) || net.interfaces.length === 0)
+    return { path: zhaPath(pageHost), note: null };
+  const address = addressForRole(net, 'zigbee', pageHost);
+  if (address) return { path: zhaPath(address), note: null };
+  return { path: null, note: withRole(net, 'zigbee').length === 0 ? NO_ZIGBEE_NETWORK : null };
 }
 
 /** The facts under the state: which radio, since when, how often it was reset. */

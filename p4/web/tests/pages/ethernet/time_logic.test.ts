@@ -56,6 +56,32 @@ describe('time_logic', () => {
     });
   });
 
+  describe('sourceLine with the network read', () => {
+    const net = {
+      interfaces: [
+        { name: 'mgmt', vlan: 10 },
+        { name: 'thread_bb', vlan: 0 },
+      ],
+    };
+    const line = (dhcp_iface: string | null, n: typeof net | null) =>
+      sourceLine({ ...TIME, dhcp_iface }, n);
+    it('labels a VLAN by its tag', () => {
+      expect(line('mgmt', net)).toBe('from your router (DHCP on VLAN 10)');
+    });
+    it('calls the untagged one "the untagged network"', () => {
+      expect(line('thread_bb', net)).toBe('from your router (DHCP on the untagged network)');
+    });
+    it('falls back to the old words when the interface is not in the answer', () => {
+      expect(line('mgmt', null)).toBe('from your router (DHCP on Management)');
+      expect(line('thread_bb', { interfaces: [] })).toBe(
+        'from your router (DHCP on Thread backbone)',
+      );
+    });
+    it('says only DHCP for the single interface', () => {
+      expect(line('single', net)).toBe('from your router (DHCP)');
+    });
+  });
+
   describe('dhcpHint and ifaceRow', () => {
     it('name what the router offers and where', () => {
       expect(dhcpHint(TIME)).toBe(

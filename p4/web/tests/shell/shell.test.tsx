@@ -475,7 +475,7 @@ describe('Shell', () => {
 
   describe('on a network trial', () => {
     it('shows the trial banner above the page', () => {
-      network.value = { trial: { remaining_s: 120 } };
+      network.value = { trial: { vlans: [], remaining_s: 120 } };
       open('/ui/board');
       expect(screen.getByRole('region', { name: 'Network settings trial' })).toBeTruthy();
     });

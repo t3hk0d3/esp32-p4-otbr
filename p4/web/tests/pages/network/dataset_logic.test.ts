@@ -158,7 +158,7 @@ describe('dataset_logic', () => {
       [
         'dataset',
         403,
-        'Writes are refused on the management address. Open this page on the Thread backbone address.',
+        'Writes are refused here. This network does not carry Thread management: give it that role on the Ethernet page.',
       ],
       ['dataset', 409, 'The board is busy (sniffer running). Stop the capture and retry.'],
       ['state', 503, 'The radio is not available. See the Radios page.'],

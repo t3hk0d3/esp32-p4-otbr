@@ -10,7 +10,7 @@ import { eth, setTrel } from './network_state';
 
 /** TREL: Thread mesh links over Ethernet. Hidden in a build without TREL (status.trel null). */
 export function TrelCard() {
-  const v = trelView(status.value?.trel, network.value?.mode ?? 'single');
+  const v = trelView(status.value?.trel, network.value);
   if (!v.available) return null;
   const on = eth.draft.value?.trel ?? status.value?.trel?.enabled ?? false;
   const disabled = eth.trelSending.value || operation.value !== null;

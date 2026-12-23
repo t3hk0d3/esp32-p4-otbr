@@ -11,6 +11,7 @@ import type {
   DeviceZigbee,
   TopologyChild,
 } from '../../../src/api/types';
+import { ROLES } from '../../../src/lib/network_roles';
 import type { OverviewData } from '../../../src/pages/overview/logic';
 
 export const STATUS: DeviceStatus = {
@@ -35,9 +36,47 @@ export const STATUS: DeviceStatus = {
 
 export const NETWORK: DeviceNetwork = {
   mode: 'single',
-  active: { mode: 'single', single: { vlan: 0, ipv4: { dhcp: true } } },
+  active: { vlans: [{ vlan: 0, ipv4: { dhcp: true }, roles: [...ROLES] }], trel: true },
   trial: null,
-  interfaces: [{ name: 'eth', vlan: 0, link: true, ipv4: '192.168.1.117', ipv6: ['fe80::1'] }],
+  interfaces: [
+    {
+      name: 'eth',
+      vlan: 0,
+      link: true,
+      ipv4: '192.168.1.117',
+      ipv6: ['fe80::1'],
+      roles: [...ROLES],
+    },
+  ],
+};
+
+/** Issue 83: Admin, Thread management and Zigbee on VLAN 10 (DHCP), the backbone, RCP proxy and USB/IP on VLAN 20. */
+export const ISSUE83: DeviceNetwork = {
+  mode: 'split',
+  active: {
+    vlans: [
+      { vlan: 10, ipv4: { dhcp: true }, roles: ['admin', 'thread-mgmt', 'zigbee'] },
+      { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-backbone', 'rcp-proxy', 'usb-ip'] },
+    ],
+    trel: true,
+  },
+  trial: null,
+  interfaces: [
+    {
+      name: 'mgmt',
+      vlan: 10,
+      link: true,
+      ipv4: '10.0.10.5',
+      roles: ['admin', 'thread-mgmt', 'zigbee'],
+    },
+    {
+      name: 'thread_bb',
+      vlan: 20,
+      link: true,
+      ipv4: '10.0.20.7',
+      roles: ['thread-backbone', 'rcp-proxy', 'usb-ip'],
+    },
+  ],
 };
 
 export const NAMES: DeviceNames = {

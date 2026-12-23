@@ -13,8 +13,8 @@ import { Switch } from '../../ui/switch';
 import {
   blockedText,
   deviceFacts,
+  exposureText,
   hostOnly,
-  interfaceName,
   pendingText,
   rebootText,
   sinceText,
@@ -104,10 +104,7 @@ export function UsbipPage() {
           onChange={stage}
         />
         {saving === null && <p class={styles.text}>{switchText(s)}</p>}
-        <p class={styles.hint}>
-          No password and no encryption: anyone on the {interfaceName(s)} can take the device and do
-          anything with it, including flashing it.
-        </p>
+        <p class={styles.hint}>{exposureText(s)}</p>
         {staged !== null && (
           <div class={styles.saveRow}>
             <p class={styles.text}>{rebootText(staged)}</p>

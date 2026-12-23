@@ -242,10 +242,11 @@ static esp_err_t reboot_post_handler(httpd_req_t *req)
 
 /* ---- GET /device/status ---- */
 
-// The management interface (the only one in single mode), or the Ethernet netif until netcfg has created the interfaces.
+// The VLAN with admin (when both have it the one without thread-backbone; the only one with one VLAN), or the Ethernet
+// netif until netcfg has created the interfaces.
 static esp_netif_t *mgmt_netif(void)
 {
-    esp_netif_t *netif = netcfg_mgmt_netif();
+    esp_netif_t *netif = netcfg_admin_netif();
 
     return netif ? netif : esp_netif_get_handle_from_ifkey(ETH_IFKEY);
 }
@@ -1738,7 +1739,7 @@ static esp_err_t network_put_handler(httpd_req_t *req)
 
         return send_mapped_error(req, error, err == ESP_ERR_INVALID_ARG && bad_field ? bad_field : error.detail, false);
     }
-    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on the management interface\"}");
+    return send_json(req, "{\"status\":\"trial\",\"detail\":\"rebooting into the new network configuration; confirm within 300 s on a network that carries the admin role\"}");
 }
 
 static esp_err_t network_confirm_post_handler(httpd_req_t *req)
@@ -1924,7 +1925,7 @@ static esp_err_t send_names(httpd_req_t *req, const netnames_result_t *res)
     char body[NAMES_JSON_MAX];
 
     netnames_get(&names);
-    if (device_api_names_json(body, sizeof(body), &names, netcfg_running_mode() == NETCFG_MODE_SPLIT, res) < 0) {
+    if (device_api_names_json(body, sizeof(body), &names, netcfg_vlan_count() > 1, res) < 0) {
         return send_error(req, 500, "internal", "the names do not fit the reply", false);
     }
     return send_json(req, body);

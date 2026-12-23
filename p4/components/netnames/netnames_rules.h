@@ -18,6 +18,19 @@ typedef struct {
     bool dhcp_name;   /**< DHCP client name and a lease renewal */
 } netnames_steps_t;
 
+/** What the _http._tcp advert does. */
+typedef struct {
+    bool publish;   /**< the service is published */
+    bool available; /**< GET /device/names http_advert_available */
+} netnames_http_advert_t;
+
+/**
+ * The _http._tcp advert from the setting (`setting_on`) and netnames_set_http_advert_allowed (`allowed_known`: it was
+ * called; `allowed`: its value). Published only when the setting is on and the advert is known to be allowed; available
+ * unless it is known not to be.
+ */
+netnames_http_advert_t netnames_rules_http_advert(bool setting_on, bool allowed_known, bool allowed);
+
 /**
  * Are the settings valid? On false, *field is "hostname", "ha_name" or "dhcp_name" and *reason a short English reason.
  * Hostname and DHCP name: empty, or 1-63 (DHCP name: 1-32) of a-z A-Z 0-9 '-', not starting or ending with '-'. HA name (only when it does

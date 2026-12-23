@@ -341,6 +341,35 @@ TEST_CASE("Steps, HA name stops following with the same text: none", "[netnames]
     assert_steps(netnames_rules_steps(&a, &b, DEFAULT_HOST, DEFAULT_HOST), false, false, false, false);
 }
 
+/* ---- netnames_rules_http_advert ---- */
+
+TEST_CASE("Web UI advert not allowed, setting on: not published, http_advert_available false", "[netnames]")
+{
+    const netnames_http_advert_t got = netnames_rules_http_advert(true, true, false);
+
+    TEST_ASSERT_FALSE(got.publish);
+    TEST_ASSERT_FALSE(got.available);
+}
+
+TEST_CASE("Web UI advert allowed: published when the setting is on, http_advert_available true (single mode today)", "[netnames]")
+{
+    const netnames_http_advert_t on = netnames_rules_http_advert(true, true, true);
+    const netnames_http_advert_t off = netnames_rules_http_advert(false, true, true);
+
+    TEST_ASSERT_TRUE(on.publish);
+    TEST_ASSERT_TRUE(on.available);
+    TEST_ASSERT_FALSE(off.publish);
+    TEST_ASSERT_TRUE(off.available);
+}
+
+TEST_CASE("Web UI advert never set: not published, http_advert_available true", "[netnames]")
+{
+    const netnames_http_advert_t got = netnames_rules_http_advert(true, false, false);
+
+    TEST_ASSERT_FALSE(got.publish);
+    TEST_ASSERT_TRUE(got.available);
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();

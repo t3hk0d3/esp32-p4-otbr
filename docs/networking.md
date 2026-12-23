@@ -2,38 +2,79 @@
 
 Everything on **Hardware › Ethernet**: how the board sits on your network, its names, its clock, and Thread over Ethernet.
 
-## Single port or split VLANs
+## Networks and roles
 
-- **Single port** (default): one network for everything, untagged, with DHCP. Right for most homes.
-- **Split management and Thread:** two networks on the same cable, each untagged or on its own VLAN:
-    - **Management** (`mgmt`): the web UI, the device API and metrics. Keep it on a private admin VLAN.
-    - **Thread backbone** (`thread_bb`): where Thread meets your home network: Home Assistant's Thread REST API, mDNS,
-      other border routers (TREL) and routing.
+The board has one Ethernet port and carries up to two **networks** on it. A network is untagged or has a VLAN ID, and
+has its own IPv4 settings. Each network carries **roles**: the services the board offers on it. A request for a
+service on a network that does not carry its role is refused (403).
 
-  Nothing passes between the two. A request on the wrong one is refused (403). mDNS runs only on the Thread backbone,
-  so Home Assistant must be on that network. Set up the switch port before you apply: each VLAN you
-  give an ID must be tagged on the port, and an interface you leave untagged uses the port's untagged (native) VLAN.
+| Role | What the network carries |
+| --- | --- |
+| **Admin** | the web UI, the device API, metrics, the console and log pages, and confirming a network trial |
+| **Thread management** | managing the Thread network: the Thread REST API for reads and writes (Home Assistant) |
+| **Thread backbone** | where Thread meets your home network: routing, [TREL](#trel-thread-over-ethernet), other border routers, the Thread network's IPv6 and NAT64 |
+| **RCP proxy** | the [RCP proxy](radios.md#rcp-proxy) connections |
+| **USB/IP** | the [USB/IP server](usbip.md) |
+| **Zigbee** | the Zigbee connection for ZHA (`ws://<board>/zigbee`) |
 
-![Split mode: one tagged cable to a switch; the management VLAN for the browser and Prometheus, the Thread backbone VLAN for Home Assistant and other border routers](images/split-mode.svg)
+The RCP proxy, USB/IP and Zigbee roles only say where the service can be reached. Whether the service runs is still its
+own setting.
 
-Change it in the **Setup and interfaces** section of the Ethernet page: pick the setup, press **Edit** on each
-interface (VLAN, DHCP or a static address), press **Review changes**, then **Apply and reboot**. The board reboots into the new settings on trial.
+Rules:
+
+- One or two networks. With one network, it carries every role: that is the default, untagged, with DHCP. Right for
+  most homes.
+- Exactly one network carries the Thread backbone, and at least one carries Admin.
+- Every network carries at least one role. With two networks, one of them may carry every role too.
+- At most one network is untagged, and VLAN IDs differ.
+- Nothing passes between two networks. [mDNS](glossary.md) runs on the Thread backbone network only, so the board's
+  `.local` name resolves there, and Home Assistant's Thread panel finds the board there.
+
+A few setups:
+
+- **One network** (default): everything on one port.
+- **Management and Thread backbone apart** (what earlier releases called split mode): one network with Admin, the RCP
+  proxy, USB/IP and Zigbee, for a private admin VLAN, and one with Thread management, the Thread backbone and the RCP
+  proxy, where Home Assistant and other border routers are.
+- **Home Assistant on the management network:** one network with Admin and Thread management, another with the Thread
+  backbone only. Home Assistant adds the board by its address on the first network and never needs the Thread VLAN;
+  the Thread devices stay on a VLAN Home Assistant is not on. Nothing on the backbone-only network can change the Thread
+  network over HTTP. See [Home Assistant](home-assistant.md).
+
+Set up the switch port before you apply: each network you give a VLAN ID must be tagged on the port, and a network you
+leave untagged uses the port's untagged (native) VLAN.
+
+![Management and Thread backbone on two VLANs: one tagged cable to a switch; the network with Admin, the RCP proxy, USB/IP and Zigbee for the browser and Prometheus, the network with Thread management, the Thread backbone and the RCP proxy for Home Assistant and other border routers](images/split-mode.svg)
+
+Change it in the **Networks** section of the Ethernet page. Each network has a card with its VLAN, DHCP or a static
+address, and a matrix of the roles it carries; **Add network** adds the second one (tagged, with no role yet), **Remove**
+takes it away and the first network then carries every role again. A network that carries every role says
+"Carries everything". Press **Review changes**: the review lists what changes, warns about services that lose their
+network (for example the Thread backbone moving, or Zigbee running with no network to carry it), and then **Apply and
+reboot**. The board reboots into the new settings on trial.
 
 <table>
 <tr>
-<td width="33%"><img src="images/ethernet.png" alt="Setup and interfaces section: the Single port (in use now) and Split management and Thread setup cards, and the Ethernet port, untagged, link up, with its IPv4 address from DHCP, its IPv6 addresses and Edit"></td>
-<td width="33%"><img src="images/ethernet-edit.png" alt="Setup and interfaces while editing: Split is picked, Management tagged on VLAN 10 with DHCP and Thread backbone tagged on VLAN 20 with a static address and gateway; the bar says 5 changes not applied yet, with Discard changes and Review changes"></td>
-<td width="33%"><img src="images/ethernet-review.png" alt="Review and apply: a table of each setting now and after apply, what happens when you apply, the ticked box that the switch port carries VLAN 10 and VLAN 20 tagged, Back to editing and Apply and reboot"></td>
+<td width="33%"><img src="images/ethernet.png" alt="Networks section with one untagged network that carries everything, its link up, IPv4 address from DHCP and an Add network button"></td>
+<td width="33%"><img src="images/ethernet-edit.png" alt="Networks section while editing: an untagged network with Admin, Thread management, RCP proxy, USB/IP and Zigbee, and a second network on VLAN 20 with a static address and the Thread backbone; the bar says changes are not applied yet, with Discard changes and Review changes"></td>
+<td width="33%"><img src="images/ethernet-review.png" alt="Review and apply: a table of each setting now and after apply, what happens when you apply, the ticked box that the switch port carries the VLANs tagged, Back to editing and Apply and reboot"></td>
 </tr>
 <tr>
-<td>1. Pick the setup.</td>
-<td>2. Edit the interfaces.</td>
+<td>1. Start from one network.</td>
+<td>2. Add a network and move the roles.</td>
 <td>3. Review, then apply and reboot.</td>
 </tr>
 </table>
 
 API: `PUT /device/network` ([HTTP API](api.md#device-api)), for example
-`curl -X PUT http://<board>/device/network -d '{"mode":"split","mgmt":{"vlan":10,"ipv4":{"dhcp":true}},"thread_bb":{"vlan":20,"ipv4":{"dhcp":true}}}'`.
+`curl -X PUT http://<board>/device/network -d '{"vlans":[{"vlan":0,"ipv4":{"dhcp":true},"roles":["admin","thread-mgmt","rcp-proxy","usb-ip","zigbee"]},{"vlan":20,"ipv4":{"dhcp":true},"roles":["thread-backbone"]}],"trel":true}'`.
+Bodies in the old `single` and `split` shape are still accepted.
+
+!!! note "Downgrading"
+    A setup that one network or today's two-network split can express is stored in the old form and survives a
+    downgrade. Any other setup is stored in a form that releases before this one do not read: after a downgrade the
+    board starts with one untagged network and DHCP, which can lock out a board on a tagged-only switch port. Connect
+    USB-C and run `net reset`, or re-apply a setup. This follows from the design; it was not checked on a board.
 
 ## Confirm-or-revert
 
@@ -41,9 +82,10 @@ A wrong VLAN or address could lock you out of the board, so a network change is 
 every page shows a banner with a countdown: open the board at its new address and press **Keep new settings**
 within 5 minutes. If nobody does, the board goes back to the previous settings by itself.
 
-<img src="images/ethernet-trial.png" width="640" alt="Ethernet page after the reboot into split mode: a banner above the page says New network settings are on trial, 4:08 left, the board goes back to the previous settings unless you keep them, with Keep new settings; Split management and Thread in use now, Management on VLAN 10 and Thread backbone on VLAN 20, both link up">
+<img src="images/ethernet-trial.png" width="640" alt="Ethernet page after the reboot into new network settings: a banner above the page says New network settings are on trial, 4:08 left, the board goes back to the previous settings unless you keep them, with Keep new settings; two networks in use now, one with the roles for the web UI and one on VLAN 20 with the Thread backbone, both link up">
 
-Keep the settings from the management side: the single port, or `mgmt` in split mode.
+Keep the settings from a network that carries Admin. From any other network, or from a Thread mesh address, the board
+refuses with 403.
 
 Locked out anyway? Connect USB-C and open the console at 115200 baud (`make monitor` from a checkout): `net show` prints
 the settings, `net reset` goes back to a single untagged port with DHCP and reboots.
@@ -74,9 +116,10 @@ lower case; empty means the default. The Home Assistant name: at most 63 bytes o
   <img src="images/ethernet-mdns-conflict.png" width="640" alt="The mDNS section after a conflict: a Renamed chip and a note saying another device already uses esp-otbr-a1b2c3.local, so the board answers as esp-otbr-a1b2c3-2.local; Save is enabled to try the name again">
 
 - **Moving to the new name:** a page opened at the old `.local` name moves to the new one after a save.
-- **Split mode:** the hostname resolves on `thread_bb` only (mDNS runs there), while the web UI is on `mgmt`: open the
-  page by the management address. For the same reason the web UI advert is not available in split mode (the setting is
-  kept and applies again in single mode).
+- **Two networks:** the hostname resolves on the Thread backbone network only (mDNS runs there). When that network
+  does not carry Admin, the web UI is not on it: open the page by the address of a network that carries Admin. For the
+  same reason the web UI advert is available only when the Thread backbone network carries Admin (the setting is kept
+  and applies again then).
 
 ### Hostname
 
@@ -115,8 +158,8 @@ must not reach the internet.
 
 - **Chips:** **Synced**; **Waiting for server** (just started); **Server not answering** (no answer for a minute, or
   the servers stopped answering; the clock keeps running from the last answer); **Clock not set**; **Off**.
-- **Split mode:** the board takes the servers from whichever lease names them; the section says which interface, and
-  that interface's card shows them in a **Time server** row.
+- **Two networks:** the board takes the servers from whichever lease names them; the section says which network, and
+  that network's card shows them in a **Time server** row.
 - **Static address:** there is no lease, so Automatic uses `pool.ntp.org`, which needs a DNS server in the static
   settings.
 
@@ -138,7 +181,7 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
 
 ![TREL: two boards with separate radio areas joined over an Ethernet switch into one Thread mesh](images/trel.svg)
 
-- On by default. It runs on the backbone interface: `thread_bb` in split mode, the Ethernet port otherwise. Peers are found
+- On by default. It runs on the network that carries the Thread backbone. Peers are found
   with mDNS (`_trel._udp`) on that link, and only peers of the same Thread network (extended PAN ID) are used.
 - It needs a partner: another border router of the same Thread network on that link that speaks TREL (OpenThread
   border routers built with TREL, such as ot-br-posix with `OTBR_TREL`, or another ESP Thread border router). To see
@@ -160,12 +203,12 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
   TREL only has no radio line. The device
   dialog and the "Connected via" column give both preferences and the radio OpenThread sends over. Links between
   other routers don't show whether they use TREL: Thread doesn't report it.
-- In split mode UDP port 12390 (TREL) is dropped on `mgmt`.
+- On a network without the Thread backbone, UDP port 12390 (TREL) is dropped.
 
 <img src="images/ethernet-trel.png" width="640" alt="Thread over Ethernet section: TREL active on the Ethernet port, the Off/On switch on On, 1 peer plus 2 peers of other networks, sent, received and send failure counters, and the peer table: one peer of this network with preference 15.4 100% and TREL 100%, two of another network with red other chips">
 
 ## USB/IP
 
-With the [USB/IP server](usbip.md) on, the board listens on TCP port 3240. In `single` mode it listens on the one
-interface; in `split` mode on `mgmt` only, and a connection on `thread_bb` is refused. Connections from the Thread mesh
-are refused. There is no authentication or encryption: keep the port off untrusted networks.
+With the [USB/IP server](usbip.md) on, the board listens on TCP port 3240 on the networks that carry the USB/IP role. A
+connection on another network is refused. Connections from the Thread mesh are refused. There is no authentication or
+encryption: keep the port off untrusted networks.

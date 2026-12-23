@@ -134,8 +134,23 @@ export function deviceFacts(d: UsbipDevice): [string, string][] {
   return rows;
 }
 
-export function interfaceName(s: DeviceUsbip | null): string {
-  return s?.interface === 'single' ? 'Ethernet network' : 'management network';
+/** The networks USB/IP listens on (`interface`), in words for "anyone on ...". */
+const INTERFACE_WORDS: Record<string, string> = {
+  single: 'the Ethernet network',
+  mgmt: 'the management network',
+  thread_bb: 'the Thread backbone network',
+  both: 'either network',
+};
+
+/**
+ * The security note: who can take the device, by the networks USB/IP listens on (the management network for an
+ * unknown value or no status); with no such network, that the server cannot be reached.
+ */
+export function exposureText(s: DeviceUsbip | null): string {
+  if (s?.interface === 'none')
+    return 'No network carries USB/IP: the server cannot be reached from any network. Give a network the USB/IP role on the Ethernet page.';
+  const who = INTERFACE_WORDS[s?.interface ?? ''] ?? 'the management network';
+  return `No password and no encryption: anyone on ${who} can take the device and do anything with it, including flashing it.`;
 }
 
 /** The four figures of the counters card, in order. */

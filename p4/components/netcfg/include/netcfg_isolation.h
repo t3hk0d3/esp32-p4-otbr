@@ -1,7 +1,10 @@
 #pragma once
 
-// Decisions of the IPv6 isolation hooks (spec 5.13, rules 1 and 2). Pure; the hooks (ip6_hooks.c) classify the packet
-// with lwIP and only apply the verdict. Host-tested in test_host/.
+// Decisions of the IPv6 isolation hooks (spec 5.13, rules 1 and 2; VLAN roles design, section 6.2). Pure; the hooks
+// (ip6_hooks.c) classify the packet with lwIP and only apply the verdict. Host-tested in test_host/.
+//
+// "Off backbone" is the VLAN without thread-backbone (mgmt in today's split mode): it carries only traffic to and from the
+// board itself. With one VLAN nothing is isolated.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,7 +16,7 @@ extern "C" {
 
 typedef enum {
     NETCFG_DEST_OF_INPUT_IF,   /**< unicast to an address of the interface the packet arrived on */
-    NETCFG_DEST_OF_MGMT_ONLY,  /**< unicast to an address of mgmt, packet arrived elsewhere */
+    NETCFG_DEST_OF_OTHER_ONLY, /**< unicast to an address of the VLAN off the backbone, packet arrived elsewhere */
     NETCFG_DEST_OF_OTHER_IF,   /**< unicast to an address of another interface of the device */
     NETCFG_DEST_MULTICAST_LINK, /**< multicast of link-local scope or smaller */
     NETCFG_DEST_MULTICAST_WIDE, /**< multicast of a larger scope */
@@ -21,17 +24,17 @@ typedef enum {
 } netcfg_dest_kind_t;
 
 /**
- * Drop a received packet? On mgmt only traffic to the device itself is kept: its own addresses and link-scope multicast.
- * On the other interfaces a packet is dropped when it is addressed to a mgmt address, or when it would be forwarded
- * (remote destination or wide multicast) out of mgmt (`route_is_mgmt`).
+ * Drop a received packet? On the VLAN off the backbone only traffic to the device itself is kept: its own addresses and
+ * link-scope multicast. On the other interfaces a packet is dropped when it is addressed to an address of that VLAN, or
+ * when it would be forwarded (remote destination or wide multicast) out of it (`route_off_backbone`).
  */
-bool netcfg_ip6_input_drop(bool input_is_mgmt, netcfg_dest_kind_t dest, bool route_is_mgmt);
+bool netcfg_ip6_input_drop(bool input_off_backbone, netcfg_dest_kind_t dest, bool route_off_backbone);
 
 /**
- * Drop a received UDP datagram by its destination port? Split mode keeps the Thread backbone services off mgmt: TREL
- * (`trel_port`, 0 = TREL not built) arriving on mgmt is dropped, even when addressed to mgmt's own address.
+ * Drop a received UDP datagram by its destination port? The Thread backbone services stay off the VLAN without
+ * thread-backbone: TREL (`trel_port`, 0 = TREL not built) arriving there is dropped, even when addressed to its own address.
  */
-bool netcfg_ip6_udp_drop(bool input_is_mgmt, uint16_t dest_port, uint16_t trel_port);
+bool netcfg_ip6_udp_drop(bool input_off_backbone, uint16_t dest_port, uint16_t trel_port);
 
 typedef enum {
     NETCFG_UDP_PORT_FOUND,   /**< a UDP header, `*dest_port` set */
@@ -50,18 +53,18 @@ netcfg_udp_port_t netcfg_ip6_udp_dest_port(const uint8_t *pkt, size_t len, uint1
 
 typedef enum {
     NETCFG_ROUTE_ORIGINAL, /**< use the answer of the original hook (lwIP's own routing follows if it is NULL) */
-    NETCFG_ROUTE_MGMT,     /**< the mgmt netif */
-    NETCFG_ROUTE_BACKBONE, /**< the thread_bb netif: a source that is not mgmt's must never leave through mgmt */
+    NETCFG_ROUTE_OTHER,    /**< the netif of the VLAN off the backbone */
+    NETCFG_ROUTE_BACKBONE, /**< the backbone netif: a source that is not the other VLAN's must never leave through it */
 } netcfg_route_choice_t;
 
 /**
- * Route of an IPv6 packet by its source address (split mode). A mgmt source leaves through mgmt. Any other source never
- * resolves to mgmt: when the original hook says mgmt, or says nothing and no other interface has the destination on-link
- * (lwIP would then pick a default router, possibly one learned on mgmt), the backbone is returned. Outside split mode the
- * original answer stands.
+ * Route of an IPv6 packet by its source address (two VLANs). A source of the VLAN off the backbone leaves through it. Any
+ * other source never resolves to it: when the original hook says that VLAN, or says nothing and no other interface has the
+ * destination on-link (lwIP would then pick a default router, possibly one learned on that VLAN), the backbone is
+ * returned. With one VLAN the original answer stands.
  */
-netcfg_route_choice_t netcfg_ip6_route_choice(bool split, bool src_is_mgmt, bool original_is_mgmt, bool original_is_null,
-                                              bool dest_on_link_elsewhere);
+netcfg_route_choice_t netcfg_ip6_route_choice(bool two_vlans, bool src_off_backbone, bool original_off_backbone,
+                                              bool original_is_null, bool dest_on_link_elsewhere);
 
 #ifdef __cplusplus
 }

@@ -42,7 +42,7 @@ static const char *TAG = "netcfg_if";
 
 typedef struct {
     char name[NETCFG_IFACE_NAME_MAX];
-    netcfg_side_t side;
+    netcfg_roles_t roles;
     uint16_t vlan;
     esp_netif_t *netif;
     netcfg_vlan_glue_t vlan_glue;
@@ -52,15 +52,17 @@ typedef struct {
 
 static struct {
     esp_eth_handle_t eth;
-    netcfg_mode_t mode;
+    size_t vlans;        /* VLANs of the running config, set before the interfaces are made; 0 = none */
     iface_t iface[NETCFG_MAX_IFACES];
-    size_t count;
-    size_t mgmt;
-    size_t backbone;
+    size_t count;        /* interfaces made so far */
+    /* netcfg_pick_vlans of the running config, set before the interfaces are made, -1 when none (or none made) */
+    int backbone;
+    int other;           /* the VLAN without thread-backbone; -1 with one VLAN */
+    int admin;
     bool link;
     bool created;
     bool handlers;       /* ETH / IP event handlers registered */
-} s_net = {.mode = NETCFG_MODE_SINGLE};
+} s_net = {.backbone = -1, .other = -1, .admin = -1};
 
 /* DHCP client name of every interface (option 12); empty = lwIP's default. Set from any task, read when a netif is made. */
 static char s_dhcp_name[NETCFG_DHCP_NAME_MAX + 1];
@@ -68,7 +70,7 @@ static portMUX_TYPE s_dhcp_name_lock = portMUX_INITIALIZER_UNLOCKED;
 
 /* ---- creation ---- */
 
-static esp_err_t apply_static(esp_netif_t *netif, const netcfg_iface_cfg_t *cfg)
+static esp_err_t apply_static(esp_netif_t *netif, const netcfg_vlan_cfg_t *cfg)
 {
     const esp_netif_ip_info_t info = {.ip = cfg->addr, .netmask = cfg->mask, .gw = cfg->gw};
     const esp_err_t stopped = esp_netif_dhcpc_stop(netif);
@@ -90,7 +92,30 @@ static void untagged_free_rx_buffer(void *handle, void *buffer)
     free(buffer); // what the stock glue's (static) eth_l2_free does
 }
 
-static esp_err_t add_iface(const char *name, const char *key, int route_prio, netcfg_side_t side, const netcfg_iface_cfg_t *cfg)
+/* What an interface name means here: its netif key and its route priority (as before the VLAN list). */
+typedef struct {
+    const char *name;
+    const char *key;
+    int route_prio;
+} iface_kind_t;
+
+static const iface_kind_t s_kinds[] = {
+    {NAME_SINGLE, KEY_SINGLE, ROUTE_PRIO_BACKBONE},
+    {NAME_MGMT, KEY_MGMT, ROUTE_PRIO_MGMT},
+    {NAME_BACKBONE, KEY_BACKBONE, ROUTE_PRIO_BACKBONE},
+};
+
+static const iface_kind_t *kind_of(const char *name)
+{
+    for (size_t i = 0; name && i < sizeof(s_kinds) / sizeof(s_kinds[0]); i++) {
+        if (strcmp(s_kinds[i].name, name) == 0) {
+            return &s_kinds[i];
+        }
+    }
+    return NULL;
+}
+
+static esp_err_t add_iface(const char *name, const char *key, int route_prio, const netcfg_vlan_cfg_t *cfg)
 {
     // The stock glue's driver config with netcfg's multicast filter (mcast_glue.c). Set right after the attach: lwIP's
     // MLD/IGMP filter callbacks are registered from it only later, at esp_netif_start (esp_netif_lwip_add).
@@ -109,7 +134,7 @@ static esp_err_t add_iface(const char *name, const char *key, int route_prio, ne
     const esp_netif_config_t config = {.base = &base, .driver = NULL, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH};
 
     strlcpy(iface->name, name, sizeof(iface->name));
-    iface->side = side;
+    iface->roles = cfg->roles;
     iface->vlan = cfg->vlan;
     iface->netif = esp_netif_new(&config);
     ESP_RETURN_ON_FALSE(iface->netif, ESP_ERR_NO_MEM, TAG, "creating netif %s failed", name);
@@ -154,28 +179,35 @@ static esp_err_t install_demux(void)
 esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
 {
     ESP_RETURN_ON_FALSE(!s_net.created, ESP_ERR_INVALID_STATE, TAG, "already created");
+    int backbone, other, admin;
+
+    netcfg_pick_vlans(cfg, &backbone, &other, &admin);
+    ESP_RETURN_ON_FALSE(cfg->count >= 1 && cfg->count <= NETCFG_MAX_IFACES && backbone >= 0, ESP_ERR_INVALID_ARG, TAG,
+                        "bad VLAN list");
     s_net.eth = eth;
-    s_net.mode = cfg->mode;
+    s_net.vlans = cfg->count;
+    // Before the first interface: a lookup while they are made never applies another config's indexes to them.
+    s_net.backbone = backbone;
+    s_net.other = other;
+    s_net.admin = admin;
     netcfg_mcast_glue_init(eth);
-    if (cfg->mode == NETCFG_MODE_SINGLE) {
-        ESP_RETURN_ON_ERROR(add_iface(NAME_SINGLE, KEY_SINGLE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_MGMT, &cfg->single), TAG, "single");
-        s_net.mgmt = s_net.backbone = 0;
-    } else {
-        ESP_RETURN_ON_ERROR(add_iface(NAME_MGMT, KEY_MGMT, ROUTE_PRIO_MGMT, NETCFG_SIDE_MGMT, &cfg->mgmt), TAG, "mgmt");
-        s_net.mgmt = 0;
-        ESP_RETURN_ON_ERROR(add_iface(NAME_BACKBONE, KEY_BACKBONE, ROUTE_PRIO_BACKBONE, NETCFG_SIDE_THREAD, &cfg->thread_bb), TAG,
-                            "thread_bb");
-        s_net.backbone = 1;
+    // One netif per VLAN, in list order, named by its roles (netcfg_vlan_name).
+    for (size_t i = 0; i < cfg->count; i++) {
+        const char *name = netcfg_vlan_name(cfg, i);
+        const iface_kind_t *kind = kind_of(name);
+
+        ESP_RETURN_ON_FALSE(kind, ESP_ERR_INVALID_ARG, TAG, "no interface kind for %s", name ? name : "?");
+        ESP_RETURN_ON_ERROR(add_iface(kind->name, kind->key, kind->route_prio, &cfg->vlans[i]), TAG, "%s", kind->name);
     }
     // The stock glue of an untagged interface installed its own input path; a plain untagged single interface keeps it
     // (the boot behaves exactly as before netcfg). Anything with a tag needs the demux, which comes after all attaches.
-    if (s_net.mode == NETCFG_MODE_SPLIT || s_net.iface[0].vlan != NETCFG_VLAN_UNTAGGED) {
+    if (s_net.vlans == 2 || s_net.iface[0].vlan != NETCFG_VLAN_UNTAGGED) {
         ESP_RETURN_ON_ERROR(install_demux(), TAG, "installing the VLAN demux failed");
     }
-    if (s_net.mode == NETCFG_MODE_SPLIT) { // the default route goes to the backbone; one netif becomes the default by itself
+    if (s_net.vlans == 2) { // the default route goes to the backbone; one netif becomes the default by itself
         esp_netif_set_default_netif(s_net.iface[s_net.backbone].netif);
     }
-    netcfg_ip6_hooks_configure(s_net.mode == NETCFG_MODE_SPLIT ? s_net.iface[s_net.mgmt].netif : NULL, s_net.iface[s_net.backbone].netif);
+    netcfg_ip6_hooks_configure(s_net.other >= 0 ? s_net.iface[s_net.other].netif : NULL, s_net.iface[s_net.backbone].netif);
     s_net.created = true;
     return ESP_OK;
 }
@@ -274,8 +306,8 @@ esp_err_t netcfg_ifaces_start(void)
     for (size_t i = 0; i < s_net.count; i++) {
         iface_t *iface = &s_net.iface[i];
 
-        if (!netcfg_mdns_allowed(s_net.mode, iface->side)) {
-            // split mode: mgmt is never registered, so it neither announces, answers nor joins the multicast groups
+        if (!netcfg_mdns_allowed(iface->roles)) {
+            // the VLAN without thread-backbone is never registered, so it neither announces, answers nor joins the multicast groups
             ESP_LOGI(TAG, "mDNS not on %s", iface->name);
             continue;
         }
@@ -328,19 +360,38 @@ void netcfg_ifaces_destroy(void)
     memset(&s_net.iface, 0, sizeof(s_net.iface));
     s_net.count = 0;
     s_net.created = s_net.handlers = s_net.link = false;
-    s_net.mode = NETCFG_MODE_SINGLE;
+    s_net.vlans = 0;
+    s_net.backbone = s_net.other = s_net.admin = -1;
 }
 
 /* ---- queries ---- */
 
-esp_netif_t *netcfg_backbone_netif(void)
+// The netif of VLAN `index` (an index of netcfg_pick_vlans) once every interface exists; NULL for -1 or before that.
+static esp_netif_t *netif_at(int index)
 {
-    return s_net.created ? s_net.iface[s_net.backbone].netif : NULL;
+    return s_net.created && index >= 0 && (size_t)index < s_net.count ? s_net.iface[index].netif : NULL;
 }
 
-esp_netif_t *netcfg_mgmt_netif(void)
+esp_netif_t *netcfg_backbone_netif(void)
 {
-    return s_net.created ? s_net.iface[s_net.mgmt].netif : NULL;
+    return netif_at(s_net.backbone);
+}
+
+esp_netif_t *netcfg_other_netif(void)
+{
+    return netif_at(s_net.other);
+}
+
+esp_netif_t *netcfg_admin_netif(void)
+{
+    return netif_at(s_net.admin);
+}
+
+netcfg_roles_t netcfg_backbone_roles(void)
+{
+    const int backbone = s_net.backbone; /* read once: the check and the read use the same index */
+
+    return netif_at(backbone) ? s_net.iface[backbone].roles : 0;
 }
 
 /*
@@ -382,9 +433,9 @@ esp_err_t netcfg_ifaces_set_dhcp_name(const char *name)
     return result;
 }
 
-netcfg_mode_t netcfg_ifaces_mode(void)
+size_t netcfg_ifaces_vlan_count(void)
 {
-    return s_net.mode;
+    return s_net.vlans;
 }
 
 size_t netcfg_ifaces_state(netcfg_iface_state_t out[NETCFG_MAX_IFACES])
@@ -397,6 +448,7 @@ size_t netcfg_ifaces_state(netcfg_iface_state_t out[NETCFG_MAX_IFACES])
         memset(&out[i], 0, sizeof(out[i]));
         strlcpy(out[i].name, iface->name, sizeof(out[i].name));
         out[i].vlan = iface->vlan;
+        out[i].roles = iface->roles;
         out[i].link = s_net.link;
         if (esp_netif_get_ip_info(iface->netif, &ip4) == ESP_OK && ip4.ip.addr != 0) {
             snprintf(out[i].ipv4, sizeof(out[i].ipv4), IPSTR, IP2STR(&ip4.ip));
@@ -437,8 +489,17 @@ static bool is_link_local(const uint8_t addr[IP6_BYTES])
     return addr[0] == IP6_LINKLOCAL_PREFIX && (addr[1] & IP6_LINKLOCAL_MASK) == IP6_LINKLOCAL_BITS;
 }
 
+// Roles of the backbone VLAN: what a mesh address gets (none before its interface exists). Not netcfg_backbone_roles:
+// a lookup also runs while the interfaces are made (`created` still false), and the index is already this config's.
+static netcfg_roles_t backbone_roles(void)
+{
+    const int backbone = s_net.backbone; /* read once, as in netcfg_backbone_roles */
+
+    return backbone >= 0 && (size_t)backbone < s_net.count ? s_net.iface[backbone].roles : 0;
+}
+
 // A link-local address is the same on both interfaces (same MAC), the zone tells them apart.
-static bool match_v6(const uint8_t addr[IP6_BYTES], uint32_t scope_id, netcfg_side_t *side, bool *on_mesh)
+static bool match_v6(const uint8_t addr[IP6_BYTES], uint32_t scope_id, netcfg_roles_t *roles, bool *on_mesh)
 {
     for (size_t i = 0; i < s_net.count; i++) {
         const iface_t *iface = &s_net.iface[i];
@@ -447,36 +508,36 @@ static bool match_v6(const uint8_t addr[IP6_BYTES], uint32_t scope_id, netcfg_si
             continue;
         }
         if (has_v6(iface->netif, addr)) {
-            *side = iface->side;
+            *roles = iface->roles;
             return true;
         }
     }
     esp_netif_t *ot = esp_netif_get_handle_from_ifkey(OT_IFKEY);
 
-    if (ot && !is_link_local(addr) && has_v6(ot, addr)) { /* OpenThread addresses count as thread_bb */
-        *side = NETCFG_SIDE_THREAD;
+    if (ot && !is_link_local(addr) && has_v6(ot, addr)) { /* OpenThread addresses get the backbone VLAN's roles */
+        *roles = backbone_roles();
         *on_mesh = true;
         return true;
     }
-    // A link-local address of the OpenThread netif is not a side (HTTP keeps refusing it in split mode) but it is the mesh.
+    // A link-local address of the OpenThread netif is no VLAN (HTTP keeps refusing it with two VLANs) but it is the mesh.
     if (ot && is_link_local(addr) && (int)scope_id == esp_netif_get_netif_impl_index(ot)) {
         *on_mesh = true;
     }
     return false;
 }
 
-static bool match_v4(esp_ip4_addr_t addr, netcfg_side_t *side)
+static bool match_v4(esp_ip4_addr_t addr, netcfg_roles_t *roles)
 {
     for (size_t i = 0; i < s_net.count; i++) {
         if (has_v4(s_net.iface[i].netif, addr)) {
-            *side = s_net.iface[i].side;
+            *roles = s_net.iface[i].roles;
             return true;
         }
     }
     return false;
 }
 
-bool netcfg_ifaces_socket_side(int fd, netcfg_side_t *side, bool *on_mesh)
+bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh)
 {
     struct sockaddr_storage local;
     socklen_t len = sizeof(local);
@@ -490,7 +551,7 @@ bool netcfg_ifaces_socket_side(int fd, netcfg_side_t *side, bool *on_mesh)
 
         return match_v4((esp_ip4_addr_t) {
             .addr = v4->sin_addr.s_addr
-        }, side);
+        }, roles);
     }
     if (local.ss_family != AF_INET6) {
         return false;
@@ -500,9 +561,9 @@ bool netcfg_ifaces_socket_side(int fd, netcfg_side_t *side, bool *on_mesh)
     esp_ip4_addr_t mapped;
 
     if (netcfg_v4_from_mapped(v6->sin6_addr.s6_addr, &mapped)) {
-        return match_v4(mapped, side);
+        return match_v4(mapped, roles);
     }
-    return match_v6(v6->sin6_addr.s6_addr, v6->sin6_scope_id, side, on_mesh);
+    return match_v6(v6->sin6_addr.s6_addr, v6->sin6_scope_id, roles, on_mesh);
 }
 
 typedef struct {
@@ -519,7 +580,7 @@ static esp_err_t route_lookup(void *ctx)
     return ESP_OK;
 }
 
-bool netcfg_ifaces_peer_side(const struct sockaddr *peer, netcfg_side_t *side, bool *on_mesh)
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh)
 {
     route_query_t q = {.index = 0};
     esp_ip4_addr_t mapped;
@@ -548,23 +609,23 @@ bool netcfg_ifaces_peer_side(const struct sockaddr *peer, netcfg_side_t *side, b
     }
     for (size_t i = 0; i < s_net.count; i++) {
         if (esp_netif_get_netif_impl_index(s_net.iface[i].netif) == q.index) {
-            *side = s_net.iface[i].side;
+            *roles = s_net.iface[i].roles;
             return true;
         }
     }
     esp_netif_t *ot = esp_netif_get_handle_from_ifkey(OT_IFKEY);
 
-    if (ot && esp_netif_get_netif_impl_index(ot) == q.index) { /* the mesh counts as thread_bb, as for sockets */
-        *side = NETCFG_SIDE_THREAD;
+    if (ot && esp_netif_get_netif_impl_index(ot) == q.index) { /* the mesh gets the backbone VLAN's roles, as for sockets */
+        *roles = backbone_roles();
         *on_mesh = true;
         return true;
     }
     return false;
 }
 
-bool netcfg_ifaces_request_side(httpd_req_t *req, netcfg_side_t *side)
+bool netcfg_ifaces_request_roles(httpd_req_t *req, netcfg_roles_t *roles)
 {
-    bool on_mesh; /* not needed here: an HTTP request on the mesh address is treated as thread_bb, as before */
+    bool on_mesh; /* not needed here: an HTTP request on a mesh address gets the backbone VLAN's roles, as thread_bb before */
 
-    return netcfg_ifaces_socket_side(httpd_req_to_sockfd(req), side, &on_mesh);
+    return netcfg_ifaces_socket_roles(httpd_req_to_sockfd(req), roles, &on_mesh);
 }

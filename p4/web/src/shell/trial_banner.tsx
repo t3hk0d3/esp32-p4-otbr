@@ -3,6 +3,7 @@ import { request } from '../api/client';
 import type { DeviceNetwork } from '../api/types';
 import { monotonicMs } from '../lib/clock';
 import { errorMessage } from '../lib/errors';
+import { TRIAL_KEPT_FROM } from '../lib/words';
 import { network, refreshNetwork } from '../state/board';
 import { Button } from '../ui/button';
 import { hrefFor } from './nav';
@@ -58,8 +59,8 @@ export function TrialBanner() {
             <div class={styles.text}>
               <strong>New network settings are on trial</strong>
               <p>
-                The board goes back to the previous settings unless you keep them from the
-                management interface. <a href={hrefFor('ethernet')}>See the settings</a>
+                {`The board goes back to the previous settings unless you keep them from ${TRIAL_KEPT_FROM}. `}
+                <a href={hrefFor('ethernet')}>See the settings</a>
               </p>
             </div>
             <Button variant="primary" onClick={keep} disabled={busy}>

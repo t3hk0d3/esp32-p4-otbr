@@ -103,6 +103,7 @@ describe('search', () => {
       const eth = all.find((i) => i.id === 'ethernet');
       expect(eth?.keywords).toEqual([
         'vlan',
+        'roles',
         'ip',
         'dhcp',
         'split',

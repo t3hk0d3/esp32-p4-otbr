@@ -42,8 +42,8 @@ static struct {
     char hostname[NETNAMES_NAME_LEN]; /* effective names: live for the board's lifetime, the boot path and OpenThread read them */
     char ha_name[NETNAMES_NAME_LEN];
     char dhcp_name[NETNAMES_NAME_LEN];
-    netcfg_mode_t mode;
-    bool mode_known;    /* netnames_set_mode was called: the _http._tcp advert can be decided */
+    bool http_allowed;       /* the backbone VLAN has admin (netnames_set_http_advert_allowed) */
+    bool http_allowed_known; /* netnames_set_http_advert_allowed was called: the _http._tcp advert can be decided */
     bool http_published;
 } s = {.set = {.ha_name_follows_hostname = true}};
 
@@ -146,12 +146,17 @@ static void resolve(void)
     netnames_rules_effective(&s.set, s.hostname_default, s.hostname, s.ha_name, s.dhcp_name);
 }
 
-static bool http_wanted(void)
+static netnames_http_advert_t http_advert(void)
 {
-    return s.set.http_advert && s.mode_known && s.mode == NETCFG_MODE_SINGLE;
+    return netnames_rules_http_advert(s.set.http_advert, s.http_allowed_known, s.http_allowed);
 }
 
-/* Publish, remove or rename the _http._tcp service to match the settings and the mode. */
+static bool http_wanted(void)
+{
+    return http_advert().publish;
+}
+
+/* Publish, remove or rename the _http._tcp service to match the settings and whether the advert is allowed. */
 static esp_err_t apply_http(void)
 {
     static mdns_txt_item_t txt[] = {{"path", "/"}};
@@ -251,11 +256,11 @@ esp_err_t netnames_mdns_started(void)
     return mdns_register_hostname_changed_callback(on_hostname_changed, NULL);
 }
 
-void netnames_set_mode(netcfg_mode_t mode)
+void netnames_set_http_advert_allowed(bool allowed)
 {
     xSemaphoreTake(s.lock, portMAX_DELAY);
-    s.mode = mode;
-    s.mode_known = true;
+    s.http_allowed = allowed;
+    s.http_allowed_known = true;
     note_step(NULL, "web UI advert", apply_http());
     xSemaphoreGive(s.lock);
 }
@@ -268,7 +273,7 @@ void netnames_get(netnames_t *out)
     strlcpy(out->hostname_default, s.hostname_default, sizeof(out->hostname_default));
     strlcpy(out->ha_name, s.ha_name, sizeof(out->ha_name));
     strlcpy(out->dhcp_name, s.dhcp_name, sizeof(out->dhcp_name));
-    out->http_advert_available = !s.mode_known || s.mode == NETCFG_MODE_SINGLE;
+    out->http_advert_available = http_advert().available;
     xSemaphoreGive(s.lock);
     live_get(out->hostname_live);
 }

@@ -1,7 +1,15 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NetworkConfig } from '../../../src/api/types';
 import { STATUS } from '../overview/fixtures';
-import { NET_SPLIT_TRIAL, NETWORK, STATUS_TREL, TREL, TREL_TWO_NETWORKS } from './fixtures';
+import {
+  NET_SPLIT_TRIAL,
+  NETWORK,
+  NETWORK_CFG,
+  STATUS_TREL,
+  TREL,
+  TREL_TWO_NETWORKS,
+} from './fixtures';
 import { board, calls, inCard, open, puts, region, settle, setup, trelLine } from './harness';
 
 beforeEach(setup);
@@ -10,6 +18,17 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** One untagged static network with every role. */
+const STATIC_CFG: NetworkConfig = {
+  vlans: [
+    {
+      ...(NETWORK_CFG.vlans[0] as NetworkConfig['vlans'][number]),
+      ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' },
+    },
+  ],
+  trel: true,
+};
 
 const sw = (name: 'Off' | 'On') =>
   inCard('TREL').getByRole('button', { name }) as HTMLButtonElement;
@@ -50,7 +69,7 @@ describe('TrelCard', () => {
       await open(
         {
           ...NETWORK,
-          active: { mode: 'single', single: { vlan: 0, ipv4: { dhcp: true } }, trel: false },
+          active: { ...NETWORK_CFG, trel: false },
         },
         { ...STATUS, trel: { ...TREL, enabled: false, active: false } },
       );
@@ -70,29 +89,17 @@ describe('TrelCard', () => {
       board.put = () => ({ status: 200, body: { status: 'applied' } });
       board.net = {
         ...NETWORK,
-        active: {
-          mode: 'single',
-          single: { vlan: 0, ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' } },
-        },
+        active: STATIC_CFG,
       };
       await open(NETWORK, STATUS_TREL);
       board.net = {
         ...NETWORK,
-        active: {
-          mode: 'single',
-          single: { vlan: 0, ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' } },
-        },
+        active: STATIC_CFG,
       };
       fireEvent.click(sw('Off'));
       await settle();
       expect(calls('/device/network')).toHaveLength(1);
-      expect(puts()).toEqual([
-        {
-          mode: 'single',
-          single: { vlan: 0, ipv4: { dhcp: false, addr: '10.0.0.2', mask: '255.255.255.0' } },
-          trel: false,
-        },
-      ]);
+      expect(puts()).toEqual([{ ...STATIC_CFG, trel: false }]);
       expect(trelLine().textContent).toBe('TREL off.');
       expect(screen.queryByTestId('action-bar')).toBeNull();
       expect(screen.queryByRole('region', { name: 'Review and apply' })).toBeNull();
@@ -167,8 +174,8 @@ describe('TrelCard', () => {
       fireEvent.click(sw('Off'));
       await settle();
       expect(sw('On').disabled).toBe(true);
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Edit' }));
-      expect(inCard('Ethernet port').queryByRole('button', { name: 'Done' })).toBeNull();
+      fireEvent.click(inCard('Untagged').getByRole('button', { name: 'Edit' }));
+      expect(inCard('Untagged').queryByRole('button', { name: 'Done' })).toBeNull();
       answer(new Response(JSON.stringify({ status: 'applied' }), { status: 200 }));
       await settle();
       expect(screen.queryByTestId('action-bar')).toBeNull();
@@ -178,36 +185,40 @@ describe('TrelCard', () => {
   describe('On a TREL switch with other edits pending', () => {
     it('only changes the draft; it appears as a review row', async () => {
       await open(NETWORK, STATUS_TREL);
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Edit' }));
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Tagged' }));
-      fireEvent.input(inCard('Ethernet port').getByLabelText('VLAN ID (1–4094)'), {
+      fireEvent.click(inCard('Untagged').getByRole('button', { name: 'Edit' }));
+      fireEvent.click(inCard('Untagged').getByRole('button', { name: 'Tagged' }));
+      fireEvent.input(inCard('VLAN ?').getByLabelText('VLAN ID (1–4094)'), {
         target: { value: '5' },
       });
       fireEvent.click(sw('Off'));
       await settle();
       expect(puts()).toEqual([]);
       fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
-      const text = screen.getByRole('region', { name: 'Review and apply' }).textContent ?? '';
-      expect(text).toContain('TREL (Thread over Ethernet)');
-      expect(text).toContain('Ethernet port VLAN');
+      const review = screen.getByRole('region', { name: 'Review and apply' });
+      const rows = within(review)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => [...r.children].map((c) => c.textContent));
+      expect(rows).toEqual([
+        ['Networks', 'Untagged', 'VLAN 5'],
+        ['TREL (Thread over Ethernet)', 'On', 'Off'],
+      ]);
     });
 
     it('a review left with only TREL is applied without a reboot', async () => {
       board.put = () => ({ status: 200, body: { status: 'applied' } });
       await open(NETWORK, STATUS_TREL);
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Edit' }));
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Tagged' }));
-      fireEvent.input(inCard('Ethernet port').getByLabelText('VLAN ID (1–4094)'), {
+      fireEvent.click(inCard('Untagged').getByRole('button', { name: 'Edit' }));
+      fireEvent.click(inCard('Untagged').getByRole('button', { name: 'Tagged' }));
+      fireEvent.input(inCard('VLAN ?').getByLabelText('VLAN ID (1–4094)'), {
         target: { value: '5' },
       });
       fireEvent.click(sw('Off'));
-      fireEvent.click(inCard('Ethernet port').getByRole('button', { name: 'Untagged' }));
+      fireEvent.click(inCard('VLAN 5').getByRole('button', { name: 'Untagged' }));
       fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
       fireEvent.click(screen.getByRole('button', { name: 'Apply and reboot' }));
       await settle();
-      expect(puts()).toEqual([
-        { mode: 'single', single: { vlan: 0, ipv4: { dhcp: true } }, trel: false },
-      ]);
+      expect(puts()).toEqual([{ ...NETWORK_CFG, trel: false }]);
       expect(screen.getByTestId('net-message').textContent).toBe('TREL off.');
       expect(screen.queryByTestId('action-bar')).toBeNull();
       expect(sw('Off').getAttribute('aria-pressed')).toBe('true');

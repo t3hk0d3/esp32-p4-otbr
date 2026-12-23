@@ -131,13 +131,13 @@ describe('api/thread', () => {
 
   describe('threadErrorMessage', () => {
     describe('On 403', () => {
-      it('says to use the Thread backbone address', () => {
+      it('says this network does not carry Thread management and where to give it the role', () => {
         expect(
           threadErrorMessage(
             fail(403, 'this service is not available on this interface', 'forbidden'),
           ),
         ).toBe(
-          'Refused on the management address: open the web UI on the Thread backbone address for Thread changes.',
+          'Thread changes are refused here. This network does not carry Thread management: give it that role on the Ethernet page.',
         );
       });
     });

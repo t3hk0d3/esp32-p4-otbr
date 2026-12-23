@@ -79,7 +79,7 @@ static void net_init_task(void *arg)
         ESP_LOGE(TAG, "netcfg_start failed: %s: no network, the border router is NOT started (HTTP server and console stay; `net reset` + reboot)", esp_err_to_name(err));
         vTaskDelete(NULL);
     }
-    netnames_set_mode(netcfg_running_mode());
+    netnames_set_http_advert_allowed((netcfg_backbone_roles() & NETCFG_ROLE_ADMIN) != 0);
     err = timesync_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "timesync_init: %s, the clock is not set", esp_err_to_name(err));

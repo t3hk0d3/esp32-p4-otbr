@@ -98,14 +98,18 @@ describe('NamesSection', () => {
     });
   });
 
-  describe('On split mode', () => {
+  describe('On two networks without the advert', () => {
     it('greys out the web UI advert and explains the hostname', async () => {
       board.names = { ...NAMES, mode: 'split', http_advert_available: false };
       await open();
       expect(input(mdns(), 'Advertise the web UI (_http._tcp)').disabled).toBe(true);
       const text = screen.getByRole('region', { name: 'mDNS' }).textContent ?? '';
-      expect(text).toContain('Not available in split mode');
-      expect(text).toContain('In split mode this name resolves on the Thread backbone only.');
+      expect(text).toContain(
+        'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.',
+      );
+      expect(text).toContain(
+        'With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
+      );
     });
   });
 

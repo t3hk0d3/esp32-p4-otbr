@@ -32,7 +32,12 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
 - **The board is unreachable after a network change.** Wait 5 minutes: unconfirmed network settings go back by
   themselves. Or connect USB-C, open the console at 115200 baud (`make monitor` from a checkout) and type `net reset`:
   the board goes back to one port with DHCP and reboots.
-- **No IP address.** Check the cable and the switch port (and its VLANs in split mode). The console command `net show`
+- **A page or service answers 403 on one address.** The network that address belongs to does not carry the role
+  the request needs: Admin for the web UI, the device API and metrics, Thread management for changing the Thread
+  network over REST, USB/IP, Zigbee or the RCP proxy for those. Use the address of a network that carries it, or give
+  the network the role on **Hardware › Ethernet** (see [Networking](networking.md#networks-and-roles)). Keeping a
+  network trial is refused the same way: do it from a network with Admin.
+- **No IP address.** Check the cable and the switch port (and its VLANs with two networks). The console command `net show`
   prints the interfaces and their addresses.
 - **Dates show "clock not set".** The board has not reached a time server since it was powered up. On **Hardware ›
   Ethernet**, the Time section says why: **Off** (sync is turned off), or **Server not answering** (the server is
@@ -70,7 +75,7 @@ example the failed updates of firmware 0.6.0 and 0.7.0 on boards with a P4 of re
 
 - **No login and no encryption.** Anyone on the network can reconfigure the board, read the Thread network key or update
   its firmware. The [USB/IP server](usbip.md), when on, hands the USB device to whoever attaches first. Put the board
-  on a network you trust; in [split mode](networking.md) keep the management VLAN private.
+  on a network you trust; with [two networks](networking.md#networks-and-roles) keep the one that carries Admin private.
 - **Prefix delegation makes Thread devices reachable from the internet** unless your router's IPv6 firewall blocks it.
 - **Updates interrupt Thread.** A radio firmware update stops this border router for a few seconds, a board update
   reboots it. Other border routers keep the network up meanwhile.

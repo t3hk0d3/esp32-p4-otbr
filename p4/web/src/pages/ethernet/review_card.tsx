@@ -1,16 +1,19 @@
+import { status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
 import styles from './ethernet_page.module.css';
-import { changes, reachText, taggedVlans } from './logic';
+import { changes, reachText, reviewWarnings, taggedVlans } from './logic';
 import { apply, backToEditing, eth, setAck } from './network_state';
 
-/** What Apply changes, what happens then, the tagged-VLAN tick, and Apply. */
+/** What Apply changes, what to look out for, what happens then, the tagged-VLAN tick, and Apply. */
 export function ReviewCard() {
   const d = eth.draft.value;
   const cur = eth.cur.value;
   if (!d || !cur || !eth.review.value) return null;
   const rows = changes(cur, d);
   const tagged = taggedVlans(d);
+  // Zigbee runs when the status names its radio channel, as the Overview reads it.
+  const warnings = reviewWarnings(cur, d, !!status.value?.zigbee_channel);
   const busy = operation.value !== null || eth.trelSending.value;
   const canApply = rows.length > 0 && (tagged.length === 0 || eth.ack.value) && !busy;
   return (
@@ -38,6 +41,13 @@ export function ReviewCard() {
           </tbody>
         </table>
       </div>
+      {warnings.length > 0 && (
+        <div class={styles.warn} data-testid="review-warnings">
+          {warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </div>
+      )}
       <h3 class={styles.sub}>What happens when you apply</h3>
       <ol class={styles.steps}>
         <li>

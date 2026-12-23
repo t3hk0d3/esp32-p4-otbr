@@ -2,8 +2,8 @@
 
 Open `http://<board>/` in a browser: the board's IP address, or `http://esp-otbr-<last six hex digits of the
 MAC>.local/` where your computer resolves `.local` names. The board sends you on to `/ui/`, where the web UI lives. In
-[split mode](networking.md) use the management address: the `.local` name points at the Thread backbone, which doesn't
-serve the web UI. There is no login.
+[two networks](networking.md#networks-and-roles) use the address of a network that carries Admin: the `.local` name
+points at the Thread backbone, which serves the web UI only when it carries Admin. There is no login.
 
 ## Menu
 
@@ -18,9 +18,9 @@ The menu has five groups:
 | | **Routing** | How other networks reach the mesh: prefix delegation, BGP, RIPng | [Routing to the mesh](routing.md) |
 | | **Mesh tools** | Router bans, commission a device by joiner credentials, on-mesh prefixes and addresses, ping | [Your Thread network](thread-network.md#keeping-a-device-from-routing) |
 | | **Console** | The board's OpenThread command line in the browser | [Topology and console](topology.md#thread-console) |
-| **Zigbee** | **Coordinator** | State of the Zigbee coordinator and the address for ZHA | [Zigbee coordinator](zigbee.md) |
+| **Zigbee** | **Coordinator** | State of the Zigbee coordinator and the address for ZHA (an address of a network that carries Zigbee) | [Zigbee coordinator](zigbee.md) |
 | **Hardware** | **Radios** | What each radio runs: Thread, Zigbee, RCP proxy or off | [Radios](radios.md) |
-| | **Ethernet** | Single or split (VLAN) setup, addresses, names, time server, Thread over Ethernet | [Networking](networking.md) |
+| | **Ethernet** | Networks (VLANs) and their roles, addresses, names, time server, Thread over Ethernet | [Networking](networking.md) |
 | | **USB/IP** | Export the device on the USB-A port to a PC over the network | [USB/IP server](usbip.md) |
 | **System** | **Firmware** | Updates from GitHub, uploads, radio recovery | [Updates](updates.md) |
 | | **Logs** | Log levels per component, the syslog target, the live log | [Logging](logging.md) |

@@ -9,8 +9,8 @@ on (see [Radios and USB/IP](#radios-and-usbip)).
 
 !!! warning "No authentication, no encryption"
     Anyone who can reach TCP port 3240 on the board can take the device and talk to it. There is no password, no
-    encryption and no allowlist. Turn USB/IP on only on a network you trust, keep the board's management interface
-    off untrusted networks (see [Networking](networking.md#single-port-or-split-vlans)), and turn it off when you are
+    encryption and no allowlist. Turn USB/IP on only on a network you trust, keep the networks that carry the
+    USB/IP role off untrusted networks (see [Networking](networking.md#networks-and-roles)), and turn it off when you are
     done. The server refuses connections from the Thread mesh.
 
 ## Turning it on
@@ -28,7 +28,7 @@ shows the state `blocked` with the reason, and nothing is exported.
 
 ## What is exported
 
-- TCP port 3240. In `single` network mode on the one interface; in `split` mode on `mgmt` only
+- TCP port 3240. On the networks that carry the USB/IP role
   ([Networking](networking.md#usbip)). Connections from the Thread mesh are refused. A connection whose first byte is
   not a USB/IP request (a browser, a scanner) is refused.
 - One device, always with the bus id `1-1`, and one client at a time. A second client that tries to import it is told
@@ -179,4 +179,4 @@ line and proxy settings and Forget still work. Their modes come back when USB/IP
 | The device vanished after a flash or reset | It re-enumerated; attach again. |
 | `usbip list` shows nothing, state `unsupported` | See the reason: a hub, too many endpoints, or the device would not open. |
 | State `blocked` | A USB channel runs Thread or Zigbee. Move it, then reboot. |
-| Connection refused or reset at once | USB/IP is off, the request came from the wrong interface (split mode: use `mgmt`) or from the Thread mesh. |
+| Connection refused or reset at once | USB/IP is off, the request came from a network without the USB/IP role or from the Thread mesh. |

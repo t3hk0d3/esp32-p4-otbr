@@ -1,8 +1,8 @@
 # Prometheus metrics
 
 `GET http://<board>/metrics` serves device health and Thread network figures in the Prometheus text format 0.0.4. It
-answers in every mode, without authentication, like the rest of the API. In split mode it answers only on the
-management side, as `/device/*` does.
+answers in every mode, without authentication, like the rest of the API. On a network without the Admin role it
+is refused, as `/device/*` is.
 
 ## Scrape config
 

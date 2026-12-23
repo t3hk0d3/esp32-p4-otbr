@@ -43,3 +43,28 @@ def test_mdns_is_locked_to_the_pinned_version():
     entry = re.search(r"^  espressif/mdns:\n(?:    .*\n)+", lock, re.MULTILINE)
     assert entry is not None
     assert f"version: {PINNED_VERSION}" in entry.group(0)
+
+
+def define_value(path, name):
+    found = re.search(rf"^#define {name} (\d+)\b", path.read_text(), re.MULTILINE)
+    assert found is not None, f"{name} not defined in {path}"
+    return int(found.group(1))
+
+
+def option_value(path, option):
+    found = re.search(rf"^{option}=(\d+)$", path.read_text(), re.MULTILINE)
+    assert found is not None, f"{option} not set in {path}"
+    return int(found.group(1))
+
+
+class TestMdnsInterfaceCount:
+    """sdkconfig.defaults: CONFIG_MDNS_MAX_INTERFACES against netcfg's VLAN limit"""
+
+    def test_equals_netcfg_vlans_max(self):
+        vlans_max = define_value(
+            ROOT / "p4/components/netcfg/include/netcfg_config.h", "NETCFG_VLANS_MAX"
+        )
+        assert (
+            option_value(ROOT / "p4/sdkconfig.defaults", "CONFIG_MDNS_MAX_INTERFACES")
+            == vlans_max
+        )

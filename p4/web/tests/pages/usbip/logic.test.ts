@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   deviceFacts,
+  exposureText,
   hostOnly,
-  interfaceName,
   rebootText,
   sinceText,
   startFailed,
@@ -153,10 +153,32 @@ describe('usbip.logic', () => {
     });
   });
 
-  describe('interfaceName', () => {
-    it('is the Ethernet network on a single interface, else the management network', () => {
-      expect(interfaceName({ ...OFF, interface: 'single' })).toBe('Ethernet network');
-      expect(interfaceName(OFF)).toBe('management network');
+  describe('exposureText', () => {
+    const OPEN = 'No password and no encryption: anyone on ';
+    const TAKE = ' can take the device and do anything with it, including flashing it.';
+    describe('on networks that carry USB/IP', () => {
+      it.each([
+        ['single', 'the Ethernet network'],
+        ['mgmt', 'the management network'],
+        ['thread_bb', 'the Thread backbone network'],
+        ['both', 'either network'],
+      ])('%s: anyone on %s can take the device', (iface, words) => {
+        expect(exposureText({ ...OFF, interface: iface })).toBe(`${OPEN}${words}${TAKE}`);
+      });
+    });
+    describe('on no network carrying USB/IP', () => {
+      it('says the server cannot be reached from any network', () => {
+        expect(exposureText({ ...OFF, interface: 'none' })).toBe(
+          'No network carries USB/IP: the server cannot be reached from any network. Give a network the USB/IP role on the Ethernet page.',
+        );
+      });
+    });
+    describe('on an unknown value or no status', () => {
+      it('names the management network', () => {
+        const mgmt = `${OPEN}the management network${TAKE}`;
+        expect(exposureText({ ...OFF, interface: 'x' })).toBe(mgmt);
+        expect(exposureText(null)).toBe(mgmt);
+      });
     });
   });
 

@@ -24,6 +24,7 @@ static const char *TAG = "netcfg";
 #define REBOOT_DELAY_MS 1000 /* lets the caller of a request get its reply before the reboot */
 #define US_PER_MS 1000ULL
 #define US_PER_S (1000ULL * US_PER_MS)
+#define ROLES_TEXT_MAX 64 /* the six wire names with commas: 57 characters */
 #define FORBIDDEN_BODY "{\"error\":\"forbidden\",\"detail\":\"this service is not available on this interface\"}"
 
 static struct {
@@ -128,6 +129,35 @@ static esp_err_t start_trial_timer(void)
 
 /* ---- API ---- */
 
+// Today's mode words, derived from the VLAN count.
+static const char *mode_name(const netcfg_config_t *cfg)
+{
+    return cfg->count == 2 ? "split" : "single";
+}
+
+// One line per VLAN: `<name> vlan <tag|untagged> roles <comma list>`, roles in matrix order (the bit order).
+static void log_vlans(const netcfg_config_t *cfg)
+{
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        const netcfg_vlan_cfg_t *vlan = &cfg->vlans[i];
+        char tag[sizeof("untagged")] = "untagged";
+        char roles[ROLES_TEXT_MAX] = "";
+        size_t len = 0;
+
+        if (vlan->vlan != NETCFG_VLAN_UNTAGGED) {
+            snprintf(tag, sizeof(tag), "%u", (unsigned)vlan->vlan);
+        }
+        for (netcfg_roles_t bit = 1; bit != 0 && bit <= NETCFG_ROLES_ALL; bit = (netcfg_roles_t)(bit << 1)) {
+            const char *name = (vlan->roles & bit) ? netcfg_role_name(bit) : NULL;
+
+            if (name && len < sizeof(roles)) {
+                len += (size_t)snprintf(roles + len, sizeof(roles) - len, "%s%s", len ? "," : "", name);
+            }
+        }
+        ESP_LOGI(TAG, "%s vlan %s roles %s", netcfg_vlan_name(cfg, i), tag, roles);
+    }
+}
+
 static esp_err_t bring_up(esp_eth_handle_t eth)
 {
     ESP_RETURN_ON_ERROR(netcfg_ifaces_create(eth, &s.running), TAG, "creating the interfaces failed");
@@ -157,7 +187,8 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
     netcfg_trial_boot(&s.trial, &s_env, &s.running);
     // From here on `net reset` and the other storage-only calls work, whatever happens to the interfaces below.
     s.ready = true;
-    ESP_LOGI(TAG, "mode %s%s", s.running.mode == NETCFG_MODE_SPLIT ? "split" : "single", s.trial.on_trial ? " (trial)" : "");
+    ESP_LOGI(TAG, "mode %s%s", mode_name(&s.running), s.trial.on_trial ? " (trial)" : "");
+    log_vlans(&s.running);
 
     if (s.trial.on_trial) {
         // First, so that a trial whose interfaces cannot be brought up still reverts after the confirm time.
@@ -182,6 +213,7 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
         netcfg_defaults(&s.running);
         s.running.trel = trel;
         s.fallback = true;
+        log_vlans(&s.running);
         err = bring_up(eth);
         action = netcfg_apply_decide(err == ESP_OK, false, true);
     }
@@ -200,14 +232,20 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
     return ESP_OK;
 }
 
+// One VLAN (or none yet): nothing to separate.
+static bool is_one_vlan(void)
+{
+    return netcfg_ifaces_vlan_count() < 2;
+}
+
 bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc)
 {
-    if (netcfg_ifaces_mode() == NETCFG_MODE_SINGLE) { /* nothing to separate (also before the interfaces exist) */
+    if (is_one_vlan()) { /* also before the interfaces exist */
         return true;
     }
-    netcfg_side_t side;
+    netcfg_roles_t roles = 0;
 
-    if (netcfg_ifaces_request_side(req, &side) && netcfg_policy_allows(NETCFG_MODE_SPLIT, side, svc)) {
+    if (netcfg_ifaces_request_roles(req, &roles) && netcfg_policy_allows(roles, svc)) {
         return true;
     }
     ESP_LOGW(TAG, "refused %s: not served on this interface", req->uri);
@@ -227,10 +265,10 @@ bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc)
 
 // The verdict of netcfg_policy_conn_allowed for `what`. A refusal is logged, or with `why` set (not NULL) only its
 // reason (a string literal) is put there.
-static bool conn_verdict(const char *what, netcfg_mode_t mode, bool found, netcfg_side_t side, bool on_mesh,
+static bool conn_verdict(const char *what, bool one_vlan, bool found, netcfg_roles_t roles, bool on_mesh,
                          netcfg_service_t svc, const char **why)
 {
-    if (netcfg_policy_conn_allowed(mode, found, side, on_mesh, svc)) {
+    if (netcfg_policy_conn_allowed(one_vlan, found, roles, on_mesh, svc)) {
         return true;
     }
     const char *reason = on_mesh ? WHY_MESH : !found ? WHY_UNKNOWN : WHY_SERVICE;
@@ -245,20 +283,20 @@ static bool conn_verdict(const char *what, netcfg_mode_t mode, bool found, netcf
     return false;
 }
 
-// The interface lookup of netcfg_socket_allowed (socket_side: by a socket's local address) or netcfg_peer_allowed
-// (peer_side: by the route to a peer address).
-typedef bool (*side_lookup_fn)(const void *what, netcfg_side_t *side, bool *on_mesh);
+// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address) or netcfg_peer_allowed
+// (peer_roles: by the route to a peer address).
+typedef bool (*roles_lookup_fn)(const void *what, netcfg_roles_t *roles, bool *on_mesh);
 
 // The lookup under the netcfg lock (at most SOCKET_LOCK_WAIT_MS; refused when it cannot get it), then the verdict;
 // `noun` names the refused thing in the log ("a connection", "a source"). With `why` (not NULL) nothing is logged: the
 // refusal's reason goes there.
-static bool lookup_allowed(side_lookup_fn side_of, const void *what, const char *noun, netcfg_service_t svc,
+static bool lookup_allowed(roles_lookup_fn roles_of, const void *what, const char *noun, netcfg_service_t svc,
                            const char **why)
 {
-    netcfg_side_t side = NETCFG_SIDE_MGMT;
+    netcfg_roles_t roles = 0;
     bool on_mesh = false;
     bool found;
-    netcfg_mode_t mode;
+    bool one_vlan;
 
     if (s.ready) {
         if (xSemaphoreTake(s.lock, pdMS_TO_TICKS(SOCKET_LOCK_WAIT_MS)) != pdTRUE) {
@@ -269,40 +307,40 @@ static bool lookup_allowed(side_lookup_fn side_of, const void *what, const char 
             }
             return false;
         }
-        mode = netcfg_ifaces_mode();
-        found = side_of(what, &side, &on_mesh);
+        one_vlan = is_one_vlan();
+        found = roles_of(what, &roles, &on_mesh);
         xSemaphoreGive(s.lock);
-    } else { /* netcfg not started: no lock, no split mode, only the mesh rule applies */
-        mode = NETCFG_MODE_SINGLE;
-        found = side_of(what, &side, &on_mesh);
+    } else { /* netcfg not started: no lock, no second VLAN, only the mesh rule applies */
+        one_vlan = true;
+        found = roles_of(what, &roles, &on_mesh);
     }
-    return conn_verdict(noun, mode, found, side, on_mesh, svc, why);
+    return conn_verdict(noun, one_vlan, found, roles, on_mesh, svc, why);
 }
 
-static bool socket_side(const void *what, netcfg_side_t *side, bool *on_mesh)
+static bool socket_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_socket_side(*(const int *)what, side, on_mesh);
+    return netcfg_ifaces_socket_roles(*(const int *)what, roles, on_mesh);
 }
 
-static bool peer_side(const void *what, netcfg_side_t *side, bool *on_mesh)
+static bool peer_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_peer_side(what, side, on_mesh);
+    return netcfg_ifaces_peer_roles(what, roles, on_mesh);
 }
 
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
 {
-    return lookup_allowed(socket_side, &fd, "a connection", svc, NULL);
+    return lookup_allowed(socket_roles, &fd, "a connection", svc, NULL);
 }
 
 bool netcfg_peer_allowed_as(const struct sockaddr *peer, netcfg_service_t svc, const char *noun)
 {
-    return lookup_allowed(peer_side, peer, noun, svc, NULL);
+    return lookup_allowed(peer_roles, peer, noun, svc, NULL);
 }
 
 bool netcfg_peer_check(const struct sockaddr *peer, netcfg_service_t svc, const char **why)
 {
     const char *reason = "";
-    const bool allowed = lookup_allowed(peer_side, peer, "a source", svc, &reason);
+    const bool allowed = lookup_allowed(peer_roles, peer, "a source", svc, &reason);
 
     if (why) {
         *why = allowed ? NULL : reason;
@@ -335,9 +373,11 @@ esp_err_t netcfg_confirm(httpd_req_t *req)
     if (!on_trial) {
         return ESP_ERR_INVALID_STATE;
     }
-    netcfg_side_t side;
+    netcfg_roles_t roles = 0;
+    bool on_mesh = false;
 
-    if (!netcfg_ifaces_request_side(req, &side) || !netcfg_confirm_allowed(side)) {
+    // A mesh address is never the place to confirm (as today, also with one VLAN, where it used to count as thread_bb).
+    if (!netcfg_ifaces_socket_roles(httpd_req_to_sockfd(req), &roles, &on_mesh) || on_mesh || !netcfg_confirm_allowed(roles)) {
         return ESP_ERR_NOT_ALLOWED;
     }
     xSemaphoreTake(s.lock, portMAX_DELAY);
@@ -412,6 +452,14 @@ static cJSON *interface_json(const netcfg_iface_state_t *iface)
     }
     cJSON_AddStringToObject(obj, "name", iface->name);
     cJSON_AddNumberToObject(obj, "vlan", iface->vlan);
+    cJSON *roles = netcfg_roles_to_cjson(iface->roles);
+
+    if (!roles || !cJSON_AddItemToObject(obj, "roles", roles)) {
+        cJSON_Delete(roles);
+        cJSON_Delete(obj);
+        cJSON_Delete(ipv6);
+        return NULL;
+    }
     cJSON_AddBoolToObject(obj, "link", iface->link);
     if (iface->ipv4[0]) {
         cJSON_AddStringToObject(obj, "ipv4", iface->ipv4);
@@ -465,9 +513,9 @@ esp_err_t netcfg_set_dhcp_hostname(const char *name)
     return netcfg_ifaces_set_dhcp_name(name);
 }
 
-netcfg_mode_t netcfg_running_mode(void)
+size_t netcfg_vlan_count(void)
 {
-    return netcfg_ifaces_mode();
+    return netcfg_ifaces_vlan_count();
 }
 
 bool netcfg_trial_pending(void)
@@ -510,7 +558,7 @@ char *netcfg_state_json(void)
 
     cJSON *root = cJSON_CreateObject();
     cJSON *list = cJSON_CreateArray();
-    bool ok = root && list && cJSON_AddStringToObject(root, "mode", running.mode == NETCFG_MODE_SPLIT ? "split" : "single") &&
+    bool ok = root && list && cJSON_AddStringToObject(root, "mode", mode_name(&running)) &&
               attach(root, "active", netcfg_config_to_cjson(&active)) &&
               attach(root, "trial", trial.on_trial ? trial_json(&trial.trial, remaining) : cJSON_CreateNull()) &&
               cJSON_AddNumberToObject(root, "vlan_rx_dropped", netcfg_vlan_dropped()) && cJSON_AddBoolToObject(root, "fallback", fallback) &&

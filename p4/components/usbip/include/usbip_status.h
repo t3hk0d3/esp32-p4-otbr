@@ -22,7 +22,7 @@ typedef struct {
     usbip_state_t state;
     char reason[96];      // why blocked or unsupported; empty otherwise
     uint16_t port;
-    const char *iface;    // "single" or "mgmt"
+    const char *iface;    // where usb-ip is carried: "single", "mgmt", "thread_bb", "both" or "none"
     bool has_device;      // an opened device (exportable or attached): dev and the strings are valid
     usbip_dev_rec_t dev;
     char manufacturer[64], product[64], serial[64];

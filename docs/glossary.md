@@ -74,16 +74,16 @@
 :   A mode in which the board hands a radio's serial line to another computer over the network. See
     [Radios](radios.md#rcp-proxy).
 
+**Role**
+:   A service the board offers on a network: Admin, Thread management, Thread backbone, RCP proxy, USB/IP or Zigbee.
+    A network answers a request only for the roles it carries. See [Networking](networking.md#networks-and-roles).
+
 **Router ID**
 :   A number from 0 to 62 that the Thread leader gives to a device when it becomes a router. A device with no router ID
     stays a child of a router.
 
 **Spinel**
 :   The protocol between an OpenThread host and its RCP. A dongle that answers spinel runs OpenThread RCP firmware.
-
-**Split mode**
-:   A network setup with the management web UI and the Thread backbone on separate VLANs. See
-    [Networking](networking.md).
 
 **SRP**
 :   Service Registration Protocol: how Thread devices (Matter, HomeKit, ESPHome) register their services with a border

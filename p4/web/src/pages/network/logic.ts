@@ -5,6 +5,7 @@ import type {
   IpAddr,
   ScannedNetwork,
 } from '../../api/types';
+import { threadMgmtCarrier, vlanLabel } from '../../lib/network_roles';
 import { describeNetwork } from './dataset_logic';
 
 // What the Thread network page shows and sends, apart from the Leader section and the dataset parser. Ported from
@@ -224,18 +225,24 @@ export function joinedLine(
   return `Joined ${name} as ${role}.`;
 }
 
-/** The Home Assistant section's rows beside the URL: the mDNS name and the interface the board is announced on. */
+/**
+ * The Home Assistant section's rows beside the URL: the mDNS name and the network Home Assistant reaches the board on
+ * (the one with Thread management). Today's wording stays for one network and for a Thread backbone that carries it;
+ * "None" when no network carries it (the section's note says why).
+ */
 export function haFacts(
   network: DeviceNetwork | null,
   names: DeviceNames | null,
 ): { mdns: string; iface: string } {
   const host = names?.hostname_live;
-  if (network?.mode !== 'split')
-    return { mdns: host ? `${host}.local` : '-', iface: 'Ethernet port' };
-  const ifaces = Array.isArray(network.interfaces) ? network.interfaces : [];
-  const vlan = ifaces.find((i) => i?.name === 'thread_bb')?.vlan;
-  return {
-    mdns: host ? `${host}.local` : '-',
-    iface: `Thread backbone (VLAN ${typeof vlan === 'number' ? vlan : '?'})`,
-  };
+  const mdns = host ? `${host}.local` : '-';
+  const { iface, wording } = threadMgmtCarrier(network);
+  if (wording === 'single') return { mdns, iface: 'Ethernet port' };
+  if (wording === 'backbone')
+    return { mdns, iface: `Thread backbone (VLAN ${iface ? iface.vlan : '?'})` };
+  if (wording === 'none') return { mdns, iface: 'None' };
+  if (!iface) return { mdns, iface: 'Thread backbone (VLAN ?)' };
+  const dhcp = network?.active?.vlans?.find((v) => v?.vlan === iface.vlan)?.ipv4?.dhcp;
+  const source = typeof dhcp === 'boolean' ? ` (IPv4 ${dhcp ? 'from DHCP' : 'static'})` : '';
+  return { mdns, iface: `${vlanLabel(iface.vlan)}, with Thread management${source}` };
 }

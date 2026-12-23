@@ -30,10 +30,10 @@
 // | radios-move.png            | /ui/radios          | as radios-configure.png, Thread picked        | the dialog         |
 // | capture.png                | /ui/capture         | recording                                     | full page          |
 // | capture-running.png        | /ui/capture         | a 1 min capture on channel 15 running         | full page          |
-// | ethernet.png               | /ui/ethernet        | recording (single port)                       | #setup             |
-// | ethernet-edit.png          | /ui/ethernet        | Split picked: VLAN 10, VLAN 20 static         | #setup             |
+// | ethernet.png               | /ui/ethernet        | recording (one untagged network)              | #networks          |
+// | ethernet-edit.png          | /ui/ethernet        | issue 83: VLAN 20 added, static, backbone     | #networks          |
 // | ethernet-review.png        | /ui/ethernet        | as ethernet-edit.png, Review changes, ticked  | the review card    |
-// | ethernet-trial.png         | /ui/ethernet        | split mode on trial, 4:08 left                | top down to #setup |
+// | ethernet-trial.png         | /ui/ethernet        | issue 83 on trial, 4:08 left                  | top to #networks   |
 // | ethernet-trel.png          | /ui/ethernet        | TREL with one peer of this network            | #trel              |
 // | ethernet-mdns.png          | /ui/ethernet        | recording                                     | #mdns              |
 // | ethernet-mdns-conflict.png | /ui/ethernet        | renamed to esp-otbr-a1b2c3-2 after a conflict | #mdns              |
@@ -317,16 +317,24 @@ const captureRunning = (page: Page) =>
     },
   }));
 
-/** /device/network after the reboot into split mode: management on VLAN 10, Thread on VLAN 20 (static). */
-const SPLIT = {
+/** The roles of the untagged network in issue 83's setup: everything but the Thread backbone. */
+const ISSUE83_ROLES = ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'];
+
+/**
+ * /device/network after the reboot into issue 83's setup: the untagged network keeps Admin and Thread management,
+ * VLAN 20 (static) carries the Thread backbone.
+ */
+const ISSUE83 = {
   mode: 'split',
   active: {
-    mode: 'split',
-    mgmt: { vlan: 10, ipv4: { dhcp: true } },
-    thread_bb: {
-      vlan: 20,
-      ipv4: { dhcp: false, addr: '192.168.20.5', mask: '255.255.255.0', gw: '192.168.20.1' },
-    },
+    vlans: [
+      { vlan: 0, ipv4: { dhcp: true }, roles: ISSUE83_ROLES },
+      {
+        vlan: 20,
+        ipv4: { dhcp: false, addr: '192.168.20.5', mask: '255.255.255.0', gw: '192.168.20.1' },
+        roles: ['thread-backbone'],
+      },
+    ],
     trel: true,
   },
   vlan_rx_dropped: 0,
@@ -334,10 +342,11 @@ const SPLIT = {
   interfaces: [
     {
       name: 'mgmt',
-      vlan: 10,
+      vlan: 0,
       link: true,
-      ipv4: '192.168.10.50',
-      ipv6: ['fe80:0000:0000:0000:82f1:b2ff:fea1:b2c3'],
+      ipv4: '192.168.1.50',
+      ipv6: ['fe80:0000:0000:0000:82f1:b2ff:fea1:b2c3', '2001:db8:00c7:aa01:82f1:b2ff:fea1:b2c3'],
+      roles: ISSUE83_ROLES,
     },
     {
       name: 'thread_bb',
@@ -345,17 +354,18 @@ const SPLIT = {
       link: true,
       ipv4: '192.168.20.5',
       ipv6: ['fe80:0000:0000:0000:82f1:b2ff:fea1:b2c3', 'fdaa:0001:0000:0000:82f1:b2ff:fea1:b2c3'],
+      roles: ['thread-backbone'],
     },
   ],
 };
 
-/** GET /device/network: split mode on trial with 4:08 left. */
-const splitOnTrial = (page: Page) =>
+/** GET /device/network: issue 83's setup on trial with 4:08 left. */
+const issue83OnTrial = (page: Page) =>
   page.route(
     (url) => url.pathname === '/device/network',
     (route) =>
       route.request().method() === 'GET'
-        ? route.fulfill({ json: { ...SPLIT, trial: { ...SPLIT.active, remaining_s: 248 } } })
+        ? route.fulfill({ json: { ...ISSUE83, trial: { ...ISSUE83.active, remaining_s: 248 } } })
         : route.fallback(),
   );
 
@@ -386,18 +396,21 @@ const trelPeer = (page: Page) =>
 const mdnsConflict = (page: Page) =>
   answer(page, '/device/names', (names) => ({ ...names, hostname_live: 'esp-otbr-a1b2c3-2' }));
 
-/** Picks Split (both interfaces open for editing, tagged) and fills them: VLAN 10, and VLAN 20 with a static address. */
-async function editSplit(page: Page): Promise<void> {
-  const setup = section(page, 'setup');
-  await setup.getByRole('button', { name: /^Split management and Thread/ }).click();
-  const mgmt = setup.getByRole('region', { name: 'Management', exact: true });
-  const bb = setup.getByRole('region', { name: 'Thread backbone', exact: true });
-  await mgmt.getByLabel('VLAN ID (1–4094)').fill('10');
-  await bb.getByLabel('VLAN ID (1–4094)').fill('20');
-  await bb.getByRole('button', { name: 'Static', exact: true }).click();
-  await bb.getByLabel('Address and prefix length').fill('192.168.20.5/24');
-  await bb.getByLabel('Gateway (optional)').fill('192.168.20.1');
-  await expect(setup.getByTestId('action-bar')).toContainText('not applied yet');
+/**
+ * Issue 83's setup from one network: Add network, VLAN 20 with a static address and gateway, and the Thread backbone
+ * moved to it in the matrix.
+ */
+async function editIssue83(page: Page): Promise<void> {
+  const networks = section(page, 'networks');
+  await networks.getByRole('button', { name: 'Add network' }).click();
+  const added = networks.getByRole('region', { name: 'New network', exact: true });
+  await added.getByLabel('VLAN ID (1–4094)').fill('20');
+  const vlan20 = networks.getByRole('region', { name: 'VLAN 20', exact: true });
+  await vlan20.getByRole('button', { name: 'Static', exact: true }).click();
+  await vlan20.getByLabel('Address and prefix length').fill('192.168.20.5/24');
+  await vlan20.getByLabel('Gateway (optional)').fill('192.168.20.1');
+  await networks.getByLabel('Thread backbone on VLAN 20').check();
+  await expect(networks.getByTestId('action-bar')).toContainText('not applied yet');
 }
 
 /* ---- the shots ---- */
@@ -606,38 +619,38 @@ const SHOTS: Shot[] = [
   {
     file: 'ethernet.png',
     route: '/ui/ethernet',
-    open: (p) => expect(section(p, 'setup').getByText('Link up')).toBeVisible(),
-    target: (p) => section(p, 'setup'),
+    open: (p) => expect(section(p, 'networks').getByText('Link up')).toBeVisible(),
+    target: (p) => section(p, 'networks'),
   },
   {
     file: 'ethernet-edit.png',
     route: '/ui/ethernet',
     open: async (p) => {
-      await expect(section(p, 'setup').getByText('Link up')).toBeVisible();
-      await editSplit(p);
+      await expect(section(p, 'networks').getByText('Link up')).toBeVisible();
+      await editIssue83(p);
     },
-    target: (p) => section(p, 'setup'),
+    target: (p) => section(p, 'networks'),
   },
   {
     file: 'ethernet-review.png',
     route: '/ui/ethernet',
     open: async (p) => {
-      await expect(section(p, 'setup').getByText('Link up')).toBeVisible();
-      await editSplit(p);
-      await section(p, 'setup').getByRole('button', { name: 'Review changes' }).click();
-      const review = section(p, 'setup').getByRole('region', { name: 'Review and apply' });
+      await expect(section(p, 'networks').getByText('Link up')).toBeVisible();
+      await editIssue83(p);
+      await section(p, 'networks').getByRole('button', { name: 'Review changes' }).click();
+      const review = section(p, 'networks').getByRole('region', { name: 'Review and apply' });
       await review.getByRole('checkbox').check();
       await expect(review.getByRole('button', { name: 'Apply and reboot' })).toBeEnabled();
     },
-    target: (p) => section(p, 'setup').getByRole('region', { name: 'Review and apply' }),
+    target: (p) => section(p, 'networks').getByRole('region', { name: 'Review and apply' }),
   },
   {
     file: 'ethernet-trial.png',
     route: '/ui/ethernet',
-    stub: splitOnTrial,
+    stub: issue83OnTrial,
     open: (p) =>
       expect(p.getByRole('region', { name: 'Network settings trial' })).toContainText('4:08'),
-    target: (p) => ({ downTo: section(p, 'setup') }),
+    target: (p) => ({ downTo: section(p, 'networks') }),
   },
   {
     file: 'ethernet-trel.png',
@@ -729,7 +742,7 @@ const SHOTS: Shot[] = [
     file: 'home/ethernet.webp',
     route: '/ui/ethernet',
     size: 'home',
-    open: (p) => expect(section(p, 'setup').getByText('Link up')).toBeVisible(),
+    open: (p) => expect(section(p, 'networks').getByText('Link up')).toBeVisible(),
     target: () => 'viewport',
   },
 ];

@@ -1,6 +1,7 @@
 // The time settings: ported from TimeLogic (static/time.js) with today's texts.
 
-import type { DeviceTime } from '../../api/types';
+import type { DeviceNetwork, DeviceTime } from '../../api/types';
+import { vlanLabel } from '../../lib/network_roles';
 
 const SERVER_MAX = 63;
 const IFACE_NAMES: Record<string, string> = { mgmt: 'Management', thread_bb: 'Thread backbone' };
@@ -29,9 +30,19 @@ export function lastSynced(st: DeviceTime): string {
   return ago(Math.floor(s / 86400), 'day');
 }
 
-export function sourceLine(st: DeviceTime): string {
+/**
+ * The source line; with the network read, the DHCP network is named by its tag ("the untagged network", as the TREL
+ * card says, or "VLAN 20"), else by the old words.
+ */
+export function sourceLine(st: DeviceTime, net: DeviceNetwork | null = null): string {
   if (st.source === 'dhcp') {
-    const name = IFACE_NAMES[st.dhcp_iface ?? ''];
+    const vlan = net?.interfaces?.find((i) => i?.name === st.dhcp_iface)?.vlan;
+    const name =
+      vlan === 0
+        ? 'the untagged network'
+        : typeof vlan === 'number'
+          ? vlanLabel(vlan)
+          : IFACE_NAMES[st.dhcp_iface ?? ''];
     return name ? `from your router (DHCP on ${name})` : 'from your router (DHCP)';
   }
   if (st.source === 'default') return 'default; your router names none';
