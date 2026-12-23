@@ -76,6 +76,21 @@ bool netcfg_mdns_tx_send_unparsed(netcfg_roles_t vlan_roles)
     return (vlan_roles & NETCFG_ROLE_THREAD_BACKBONE) != 0;
 }
 
+bool netcfg_mdns_tx_says_something(const uint8_t *packet, size_t len)
+{
+    enum { HEADER_LEN = 12, COUNTS_AT = 4, SAYING_COUNTS = 6 }; // question, answer and authority counts, 2 bytes each
+
+    if (len < HEADER_LEN) {
+        return false;
+    }
+    for (size_t i = 0; i < SAYING_COUNTS; i++) {
+        if (packet[COUNTS_AT + i] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Mapped IPv6 forms become IPv4.
 static netcfg_addr_t normalize(const netcfg_addr_t *addr)
 {

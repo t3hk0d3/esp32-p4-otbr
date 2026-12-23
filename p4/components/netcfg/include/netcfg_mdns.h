@@ -56,6 +56,13 @@ bool netcfg_mdns_tx_passthrough(netcfg_roles_t vlan_roles);
 bool netcfg_mdns_tx_send_unparsed(netcfg_roles_t vlan_roles);
 
 /**
+ * Does a re-written packet still say anything? False when it holds no question, answer or authority record: additional
+ * records alone (the hostname's addresses left over from a removed answer) answer nothing, so the packet is not sent.
+ * False too for a packet shorter than a DNS header.
+ */
+bool netcfg_mdns_tx_says_something(const uint8_t *packet, size_t len);
+
+/**
  * Is a received mDNS packet our own announcement coming back (a reflector between two VLANs)? True when the source is an
  * address of another interface of the device (`other`) and not also one of the interface it arrived on (`input`): the
  * latter is the normal loopback of our own multicast, which the mDNS library handles. IPv4-mapped IPv6 sources compare as

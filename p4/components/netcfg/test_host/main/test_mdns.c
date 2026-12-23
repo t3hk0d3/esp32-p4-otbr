@@ -245,6 +245,42 @@ TEST_CASE("On an unparsed packet on a VLAN without thread-backbone: it is not se
     TEST_ASSERT_FALSE(netcfg_mdns_tx_send_unparsed(0));
 }
 
+// A DNS header with these counts and nothing after it.
+static bool says_something(uint16_t questions, uint16_t answers, uint16_t authority, uint16_t additional)
+{
+    const uint8_t header[12] = {0, 0, 0x84, 0, 0, (uint8_t)questions, 0, (uint8_t)answers, 0, (uint8_t)authority,
+                                0, (uint8_t)additional};
+
+    return netcfg_mdns_tx_says_something(header, sizeof(header));
+}
+
+TEST_CASE("On a re-written packet with a question, an answer or an authority record: it says something", "[netcfg]")
+{
+    TEST_ASSERT_TRUE(says_something(1, 0, 0, 0));
+    TEST_ASSERT_TRUE(says_something(0, 1, 0, 2));
+    TEST_ASSERT_TRUE(says_something(0, 0, 1, 0));
+}
+
+TEST_CASE("On a re-written packet with additional records only: it says nothing", "[netcfg]")
+{
+    TEST_ASSERT_FALSE(says_something(0, 0, 0, 2));
+    TEST_ASSERT_FALSE(says_something(0, 0, 0, 0));
+}
+
+TEST_CASE("On a re-written packet with a count above 255: it says something", "[netcfg]")
+{
+    const uint8_t header[12] = {0, 0, 0x84, 0, 0, 0, 1, 0, 0, 0, 0, 0}; // 256 answers
+
+    TEST_ASSERT_TRUE(netcfg_mdns_tx_says_something(header, sizeof(header)));
+}
+
+TEST_CASE("On a packet shorter than a DNS header: it says nothing", "[netcfg]")
+{
+    const uint8_t header[11] = {0, 0, 0x84, 0, 0, 1, 0, 1, 0, 1, 0};
+
+    TEST_ASSERT_FALSE(netcfg_mdns_tx_says_something(header, sizeof(header)));
+}
+
 // The record is on a board with these addresses: the input VLAN has BB6, LL6 and 10.0.20.5, the other one MGMT6, LL6 and
 // 10.0.10.5.
 static bool other_vlan_record(const char *name, uint16_t type, const uint8_t *addr, size_t addr_len, const char *hostname)

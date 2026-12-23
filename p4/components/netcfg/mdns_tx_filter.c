@@ -114,6 +114,9 @@ size_t __wrap_mdns_priv_if_write(size_t tcpip_if, mdns_ip_protocol_t ip_protocol
     if (len <= sizeof(s_work)) {
         result = netcfg_dns_filter(data, len, s_work, sizeof(s_work), &new_len, keep_entry, &ctx, &stats);
     }
+    if (result == NETCFG_DNS_REWRITTEN && !netcfg_mdns_tx_says_something(s_work, new_len)) {
+        result = NETCFG_DNS_EMPTY; // only the additional records of a removed answer are left
+    }
     if (result == NETCFG_DNS_REWRITTEN && __real_mdns_priv_if_write(tcpip_if, ip_protocol, ip, port, s_work, new_len) == 0) {
         written = 0;
     }
