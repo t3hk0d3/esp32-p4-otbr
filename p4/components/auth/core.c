@@ -1,66 +1,27 @@
 /*
- * The state of the login, its management, the decision on every request, and the long-lived connections with the
- * credential that opened them.
+ * The state of the login, its management, and the decision on every request.
  *
- * s_lock guards all of it, the session and throttle tables included. A password check or derivation takes about
- * 100 ms, so it runs without s_lock: a request with a token, or a capture asking whether it may go on, never waits
- * for a login. s_check, taken before s_lock, lets one password check run at a time. A change is stored first and
- * applied after that succeeded.
- *
- * The stored tokens: a version byte, a count, then per token its id, scope, creation time (8 bytes little-endian, -1
- * for not known), name (padded with NUL) and the SHA-256 of its text.
+ * s_lock guards all of it, the tables of tokens, sessions, connections and the throttle included. A password check or
+ * derivation takes about 100 ms, so it runs without s_lock: a request with a token, or a capture asking whether it may
+ * go on, never waits for a login. s_check, taken before s_lock, lets one password check run at a time. A change is
+ * stored first and applied after that succeeded.
  */
-#include <inttypes.h>
-#include <stdio.h>
 #include <string.h>
 #include "esp_check.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "http_parser.h"
-#include "mbedtls/constant_time.h"
 #include "mbedtls/platform_util.h"
 #include "auth_priv.h"
 
-#define TOKENS_VERSION 1
-#define TOKENS_HEADER_LEN 2
-#define TOKEN_ID_LEN 8
-#define TOKEN_ENTRY_LEN (TOKEN_ID_LEN + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN)
-
-_Static_assert(AUTH_TOKENS_BLOB_MAX == TOKENS_HEADER_LEN + AUTH_TOKENS_MAX * TOKEN_ENTRY_LEN, "token blob size");
 _Static_assert(AUTH_SESSION_ID_LEN + 1 == 33 && AUTH_TOKEN_LEN + 1 == 49, "the buffers auth.h asks for");
-_Static_assert(AUTH_SCOPE_READ == 1 && AUTH_SCOPE_THREAD == 2 && AUTH_SCOPE_ZIGBEE == 3 && AUTH_SCOPE_ADMIN == 4,
-               "scopes are stored by number: a change needs another TOKENS_VERSION");
-
-typedef struct {
-    char id[TOKEN_ID_LEN + 1];
-    char name[AUTH_TOKEN_NAME_MAX + 1];
-    auth_scope_t scope;
-    int64_t created_s; /* -1: the clock was not set */
-    uint8_t hash[AUTH_HASH_LEN];
-    bool used; /* since boot, so that used_mono_ms says something */
-    uint64_t used_mono_ms;
-    auth_cred_id_t cred;
-} token_t;
-
-typedef struct {
-    size_t count;
-    token_t entry[AUTH_TOKENS_MAX];
-} tokens_t;
-
-/* An open WebSocket or capture. AUTH_CONN_REQUEST marks a free entry: plain requests are not tracked. */
-typedef struct {
-    auth_conn_t conn;
-    int fd;
-    auth_cred_id_t cred; /* none: opened without a credential while the login was off */
-    bool ended;
-} conn_t;
 
 /* Who sent a request. */
 typedef struct {
     auth_scope_t scope;
     auth_cred_id_t cred;
-    token_t *token; /* NULL for a session or the password */
+    auth_token_t *token; /* NULL for a session or the password */
     bool by_cookie;
 } caller_t;
 
@@ -75,8 +36,6 @@ static struct {
     bool readable;                /* else `record` is empty and no password is right */
     auth_password_record_t record;
     auth_cred_id_t password_cred; /* a new one for every password, none while the login is off */
-    tokens_t tokens;
-    conn_t conns[AUTH_CONNS_MAX];
 } s_auth;
 
 static void take(SemaphoreHandle_t mutex)
@@ -96,56 +55,7 @@ static auth_now_t now(void)
     };
 }
 
-/* ---- connections ---- */
-
-static conn_t *find_conn(int fd)
-{
-    for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        if (s_auth.conns[i].conn != AUTH_CONN_REQUEST && s_auth.conns[i].fd == fd) {
-            return &s_auth.conns[i];
-        }
-    }
-    return NULL;
-}
-
-static void forget_conn(int fd)
-{
-    conn_t *c = find_conn(fd);
-
-    if (c != NULL) {
-        memset(c, 0, sizeof(*c));
-    }
-}
-
-/* Remembers what an allowed request opens. The socket has no entry yet. False when there is no room. */
-static bool track_conn(const auth_request_t *rq, auth_cred_id_t cred)
-{
-    if (rq->conn == AUTH_CONN_REQUEST) {
-        return true;
-    }
-    for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        if (s_auth.conns[i].conn == AUTH_CONN_REQUEST) {
-            s_auth.conns[i] = (conn_t) {
-                .conn = rq->conn, .fd = rq->fd, .cred = cred
-            };
-            return true;
-        }
-    }
-    return false;
-}
-
-static void end_conns(auth_cred_id_t cred)
-{
-    // "None" comes from a session table that dropped nothing, and must not match the open ones.
-    if (cred == AUTH_CRED_ID_NONE) {
-        return;
-    }
-    for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        if (s_auth.conns[i].cred == cred) {
-            s_auth.conns[i].ended = true;
-        }
-    }
-}
+/* ---- sessions and connections ---- */
 
 /*
  * Ends what was opened with a session, a deleted token, nothing, or another password than `password_cred` (none: with
@@ -153,29 +63,14 @@ static void end_conns(auth_cred_id_t cred)
  */
 static void end_conns_without_token(auth_cred_id_t password_cred)
 {
-    for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        bool keep = password_cred != AUTH_CRED_ID_NONE && s_auth.conns[i].cred == password_cred;
+    auth_cred_id_t keep[1 + AUTH_TOKENS_MAX] = {password_cred};
+    size_t count = 1;
 
-        for (size_t t = 0; t < s_auth.tokens.count; t++) {
-            keep = keep || s_auth.conns[i].cred == s_auth.tokens.entry[t].cred;
-        }
-        if (!keep) {
-            s_auth.conns[i].ended = true;
-        }
+    for (size_t i = 0; i < auth_tokens_count(); i++) {
+        keep[count++] = auth_tokens_at(i)->cred;
     }
+    auth_conns_end_except(keep, count);
 }
-
-static bool is_connected(auth_cred_id_t cred)
-{
-    for (int i = 0; i < AUTH_CONNS_MAX; i++) {
-        if (s_auth.conns[i].conn != AUTH_CONN_REQUEST && s_auth.conns[i].cred == cred && !s_auth.conns[i].ended) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* ---- sessions ---- */
 
 static void expire_sessions(void)
 {
@@ -183,7 +78,7 @@ static void expire_sessions(void)
     const size_t n = auth_session_expire(now(), ended, AUTH_SESSIONS_MAX);
 
     for (size_t i = 0; i < n; i++) {
-        end_conns(ended[i]);
+        auth_conns_end(ended[i]);
     }
 }
 
@@ -195,7 +90,7 @@ static esp_err_t new_session(char session[AUTH_SESSION_ID_LEN + 1])
     // First, so that a dead session does not push out a live one.
     expire_sessions();
     ESP_RETURN_ON_ERROR(auth_session_create(s_ops, session, &cred, &ended), TAG, "cannot store the session");
-    end_conns(ended);
+    auth_conns_end(ended);
     return ESP_OK;
 }
 
@@ -213,117 +108,7 @@ static void drop_sessions(void)
 
 /* ---- tokens ---- */
 
-static bool is_token_name(const char *name)
-{
-    const size_t len = name == NULL ? 0 : strnlen(name, AUTH_TOKEN_NAME_MAX + 1);
-
-    // A name is shown on the serial console too, where control characters do things.
-    for (size_t i = 0; i < len; i++) {
-        if ((unsigned char)name[i] < 0x20 || name[i] == 0x7f) {
-            return false;
-        }
-    }
-    return len >= 1 && len <= AUTH_TOKEN_NAME_MAX;
-}
-
-static bool is_token_scope(int scope)
-{
-    return scope >= AUTH_SCOPE_READ && scope <= AUTH_SCOPE_ADMIN;
-}
-
-static esp_err_t save_tokens(const tokens_t *tokens)
-{
-    uint8_t blob[AUTH_TOKENS_BLOB_MAX] = {TOKENS_VERSION, (uint8_t)tokens->count};
-    uint8_t *p = blob + TOKENS_HEADER_LEN;
-
-    for (size_t i = 0; i < tokens->count; i++) {
-        const token_t *t = &tokens->entry[i];
-
-        memcpy(p, t->id, TOKEN_ID_LEN);
-        p += TOKEN_ID_LEN;
-        *p++ = (uint8_t)t->scope;
-        for (int b = 0; b < 8; b++) {
-            *p++ = (uint8_t)((uint64_t)t->created_s >> (8 * b));
-        }
-        memcpy(p, t->name, strlen(t->name)); // the blob starts as zeros, which pad it
-        p += AUTH_TOKEN_NAME_MAX;
-        memcpy(p, t->hash, AUTH_HASH_LEN);
-        p += AUTH_HASH_LEN;
-    }
-    return s_ops->save(AUTH_BLOB_TOKENS, blob, (size_t)(p - blob));
-}
-
-/* One token of the blob; false for what save_tokens() never writes. */
-static bool decode_token(const uint8_t *p, token_t *out)
-{
-    uint64_t created = 0;
-
-    memset(out, 0, sizeof(*out));
-    memcpy(out->id, p, TOKEN_ID_LEN);
-    p += TOKEN_ID_LEN;
-    out->scope = (auth_scope_t) * p;
-    if (strspn(out->id, "0123456789abcdef") != TOKEN_ID_LEN || !is_token_scope(*p++)) {
-        return false;
-    }
-    for (int b = 0; b < 8; b++) {
-        created |= (uint64_t) * p++ << (8 * b);
-    }
-    out->created_s = (int64_t)created;
-    memcpy(out->name, p, AUTH_TOKEN_NAME_MAX);
-    p += AUTH_TOKEN_NAME_MAX;
-    if (out->created_s < -1 || !is_token_name(out->name)) {
-        return false;
-    }
-    for (size_t i = strlen(out->name); i < AUTH_TOKEN_NAME_MAX; i++) {
-        if (out->name[i] != '\0') {
-            return false;
-        }
-    }
-    memcpy(out->hash, p, AUTH_HASH_LEN);
-    out->cred = auth_cred_id_new();
-    return true;
-}
-
-static esp_err_t decode_tokens(const uint8_t *blob, size_t len, tokens_t *out)
-{
-    if (len < TOKENS_HEADER_LEN || blob[0] != TOKENS_VERSION || blob[1] > AUTH_TOKENS_MAX ||
-            len != TOKENS_HEADER_LEN + (size_t)blob[1] * TOKEN_ENTRY_LEN) {
-        return ESP_ERR_INVALID_VERSION;
-    }
-    for (size_t i = 0; i < blob[1]; i++) {
-        if (!decode_token(blob + TOKENS_HEADER_LEN + i * TOKEN_ENTRY_LEN, &out->entry[i])) {
-            return ESP_ERR_INVALID_VERSION;
-        }
-    }
-    out->count = blob[1];
-    return ESP_OK;
-}
-
-/* The token with this hash, or NULL. Every entry is compared, whichever matches. */
-static token_t *find_token(const uint8_t hash[AUTH_HASH_LEN])
-{
-    token_t *found = NULL;
-
-    for (size_t i = 0; i < s_auth.tokens.count; i++) {
-        if (mbedtls_ct_memcmp(hash, s_auth.tokens.entry[i].hash, AUTH_HASH_LEN) == 0) {
-            found = &s_auth.tokens.entry[i];
-        }
-    }
-    return found;
-}
-
-/* The index of the token with this id, or the count when there is none. */
-static size_t token_index(const char *id)
-{
-    size_t i = 0;
-
-    while (i < s_auth.tokens.count && strcmp(s_auth.tokens.entry[i].id, id) != 0) {
-        i++;
-    }
-    return i;
-}
-
-static void token_info(const token_t *t, auth_token_info_t *out)
+static void token_info(const auth_token_t *t, auth_token_info_t *out)
 {
     const auth_now_t at = now();
 
@@ -334,7 +119,7 @@ static void token_info(const token_t *t, auth_token_info_t *out)
     out->created_s = t->created_s;
     // By the clock as it is now, so a use from before it was set gets its time too.
     out->last_used_s = t->used && at.wall_s >= 0 ? at.wall_s - (int64_t)((at.mono_ms - t->used_mono_ms) / 1000) : -1;
-    out->connected = is_connected(t->cred);
+    out->connected = auth_conns_has(t->cred);
 }
 
 /* ---- the password ---- */
@@ -451,7 +236,9 @@ static void load_tokens(void)
     esp_err_t err = s_ops->load(AUTH_BLOB_TOKENS, blob, &len);
 
     if (err == ESP_OK) {
-        err = decode_tokens(blob, len, &s_auth.tokens);
+        err = auth_tokens_restore(blob, len);
+    } else {
+        auth_tokens_restore(NULL, 0);
     }
     if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
         ESP_LOGW(TAG, "the stored API tokens cannot be read (%s): none is valid", esp_err_to_name(err));
@@ -483,6 +270,7 @@ esp_err_t auth_core_init(const auth_ops_t *ops)
     take(s_lock);
     s_ops = ops;
     memset(&s_auth, 0, sizeof(s_auth));
+    auth_conns_reset();
     load_password();
     load_tokens();
     load_sessions();
@@ -499,9 +287,9 @@ void auth_get_state(auth_state_t *out)
     expire_sessions();
     out->enabled = s_auth.on;
     out->sessions = auth_session_count();
-    out->token_count = s_auth.tokens.count;
-    for (size_t i = 0; i < s_auth.tokens.count; i++) {
-        token_info(&s_auth.tokens.entry[i], &out->tokens[i]);
+    out->token_count = auth_tokens_count();
+    for (size_t i = 0; i < out->token_count; i++) {
+        token_info(auth_tokens_at(i), &out->tokens[i]);
     }
     give(s_lock);
 }
@@ -591,7 +379,7 @@ esp_err_t auth_logout(const char *session)
     take(s_lock);
     const esp_err_t err = auth_session_end(s_ops, session, &ended);
 
-    end_conns(ended);
+    auth_conns_end(ended);
     give(s_lock);
     return err;
 }
@@ -650,89 +438,28 @@ esp_err_t auth_set_password(const char *current, const char *next, const uint8_t
     return err;
 }
 
-/* With s_lock held. */
-static esp_err_t add_token(const char *name, auth_scope_t scope, auth_token_info_t *info,
-                           char text[AUTH_TOKEN_LEN + 1])
-{
-    uint8_t random[AUTH_TOKEN_RANDOM_LEN];
-    uint32_t id;
-    tokens_t next = s_auth.tokens;
-
-    if (next.count == AUTH_TOKENS_MAX) {
-        return ESP_ERR_NO_MEM;
-    }
-    token_t *t = &next.entry[next.count];
-
-    memset(t, 0, sizeof(*t));
-    do {
-        s_ops->random(&id, sizeof(id));
-        snprintf(t->id, sizeof(t->id), "%08" PRIx32, id);
-    } while (token_index(t->id) < s_auth.tokens.count);
-    memcpy(t->name, name, strlen(name));
-    t->scope = scope;
-    t->created_s = s_ops->wall_s();
-    t->cred = auth_cred_id_new();
-    s_ops->random(random, sizeof(random));
-    esp_err_t err = auth_token_make(random, text, t->hash);
-    mbedtls_platform_zeroize(random, sizeof(random));
-
-    next.count++;
-    if (err == ESP_OK) {
-        err = save_tokens(&next);
-    }
-    if (err != ESP_OK) {
-        mbedtls_platform_zeroize(text, AUTH_TOKEN_LEN + 1);
-        return err;
-    }
-    s_auth.tokens = next;
-    token_info(t, info);
-    return ESP_OK;
-}
-
 esp_err_t auth_token_create(const char *name, auth_scope_t scope, auth_token_info_t *info,
                             char text[AUTH_TOKEN_LEN + 1])
 {
     memset(info, 0, sizeof(*info));
-    text[0] = '\0';
-    if (!is_token_name(name) || !is_token_scope(scope)) {
-        return ESP_ERR_INVALID_ARG;
-    }
     take(s_lock);
-    const esp_err_t err = add_token(name, scope, info, text);
+    const esp_err_t err = auth_tokens_add(s_ops, name, scope, text);
+
+    if (err == ESP_OK) {
+        token_info(auth_tokens_at(auth_tokens_count() - 1), info);
+    }
     give(s_lock);
     return err;
 }
 
-/* With s_lock held. */
-static esp_err_t remove_token(const char *id)
-{
-    const size_t at = token_index(id);
-    tokens_t next = s_auth.tokens;
-
-    if (at == next.count) {
-        return ESP_ERR_NOT_FOUND;
-    }
-    const auth_cred_id_t cred = next.entry[at].cred;
-
-    next.count--;
-    memmove(&next.entry[at], &next.entry[at + 1], (next.count - at) * sizeof(next.entry[0]));
-    const esp_err_t err = save_tokens(&next);
-
-    if (err != ESP_OK) {
-        return err;
-    }
-    s_auth.tokens = next;
-    end_conns(cred);
-    return ESP_OK;
-}
-
 esp_err_t auth_token_delete(const char *id)
 {
-    if (id == NULL) {
-        return ESP_ERR_NOT_FOUND;
-    }
+    auth_cred_id_t ended;
+
     take(s_lock);
-    const esp_err_t err = remove_token(id);
+    const esp_err_t err = auth_tokens_remove(s_ops, id, &ended);
+
+    auth_conns_end(ended);
     give(s_lock);
     return err;
 }
@@ -749,7 +476,7 @@ static bool find_caller(const auth_request_t *rq, const auth_cred_t *cred, bool 
 
     memset(out, 0, sizeof(*out));
     if (cred->kind != AUTH_CRED_NONE) {
-        token_t *token = cred->kind == AUTH_CRED_TOKEN ? find_token(cred->token_hash) : NULL;
+        auth_token_t *token = cred->kind == AUTH_CRED_TOKEN ? auth_tokens_find(cred->token_hash) : NULL;
 
         if (token == NULL) {
             return false;
@@ -820,7 +547,7 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out)
     }
     take(s_lock);
     expire_sessions();
-    forget_conn(rq->fd);
+    auth_conns_forget(rq->fd);
     if (!public && s_auth.on) {
         out->verdict = judge(rq, &cred, &caller, out);
     } else if (!public && rq->conn != AUTH_CONN_REQUEST && find_caller(rq, &cred, true, &caller)) {
@@ -832,7 +559,7 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out)
             };
         }
     }
-    if (out->verdict == AUTH_ALLOW && !track_conn(rq, caller.cred)) {
+    if (out->verdict == AUTH_ALLOW && !auth_conns_track(rq->fd, rq->conn, caller.cred)) {
         ESP_LOGW(TAG, "too many open connections to remember another");
         out->verdict = AUTH_TOO_MANY;
         out->retry_after_s = 1;
@@ -867,8 +594,7 @@ bool auth_conn_alive(int fd)
     take(s_lock);
     // A capture may be the only one to ask for hours.
     expire_sessions();
-    const conn_t *c = find_conn(fd);
-    const bool alive = c != NULL && !c->ended;
+    const bool alive = auth_conns_alive(fd);
     give(s_lock);
     return alive;
 }
@@ -876,24 +602,15 @@ bool auth_conn_alive(int fd)
 void auth_conn_closed(int fd)
 {
     take(s_lock);
-    forget_conn(fd);
+    auth_conns_forget(fd);
     give(s_lock);
 }
 
 size_t auth_take_ended_websockets(int *fds, size_t max)
 {
-    size_t n = 0;
-
     take(s_lock);
     expire_sessions();
-    for (int i = 0; i < AUTH_CONNS_MAX && n < max; i++) {
-        conn_t *c = &s_auth.conns[i];
-
-        if (c->conn == AUTH_CONN_WEBSOCKET && c->ended) {
-            fds[n++] = c->fd;
-            memset(c, 0, sizeof(*c));
-        }
-    }
+    const size_t n = auth_conns_take_ended_websockets(fds, max);
     give(s_lock);
     return n;
 }

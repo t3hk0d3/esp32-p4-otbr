@@ -1,0 +1,215 @@
+/*
+ * The API tokens, and their stored form: a version byte, a count, then per token its id, scope, creation time (8 bytes
+ * little-endian, -1 for not known), name (padded with NUL) and the SHA-256 of its text, oldest first. NVS is written
+ * when a token is made or deleted, never for its use.
+ */
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+#include "mbedtls/constant_time.h"
+#include "mbedtls/platform_util.h"
+#include "auth_priv.h"
+
+#define BLOB_VERSION 1
+#define BLOB_HEADER_LEN 2
+#define BLOB_ENTRY_LEN (AUTH_TOKEN_ID_LEN + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN)
+
+_Static_assert(AUTH_TOKENS_BLOB_MAX == BLOB_HEADER_LEN + AUTH_TOKENS_MAX * BLOB_ENTRY_LEN, "token blob size");
+_Static_assert(AUTH_SCOPE_READ == 1 && AUTH_SCOPE_THREAD == 2 && AUTH_SCOPE_ZIGBEE == 3 && AUTH_SCOPE_ADMIN == 4,
+               "scopes are stored by number: a change needs another BLOB_VERSION");
+
+typedef struct {
+    size_t count;
+    auth_token_t entry[AUTH_TOKENS_MAX]; /* oldest first */
+} table_t;
+
+static table_t s_table;
+
+static bool is_token_name(const char *name)
+{
+    const size_t len = name == NULL ? 0 : strnlen(name, AUTH_TOKEN_NAME_MAX + 1);
+
+    // A name is shown on the serial console too, where control characters do things.
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)name[i] < 0x20 || name[i] == 0x7f) {
+            return false;
+        }
+    }
+    return len >= 1 && len <= AUTH_TOKEN_NAME_MAX;
+}
+
+static bool is_token_scope(int scope)
+{
+    return scope >= AUTH_SCOPE_READ && scope <= AUTH_SCOPE_ADMIN;
+}
+
+static esp_err_t save(const auth_ops_t *ops, const table_t *table)
+{
+    uint8_t blob[AUTH_TOKENS_BLOB_MAX] = {BLOB_VERSION, (uint8_t)table->count};
+    uint8_t *p = blob + BLOB_HEADER_LEN;
+
+    for (size_t i = 0; i < table->count; i++) {
+        const auth_token_t *t = &table->entry[i];
+
+        memcpy(p, t->id, AUTH_TOKEN_ID_LEN);
+        p += AUTH_TOKEN_ID_LEN;
+        *p++ = (uint8_t)t->scope;
+        for (int b = 0; b < 8; b++) {
+            *p++ = (uint8_t)((uint64_t)t->created_s >> (8 * b));
+        }
+        memcpy(p, t->name, strlen(t->name)); // the blob starts as zeros, which pad it
+        p += AUTH_TOKEN_NAME_MAX;
+        memcpy(p, t->hash, AUTH_HASH_LEN);
+        p += AUTH_HASH_LEN;
+    }
+    return ops->save(AUTH_BLOB_TOKENS, blob, (size_t)(p - blob));
+}
+
+/* One token of the blob; false for what save() never writes. */
+static bool decode_token(const uint8_t *p, auth_token_t *out)
+{
+    uint64_t created = 0;
+
+    memset(out, 0, sizeof(*out));
+    memcpy(out->id, p, AUTH_TOKEN_ID_LEN);
+    p += AUTH_TOKEN_ID_LEN;
+    out->scope = (auth_scope_t) * p;
+    if (strspn(out->id, "0123456789abcdef") != AUTH_TOKEN_ID_LEN || !is_token_scope(*p++)) {
+        return false;
+    }
+    for (int b = 0; b < 8; b++) {
+        created |= (uint64_t) * p++ << (8 * b);
+    }
+    out->created_s = (int64_t)created;
+    memcpy(out->name, p, AUTH_TOKEN_NAME_MAX);
+    p += AUTH_TOKEN_NAME_MAX;
+    if (out->created_s < -1 || !is_token_name(out->name)) {
+        return false;
+    }
+    for (size_t i = strlen(out->name); i < AUTH_TOKEN_NAME_MAX; i++) {
+        if (out->name[i] != '\0') {
+            return false;
+        }
+    }
+    memcpy(out->hash, p, AUTH_HASH_LEN);
+    out->cred = auth_cred_id_new();
+    return true;
+}
+
+esp_err_t auth_tokens_restore(const void *blob, size_t len)
+{
+    const uint8_t *p = blob;
+
+    s_table.count = 0;
+    if (p == NULL || len < BLOB_HEADER_LEN || p[0] != BLOB_VERSION || p[1] > AUTH_TOKENS_MAX ||
+            len != BLOB_HEADER_LEN + (size_t)p[1] * BLOB_ENTRY_LEN) {
+        return ESP_ERR_INVALID_VERSION;
+    }
+    for (size_t i = 0; i < p[1]; i++) {
+        if (!decode_token(p + BLOB_HEADER_LEN + i * BLOB_ENTRY_LEN, &s_table.entry[i])) {
+            return ESP_ERR_INVALID_VERSION;
+        }
+    }
+    s_table.count = p[1];
+    return ESP_OK;
+}
+
+size_t auth_tokens_count(void)
+{
+    return s_table.count;
+}
+
+const auth_token_t *auth_tokens_at(size_t i)
+{
+    return &s_table.entry[i];
+}
+
+auth_token_t *auth_tokens_find(const uint8_t hash[AUTH_HASH_LEN])
+{
+    auth_token_t *found = NULL;
+
+    // Every entry is compared, whichever matches.
+    for (size_t i = 0; i < s_table.count; i++) {
+        if (mbedtls_ct_memcmp(hash, s_table.entry[i].hash, AUTH_HASH_LEN) == 0) {
+            found = &s_table.entry[i];
+        }
+    }
+    return found;
+}
+
+/* The index of the token with this id, or the count when there is none. */
+static size_t index_of(const char *id)
+{
+    size_t i = 0;
+
+    while (i < s_table.count && strcmp(s_table.entry[i].id, id) != 0) {
+        i++;
+    }
+    return i;
+}
+
+esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t scope, char text[AUTH_TOKEN_LEN + 1])
+{
+    uint8_t random[AUTH_TOKEN_RANDOM_LEN];
+    uint32_t id;
+    table_t next = s_table;
+
+    text[0] = '\0';
+    if (!is_token_name(name) || !is_token_scope(scope)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (next.count == AUTH_TOKENS_MAX) {
+        return ESP_ERR_NO_MEM;
+    }
+    auth_token_t *t = &next.entry[next.count];
+
+    memset(t, 0, sizeof(*t));
+    do {
+        ops->random(&id, sizeof(id));
+        snprintf(t->id, sizeof(t->id), "%08" PRIx32, id);
+    } while (index_of(t->id) < s_table.count);
+    memcpy(t->name, name, strlen(name));
+    t->scope = scope;
+    t->created_s = ops->wall_s();
+    t->cred = auth_cred_id_new();
+    ops->random(random, sizeof(random));
+    esp_err_t err = auth_token_make(random, text, t->hash);
+    mbedtls_platform_zeroize(random, sizeof(random));
+
+    next.count++;
+    if (err == ESP_OK) {
+        err = save(ops, &next);
+    }
+    if (err != ESP_OK) {
+        mbedtls_platform_zeroize(text, AUTH_TOKEN_LEN + 1);
+        return err;
+    }
+    s_table = next;
+    return ESP_OK;
+}
+
+esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended)
+{
+    *ended = AUTH_CRED_ID_NONE;
+    if (id == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const size_t at = index_of(id);
+    table_t next = s_table;
+
+    if (at == next.count) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const auth_cred_id_t cred = next.entry[at].cred;
+
+    next.count--;
+    memmove(&next.entry[at], &next.entry[at + 1], (next.count - at) * sizeof(next.entry[0]));
+    const esp_err_t err = save(ops, &next);
+
+    if (err != ESP_OK) {
+        return err;
+    }
+    s_table = next;
+    *ended = cred;
+    return ESP_OK;
+}

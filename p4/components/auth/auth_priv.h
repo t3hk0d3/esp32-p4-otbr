@@ -187,6 +187,86 @@ esp_err_t auth_session_store(const auth_ops_t *ops);
  */
 void auth_session_restore(const void *blob, size_t len, auth_now_t now);
 
+/* ---- tokens ---- */
+
+/*
+ * The token table, oldest first. None of these functions locks: they are called with core.c's mutex held, and what
+ * auth_tokens_find() and auth_tokens_at() return is good only until it is released or the table changes.
+ */
+
+#define AUTH_TOKEN_ID_LEN 8
+/** The largest stored table: version, count, and per token the id, scope, creation time, name and hash. */
+#define AUTH_TOKENS_BLOB_MAX \
+    (2 + AUTH_TOKENS_MAX * (AUTH_TOKEN_ID_LEN + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN))
+
+typedef struct {
+    char id[AUTH_TOKEN_ID_LEN + 1];
+    char name[AUTH_TOKEN_NAME_MAX + 1];
+    auth_scope_t scope;
+    int64_t created_s; /**< -1: the clock was not set */
+    uint8_t hash[AUTH_HASH_LEN];
+    bool used; /**< since boot, so that used_mono_ms says something */
+    uint64_t used_mono_ms;
+    auth_cred_id_t cred;
+} auth_token_t;
+
+/**
+ * Replaces the table with the stored one, at boot. ESP_ERR_INVALID_VERSION, and an empty table, for a blob that is not
+ * a whole table of the known version, NULL included.
+ */
+esp_err_t auth_tokens_restore(const void *blob, size_t len);
+
+size_t auth_tokens_count(void);
+
+/** The token at `i`, which is less than the count. */
+const auth_token_t *auth_tokens_at(size_t i);
+
+/** The token whose text has this SHA-256, or NULL. */
+auth_token_t *auth_tokens_find(const uint8_t hash[AUTH_HASH_LEN]);
+
+/** A new token, stored before it counts; it is the last of the table. Errors and `text` as auth_token_create(). */
+esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t scope, char text[AUTH_TOKEN_LEN + 1]);
+
+/**
+ * Deletes one token, whose credential id is then `ended`. ESP_ERR_NOT_FOUND when there is none with this id, NULL
+ * included. On any error nothing changes and `ended` is none.
+ */
+esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
+
+/* ---- connections ---- */
+
+/*
+ * The open WebSockets and captures by socket, with the credential id that opened each (none: no valid credential).
+ * None of these functions locks: they are called with core.c's mutex held.
+ */
+
+/** Connections remembered at once; the web server has 7 sockets. */
+#define AUTH_CONNS_MAX 16
+
+/** Forgets every connection. */
+void auth_conns_reset(void);
+
+/** Remembers a connection; the socket has no entry yet. False when there is no room. A plain request needs none. */
+bool auth_conns_track(int fd, auth_conn_t conn, auth_cred_id_t cred);
+
+/** Forgets what the socket was, one still to be closed included. */
+void auth_conns_forget(int fd);
+
+/** Ends the connections of one credential; none ends nothing. */
+void auth_conns_end(auth_cred_id_t cred);
+
+/** Ends every connection but those of the credentials in `keep`, where none keeps nothing. */
+void auth_conns_end_except(const auth_cred_id_t *keep, size_t count);
+
+/** Whether the credential has a connection that has not ended. */
+bool auth_conns_has(auth_cred_id_t cred);
+
+/** Whether the socket has a connection that has not ended. */
+bool auth_conns_alive(int fd);
+
+/** Up to `max` sockets of ended WebSockets, each given out once and then forgotten. */
+size_t auth_conns_take_ended_websockets(int *fds, size_t max);
+
 /* ---- password-check throttle ---- */
 
 /*
@@ -218,12 +298,6 @@ void auth_throttle_cache_clear(void);
 void auth_throttle_reset(void);
 
 /* ---- state and decisions ---- */
-
-/** The largest stored token table: version, count, and per token the id, scope, creation time, name and hash. */
-#define AUTH_TOKENS_BLOB_MAX (2 + AUTH_TOKENS_MAX * (8 + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN))
-
-/** Long-lived connections remembered at once; the web server has 7 sockets. */
-#define AUTH_CONNS_MAX 16
 
 /**
  * Loads the state from `ops`, which must stay valid. To be called before everything in auth.h but the scope functions,
