@@ -19,7 +19,7 @@ see `.pre-commit-config.yaml`).
 - Public symbols are prefixed with their component name: `br_core_`, `rcp_sync_`, `sniffer_`,
   `device_api_`, `self_update_`, `diag_`, `netcfg_`, `netnames_`, `metrics_`, `rcp_sync_proto_`, `radio_mux_`, `rcp_proxy_`,
   `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`, `usb_port_`, `board_header_`;
-  `radio_hosted` uses `radio_hosted_`.
+  `radio_hosted` uses `radio_hosted_`; `auth` uses `auth_`.
 - One `static const char *TAG` per file, named after the component.
 
 ## Errors
