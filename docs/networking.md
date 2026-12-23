@@ -134,9 +134,10 @@ announces there:
   anything else on that network.
 - **Border agent:** the port in the `_meshcop._udp` record answers only on the Thread backbone network. A Thread
   commissioner, such as a phone app that adds the border router's network by its credentials, must be on that network.
-- **Web UI:** the hostname can resolve on a network without Admin, but the web UI is not there: open the page from a
-  network that carries Admin. The web UI advert is announced on the Thread backbone network only, and is available only
-  when that network carries Admin (the setting is kept and applies again then).
+- **Web UI:** the hostname can resolve on a network without Admin, but the web UI is not there: open the page by the
+  address of a network that carries Admin (on a network with neither Thread role, the `.local` name does not resolve).
+  The web UI advert is announced on the Thread backbone network only, and is available only when that network carries
+  Admin (the setting is kept and applies again then).
 - **A gateway that reflects mDNS** between the two networks shows each network's records on the other one: see
   [Known limitations](troubleshooting.md#known-limitations).
 
