@@ -96,6 +96,108 @@ esp_err_t auth_parse_session_cookie(const char *header, char id[AUTH_SESSION_ID_
 /** Whether a request with these Origin and Host values comes from the board's own pages; no Origin (NULL) does. */
 bool auth_origin_matches(const char *origin, const char *host);
 
+/* ---- what the board provides ---- */
+
+/** The NVS blobs of the component. */
+typedef enum { AUTH_BLOB_PASSWORD, AUTH_BLOB_TOKENS, AUTH_BLOB_SESSIONS } auth_blob_t;
+
+/** The seam to the board: NVS, the clocks and the random generator. */
+typedef struct {
+    void (*random)(void *buf, size_t len);
+    uint64_t (*mono_ms)(void); /**< time since boot */
+    int64_t (*wall_s)(void);   /**< Unix time, -1 while the clock is not set */
+    /** `len` is the buffer's size going in and the blob's coming out. ESP_ERR_NOT_FOUND for no blob. */
+    esp_err_t (*load)(auth_blob_t which, void *buf, size_t *len);
+    esp_err_t (*save)(auth_blob_t which, const void *buf, size_t len);
+    esp_err_t (*erase)(auth_blob_t which);
+} auth_ops_t;
+
+/** Both clocks at one moment. */
+typedef struct {
+    uint64_t mono_ms;
+    int64_t wall_s; /**< -1 while the clock is not set */
+} auth_now_t;
+
+/* ---- credential ids ---- */
+
+/** One number per token, session and the password, unique since boot. */
+typedef uint32_t auth_cred_id_t;
+#define AUTH_CRED_ID_NONE 0
+
+/** An id nothing has had since boot; never AUTH_CRED_ID_NONE. */
+auth_cred_id_t auth_cred_id_new(void);
+
+/* ---- sessions ---- */
+
+/*
+ * The session table, oldest login first. None of these functions locks: the caller does.
+ */
+
+#define AUTH_SESSIONS_MAX 8
+#define AUTH_SESSION_IDLE_S (12 * 60 * 60)
+#define AUTH_SESSION_LIFETIME_S (7 * 24 * 60 * 60)
+/** The largest stored table: version, count, and per session the id's hash and the login time. */
+#define AUTH_SESSIONS_BLOB_MAX (2 + AUTH_SESSIONS_MAX * (AUTH_HASH_LEN + 8))
+
+/**
+ * A new session, stored before it counts. A full table drops its oldest login, whose id is then `ended` (else none);
+ * expire first, so that a dead session does not push out a live one. On an error nothing changes, `id` is empty and
+ * `cred` and `ended` are none.
+ */
+esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1], auth_cred_id_t *cred,
+                              auth_cred_id_t *ended);
+
+/**
+ * Whether `id` (NULL is none) is a live session; its idle time then starts again. `cred` is none when it is not. An
+ * expired session stays in the table for auth_session_expire() to report.
+ */
+bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred);
+
+/** Drops up to `max` expired sessions, without a write to NVS. Returns how many ids went into `ended`. */
+size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max);
+
+/** Ends one session. ESP_ERR_NOT_FOUND when there is none; on any error nothing changes and `ended` is none. */
+esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
+
+/** Ends every session. On an error nothing changes. */
+esp_err_t auth_session_end_all(const auth_ops_t *ops);
+
+/**
+ * Replaces the table with the stored one, at boot: idle time and the monotonic lifetime count from `now`. A blob that
+ * is not a whole table of the known version, NULL included, gives an empty table.
+ */
+void auth_session_restore(const void *blob, size_t len, auth_now_t now);
+
+/* ---- password-check throttle ---- */
+
+/*
+ * Only password checks are limited. An IP address is 16 bytes, IPv4 as IPv4-mapped IPv6; times are monotonic
+ * milliseconds. None of these functions locks: the caller does.
+ */
+
+typedef struct {
+    bool allowed;
+    uint32_t retry_after_s; /**< when refused: seconds until a check may pass, rounded up */
+} auth_throttle_t;
+
+/** Whether a password from `ip` may be checked now. An allowed one counts towards the global limit. */
+auth_throttle_t auth_throttle_begin(const uint8_t ip[16], uint64_t now_ms);
+
+/** The result of a check that was allowed. */
+void auth_throttle_end(const uint8_t ip[16], bool ok, uint64_t now_ms);
+
+/** Whether the Authorization header with this SHA-256 held the right password less than 60 s ago. */
+bool auth_throttle_cached(const uint8_t header_hash[AUTH_HASH_LEN], uint64_t now_ms);
+
+/** Remembers a header that held the right password. */
+void auth_throttle_cache(const uint8_t header_hash[AUTH_HASH_LEN], uint64_t now_ms);
+
+/** Forgets the remembered headers: the password changed. */
+void auth_throttle_cache_clear(void);
+
+/** Forgets everything: failures, counted checks and remembered headers. */
+void auth_throttle_reset(void);
+
 #ifdef __cplusplus
 }
 #endif
