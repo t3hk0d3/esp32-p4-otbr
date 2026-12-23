@@ -881,6 +881,13 @@ the sequence above.
    decision, the redirect table row by row); the handler itself cannot be host tested and is checked on a board in the
    plan's batched pass (an interface that does not serve the UI must refuse `/`, not redirect it).
 
+60. Applied (auth, Task 1, 2026-12-24). `src/esp_br_web.c` (`thread_rest_send`): Thread REST replies no longer carry
+   `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers` or `Access-Control-Allow-Methods`. Reason: with
+   them any web page open in a browser that can reach the board could read the network key. A browser on another origin
+   can no longer read a reply, and its preflighted requests fail. `OPTIONS` still answers 200 with `Allow`. Home
+   Assistant calls the API from its server and needs no CORS. Host tests: `tests/test_rest.c` (`run_request`: no reply
+   has an `Access-Control-*` header), `tests/README.md`.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

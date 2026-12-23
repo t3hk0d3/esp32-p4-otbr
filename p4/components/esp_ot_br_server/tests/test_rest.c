@@ -23,7 +23,10 @@ static cJSON *run_request(httpd_req_t *req, int status)
 {
     esp_otbr_thread_rest_handler(req);
     assert(req->status && atoi(req->status) == status);
-    assert(!strcmp(cJSON_GetStringValue(rest_get(req->sent_headers, "Access-Control-Allow-Origin")), "*"));
+    cJSON *header = NULL;
+    cJSON_ArrayForEach(header, req->sent_headers) {
+        assert(strncasecmp(header->string, "Access-Control-", strlen("Access-Control-")));
+    }
     return cJSON_Parse(req->body);
 }
 static void release(httpd_req_t *req, cJSON *json)

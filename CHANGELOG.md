@@ -43,6 +43,9 @@ release's `versions.txt`.
   page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
+- The Thread REST API (`/node` and the rest) no longer sends CORS headers, so other web sites cannot read it (before,
+  any page open in your browser could read the network key). A third-party tool that runs in a browser and calls the
+  board from its own address no longer works. Home Assistant, `curl` and scripts are not affected.
 
 ### Fixed
 
