@@ -932,6 +932,23 @@ static cJSON *new_shape_to_cjson(const netcfg_config_t *cfg, bool stored)
     return root;
 }
 
+cJSON *netcfg_dns_servers_cjson(const char servers[NETCFG_DNS_SLOTS][NETCFG_IP6_TEXT_MAX])
+{
+    cJSON *list = cJSON_CreateArray();
+    bool ok = list != NULL;
+
+    for (size_t i = 0; ok && i < NETCFG_DNS_SLOTS; i++) {
+        cJSON *entry = servers[i][0] ? cJSON_CreateString(servers[i]) : cJSON_CreateNull();
+
+        ok = cJSON_AddItemToArray(list, entry);
+    }
+    if (!ok) {
+        cJSON_Delete(list);
+        return NULL;
+    }
+    return list;
+}
+
 cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
 {
     return new_shape_to_cjson(cfg, false);

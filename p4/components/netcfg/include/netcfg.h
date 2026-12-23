@@ -3,7 +3,8 @@
 // Network interfaces, VLANs, isolation, per-interface policy and confirm-or-revert (spec 5.13).
 //
 // Pure parts (host-tested): netcfg_config.h (types, validation, JSON), netcfg_policy.h (policy table), netcfg_trial.h
-// (confirm-or-revert state machine), netcfg_vlan.h (802.1Q demux), netcfg_isolation.h (IPv6 hook verdicts).
+// (confirm-or-revert state machine), netcfg_vlan.h (802.1Q demux), netcfg_isolation.h (IPv6 hook verdicts), netcfg_ip6.h (IPv6
+// mode of an interface, DNS server slot).
 // This header adds the runtime: netifs, driver glue, hooks and the NVS-backed trial.
 
 #include "esp_err.h"
