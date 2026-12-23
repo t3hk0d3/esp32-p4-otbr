@@ -498,7 +498,12 @@ Thread backbone only on the other:
    reflector effect, with a warning, when the gateway does not reflect mDNS between the two VLANs.
 2. By hand: Home Assistant's Thread panel, from the Thread management network, lists the board.
 3. By hand: a phone commissioner on the Thread management network does not reach the border agent.
-4. On the test build, read the `mdns_tx` and `mdns_rx` counters in `net show`: packets re-written, none malformed.
+4. On the test build, read the counters in `net show`: `mdns_tx.rewritten` is above 0, and `malformed` is 0 in both
+   `mdns_tx` and `mdns_rx`.
+5. Read the stack high-water marks of the mDNS task (`mdns`) and of lwIP's thread (`tcpip`): `stack_free_min_bytes` in
+   `/device/diag`.
+6. With 20 or more SRP services, browse `_matter._tcp` and the service list (`_services._dns-sd._udp`) on the network
+   with the Thread backbone only, and watch `mdns_tx.malformed`.
 
 ### Radio firmware from the browser flasher
 

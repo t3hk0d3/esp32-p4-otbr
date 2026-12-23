@@ -25,8 +25,11 @@ devices on the board's Thread network reach Home Assistant through it.
   [Networking](networking.md#mdns-on-each-network)). To keep Home Assistant off the Thread VLAN, give the network Home
   Assistant is on both **Admin** and **Thread management** and the other network the **Thread backbone**: add the board
   by URL with its address on the first network. The Thread panel lists the board there too.
-- **Phone commissioners:** the board's border agent answers only on the Thread backbone network. To add the board's
-  network by its credentials with a phone commissioner, the phone must be on that network.
+- **Phone commissioners:** a Thread commissioner app that finds the border router by mDNS needs one network that carries
+  both **Thread management** and the **Thread backbone**, and the phone must be on it. The board announces its border
+  agent (the service a Thread commissioner connects to) only on a network with Thread management, but the border agent
+  answers only on the Thread backbone network. With the two roles on different networks, such an app does not work on
+  either.
 
 ## Add the integration
 

@@ -132,8 +132,10 @@ announces there:
 - **No Thread backbone:** on a network with Thread management only, the board announces no `_trel._udp`, no web UI
   advert and nothing of the Thread devices. It ignores mDNS answers received there, so it finds no TREL peers or
   anything else on that network.
-- **Border agent:** the port in the `_meshcop._udp` record answers only on the Thread backbone network. A Thread
-  commissioner, such as a phone app that adds the border router's network by its credentials, must be on that network.
+- **Border agent** (the service a Thread commissioner connects to): the board announces it as `_meshcop._udp` only on a
+  network with Thread management, but it answers only on the Thread backbone network. A Thread commissioner app that
+  finds the border router by mDNS needs one network that has both Thread management and the Thread backbone. With the
+  two roles on different networks, the app finds a border agent that does not answer on one, and none on the other.
 - **Web UI:** the hostname can resolve on a network without Admin, but the web UI is not there: open the page by the
   address of a network that carries Admin (on a network with neither Thread role, the `.local` name does not resolve).
   The web UI advert is announced on the Thread backbone network only, and is available only when that network carries

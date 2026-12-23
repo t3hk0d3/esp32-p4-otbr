@@ -598,8 +598,9 @@ The board carries one or two networks on its Ethernet port; each carries roles (
   and so on).
 - Roles and services: Admin serves the web UI, `/device/*`, `/metrics`, the console and log WebSockets, the Thread REST
   reads and the trial confirm; Thread management serves the Thread REST reads and writes; the Thread backbone carries
-  routing, TREL, the border router's IPv6 and the SRP proxy, and the network's mDNS answers (mDNS runs on that
-  network only); the RCP proxy, USB/IP and Zigbee roles serve those services. An HTTP request to a Thread mesh
+  routing, TREL, the border router's IPv6 and the SRP proxy; the RCP proxy, USB/IP and Zigbee roles serve those
+  services. mDNS runs on a network with the Thread backbone or Thread management, and these two roles decide what the
+  board announces there (see [mDNS on each network](networking.md#mdns-on-each-network)). An HTTP request to a Thread mesh
   address gets the roles of the Thread backbone network (except that it cannot confirm a trial); the RCP proxy and
   USB/IP refuse connections from the mesh.
 
