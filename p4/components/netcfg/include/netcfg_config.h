@@ -100,22 +100,26 @@ bool netcfg_diff_only_trel(const netcfg_config_t *a, const netcfg_config_t *b);
  * (not a JSON object, or longer than NETCFG_JSON_MAX), "trel" (not a boolean), and
  * - new shape: "vlans" (not an array of 1..NETCFG_VLANS_MAX, both "mode" and "vlans", or neither), "vlans[<i>]" (not an
  *   object, or an unknown key), "vlans[<i>].vlan", "vlans[<i>].ipv4" (missing or malformed), "vlans[<i>].ipv4.addr" ...,
- *   "vlans[<i>].roles" (missing, not an array, a repeated or unknown role), and the names of netcfg_validate;
+ *   "vlans[<i>].ipv6" (optional, without it slaac; not an object, no "mode", or a key other than "mode" and "addr"),
+ *   "vlans[<i>].ipv6.mode" (not "slaac", "static" or "off"), "vlans[<i>].ipv6.addr" (static without a parsable address,
+ *   or an "addr" with another mode), "vlans[<i>].roles" (missing, not an array, a repeated or unknown role), and the names
+ *   of netcfg_validate;
  * - today's shape: today's names, "mode", "single" / "mgmt" / "thread_bb" (section missing or not an object), "vlan",
- *   "ipv4", "ipv4.addr", "ipv4.mask", "ipv4.gw", "ipv4.dns".
+ *   "ipv4", "ipv4.addr", "ipv4.mask", "ipv4.gw", "ipv4.dns", "ipv6" (a section has that key: today's shape cannot set it).
  */
 esp_err_t netcfg_from_json(const char *json, netcfg_config_t *out, const char **bad_field);
 
 /** netcfg_from_json for a change request: a missing "trel" keeps `base->trel` instead of meaning true. */
 esp_err_t netcfg_from_json_over(const char *json, const netcfg_config_t *base, netcfg_config_t *out, const char **bad_field);
 
-/** JSON text of the configuration in the new shape (API output); the caller frees it with free(). NULL when out of memory. */
+/** JSON text of the configuration in the new shape (API output, every VLAN with its "ipv6"); the caller frees it with free().
+ * NULL when out of memory. */
 char *netcfg_to_json(const netcfg_config_t *cfg);
 
 /**
- * JSON text to store: today's shape when it can express the configuration (one VLAN with every role; two VLANs with exactly
- * today's split roles, in either order, written mgmt first), so released firmware reads it; the new shape otherwise. The
- * caller frees it with free(). NULL when out of memory.
+ * JSON text to store: today's shape when it can express the configuration (one VLAN with every role, or two VLANs with
+ * exactly today's split roles, in either order, written mgmt first; every VLAN slaac), so released firmware reads it; the
+ * new shape otherwise, without "ipv6" for a slaac VLAN. The caller frees it with free(). NULL when out of memory.
  */
 char *netcfg_to_stored_json(const netcfg_config_t *cfg);
 

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "unity.h"
@@ -435,8 +436,8 @@ static void assert_round_trip(const netcfg_config_t *cfg)
     const char *bad = NULL;
 
     TEST_ASSERT_NOT_NULL(json);
-    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, "{\"vlans\":["), json);
-    TEST_ASSERT_NULL_MESSAGE(strstr(json, "\"mode\""), json);
+    /* The new shape: it opens with "vlans", and netcfg_from_json refuses a text that also has a top-level "mode". */
+    TEST_ASSERT_EQUAL_STRING_LEN_MESSAGE("{\"vlans\":[", json, strlen("{\"vlans\":["), json);
     TEST_ASSERT_EQUAL_MESSAGE(ESP_OK, netcfg_from_json(json, &back, &bad), json);
     TEST_ASSERT_TRUE_MESSAGE(netcfg_equal(cfg, &back), json);
     free(json);
@@ -449,7 +450,8 @@ TEST_CASE("On netcfg_to_json of the defaults: the new shape with every role in m
     netcfg_defaults(&cfg);
     char *json = netcfg_to_json(&cfg);
 
-    TEST_ASSERT_EQUAL_STRING("{\"vlans\":[{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\",\"thread-mgmt\","
+    TEST_ASSERT_EQUAL_STRING("{\"vlans\":[{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"ipv6\":{\"mode\":\"slaac\"},"
+                             "\"roles\":[\"admin\",\"thread-mgmt\","
                              "\"thread-backbone\",\"rcp-proxy\",\"usb-ip\",\"zigbee\"]}],\"trel\":true}",
                              json);
     free(json);
@@ -538,10 +540,10 @@ TEST_CASE("On a VLAN entry that is not an object: rejects naming that entry", "[
     assert_rejected("{\"vlans\":[" ENTRY_BB ",\"mgmt\"]}", "vlans[1]");
 }
 
-TEST_CASE("On a VLAN entry with an unknown key, ipv6 included: rejects naming that entry", "[netcfg]")
+TEST_CASE("On a VLAN entry with an unknown key: rejects naming that entry", "[netcfg]")
 {
     assert_rejected("{\"vlans\":[" ENTRY_BB ",{\"vlan\":20,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\"],"
-                    "\"ipv6\":{\"mode\":\"slaac\"}}]}",
+                    "\"dhcpv6\":{\"mode\":\"slaac\"}}]}",
                     "vlans[1]");
     assert_rejected("{\"vlans\":[{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\"],\"name\":\"eth\"}]}", "vlans[0]");
 }
@@ -616,7 +618,182 @@ TEST_CASE("On JSON that is no object or longer than the limit: rejects with fiel
     free(big);
 }
 
-/* ---- netcfg_from_json (old shape) ---- */
+/* ---- netcfg_from_json, netcfg_to_json: "ipv6" ---- */
+
+// The VLAN without thread-backbone as entry 1, with `ipv6` as its "ipv6" value.
+#define BODY_IPV6(ipv6) \
+    "{\"vlans\":[" ENTRY_BB ",{\"vlan\":20,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\"],\"ipv6\":" ipv6 "}]}"
+
+TEST_CASE("On a VLAN without \"ipv6\", in either shape: slaac", "[netcfg]")
+{
+    static const char *const bodies[] = {
+        "{\"vlans\":[" ENTRY_BB ",{\"vlan\":20,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\"]}]}",
+        "{\"mode\":\"split\",\"mgmt\":{\"vlan\":10,\"ipv4\":{\"dhcp\":true}},\"thread_bb\":{\"vlan\":20,\"ipv4\":{\"dhcp\":true}}}",
+    };
+
+    for (size_t i = 0; i < COUNT_OF(bodies); i++) {
+        netcfg_config_t cfg;
+
+        TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(bodies[i], &cfg, NULL));
+        TEST_ASSERT_EQUAL(NETCFG_IP6_SLAAC, cfg.vlans[0].ip6.mode);
+        TEST_ASSERT_EQUAL(NETCFG_IP6_SLAAC, cfg.vlans[1].ip6.mode);
+    }
+}
+
+TEST_CASE("On \"ipv6\" with mode slaac, static or off: that mode and the static address", "[netcfg]")
+{
+    netcfg_config_t cfg;
+    esp_ip6_addr_t addr;
+
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(BODY_IPV6("{\"mode\":\"slaac\"}"), &cfg, NULL));
+    TEST_ASSERT_EQUAL(NETCFG_IP6_SLAAC, cfg.vlans[1].ip6.mode);
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(BODY_IPV6("{\"mode\":\"off\"}"), &cfg, NULL));
+    TEST_ASSERT_EQUAL(NETCFG_IP6_OFF, cfg.vlans[1].ip6.mode);
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(BODY_IPV6("{\"mode\":\"static\",\"addr\":\"fd00:20::5\"}"), &cfg, NULL));
+    TEST_ASSERT_EQUAL(NETCFG_IP6_STATIC, cfg.vlans[1].ip6.mode);
+    TEST_ASSERT_TRUE(netcfg_ip6_addr_parse("fd00:20::5", &addr));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(addr.addr, cfg.vlans[1].ip6.addr.addr, sizeof(addr.addr));
+    TEST_ASSERT_EQUAL(NETCFG_IP6_SLAAC, cfg.vlans[0].ip6.mode);
+}
+
+TEST_CASE("On \"ipv6\" a text, an array, null, without \"mode\" or with another key: rejects naming that VLAN's ipv6", "[netcfg]")
+{
+    assert_rejected(BODY_IPV6("\"off\""), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("[\"off\"]"), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("null"), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("{}"), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("{\"addr\":\"fd00::1\"}"), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("{\"mode\":\"slaac\",\"rdnss\":true}"), "vlans[1].ipv6");
+    assert_rejected(BODY_IPV6("{\"mode\":\"static\",\"addr\":\"fd00::1\",\"prefix\":64}"), "vlans[1].ipv6");
+}
+
+TEST_CASE("On \"mode\" not a text or none of the three: rejects naming that VLAN's ipv6.mode", "[netcfg]")
+{
+    assert_rejected(BODY_IPV6("{\"mode\":0}"), "vlans[1].ipv6.mode");
+    assert_rejected(BODY_IPV6("{\"mode\":null}"), "vlans[1].ipv6.mode");
+    assert_rejected(BODY_IPV6("{\"mode\":\"SLAAC\"}"), "vlans[1].ipv6.mode");
+    assert_rejected(BODY_IPV6("{\"mode\":\"auto\"}"), "vlans[1].ipv6.mode");
+    assert_rejected(BODY_IPV6("{\"mode\":\"link-local\"}"), "vlans[1].ipv6.mode");
+}
+
+TEST_CASE("On a missing or unreadable \"addr\", or one without static: rejects naming that VLAN's ipv6.addr", "[netcfg]")
+{
+    assert_rejected(BODY_IPV6("{\"mode\":\"static\"}"), "vlans[1].ipv6.addr");
+    assert_rejected(BODY_IPV6("{\"mode\":\"static\",\"addr\":7}"), "vlans[1].ipv6.addr");
+    assert_rejected(BODY_IPV6("{\"mode\":\"static\",\"addr\":null}"), "vlans[1].ipv6.addr");
+    assert_rejected(BODY_IPV6("{\"mode\":\"slaac\",\"addr\":\"fd00::1\"}"), "vlans[1].ipv6.addr");
+    assert_rejected(BODY_IPV6("{\"mode\":\"off\",\"addr\":\"fd00::1\"}"), "vlans[1].ipv6.addr");
+    assert_rejected(BODY_IPV6("{\"mode\":\"off\",\"addr\":null}"), "vlans[1].ipv6.addr");
+    for (size_t i = 0; i < COUNT_OF(IP6_PARSE_VECTORS); i++) {
+        const ip6_parse_vector_t *v = &IP6_PARSE_VECTORS[i];
+        char body[NETCFG_JSON_MAX];
+
+        if (v->ok || strlen(v->text) > NETCFG_IP6_TEXT_MAX) { /* the long text is over the body limit: field "json" */
+            continue;
+        }
+        snprintf(body, sizeof(body), BODY_IPV6("{\"mode\":\"static\",\"addr\":\"%s\"}"), v->text);
+        assert_rejected(body, "vlans[1].ipv6.addr");
+    }
+}
+
+TEST_CASE("On a static address in upper case: the same config as with the lower-case text", "[netcfg]")
+{
+    netcfg_config_t upper, lower;
+
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(BODY_IPV6("{\"mode\":\"static\",\"addr\":\"FD00:0020::0005\"}"), &upper, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json(BODY_IPV6("{\"mode\":\"static\",\"addr\":\"fd00:20::5\"}"), &lower, NULL));
+    TEST_ASSERT_TRUE(netcfg_equal(&upper, &lower));
+}
+
+TEST_CASE("On a body whose IPv6 setting breaks a rule: rejects with the rule's field", "[netcfg]")
+{
+    assert_rejected(BODY_IPV6("{\"mode\":\"static\",\"addr\":\"fe80::1\"}"), "vlans[1].ipv6.addr");
+    assert_rejected("{\"vlans\":[{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"ipv6\":{\"mode\":\"off\"},\"roles\":[\"admin\","
+                    "\"thread-mgmt\",\"thread-backbone\",\"rcp-proxy\",\"usb-ip\",\"zigbee\"]}]}",
+                    "vlans[0].ipv6.mode");
+}
+
+TEST_CASE("On the old shape with an \"ipv6\" key inside a section: rejects naming ipv6", "[netcfg]")
+{
+    assert_rejected("{\"mode\":\"single\",\"single\":{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"ipv6\":{\"mode\":\"slaac\"}}}", "ipv6");
+    assert_rejected("{\"mode\":\"split\",\"mgmt\":{\"vlan\":10,\"ipv4\":{\"dhcp\":true},\"ipv6\":{\"mode\":\"off\"}},"
+                    "\"thread_bb\":{\"vlan\":20,\"ipv4\":{\"dhcp\":true}}}",
+                    "ipv6");
+    assert_rejected("{\"mode\":\"split\",\"mgmt\":{\"vlan\":10,\"ipv4\":{\"dhcp\":true}},"
+                    "\"thread_bb\":{\"vlan\":20,\"ipv4\":{\"dhcp\":true},\"ipv6\":null}}",
+                    "ipv6");
+}
+
+TEST_CASE("On a change request without \"ipv6\" over a static or off base: slaac, only trel is taken from the base", "[netcfg]")
+{
+    const netcfg_ip6_cfg_t modes[] = {ip6_cfg(NETCFG_IP6_STATIC, "fd00::1"), ip6_cfg(NETCFG_IP6_OFF, NULL)};
+
+    for (size_t i = 0; i < COUNT_OF(modes); i++) {
+        netcfg_config_t base = other_ip6_config(modes[i]), cfg;
+
+        base.trel = false;
+        TEST_ASSERT_EQUAL(ESP_OK, netcfg_from_json_over("{\"vlans\":[" ENTRY_BB
+                                                        ",{\"vlan\":20,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\"]}]}",
+                                                        &base, &cfg, NULL));
+        TEST_ASSERT_EQUAL(NETCFG_IP6_SLAAC, cfg.vlans[1].ip6.mode);
+        TEST_ASSERT_FALSE(cfg.trel);
+    }
+}
+
+TEST_CASE("On netcfg_to_json of a slaac, static or off VLAN: its \"ipv6\" object, the address in RFC 5952 form", "[netcfg]")
+{
+    static const struct {
+        netcfg_ip6_mode_t mode;
+        const char *addr, *json;
+    } cases[] = {
+        {NETCFG_IP6_SLAAC, NULL, "\"ipv6\":{\"mode\":\"slaac\"},\"roles\":[\"admin\","},
+        {NETCFG_IP6_STATIC, "FD00:0020:0:0:0:0:0:5", "\"ipv6\":{\"mode\":\"static\",\"addr\":\"fd00:20::5\"},\"roles\":[\"admin\","},
+        {NETCFG_IP6_OFF, NULL, "\"ipv6\":{\"mode\":\"off\"},\"roles\":[\"admin\","},
+    };
+
+    for (size_t i = 0; i < COUNT_OF(cases); i++) {
+        const netcfg_config_t cfg = other_ip6_config(ip6_cfg(cases[i].mode, cases[i].addr));
+        char *json = netcfg_to_json(&cfg);
+
+        TEST_ASSERT_NOT_NULL(json);
+        TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, cases[i].json), json);
+        free(json);
+        assert_round_trip(&cfg);
+    }
+}
+
+// Two tagged VLANs with static IPv4, gateway and DNS of full-length texts, every role each may have, and the longest
+// static IPv6 address on the one that may have it.
+static netcfg_config_t longest_config(void)
+{
+    netcfg_config_t cfg = two_vlans(
+                              static_vlan(4093, ip(200, 200, 200, 201), ip(255, 255, 255, 252), NETCFG_ROLES_ALL),
+                              static_vlan(4094, ip(210, 210, 210, 209), ip(255, 255, 255, 252),
+                                          NETCFG_ROLES_ALL & (netcfg_roles_t)~NETCFG_ROLE_THREAD_BACKBONE));
+
+    cfg.vlans[0].gw = ip(200, 200, 200, 202);
+    cfg.vlans[0].dns = ip(200, 200, 200, 200);
+    cfg.vlans[1].gw = ip(210, 210, 210, 210);
+    cfg.vlans[1].dns = ip(210, 210, 210, 210);
+    cfg.vlans[1].ip6 = ip6_cfg(NETCFG_IP6_STATIC, "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    cfg.trel = false;
+    return cfg;
+}
+
+TEST_CASE("On the longest valid config: the text is at most NETCFG_JSON_MAX characters", "[netcfg]")
+{
+    const netcfg_config_t cfg = longest_config();
+    char *json = netcfg_to_json(&cfg);
+    char *stored = netcfg_to_stored_json(&cfg);
+
+    TEST_ASSERT_NOT_NULL(json);
+    TEST_ASSERT_NOT_NULL(stored);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(NETCFG_JSON_MAX, strlen(json), json);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(NETCFG_JSON_MAX, strlen(stored), stored);
+    free(json);
+    free(stored);
+    assert_round_trip(&cfg);
+}
 
 TEST_CASE("On JSON of the old shape, mode single: one VLAN with all six roles and the settings of single", "[netcfg]")
 {
@@ -838,7 +1015,39 @@ TEST_CASE("On the stored text of two VLANs one role off the split roles: the new
     free(text);
 }
 
-/* ---- netcfg_equal, netcfg_diff_only_trel ---- */
+TEST_CASE("On the stored text of the split roles with the other VLAN static or off: the new shape, read back to the config", "[netcfg]")
+{
+    const netcfg_ip6_cfg_t modes[] = {ip6_cfg(NETCFG_IP6_STATIC, "fd00:20::5"), ip6_cfg(NETCFG_IP6_OFF, NULL)};
+    static const char *const written[] = {"\"ipv6\":{\"mode\":\"static\",\"addr\":\"fd00:20::5\"}", "\"ipv6\":{\"mode\":\"off\"}"};
+
+    for (size_t i = 0; i < COUNT_OF(modes); i++) {
+        netcfg_config_t cfg = stored_split_config(false);
+
+        cfg.vlans[0].ip6 = modes[i];
+        char *text = netcfg_to_stored_json(&cfg);
+
+        TEST_ASSERT_NOT_NULL(text);
+        TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "{\"vlans\":["), text);
+        const char *ipv6 = strstr(text, written[i]);
+
+        TEST_ASSERT_NOT_NULL_MESSAGE(ipv6, text);
+        TEST_ASSERT_NULL_MESSAGE(strstr(ipv6 + 1, "\"ipv6\""), text); /* none for the slaac backbone */
+        assert_stored_reads_back(&cfg, text);
+        free(text);
+    }
+}
+
+TEST_CASE("On the stored text of issue 83's roles, both slaac: the new shape without any \"ipv6\" key", "[netcfg]")
+{
+    const netcfg_config_t cfg = issue83_config();
+    char *text = netcfg_to_stored_json(&cfg);
+
+    TEST_ASSERT_NOT_NULL(text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "{\"vlans\":["), text);
+    TEST_ASSERT_NULL_MESSAGE(strstr(text, "\"ipv6\""), text);
+    assert_stored_reads_back(&cfg, text);
+    free(text);
+}
 
 TEST_CASE("On the same two VLANs in the other order: equal", "[netcfg]")
 {

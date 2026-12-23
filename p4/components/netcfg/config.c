@@ -14,6 +14,9 @@
 #define FIELD_TREL "trel"
 #define KEY_VLAN "vlan"
 #define KEY_IPV4 "ipv4"
+#define KEY_IPV6 "ipv6"
+#define KEY_IPV6_MODE "mode"
+#define KEY_IPV6_ADDR "addr"
 #define KEY_ROLES "roles"
 #define SECTION_SINGLE "single"
 #define SECTION_MGMT "mgmt"
@@ -625,25 +628,74 @@ static esp_err_t parse_roles(const cJSON *entry, const vlan_fields_t *fields, ne
     return ESP_OK;
 }
 
-static bool known_entry_keys(const cJSON *entry)
+// True when every key of `object` is one of the `count` in `keys`.
+static bool only_keys(const cJSON *object, const char *const *keys, size_t count)
 {
     const cJSON *item;
 
-    cJSON_ArrayForEach(item, entry) {
-        if (strcmp(item->string, KEY_VLAN) != 0 && strcmp(item->string, KEY_IPV4) != 0 && strcmp(item->string, KEY_ROLES) != 0) {
+    cJSON_ArrayForEach(item, object) {
+        size_t i = 0;
+
+        while (i < count && strcmp(item->string, keys[i]) != 0) {
+            i++;
+        }
+        if (i == count) {
             return false;
         }
     }
     return true;
 }
 
+static bool ip6_mode_by_name(const cJSON *name, netcfg_ip6_mode_t *out)
+{
+    for (netcfg_ip6_mode_t mode = NETCFG_IP6_SLAAC; cJSON_IsString(name) && netcfg_ip6_mode_name(mode); mode++) {
+        if (strcmp(netcfg_ip6_mode_name(mode), name->valuestring) == 0) {
+            *out = mode;
+            return true;
+        }
+    }
+    return false;
+}
+
+// "ipv6" of a VLAN entry, optional: without it `out` stays slaac. Which VLAN may have which mode, and which addresses
+// static takes, are netcfg_validate's rules.
+static esp_err_t parse_ip6(const cJSON *entry, const vlan_fields_t *fields, netcfg_ip6_cfg_t *out, const char **bad_field)
+{
+    static const char *const keys[] = {KEY_IPV6_MODE, KEY_IPV6_ADDR};
+    const cJSON *ipv6 = cJSON_GetObjectItemCaseSensitive(entry, KEY_IPV6);
+
+    if (!ipv6) {
+        return ESP_OK;
+    }
+    const cJSON *mode = cJSON_IsObject(ipv6) ? cJSON_GetObjectItemCaseSensitive(ipv6, KEY_IPV6_MODE) : NULL;
+
+    if (!mode || !only_keys(ipv6, keys, sizeof(keys) / sizeof(keys[0]))) {
+        return fail(bad_field, fields->ipv6);
+    }
+    if (!ip6_mode_by_name(mode, &out->mode)) {
+        return fail(bad_field, fields->ipv6_mode);
+    }
+    const cJSON *addr = cJSON_GetObjectItemCaseSensitive(ipv6, KEY_IPV6_ADDR);
+    const bool wanted = out->mode == NETCFG_IP6_STATIC;
+
+    if (wanted ? !cJSON_IsString(addr) || !netcfg_ip6_addr_parse(addr->valuestring, &out->addr) : addr != NULL) {
+        return fail(bad_field, fields->ipv6_addr);
+    }
+    return ESP_OK;
+}
+
 static esp_err_t parse_entry(const cJSON *entry, const vlan_fields_t *fields, netcfg_vlan_cfg_t *out, const char **bad_field)
 {
-    if (!cJSON_IsObject(entry) || !known_entry_keys(entry)) {
+    static const char *const keys[] = {KEY_VLAN, KEY_IPV4, KEY_IPV6, KEY_ROLES};
+
+    if (!cJSON_IsObject(entry) || !only_keys(entry, keys, sizeof(keys) / sizeof(keys[0]))) {
         return fail(bad_field, fields->entry);
     }
-    const esp_err_t err = parse_iface(entry, fields, out, bad_field);
+    esp_err_t err = parse_iface(entry, fields, out, bad_field);
 
+    if (err == ESP_OK) {
+        err = parse_ip6(entry, fields, &out->ip6, bad_field);
+    }
     return err == ESP_OK ? parse_roles(entry, fields, &out->roles, bad_field) : err;
 }
 
@@ -675,6 +727,9 @@ static esp_err_t parse_section(const cJSON *root, const char *name, netcfg_vlan_
 
     if (!cJSON_IsObject(section)) {
         return fail(bad_field, name);
+    }
+    if (cJSON_GetObjectItemCaseSensitive(section, KEY_IPV6)) { /* refused, not ignored: the old shape cannot set it */
+        return fail(bad_field, s_old_fields.ipv6);
     }
     const esp_err_t err = parse_iface(section, &s_old_fields, out, bad_field);
 
@@ -818,9 +873,32 @@ cJSON *netcfg_roles_to_cjson(netcfg_roles_t roles)
     return list;
 }
 
-static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan)
+static bool add_ip6(cJSON *entry, const netcfg_ip6_cfg_t *ip6)
+{
+    cJSON *ipv6 = cJSON_AddObjectToObject(entry, KEY_IPV6);
+    const char *mode = netcfg_ip6_mode_name(ip6->mode);
+
+    if (!ipv6 || !mode || !cJSON_AddStringToObject(ipv6, KEY_IPV6_MODE, mode)) {
+        return false;
+    }
+    if (ip6->mode != NETCFG_IP6_STATIC) {
+        return true;
+    }
+    char text[NETCFG_IP6_TEXT_MAX];
+
+    netcfg_ip6_addr_text(&ip6->addr, text);
+    return cJSON_AddStringToObject(ipv6, KEY_IPV6_ADDR, text) != NULL;
+}
+
+// A new-shape entry. `stored` leaves "ipv6" out of a slaac VLAN; API output always has it.
+static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan, bool stored)
 {
     cJSON *entry = iface_to_cjson(vlan);
+
+    if (entry && !(stored && vlan->ip6.mode == NETCFG_IP6_SLAAC) && !add_ip6(entry, &vlan->ip6)) {
+        cJSON_Delete(entry);
+        return NULL;
+    }
     cJSON *roles = entry ? netcfg_roles_to_cjson(vlan->roles) : NULL;
 
     if (!roles || !cJSON_AddItemToObject(entry, KEY_ROLES, roles)) {
@@ -831,14 +909,15 @@ static cJSON *vlan_to_cjson(const netcfg_vlan_cfg_t *vlan)
     return entry;
 }
 
-cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
+// The new shape; `stored` as in vlan_to_cjson.
+static cJSON *new_shape_to_cjson(const netcfg_config_t *cfg, bool stored)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON *vlans = root ? cJSON_AddArrayToObject(root, FIELD_VLANS) : NULL;
     bool ok = vlans != NULL;
 
     for (size_t i = 0; ok && i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
-        cJSON *entry = vlan_to_cjson(&cfg->vlans[i]);
+        cJSON *entry = vlan_to_cjson(&cfg->vlans[i], stored);
 
         ok = entry && cJSON_AddItemToArray(vlans, entry);
         if (entry && !ok) {
@@ -851,6 +930,11 @@ cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
         return NULL;
     }
     return root;
+}
+
+cJSON *netcfg_config_to_cjson(const netcfg_config_t *cfg)
+{
+    return new_shape_to_cjson(cfg, false);
 }
 
 // Today's writer: {"mode":"single","single":{..},"trel":..} or {"mode":"split","mgmt":{..},"thread_bb":{..},"trel":..}.
@@ -901,16 +985,28 @@ static const netcfg_vlan_cfg_t *vlan_with_roles(const netcfg_config_t *cfg, netc
     return NULL;
 }
 
+static bool all_slaac(const netcfg_config_t *cfg)
+{
+    for (size_t i = 0; i < cfg->count && i < NETCFG_VLANS_MAX; i++) {
+        if (cfg->vlans[i].ip6.mode != NETCFG_IP6_SLAAC) {
+            return false;
+        }
+    }
+    return true;
+}
+
 char *netcfg_to_stored_json(const netcfg_config_t *cfg)
 {
-    if (cfg->count == 1 && cfg->vlans[0].roles == NETCFG_ROLES_ALL) {
+    const bool today = all_slaac(cfg); /* today's shape has no place for an IPv6 mode */
+
+    if (today && cfg->count == 1 && cfg->vlans[0].roles == NETCFG_ROLES_ALL) {
         return print(old_shape_to_cjson(&cfg->vlans[0], NULL, cfg->trel));
     }
     const netcfg_vlan_cfg_t *mgmt = vlan_with_roles(cfg, ROLES_SPLIT_MGMT);
     const netcfg_vlan_cfg_t *backbone = vlan_with_roles(cfg, ROLES_SPLIT_BACKBONE);
 
-    if (cfg->count == 2 && mgmt && backbone) {
+    if (today && cfg->count == 2 && mgmt && backbone) {
         return print(old_shape_to_cjson(backbone, mgmt, cfg->trel));
     }
-    return print(netcfg_config_to_cjson(cfg));
+    return print(new_shape_to_cjson(cfg, true));
 }
