@@ -70,6 +70,16 @@ TEST_CASE("On 7 or 65 characters: ESP_ERR_INVALID_SIZE", "[auth]")
     }
 }
 
+TEST_CASE("On a derivation PSA refuses: ESP_FAIL and a zeroed record", "[auth]")
+{
+    static const uint8_t zero[sizeof(auth_password_record_t)];
+    auth_password_record_t rec;
+
+    memset(&rec, 0xaa, sizeof(rec));
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_password_derive(PASSWORD, 0, SALT, &rec));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(zero, (const uint8_t *)&rec, sizeof(rec));
+}
+
 /* ---- auth_password_verify ---- */
 
 TEST_CASE("On the right password: true", "[auth]")
@@ -110,11 +120,11 @@ TEST_CASE("On a record: round-trips in 53 bytes", "[auth]")
     auth_password_record_t decoded = {0};
     uint8_t blob[54];
 
-    rec.iterations = 0x01020304;
+    rec.iterations = 0x00010203; // every byte differs, so their order shows
     memset(blob, 0xaa, sizeof(blob));
     auth_record_encode(&rec, blob);
 
-    static const uint8_t head[5] = {1, 0x04, 0x03, 0x02, 0x01};
+    static const uint8_t head[5] = {1, 0x03, 0x02, 0x01, 0x00};
     TEST_ASSERT_EQUAL_HEX8_ARRAY(head, blob, sizeof(head));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(SALT, blob + 5, 16);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(KEY, blob + 21, 32);
@@ -122,7 +132,7 @@ TEST_CASE("On a record: round-trips in 53 bytes", "[auth]")
 
     TEST_ASSERT_EQUAL(ESP_OK, auth_record_decode(blob, 53, &decoded));
     TEST_ASSERT_EQUAL(1, decoded.version);
-    TEST_ASSERT_EQUAL_HEX32(0x01020304, decoded.iterations);
+    TEST_ASSERT_EQUAL_HEX32(0x00010203, decoded.iterations);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(rec.salt, decoded.salt, 16);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(rec.key, decoded.key, 32);
 }
@@ -142,6 +152,27 @@ TEST_CASE("On a wrong length or an unknown version: ESP_ERR_INVALID_VERSION", "[
     blob[0] = 2;
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_VERSION, auth_record_decode(blob, 53, &decoded));
     TEST_ASSERT_EQUAL_UINT32(7, decoded.iterations);
+}
+
+TEST_CASE("On an iteration count of 0 or over the maximum: ESP_ERR_INVALID_VERSION", "[auth]")
+{
+    static const struct {
+        uint32_t iterations;
+        esp_err_t err;
+    } cases[] = {{0, ESP_ERR_INVALID_VERSION}, {1, ESP_OK}, {1000000, ESP_OK}, {1000001, ESP_ERR_INVALID_VERSION},
+        {UINT32_MAX, ESP_ERR_INVALID_VERSION}
+    };
+    auth_password_record_t rec = record_of(PASSWORD);
+    uint8_t blob[53];
+
+    for (size_t i = 0; i < COUNT(cases); i++) {
+        auth_password_record_t decoded = {.iterations = 7};
+
+        rec.iterations = cases[i].iterations;
+        auth_record_encode(&rec, blob);
+        TEST_ASSERT_EQUAL(cases[i].err, auth_record_decode(blob, sizeof(blob), &decoded));
+        TEST_ASSERT_EQUAL_UINT32(cases[i].err == ESP_OK ? cases[i].iterations : 7, decoded.iterations);
+    }
 }
 
 /* ---- auth_token_make, auth_token_parse ---- */

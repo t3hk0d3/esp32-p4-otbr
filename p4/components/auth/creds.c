@@ -108,11 +108,16 @@ esp_err_t auth_record_decode(const uint8_t *blob, size_t len, auth_password_reco
     if (len != AUTH_RECORD_BLOB_LEN || blob[0] != AUTH_RECORD_VERSION) {
         return ESP_ERR_INVALID_VERSION;
     }
-    out->version = blob[0];
-    out->iterations = 0;
+    uint32_t iterations = 0;
+
     for (int i = 0; i < 4; i++) {
-        out->iterations |= (uint32_t)blob[1 + i] << (8 * i);
+        iterations |= (uint32_t)blob[1 + i] << (8 * i);
     }
+    if (iterations == 0 || iterations > AUTH_PBKDF2_MAX_ITERATIONS) {
+        return ESP_ERR_INVALID_VERSION;
+    }
+    out->version = blob[0];
+    out->iterations = iterations;
     memcpy(out->salt, blob + 5, AUTH_SALT_LEN);
     memcpy(out->key, blob + 5 + AUTH_SALT_LEN, AUTH_KEY_LEN);
     return ESP_OK;
@@ -148,6 +153,9 @@ esp_err_t auth_token_make(const uint8_t random[AUTH_TOKEN_RANDOM_LEN], char text
     size_t len = 0;
 
     if (mbedtls_base64_encode(base64, sizeof(base64), &len, random, AUTH_TOKEN_RANDOM_LEN) != 0) {
+        mbedtls_platform_zeroize(base64, sizeof(base64));
+        mbedtls_platform_zeroize(text, AUTH_TOKEN_LEN + 1);
+        mbedtls_platform_zeroize(hash, AUTH_HASH_LEN);
         return ESP_FAIL;
     }
     memcpy(text, TOKEN_PREFIX, TOKEN_PREFIX_LEN);
@@ -157,7 +165,14 @@ esp_err_t auth_token_make(const uint8_t random[AUTH_TOKEN_RANDOM_LEN], char text
     }
     text[AUTH_TOKEN_LEN] = '\0';
     mbedtls_platform_zeroize(base64, sizeof(base64));
-    return auth_token_parse(text, hash);
+
+    const esp_err_t err = auth_token_parse(text, hash);
+    if (err != ESP_OK) {
+        // A secret that cannot be stored must not stay with the caller.
+        mbedtls_platform_zeroize(text, AUTH_TOKEN_LEN + 1);
+        mbedtls_platform_zeroize(hash, AUTH_HASH_LEN);
+    }
+    return err;
 }
 
 /* ---- Authorization ---- */

@@ -14,6 +14,8 @@ extern "C" {
 
 /** Provisional until measured on the P4 (target: about 100 ms per check). */
 #define AUTH_PBKDF2_ITERATIONS 10000
+/** The most a stored record may ask for: one check at 0xFFFFFFFF would block the web server for hours. */
+#define AUTH_PBKDF2_MAX_ITERATIONS 1000000
 
 #define AUTH_PASSWORD_MIN 8
 #define AUTH_PASSWORD_MAX 64
@@ -43,7 +45,10 @@ bool auth_password_verify(const auth_password_record_t *rec, const char *pw);
 /** The stored form, the iteration count little-endian. */
 void auth_record_encode(const auth_password_record_t *rec, uint8_t blob[AUTH_RECORD_BLOB_LEN]);
 
-/** ESP_ERR_INVALID_VERSION, `out` untouched, for a wrong length or an unknown version. */
+/**
+ * ESP_ERR_INVALID_VERSION, `out` untouched, for a wrong length, an unknown version, or an iteration count of 0 or over
+ * AUTH_PBKDF2_MAX_ITERATIONS.
+ */
 esp_err_t auth_record_decode(const uint8_t *blob, size_t len, auth_password_record_t *out);
 
 /* ---- token secret ---- */
@@ -53,7 +58,7 @@ esp_err_t auth_record_decode(const uint8_t *blob, size_t len, auth_password_reco
 /** "otbr_" and 43 base64url characters. */
 #define AUTH_TOKEN_LEN 48
 
-/** The text of a new token and its hash, which is the SHA-256 of the text. */
+/** The text of a new token and its hash, which is the SHA-256 of the text. ESP_FAIL, both zeroed, when it fails. */
 esp_err_t auth_token_make(const uint8_t random[AUTH_TOKEN_RANDOM_LEN], char text[AUTH_TOKEN_LEN + 1],
                           uint8_t hash[AUTH_HASH_LEN]);
 
