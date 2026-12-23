@@ -1,6 +1,7 @@
 # Authentication and scoped API tokens
 
-Status: draft, 2026-12-03.
+Status: approach approved 2026-12-03; revised 2026-12-23 for the new web UI, VLAN roles and IDF v6.1's crypto API.
+The revision waits for approval; "Changes on 2026-12-23" lists it.
 
 ## Intent
 
@@ -9,20 +10,27 @@ it. Splitting the VLANs narrows who can reach it, but it is not enough: an infec
 segment, or any web page a LAN user opens (a cross-site `POST /device/reboot` or `/device/ota/url` is a simple request
 that needs no CORS preflight), still gets full control.
 
+Reading is open too: the Thread REST API answers with `Access-Control-Allow-Origin: *`, so any web page that knows or
+guesses the board's address can read the Thread network key, without DNS rebinding.
+
 The board gets optional authentication: off by default, as today, and enforced once the owner turns it on. Home
 Assistant keeps working because its OTBR integration can already send credentials: the URL it stores is typed by the
 user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basic` header (`strip_auth_from_url` in
-`aiohttp/client.py`). The board makes that the pairing step: it creates a token and shows the URL to paste.
+`aiohttp/client.py`). The board makes that the pairing step: it creates a token and shows the URL to paste. Checked
+2026-12-23 against a local mock server with the versions Home Assistant 2026.12.3 ships (`aiohttp` 3.14.5,
+`python-otbr-api` 3.1.0, `zigpy-ziggurat` 1.3.0): both clients send the token, and a missing or wrong one fails cleanly.
 
 ## Goals
 
 - Auth off by default; the owner turns it on with an admin password. Upgrading changes nothing until then.
 - The web UI logs in with the admin password and holds a session cookie.
 - Scripts and integrations use API tokens, sent as `Authorization: Bearer <token>` or as the Basic password.
-- Every token has one fixed scope, so a token leaked from Home Assistant's logs cannot reflash the board.
+- Every token has one fixed scope, so a token leaked from Home Assistant cannot reflash the board. Home
+  Assistant's OTBR debug log prints the URL, and ZHA's diagnostics download holds the device path, token included.
 - "Connect Home Assistant" on the board creates a `thread` token and shows the URL to paste into the OTBR integration;
   the Zigbee card does the same for ZHA with a `zigbee` token.
 - With auth on, cross-site requests and DNS rebinding get nothing.
+- A login survives a reboot, so the web UI can follow the board through updates and reboots.
 - A forgotten password can be cleared by someone with physical access.
 
 ## Non-goals
@@ -31,7 +39,9 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 - Several user accounts, custom permission lists, OAuth, LDAP.
 - Raw TCP services: the RCP proxy (6638, ZHA `socket://`, Zigbee2MQTT) and USB/IP (3240) cannot carry credentials.
   An IP allowlist for them is a separate design.
-- Per-interface auth rules. The existing `netcfg` interface policy stays as it is and runs first.
+- Per-network auth rules. The VLAN roles (`netcfg`) stay as they are and are checked first; a token never opens a
+  service on a network without its role.
+- Moving the board's API under `/api`. That comes later; the access rules sit in one file, so the move changes one table.
 - Changes to Home Assistant or `python-otbr-api`.
 
 ## Anti-goals
@@ -40,13 +50,19 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 - A wrong password or a stolen HA token locks the owner out with no way back short of reflashing.
 - A browser caches Basic credentials and then sends them on cross-site requests.
 - Request handling noticeably slows down: Home Assistant polls `/node/*`.
+- One client's stale token blocks another client on the same host (OTBR and ZHA share Home Assistant's address).
 
 ## Constraints
 
 - One `esp_http_server` instance (`esp_br_web.c`, vendored: every change gets a `PATCHES.md` entry).
 - Every HTTP entry point already calls `netcfg_request_allowed(req, svc)` with a service: `NETCFG_GATE` in the
   vendored server (`GUI`, `REST_READ`, `REST_WRITE`), `gated_handler` / `gated_ws_handshake` / the live-log handshake
-  in `device_api`, and `zigbee/ws.c`. Auth hooks in at the same points, after the interface check.
+  in `device_api`, and `zigbee/ws.c` (`ZIGBEE`). Auth hooks in at the same points, after the role check. One exception:
+  `gated_handler` skips the role check for `POST /device/network/confirm`; auth must still run there.
+- IDF v6.1 has no public legacy SHA-256 or PBKDF2 header any more: crypto goes through PSA (`psa/crypto.h`), as
+  `esp_br_ota.c` already does.
+- The web UI is a Preact app (`p4/web/`) under `/ui/`. All its HTTP calls go through `request()` in
+  `src/api/client.ts`; the console and the live log open WebSockets, and a capture is a plain download link.
 - No TLS, so the `Secure` cookie flag cannot be set.
 - Styleguide: `STYLEGUIDE.md` (component prefix, `esp_err_t`, host tests in `<component>/test_host/`).
 
@@ -56,7 +72,7 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
    firmware.
 2. **Tokens with a fixed scope (picked).** A few built-in scopes; HA gets `thread`. One table lookup more than 1, and it
    caps the damage from the token most likely to leak.
-3. **Auth rules per interface (split mode).** More settings and test combinations; the owner said the VLAN split is not
+3. **Auth rules per network (VLAN).** More settings and test combinations; the owner said the VLAN split is not
    enough on its own, so it does not replace auth, and adding it on top buys little.
 
 ## Design
@@ -70,71 +86,94 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 | `thread` | the Thread REST API: `/node`, `/node/*`, `/api/*`, all methods. What the HA OTBR integration calls |
 | `read` | `GET /metrics` and the `GET` routes of `/device/*`, except `GET /device/sniffer.pcap`, `GET /device/radio/log`, the WebSockets and `GET /device/update?check=true`. No `/node/*`: the active dataset holds the network key |
 
+With auth off every route is open. With auth on, a route no rule names needs `admin`, so a new route is closed until
+someone classifies it.
+
 Any scope can be given to a token, `admin` included: scripts need it for OTA, `sniffer.pcap` and the console
-WebSocket, and should not send the admin password. The web UI pages and their static files need a session; tokens are
-refused there (tokens are for machines). Routes the table does not name: the legacy GUI JSON endpoints
-(`/get_properties`, form posts) are `admin`, `/.well-known/thread/br-rest` is `thread`, `OPTIONS` stays public.
+WebSocket, and should not send the admin password. The Thread web GUI's JSON endpoints (`/get_properties`,
+`/form_network`, ...) are `admin`: `/get_properties` answers with the network key. `/.well-known/thread/br-rest` is
+`thread`.
+
+Public with auth on: everything under `/ui/`, `/`, the old page names (redirects), `/favicon.ico`, `GET /auth/state`,
+`POST /auth/login`, `POST /auth/logout` and `OPTIONS`. The web UI's files are open source and hold no board data.
 
 ### Credentials
 
 - **Admin password:** set when turning auth on; 8–64 characters. Only a hash is stored, in NVS namespace `auth`, as
-  one blob: format version, PBKDF2-HMAC-SHA256 (mbedTLS) iteration count, a 16-byte random salt per password, and the
+  one blob: format version, PBKDF2-HMAC-SHA256 (PSA) iteration count, a 16-byte random salt per password, and the
   32-byte derived key. The iteration count is stored so a later build can raise it. The plain password is never
   stored, logged, returned by the API or kept in RAM after the check. Changing the password writes a new salt and hash;
-  `auth reset` erases the blob.
+  turning auth off erases the blob. Auth is on exactly when the blob exists. A blob that cannot be read keeps auth on
+  (tokens work, no password does, the log names `auth reset`): damaged settings must not open the board.
 - **Tokens:** up to 8, each with an id, a name (1–32 chars), a scope, a creation time and a last-used time (RAM only,
   not written on every use). The secret is 32 random bytes (`esp_fill_random`), shown once as `otbr_<base64url>`;
   only its SHA-256 is stored. Tokens can be created and deleted while auth is off, so HA can be paired first and auth
-  turned on afterwards with no gap.
+  turned on afterwards with no gap. Anyone on the network can create one while auth is off, so the turn-on form lists
+  the existing tokens and lets the owner delete them first.
 - **Accepted forms:** `Authorization: Bearer <token>`; `Authorization: Basic` with any user name and a token or the
-  admin password as the password (the password gives `admin`); the session cookie.
+  admin password as the password (the password gives `admin`); the session cookie. An `Authorization` header wins over
+  a cookie.
 
 ### Sessions
 
 - `POST /auth/login` with `{"password": ...}` sets `otbr_session=<128-bit random id>; HttpOnly; SameSite=Strict;
   Path=/`. `POST /auth/logout` drops it.
-- Sessions live in RAM: at most 8 (the oldest is dropped), 12 h idle timeout, 7 days maximum. A reboot logs everyone
-  out.
+- At most 8 sessions (the oldest is dropped), 12 h idle timeout, 7 days maximum.
+- Sessions survive a reboot: NVS holds the SHA-256 of each session id and its login time, written only on login,
+  logout and eviction. Without this, the page that waits for the board after an update gets 401 and reports that the
+  board did not come back.
+- The idle time counts from the boot after a reboot. The 7 days count by the wall clock when it is set at login and
+  now, else from the boot.
 - Changing the password or turning auth off ends all sessions.
+- The cookie belongs to one host. After a network change that gives the board another address, the owner logs in there
+  before **Keep new settings**; without a login the trial goes back by itself, as today.
 
 ### Browser protections (with auth on)
 
 - **No Basic challenge.** A 401 never carries `WWW-Authenticate: Basic`, so a browser never prompts and never caches
   Basic credentials. HA's `aiohttp` sends Basic up front without a challenge.
 - **Cross-site requests:** the `SameSite=Strict` cookie is not sent by other sites. In addition, a cookie-authenticated
-  request with a method other than `GET`/`HEAD`, and every WebSocket handshake, must carry an `Origin` that matches
-  `Host` when an `Origin` header is present; otherwise 403 `bad_origin`.
-- **DNS rebinding:** a rebound page has no board cookie and no token, so it gets 401. No `Host` allowlist needed (this
-  corrects the earlier idea of a `Host` check).
-- With auth off, nothing changes (today's behaviour; documented as the risk of leaving it off).
+  request with a method other than `GET`/`HEAD`, and every cookie-authenticated WebSocket handshake, is refused with
+  403 `bad_origin` when its `Origin` header does not match `Host`. A missing `Origin` is accepted.
+- **DNS rebinding:** a rebound page has no board cookie and no token, so it gets 401. No `Host` allowlist needed.
+- **Auth and login requests with a body** must be `application/json` (415 `unsupported_type` otherwise). A page of
+  another site then needs a CORS preflight, which the board refuses, also while auth is off.
+- **The Thread REST API's CORS headers go**, with auth on or off. Home Assistant calls it from its server and does not
+  need them. A third-party web page that reads this API from a browser stops working; that is the point. With auth off,
+  cross-site simple `POST`s still work as today (documented as the risk of leaving auth off).
 
 ### Answers when refused
 
-- `/device/*`, `/auth/*`, `/metrics`: 401 `{"error":"unauthorized"}`; 403 `{"error":"forbidden","detail":"scope
-  <have> cannot <what>"}` for a valid credential with the wrong scope.
-- `/node/*`, `/api/*`: 401 / 403 with the same JSON body (the HA client only looks at the status).
-- Pages (`/` and `*.html`): 302 to `/login.html?next=<path>`.
-- Public with auth on: `/login.html`, `/static/*` (the open-source frontend code, nothing secret), `/favicon.ico`,
-  `GET /auth/state`, `POST /auth/login`, `POST /auth/logout`, `OPTIONS`.
+- 401 `{"error":"unauthorized"}`: no credential, or one that is not valid.
+- 403 `{"error":"forbidden","detail":"scope <have> cannot <need>"}`: a valid credential with the wrong scope.
+- 403 `bad_origin`; 429 `too_many_attempts` with `Retry-After`.
+- The same JSON everywhere, `/node/*` and `/api/*` included (the HA client only looks at the status).
+- No redirects: the web UI loads without a login and shows its login screen when the board answers 401.
 
 ### Revoking open connections
 
 The gate runs when a request or a WebSocket handshake arrives. Long-lived connections (the WebSockets and a
-`sniffer.pcap` stream) remember which credential opened them (a token id, a session id, or the password). Deleting a
-token, ending a session (logout, timeout, eviction), changing the password, turning auth on or off and `auth reset`
-close the long-lived connections whose credential is gone (`httpd_sess_trigger_close`). Ordinary requests are short and
-are not tracked.
+`sniffer.pcap` stream) remember which credential opened them: a token, a session, the password, or none (auth off).
+
+- Deleting a token, ending a session (logout, timeout, eviction) and changing the password end the connections opened
+  with that credential.
+- Turning auth on ends the connections opened without a valid credential. One that already sends a valid token, such as
+  a paired ZHA, stays. Turning auth off ends nothing.
+- A WebSocket is closed with `httpd_sess_trigger_close`. A capture is not: its worker task still holds the request, so
+  its loop checks whether the credential is still good and ends the stream itself.
+- Ordinary requests are short and are not tracked. An upload or install already running goes on.
 
 ### Brute force
 
-- Failed password or token checks are counted per source IP in a small table (16 entries, oldest replaced). After 5
-  failures in a row, that IP is answered 429 `too_many_attempts` for 1 s, doubling per further failure up to 60 s. A
-  success clears its entry. Comparisons are constant-time.
-- Source IPs are cheap on IPv6, so password checks (PBKDF2, the slow ones) also have a global budget: after any failure,
-  at most 10 per minute across all sources; beyond that 429 without checking. Token checks are cheap and have no global
-  budget, so HA's polling never waits behind an attack. The cost: during an attack the owner's login may be refused for
-  up to a minute; `auth reset` on the serial console stays available. This favours "no slowdown" over "the owner can
-  always log in at once".
+- Only password checks are limited. A wrong token or a stale cookie answers 401 and counts for nothing: both are random
+  and long enough that guessing is hopeless, and counting them would let one stale token block every client at the same
+  address. Valid tokens and sessions are never refused because of failed logins.
+- Failed password checks (login, Basic, change password) are counted per source IP in a small table (16 entries, oldest
+  replaced). After 5 failures in a row, password checks from that IP are answered 429 `too_many_attempts` for 1 s,
+  doubling per further failure up to 60 s. A success clears its entry. Comparisons are constant-time.
+- Source IPs are cheap on IPv6, so password checks also have a global budget: after any failure, at most 10 per minute
+  across all sources; beyond that 429 without checking. The cost: during an attack the owner's login may be refused for
+  up to a minute; `auth reset` on the serial console stays available.
 
 ### Performance
 
@@ -149,7 +188,7 @@ using Basic with the password does not pay it on every request.
 | `GET /auth/state` | public: `{"enabled": bool, "authenticated": bool, "scope": <scope>\|null}` |
 | `POST /auth/login` / `POST /auth/logout` | sessions, above |
 | `GET /device/auth` | `admin`: `enabled`, `tokens` (id, name, scope, created, last_used; never secrets), `sessions` count |
-| `PUT /device/auth` | `admin` (open while auth is off): `{"enabled": true, "password": ...}` turns on and sets the password; `{"enabled": false}` turns off; `{"password": ..., "current_password": ...}` changes it |
+| `PUT /device/auth` | `admin` (open while auth is off): `{"enabled": true, "password": ...}` turns on and sets the password (409 `already_on`); `{"enabled": false}` turns off; `{"password": ..., "current_password": ...}` changes it |
 | `POST /device/auth/tokens` | `admin`: `{"name", "scope"}` → `{"id", "token", ...}`; the token is returned only here |
 | `DELETE /device/auth/tokens/{id}` | `admin`: 204 |
 
@@ -160,16 +199,20 @@ itself out.
 
 Both pairings work because the HA clients use `aiohttp`, which sends `user:password@` from the URL as Basic auth: the
 OTBR integration through `python-otbr-api`, and ZHA through `zigpy-ziggurat` (`session.ws_connect(url)` in
-`zigbee/transport.py`, which goes through the same `_request` path).
+`zigbee/transport.py`).
 
-A **Connect Home Assistant** button (Security page) creates a `thread` token named `Home Assistant` and shows
-`http://ha:<token>@<address>` with a copy button and the steps: Settings → Devices & services → Add integration →
-OpenThread Border Router → paste; for an existing entry, **Reconfigure**. `<address>` is the board's address on the
-interface the browser used (`thread_bb` hint in split mode, as `home-assistant.md` already advises). The mDNS discovery
-of the Thread integration (`_meshcop._udp`) does not use the REST API and is not affected.
+- **Thread:** a **Connect Home Assistant** button on Thread › Network and on the Security page creates a `thread` token
+  named `Home Assistant` and shows `http://ha:<token>@<address>` with a copy button and the steps: Settings → Devices &
+  services → Add integration → OpenThread Border Router → paste; for an existing entry, **Reconfigure**.
+- **Zigbee:** the same button on the Zigbee page's card creates a `zigbee` token named `ZHA` and shows
+  `ws://zha:<token>@<address>/zigbee` for ZHA's serial device path.
+- **The address follows the VLAN roles,** not the address in the browser: the web UI already works it out (`haView` for
+  the network with Thread management, `zhaAddress` for one with Zigbee). With no such address there is no button, only
+  today's note.
+- The button works with auth off too, so Home Assistant can be paired first. With auth on, places that show the plain
+  address say that a token is needed.
 
-The Dashboard's Zigbee **Connect Home Assistant** card gets the same button: a `zigbee` token named `ZHA` and the path
-`ws://zha:<token>@<address>/zigbee` for ZHA's serial device path.
+The mDNS discovery of the Thread integration (`_meshcop._udp`) does not use the REST API and is not affected.
 
 ### Recovery
 
@@ -179,20 +222,31 @@ The Dashboard's Zigbee **Connect Home Assistant** card gets the same button: a `
 
 ### Where it lives
 
-- New component `auth` (prefix `auth_`): credential store (NVS), sessions, brute-force table, and one gate function
-  called with the request and the `netcfg` service (plus the route's scope for `device_api` routes). Host-tested.
-- `auth`: one URI classifier decides the scope every route needs (no scope columns in route tables).
-- `device_api`: `gated_handler` and the WebSocket handshakes call the gate after the
-  interface check; new `/device/auth*` routes.
-- `esp_br_web.c` (vendored, new patch): `NETCFG_GATE` also calls the gate; registers `/auth/*` and `/login`.
-- `zigbee/ws.c`: the gate with `zigbee`.
-- Web UI: a login page, a Security page (on/off, password, tokens, Connect Home Assistant), and a redirect to `/login` on
-  any 401 from `fetch`. Built in the UI that is on master when this is implemented; the Preact redesign picks it up.
-- Docs: new `docs/security.md`; `api.md` (drop "no authentication", add auth and errors), `home-assistant.md`
-  (pairing URL), `zigbee.md` (pairing URL, drop "needs no password"), `usbip.md` / `radios.md` (raw TCP not covered).
+- New component `auth` (prefix `auth_`): credential store (NVS), sessions, brute-force table, one URI classifier that
+  decides the scope every route needs, and one gate function called with the request. Host-tested.
+- `device_api`: `gated_handler` and the WebSocket handshakes call the gate after the role check; new `/auth/*` and
+  `/device/auth*` routes; the capture loop checks its credential.
+- `esp_br_web.c` (vendored, new patches): the CORS headers go; `NETCFG_GATE` also calls the gate.
+- `zigbee/ws.c`: the gate after the role check.
+- Web UI (`p4/web/`): a login screen over the page on any 401, so an expired login loses no unsaved edits; a Security
+  page under System (on/off, password, tokens); **Connect Home Assistant** on the Thread and Zigbee pages; Log out.
+- `Makefile`: `TOKEN=<token>` for the targets that call a board (`ota`, `radio`, `recover`, `status`).
+- Docs: new `docs/security.md`; every page that says there is no authentication or shows a `curl` call.
 
 ## Left to the builder
 
 - PBKDF2 iteration count: measured on the P4 so one check takes about 100 ms.
-- The login page's look; it follows the current UI.
+- The login screen's look; it follows the current UI.
 - Exact NVS key layout.
+
+## Changes on 2026-12-23
+
+- Caused by the new web UI: login inside the app instead of a login page and redirects; `/ui/*` public; logins survive a
+  reboot.
+- Caused by VLAN roles: pairing addresses by role; auth also on the trial confirm, which skips the role check.
+- Caused by IDF v6.1: PSA crypto.
+- Found in the review of the design: only password checks are throttled (a stale OTBR token would have locked out ZHA
+  on the same host); captures end themselves instead of having their socket closed; unknown routes need `admin`; an
+  unreadable password blob keeps auth on; tokens made while auth was off are shown when it is turned on; JSON-only
+  bodies on the auth endpoints.
+- New: the Thread REST API loses its CORS headers.
