@@ -6,7 +6,9 @@ import {
   carriesText,
   configuredText,
   type Draft,
+  dnsServersText,
   ipv4Fact,
+  ipv6Fact,
   liveInterface,
   networksHead,
   networkTitle,
@@ -51,6 +53,7 @@ function NetworkCard({ n, d, cur, net, removable, errors, disabled, timeServers 
   const titleId = `network-${n.key}-title`;
   const configured = running ? configuredText(running) : '';
   const servers = timeServersOn(live, timeServers);
+  const dns = running?.roles.includes('thread-backbone') ? dnsServersText(net) : null;
   return (
     <section class={styles.card} aria-labelledby={titleId}>
       <div class={styles.head}>
@@ -85,18 +88,14 @@ function NetworkCard({ n, d, cur, net, removable, errors, disabled, timeServers 
           <Row label="IPv4" value={ipv4Fact(live, running)} />
           {configured && <Row label="Configured" value={configured} />}
           {servers && <Row label="Time server" value={`${servers} DHCP`} />}
-          <div class={styles.v6}>
-            <span class={styles.muted}>IPv6</span>
-            <span class={styles.v6list}>
-              {live?.ipv6?.length ? live.ipv6.map((a) => <span key={a}>{a}</span>) : 'none'}
-            </span>
-          </div>
+          <Row label="IPv6" value={ipv6Fact(live, running)} />
+          {dns && <Row label="DNS servers" value={dns} />}
         </div>
       ) : (
         <p class={styles.text}>{notInUseText(n)}</p>
       )}
       <p class={styles.carries}>{carriesText(d, n.key)}</p>
-      {editing && <NetworkEditor n={n} disabled={disabled} />}
+      {editing && <NetworkEditor n={n} d={d} disabled={disabled} />}
       <Errors list={errors} />
     </section>
   );

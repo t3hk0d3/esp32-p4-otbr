@@ -86,7 +86,7 @@ export function formatIpv6(groups: readonly number[]): string {
 
 /** An address field as typed, ready for the checks: without the spaces around it and a trailing "/64". */
 export function cleanIpv6Input(text: string): string {
-  return text.trim().replace(/\/64$/, '');
+  return text.trim().replace(/\/64$/, '').trimEnd();
 }
 
 const EXAMPLE = 'fd00:20::5';

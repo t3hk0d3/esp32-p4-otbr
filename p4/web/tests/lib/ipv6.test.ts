@@ -55,6 +55,7 @@ describe('ipv6', () => {
       it.each([
         [' fd00:20::5 ', 'fd00:20::5'],
         ['fd00:20::5/64', 'fd00:20::5'],
+        ['fd00:20::5 /64', 'fd00:20::5'],
         ['fd00:20::5/48', 'fd00:20::5/48'],
       ])('%j is %j', (text, out) => {
         expect(cleanIpv6Input(text)).toBe(out);

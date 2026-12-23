@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceNetwork } from '../../../src/api/types';
-import { changes, type Draft, reviewWarnings } from '../../../src/pages/ethernet/logic';
+import { changes, type Draft, reviewWarnings, trelOnly } from '../../../src/pages/ethernet/logic';
 import {
   addNetwork,
   backToEditing,
@@ -356,6 +356,22 @@ describe('network_state', () => {
       expect(eth.review.value).toBe(true);
       backToEditing();
       expect(eth.review.value).toBe(false);
+    });
+  });
+
+  describe('a change of IPv6 alone', () => {
+    it('is one reviewed change, which is not sent at once as a TREL switch is', () => {
+      fillDraftOnce(NET_ISSUE83);
+      edit((d) => {
+        const n = d.vlans[0];
+        if (n) n.ipv6 = 'off';
+        return d;
+      });
+      const [cur, next] = [eth.cur.value as Draft, eth.draft.value as Draft];
+      expect(changes(cur, next).map((r) => r.what)).toEqual(['Untagged IPv6']);
+      expect(trelOnly(cur, next)).toBe(false);
+      openReview();
+      expect(eth.review.value).toBe(true);
     });
   });
 

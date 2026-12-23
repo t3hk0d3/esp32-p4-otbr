@@ -406,7 +406,10 @@ async function editIssue83(page: Page): Promise<void> {
   const added = networks.getByRole('region', { name: 'New network', exact: true });
   await added.getByLabel('VLAN ID (1–4094)').fill('20');
   const vlan20 = networks.getByRole('region', { name: 'VLAN 20', exact: true });
-  await vlan20.getByRole('button', { name: 'Static', exact: true }).click();
+  await vlan20
+    .getByRole('group', { name: 'IPv4' })
+    .getByRole('button', { name: 'Static', exact: true })
+    .click();
   await vlan20.getByLabel('Address and prefix length').fill('192.168.20.5/24');
   await vlan20.getByLabel('Gateway (optional)').fill('192.168.20.1');
   await networks.getByLabel('Thread backbone on VLAN 20').check();
