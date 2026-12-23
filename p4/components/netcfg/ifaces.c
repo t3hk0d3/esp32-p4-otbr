@@ -47,7 +47,7 @@ typedef struct {
     esp_netif_t *netif;
     netcfg_vlan_glue_t vlan_glue;
     esp_eth_netif_glue_handle_t stock_glue; /* untagged interfaces */
-    bool mdns;                              /* registered with mDNS (netcfg_mdns_allowed) */
+    bool mdns;                              /* registered with mDNS (netcfg_mdns_runs_on) */
 } iface_t;
 
 static struct {
@@ -283,7 +283,7 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     }
 }
 
-// mDNS answers on the interface it is registered with (netcfg_mdns_allowed) once it has an address (IP events carry the netif first).
+// mDNS answers on the interface it is registered with (netcfg_mdns_runs_on) once it has an address (IP events carry the netif first).
 static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const ip_event_got_ip_t *event = data;
@@ -306,7 +306,7 @@ esp_err_t netcfg_ifaces_start(void)
     for (size_t i = 0; i < s_net.count; i++) {
         iface_t *iface = &s_net.iface[i];
 
-        if (!netcfg_mdns_allowed(iface->roles)) {
+        if (!netcfg_mdns_runs_on(iface->roles)) {
             // the VLAN without thread-backbone is never registered, so it neither announces, answers nor joins the multicast groups
             ESP_LOGI(TAG, "mDNS not on %s", iface->name);
             continue;

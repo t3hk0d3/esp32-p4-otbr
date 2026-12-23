@@ -1,7 +1,8 @@
 #pragma once
 
-// mDNS rules of the board (spec 5.13): on which interface mDNS runs, and which received mDNS packets are our own
-// announcements coming back through a reflector. Pure; the glue is in ifaces.c and mdns_filter.c. Host-tested in test_host/.
+// mDNS rules of the board (spec 5.13): on which interface mDNS runs, which records a VLAN carries by its roles, and which
+// received mDNS packets and records are our own announcements coming back through a reflector. Pure; the glue is in
+// ifaces.c and mdns_filter.c. Host-tested in test_host/.
 
 #include <stddef.h>
 #include <stdbool.h>
@@ -22,7 +23,29 @@ typedef struct {
  * Is mDNS (hostname and every service) active on a VLAN? Only on the one with thread-backbone (the only VLAN of a one-VLAN
  * config has it); the other VLAN is not registered with the mDNS library at all, as mgmt in today's split mode.
  */
-bool netcfg_mdns_allowed(netcfg_roles_t vlan_roles);
+bool netcfg_mdns_runs_on(netcfg_roles_t vlan_roles);
+
+/** What a record is about, for the per-VLAN rules. */
+typedef enum {
+    NETCFG_MDNS_HOSTNAME, /**< <hostname>.local */
+    NETCFG_MDNS_MESHCOP,  /**< _meshcop._udp.local, anything below it, and its entry in the service list */
+    NETCFG_MDNS_OTHER,
+} netcfg_mdns_class_t;
+
+/**
+ * The class of a question or record. `name` and `target` as in netcfg_dns_entry_t (`target` may be NULL); `hostname` is the
+ * board's, without ".local", and may be NULL or empty (then nothing is of class hostname). Names compare without case.
+ */
+netcfg_mdns_class_t netcfg_mdns_record_class(const char *name, const char *target, const char *hostname);
+
+/**
+ * May a VLAN carry a question or record of this class? The hostname needs thread-backbone or thread-mgmt, meshcop
+ * thread-mgmt, everything else thread-backbone.
+ */
+bool netcfg_mdns_record_allowed(netcfg_mdns_class_t cls, netcfg_roles_t vlan_roles);
+
+/** Is a sent packet never filtered? True on a VLAN with both thread-backbone and thread-mgmt. */
+bool netcfg_mdns_tx_passthrough(netcfg_roles_t vlan_roles);
 
 /**
  * Is a received mDNS packet our own announcement coming back (a reflector between two VLANs)? True when the source is an
@@ -32,6 +55,16 @@ bool netcfg_mdns_allowed(netcfg_roles_t vlan_roles);
  */
 bool netcfg_mdns_source_is_foreign_own(const netcfg_addr_t *src, const netcfg_addr_t *input, size_t input_count,
                                        const netcfg_addr_t *other, size_t other_count);
+
+/**
+ * Reflector rule for one record of a received packet: is it an A or AAAA record of the board's hostname with an address of
+ * another interface (`other`) that is not also one of the input interface (`input`)? `addr` (4 or 16 bytes, may be NULL) and
+ * `name` as in netcfg_dns_entry_t; `hostname` as in netcfg_mdns_record_class. The packet's source, the record's section and
+ * the query/response bit play no part.
+ */
+bool netcfg_mdns_is_other_vlan_record(const char *name, uint16_t type, const uint8_t *addr, size_t addr_len,
+                                      const char *hostname, const netcfg_addr_t *input, size_t input_count,
+                                      const netcfg_addr_t *other, size_t other_count);
 
 #ifdef __cplusplus
 }
