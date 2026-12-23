@@ -190,7 +190,7 @@ using Basic with the password does not pay it on every request.
 | --- | --- |
 | `GET /auth/state` | public: `{"enabled": bool, "authenticated": bool, "scope": <scope>\|null}` |
 | `POST /auth/login` / `POST /auth/logout` | sessions, above |
-| `GET /device/auth` | `admin`: `enabled`, `tokens` (id, name, scope, created, last_used; never secrets), `sessions` count |
+| `GET /device/auth` | `admin`: `enabled`, `tokens` (id, name, scope, created, last_used, connected; never secrets), `sessions` count |
 | `PUT /device/auth` | `admin` (open while auth is off): `{"enabled": true, "password": ...}` turns on and sets the password (409 `already_on`); `{"enabled": false}` turns off; `{"password": ..., "current_password": ...}` changes it |
 | `POST /device/auth/tokens` | `admin`: `{"name", "scope"}` → `{"id", "token", ...}`; the token is returned only here |
 | `DELETE /device/auth/tokens/{id}` | `admin`: 204 |
@@ -204,18 +204,41 @@ Both pairings work because the HA clients use `aiohttp`, which sends `user:passw
 OTBR integration through `python-otbr-api`, and ZHA through `zigpy-ziggurat` (`session.ws_connect(url)` in
 `zigbee/transport.py`).
 
-- **Thread:** a **Connect Home Assistant** button on Thread › Network and on the Security page creates a `thread` token
-  named `Home Assistant` and shows `http://ha:<token>@<address>` with a copy button and the steps: Settings → Devices &
-  services → Add integration → OpenThread Border Router → paste; for an existing entry, **Reconfigure**.
-- **Zigbee:** the same button on the Zigbee page's card creates a `zigbee` token named `ZHA` and shows
+- **Thread:** a **Connect Home Assistant** button on Thread › Network opens the new token dialog with the Thread purpose
+  chosen. It creates a `thread` token named `Home Assistant` and shows `http://ha:<token>@<address>` with a copy button
+  and the steps: Settings → Devices & services → Add integration → OpenThread Border Router → paste; for an existing
+  entry, **Reconfigure**.
+- **Zigbee:** the same button on the Zigbee page's card opens it with the ZHA purpose: a `zigbee` token named `ZHA`, and
   `ws://zha:<token>@<address>/zigbee` for ZHA's serial device path.
 - **The address follows the VLAN roles,** not the address in the browser: the web UI already works it out (`haView` for
-  the network with Thread management, `zhaAddress` for one with Zigbee). With no such address there is no button, only
-  today's note.
+  the network with Thread management, `zhaAddress` for one with Zigbee). With no such address that purpose cannot be
+  chosen and today's note says why.
 - The button works with auth off too, so Home Assistant can be paired first. With auth on, places that show the plain
   address say that a token is needed.
 
 The mDNS discovery of the Thread integration (`_meshcop._udp`) does not use the REST API and is not affected.
+
+### Security page
+
+Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mockup.html`.
+
+- A chip by the title says **Open to your network** or **Login on**. The page says "login", never "authentication".
+- **Login** section. Off: the warning, the password twice, the names of the tokens that will keep working, **Turn on
+  login**. On: the number of logged-in browsers, how to reset a forgotten password, **Change password**, **Turn off
+  login**.
+- **API tokens** section, in both states: name, access, created, last use, **Delete**, and **New token**. `last_used` is
+  RAM only, so a token without one says "not used since restart". A token with an open connection says "connected now".
+- **New token** asks what the token is for, and the purpose gives the scope and a suggested name:
+
+  | Purpose | Scope | Name | Result |
+  | --- | --- | --- | --- |
+  | Home Assistant, Thread | `thread` | `Home Assistant` | URL to paste |
+  | Home Assistant, Zigbee (ZHA) | `zigbee` | `ZHA` | path to paste |
+  | Monitoring | `read` | `Monitoring` | token |
+  | Script with full control | `admin` | `Script` | token |
+
+- The result is shown once, with Copy and the steps. **Full control** is amber in the list.
+- Delete and Turn off login ask first and say what stops working.
 
 ### Recovery
 
@@ -231,8 +254,8 @@ The mDNS discovery of the Thread integration (`_meshcop._udp`) does not use the 
   `/device/auth*` routes; the capture loop checks its credential.
 - `esp_br_web.c` (vendored, new patches): the CORS headers go; `NETCFG_GATE` also calls the gate.
 - `zigbee/ws.c`: the gate after the role check.
-- Web UI (`p4/web/`): a login screen over the page on any 401, so an expired login loses no unsaved edits; a Security
-  page under System (on/off, password, tokens); **Connect Home Assistant** on the Thread and Zigbee pages; Log out.
+- Web UI (`p4/web/`): a login screen over the page on any 401, so an expired login loses no unsaved edits; the Security
+  page and its new token dialog, which the Thread and Zigbee pages open too; Log out.
 - `Makefile`: `TOKEN=<token>` for the targets that call a board (`ota`, `radio`, `recover`, `status`).
 - Docs: new `docs/security.md`; every page that says there is no authentication or shows a `curl` call.
 

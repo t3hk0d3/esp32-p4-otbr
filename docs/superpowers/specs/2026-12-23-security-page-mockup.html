@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Security page mockup</title>
+<style>
+:root{color-scheme:light dark}body{margin:0;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.sr-only{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.o{--pg:#e6eaed;--pn:#fff;--ink:#17212b;--mu:#5b6670;--ru:#d5dbe0;--ac:#0b6e79;--ab:#dceff1;--ok:#14733f;--wa:#8f5f00;--wb:#fbf1da;--fa:#b3261e;color:var(--ink);font-size:14px;line-height:1.5}
+@media (prefers-color-scheme:dark){.o{--pg:#131b22;--pn:#1b252e;--ink:#e3eaef;--mu:#8d9ba6;--ru:#2a3640;--ac:#46b9c3;--ab:#163238;--ok:#34c47a;--wa:#e0a526;--wb:#3a3018;--fa:#f58277}}
+.o .cap{color:var(--mu);font-size:13px;margin:20px 0 6px}
+.o .s{background:var(--pg);border-radius:8px;padding:16px;display:grid;gap:12px}
+.o .p{background:var(--pn);border-radius:6px;padding:12px 16px}
+.o .h{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.o .t{font-size:20px;font-weight:500}.o .st{font-size:16px;font-weight:500}
+.o .m{color:var(--mu);font-size:13px}.o .r{margin-left:auto}
+.o .c{border:1px solid var(--ru);border-radius:99px;padding:0 9px;font-size:13px;color:var(--mu);white-space:nowrap}
+.o .b{display:inline-block;border:1px solid var(--ru);border-radius:5px;padding:5px 13px;font-weight:500;background:var(--pn);white-space:nowrap}
+.o .b.x{background:var(--ac);border-color:var(--ac);color:var(--pn)}
+.o .w{background:var(--wb);border-radius:5px;padding:9px;margin:8px 0}
+.o .f{border:1px solid var(--ru);border-radius:5px;padding:5px 10px;margin:3px 0 10px;max-width:290px}
+.o .k{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;border-top:1px solid var(--ru);padding:9px 0}
+.o .k .n{flex:1 1 210px}
+.o .z{background:var(--ab);border-radius:6px;padding:9px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;overflow-wrap:anywhere}
+.o{background:var(--pn);min-height:100vh;box-sizing:border-box;padding:8px 24px 32px}.o>*{max-width:680px;margin-inline:auto}
+</style>
+</head>
+<body>
+<div class="o">
+<h2 class="sr-only">Sketch of the Security page: login off, login on with API tokens, the new token dialog, and a created token shown once.</h2>
+
+<div class="cap">1. Login off (default)</div>
+<div class="s">
+<div class="h"><span class="t">Security</span><span class="c" style="border-color:var(--wa);color:var(--wa);background:var(--wb)">Open to your network</span></div>
+<div class="p"><div class="st">Login</div>
+<div class="w">Anyone on your network can change, update or restart this board.</div>
+<div>New admin password</div><div class="f m">8 to 64 characters</div>
+<div>Repeat password</div><div class="f">&nbsp;</div>
+<div class="m" style="margin-bottom:10px">1 token keeps working after you turn login on: Home Assistant. Delete it below if you did not create it.</div>
+<span class="b x">Turn on login</span></div>
+<div class="p"><div class="h"><span class="st">API tokens</span><span class="m">1 of 8</span><span class="b r">New token</span></div>
+<div class="k" style="margin-top:8px"><div class="n">Home Assistant<div class="m">Created today, never used</div></div><span class="c">Thread</span><span class="b" style="color:var(--fa)">Delete</span></div></div>
+</div>
+
+<div class="cap">2. Login on</div>
+<div class="s">
+<div class="h"><span class="t">Security</span><span class="c" style="border-color:var(--ok);color:var(--ok)">Login on</span></div>
+<div class="p"><div class="st">Login</div>
+<div class="m" style="margin:4px 0 10px">2 browsers logged in. Forgot the password? Run auth reset on the USB console.</div>
+<div class="h"><span class="b">Change password</span><span class="b" style="color:var(--fa)">Turn off login</span></div></div>
+<div class="p"><div class="h"><span class="st">API tokens</span><span class="m">4 of 8</span><span class="b r">New token</span></div>
+<div class="m" style="margin:4px 0 8px">For Home Assistant, scripts and monitoring. Each token opens only what its access allows.</div>
+<div class="k"><div class="n">Home Assistant<div class="m">Created 23 Dec 2026, used 10 s ago</div></div><span class="c">Thread</span><span class="b" style="color:var(--fa)">Delete</span></div>
+<div class="k"><div class="n">ZHA<div class="m">Created 23 Dec 2026, connected now</div></div><span class="c">Zigbee</span><span class="b" style="color:var(--fa)">Delete</span></div>
+<div class="k"><div class="n">Prometheus<div class="m">Created 24 Dec 2026, used 1 min ago</div></div><span class="c">Read only</span><span class="b" style="color:var(--fa)">Delete</span></div>
+<div class="k"><div class="n">Update script<div class="m">Created 24 Dec 2026, not used since restart</div></div><span class="c" style="border-color:var(--wa);color:var(--wa)">Full control</span><span class="b" style="color:var(--fa)">Delete</span></div></div>
+</div>
+
+<div class="cap">3. New token dialog</div>
+<div class="s"><div class="p" style="max-width:440px;width:100%;box-sizing:border-box;margin:auto">
+<div class="st" style="margin-bottom:8px">New token</div>
+<div>What is it for?</div>
+<div class="k" style="border:0;padding-bottom:4px"><span style="color:var(--ac)" aria-hidden="true">&#9673;</span><div class="n">Home Assistant, Thread<div class="m">Gives a URL to paste</div></div></div>
+<div class="k"><span aria-hidden="true">&#9675;</span><div class="n">Home Assistant, Zigbee (ZHA)<div class="m">Gives a path to paste</div></div></div>
+<div class="k"><span aria-hidden="true">&#9675;</span><div class="n">Monitoring<div class="m">Read only: status and metrics</div></div></div>
+<div class="k"><span aria-hidden="true">&#9675;</span><div class="n">Script with full control<div class="m">Can update, restart and change everything</div></div></div>
+<div style="margin-top:6px">Name</div><div class="f">Home Assistant</div>
+<div class="h"><span class="b r">Cancel</span><span class="b x">Create token</span></div></div></div>
+
+<div class="cap">4. Token created</div>
+<div class="s"><div class="p" style="max-width:440px;width:100%;box-sizing:border-box;margin:auto">
+<div class="st">Connect Home Assistant</div>
+<div class="z"><span style="flex:1 1 220px;font-weight:500">http://ha:otbr_Xk3v…9fQ@192.0.2.10</span><span class="b">Copy</span></div>
+<div class="w">Copy it now. It is not shown again.</div>
+<div class="m">In Home Assistant: Settings, Devices &amp; services, Add integration, OpenThread Border Router. Already added? Choose Reconfigure.</div>
+<div class="h" style="margin-top:10px"><span class="b x r">Done</span></div></div></div>
+</div>
+</body>
+</html>
