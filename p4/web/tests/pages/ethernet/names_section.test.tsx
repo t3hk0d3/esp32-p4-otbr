@@ -105,10 +105,10 @@ describe('NamesSection', () => {
       expect(input(mdns(), 'Advertise the web UI (_http._tcp)').disabled).toBe(true);
       const text = screen.getByRole('region', { name: 'mDNS' }).textContent ?? '';
       expect(text).toContain(
-        'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.',
+        'Not available: the web UI is advertised only when the network with the Thread backbone also carries Admin.',
       );
       expect(text).toContain(
-        'With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
+        'With two networks this name resolves on a network with Thread backbone or Thread management; on any other network open this page by its IP address.',
       );
     });
   });

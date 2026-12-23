@@ -27,16 +27,16 @@ describe('names_logic', () => {
       );
     });
     describe('two networks, the Thread backbone without Admin', () => {
-      it('says where the name resolves and to open the page by its IP address', () => {
+      it('says where the name resolves and to open the page by its IP address elsewhere', () => {
         expect(hostnameHint({ ...NAMES, mode: 'split', http_advert_available: false })).toBe(
-          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only. Open this page by its IP address.',
+          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on a network with Thread backbone or Thread management; on any other network open this page by its IP address.',
         );
       });
     });
     describe('two networks, the Thread backbone with Admin', () => {
       it('says where the name resolves and that it opens this page there', () => {
         expect(hostnameHint({ ...NAMES, mode: 'split', http_advert_available: true })).toBe(
-          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on the Thread backbone network only; that network carries Admin, so the name opens this page there.',
+          'Letters, digits and hyphens, up to 63. Leave empty for the default esp-otbr-a1b2c3. With two networks this name resolves on a network with Thread backbone or Thread management; on any other network open this page by its IP address. The Thread backbone network carries Admin, so the name opens this page there.',
         );
       });
     });
@@ -50,7 +50,7 @@ describe('names_logic', () => {
     });
     it('says why not when the backbone network lacks Admin', () => {
       expect(advertHint({ http_advert_available: false })).toBe(
-        'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.',
+        'Not available: the web UI is advertised only when the network with the Thread backbone also carries Admin.',
       );
     });
   });

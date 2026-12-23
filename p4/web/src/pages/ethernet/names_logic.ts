@@ -23,25 +23,26 @@ export const PARTS: Record<Part, (keyof NamesForm)[]> = {
 };
 
 /**
- * The hostname field's hint; with two networks it says where the name resolves, and whether the name opens this page
- * there (`http_advert_available`: the Thread backbone network carries Admin) or the IP address must be used.
+ * The hostname field's hint; with two networks it says where the name resolves, that the IP address must be used
+ * elsewhere, and whether the name opens this page on the Thread backbone network (`http_advert_available`: it carries
+ * Admin).
  */
 export function hostnameHint(
   api: Pick<DeviceNames, 'hostname_default' | 'mode' | 'http_advert_available'>,
 ): string {
   const base = `Letters, digits and hyphens, up to 63. Leave empty for the default ${api.hostname_default}.`;
   if (api.mode !== 'split') return base;
-  const where = `${base} With two networks this name resolves on the Thread backbone network only`;
+  const where = `${base} With two networks this name resolves on a network with Thread backbone or Thread management; on any other network open this page by its IP address.`;
   return api.http_advert_available
-    ? `${where}; that network carries Admin, so the name opens this page there.`
-    : `${where}. Open this page by its IP address.`;
+    ? `${where} The Thread backbone network carries Admin, so the name opens this page there.`
+    : where;
 }
 
 /** The hint under the web UI advert switch. */
 export function advertHint(api: Pick<DeviceNames, 'http_advert_available'>): string {
   return api.http_advert_available
     ? 'Lets network browsers and discovery apps find this page.'
-    : 'Not available: the network with the Thread backbone does not carry Admin, and mDNS runs only on the Thread backbone.';
+    : 'Not available: the web UI is advertised only when the network with the Thread backbone also carries Admin.';
 }
 
 /** The name without a pasted ".local" (or ".local."), case kept: the board stores it in lower case. */
