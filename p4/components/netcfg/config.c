@@ -41,20 +41,21 @@
 
 /* The field names one VLAN's errors use: static strings, one row per index, and today's names for the old shape. */
 typedef struct {
-    const char *entry, *vlan, *ipv4, *addr, *mask, *gw, *dns, *roles;
+    const char *entry, *vlan, *ipv4, *addr, *mask, *gw, *dns, *roles, *ipv6, *ipv6_mode, *ipv6_addr;
 } vlan_fields_t;
 
 #define VLAN_FIELDS(i)                                                                                                       \
     {                                                                                                                        \
         "vlans[" #i "]", "vlans[" #i "].vlan", "vlans[" #i "].ipv4", "vlans[" #i "].ipv4.addr", "vlans[" #i "].ipv4.mask",   \
-        "vlans[" #i "].ipv4.gw", "vlans[" #i "].ipv4.dns", "vlans[" #i "].roles"                                              \
+        "vlans[" #i "].ipv4.gw", "vlans[" #i "].ipv4.dns", "vlans[" #i "].roles", "vlans[" #i "].ipv6",                      \
+        "vlans[" #i "].ipv6.mode", "vlans[" #i "].ipv6.addr"                                                                 \
     }
 
 _Static_assert(NETCFG_VLANS_MAX == 2, "one VLAN_FIELDS row per VLAN");
 static const vlan_fields_t s_fields[NETCFG_VLANS_MAX] = {VLAN_FIELDS(0), VLAN_FIELDS(1)};
 static const vlan_fields_t s_old_fields = {
     .entry = NULL, .vlan = "vlan", .ipv4 = "ipv4", .addr = "ipv4.addr", .mask = "ipv4.mask", .gw = "ipv4.gw", .dns = "ipv4.dns",
-    .roles = NULL,
+    .roles = NULL, .ipv6 = "ipv6", .ipv6_mode = NULL, .ipv6_addr = NULL, /* the old shape has no IPv6 setting */
 };
 #define VLAN_PREFIX "vlans["
 
@@ -322,6 +323,28 @@ static esp_err_t validate_ipv4(const netcfg_vlan_cfg_t *vlan, const vlan_fields_
     return ESP_OK;
 }
 
+// A static address is global (2000::/3) or unique-local (fc00::/7) unicast with a non-zero interface ID.
+static bool usable_ip6(const esp_ip6_addr_t *addr)
+{
+    static const uint8_t no_interface_id[8];
+    const uint8_t *b = (const uint8_t *)addr->addr;
+
+    return ((b[0] & 0xe0) == 0x20 || (b[0] & 0xfe) == 0xfc) && memcmp(b + 8, no_interface_id, sizeof(no_interface_id)) != 0;
+}
+
+static esp_err_t validate_ip6(const netcfg_vlan_cfg_t *vlan, const vlan_fields_t *fields, const char **bad_field)
+{
+    const netcfg_ip6_mode_t mode = vlan->ip6.mode;
+
+    if (!netcfg_ip6_mode_name(mode) || (mode != NETCFG_IP6_SLAAC && (vlan->roles & NETCFG_ROLE_THREAD_BACKBONE))) {
+        return fail(bad_field, fields->ipv6_mode);
+    }
+    if (mode == NETCFG_IP6_STATIC && !usable_ip6(&vlan->ip6.addr)) {
+        return fail(bad_field, fields->ipv6_addr);
+    }
+    return ESP_OK;
+}
+
 // One VLAN on its own; `only` says it is the only VLAN of the config, which then carries every role.
 static esp_err_t validate_vlan(const netcfg_vlan_cfg_t *vlan, const vlan_fields_t *fields, bool only, const char **bad_field)
 {
@@ -336,7 +359,7 @@ static esp_err_t validate_vlan(const netcfg_vlan_cfg_t *vlan, const vlan_fields_
     if (vlan->roles == 0 || (vlan->roles & (netcfg_roles_t)~NETCFG_ROLES_ALL) != 0 || (only && vlan->roles != NETCFG_ROLES_ALL)) {
         return fail(bad_field, fields->roles);
     }
-    return ESP_OK;
+    return validate_ip6(vlan, fields, bad_field);
 }
 
 static bool same_subnet(const netcfg_vlan_cfg_t *a, const netcfg_vlan_cfg_t *b)
@@ -391,7 +414,10 @@ esp_err_t netcfg_validate(const netcfg_config_t *cfg, const char **bad_field)
 
 static bool vlan_equal(const netcfg_vlan_cfg_t *a, const netcfg_vlan_cfg_t *b)
 {
-    if (a->vlan != b->vlan || a->dhcp != b->dhcp || a->roles != b->roles) {
+    if (a->vlan != b->vlan || a->dhcp != b->dhcp || a->roles != b->roles || a->ip6.mode != b->ip6.mode) {
+        return false;
+    }
+    if (a->ip6.mode == NETCFG_IP6_STATIC && memcmp(a->ip6.addr.addr, b->ip6.addr.addr, sizeof(a->ip6.addr.addr)) != 0) {
         return false;
     }
     return a->dhcp || (a->addr.addr == b->addr.addr && a->mask.addr == b->mask.addr && a->gw.addr == b->gw.addr &&

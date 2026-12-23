@@ -43,10 +43,16 @@ typedef enum {
 #define NETCFG_IP6_TEXT_MAX 40
 
 typedef struct {
+    netcfg_ip6_mode_t mode;
+    esp_ip6_addr_t addr; /**< the address of static, network byte order, zone 0; unused with the other modes */
+} netcfg_ip6_cfg_t;
+
+typedef struct {
     uint16_t vlan; /**< 0 = untagged */
     bool dhcp;
     esp_ip4_addr_t addr, mask, gw, dns; /**< static IPv4 (dhcp == false); gw and dns 0 = none */
     netcfg_roles_t roles;
+    netcfg_ip6_cfg_t ip6;
 } netcfg_vlan_cfg_t;
 
 typedef struct {
@@ -67,7 +73,7 @@ void netcfg_ip6_addr_text(const esp_ip6_addr_t *addr, char buf[NETCFG_IP6_TEXT_M
 /** The wire name of a mode ("slaac", "static", "off"); NULL for any other value. */
 const char *netcfg_ip6_mode_name(netcfg_ip6_mode_t mode);
 
-/** Build-time defaults: one untagged DHCPv4 VLAN with every role, TREL on. */
+/** Build-time defaults: one untagged DHCPv4 VLAN with every role and IPv6 slaac, TREL on. */
 void netcfg_defaults(netcfg_config_t *out);
 
 /**
@@ -75,7 +81,9 @@ void netcfg_defaults(netcfg_config_t *out);
  * a static string: "vlans" (not 1..NETCFG_VLANS_MAX VLANs, not exactly one thread-backbone, no admin),
  * "vlans[<i>].vlan" (out of range; for the second of two untagged VLANs or of equal IDs), "vlans[<i>].roles" (empty, an
  * unknown bit, or one VLAN without all six), "vlans[<i>].ipv4.addr" (also the second of two static addresses in one
- * subnet), "vlans[<i>].ipv4.mask" (not contiguous), "vlans[<i>].ipv4.gw", "vlans[<i>].ipv4.dns".
+ * subnet), "vlans[<i>].ipv4.mask" (not contiguous), "vlans[<i>].ipv4.gw", "vlans[<i>].ipv4.dns", "vlans[<i>].ipv6.mode"
+ * (not one of the three, or static / off on the VLAN with thread-backbone), "vlans[<i>].ipv6.addr" (static: not in
+ * 2000::/3 or fc00::/7, or an interface ID of zero). A VLAN's own fields are checked in that order, IPv4 and roles first.
  */
 esp_err_t netcfg_validate(const netcfg_config_t *cfg, const char **bad_field);
 
