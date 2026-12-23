@@ -27,10 +27,14 @@ static esp_err_t fake_load(auth_blob_t which, void *buf, size_t *len)
 {
     const fake_blob_t *blob = &fake.blob[which];
 
+    if (fake.load_err != ESP_OK) {
+        return fake.load_err;
+    }
     if (!blob->present) {
         return ESP_ERR_NOT_FOUND;
     }
     if (blob->len > *len) {
+        *len = blob->len;
         return ESP_ERR_INVALID_SIZE;
     }
     memcpy(buf, blob->data, blob->len);

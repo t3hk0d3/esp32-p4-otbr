@@ -15,8 +15,19 @@ typedef struct {
     auth_cred_id_t ended;
 } login_t;
 
+/* The session code's hashing, which a test can make fail (--wrap=auth_sha256 in CMakeLists.txt). */
+static bool s_hash_fails;
+
+esp_err_t __real_auth_sha256(const void *data, size_t len, uint8_t out[AUTH_HASH_LEN]);
+
+esp_err_t __wrap_auth_sha256(const void *data, size_t len, uint8_t out[AUTH_HASH_LEN])
+{
+    return s_hash_fails ? ESP_FAIL : __real_auth_sha256(data, len, out);
+}
+
 static void start(void)
 {
+    s_hash_fails = false;
     fake_reset();
     auth_session_restore(NULL, 0, fake_now());
 }
@@ -267,6 +278,44 @@ TEST_CASE("On a wall clock 7 days past the login: gone even without a boot", "[a
     TEST_ASSERT_FALSE(found(session.id));
 }
 
+TEST_CASE("On a now before the login: the session is live, for find and expire", "[auth]")
+{
+    auth_cred_id_t ended[AUTH_SESSIONS_MAX];
+    auth_cred_id_t cred = AUTH_CRED_ID_NONE;
+
+    start();
+    fake.wall_s = WALL;
+    // Sampled before the login, as by a request that then waits for the lock.
+    const auth_now_t early = {.mono_ms = fake.mono_ms - 1, .wall_s = WALL - 1};
+    const login_t session = login();
+
+    TEST_ASSERT_EQUAL(0, auth_session_expire(early, ended, AUTH_SESSIONS_MAX));
+    TEST_ASSERT_TRUE(auth_session_find(session.id, early, &cred));
+    TEST_ASSERT_EQUAL_UINT32(session.cred, cred);
+}
+
+TEST_CASE("On a now before the last use: the session is live, and its last use does not move back", "[auth]")
+{
+    auth_cred_id_t ended[AUTH_SESSIONS_MAX];
+    auth_cred_id_t cred = AUTH_CRED_ID_NONE;
+
+    start();
+    const login_t session = login();
+
+    fake_advance_s(11 * HOUR);
+    TEST_ASSERT_TRUE(found(session.id));
+
+    auth_now_t early = fake_now();
+
+    early.mono_ms -= 1;
+    TEST_ASSERT_EQUAL(0, auth_session_expire(early, ended, AUTH_SESSIONS_MAX));
+    early.mono_ms -= HOUR * 1000;
+    TEST_ASSERT_TRUE(auth_session_find(session.id, early, &cred));
+    // Still idle from the latest use, not from the earlier time just given.
+    fake_advance_s(12 * HOUR - 1);
+    TEST_ASSERT_TRUE(found(session.id));
+}
+
 /* ---- auth_session_end, auth_session_end_all ---- */
 
 TEST_CASE("On a logout: ends that session only, and stores the rest", "[auth]")
@@ -306,6 +355,20 @@ TEST_CASE("On a logout that cannot be saved: the error, and the session stays", 
     fake.save_err = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_end(&fake_ops, session.id, &ended));
     TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, ended);
+    TEST_ASSERT_TRUE(found(session.id));
+}
+
+TEST_CASE("On a logout whose id cannot be hashed: that error, and the session stays", "[auth]")
+{
+    start();
+    const login_t session = login();
+    auth_cred_id_t ended = 7;
+
+    s_hash_fails = true;
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_end(&fake_ops, session.id, &ended));
+    s_hash_fails = false;
+    TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, ended);
+    TEST_ASSERT_EQUAL(1, fake.saves);
     TEST_ASSERT_TRUE(found(session.id));
 }
 

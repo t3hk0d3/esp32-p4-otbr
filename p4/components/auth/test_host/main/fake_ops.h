@@ -16,6 +16,7 @@ typedef struct {
     fake_blob_t blob[3];  /**< by auth_blob_t */
     int saves;            /**< calls, failed ones included */
     int erases;           /**< calls, failed ones included */
+    esp_err_t load_err;   /**< not ESP_OK: every load fails with it */
     esp_err_t save_err;   /**< not ESP_OK: every save fails with it */
     esp_err_t erase_err;  /**< not ESP_OK: every erase fails with it */
     uint64_t mono_ms;

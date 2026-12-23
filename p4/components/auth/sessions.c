@@ -37,10 +37,19 @@ auth_cred_id_t auth_cred_id_new(void)
     return s_last_cred;
 }
 
+/*
+ * A `now` can be older than what it is compared with: a caller reads the clock and then waits for its lock while
+ * another logs in or uses the session. No time has passed then.
+ */
+static uint64_t since_ms(uint64_t then_ms, uint64_t now_ms)
+{
+    return now_ms > then_ms ? now_ms - then_ms : 0;
+}
+
 static bool is_expired(const session_t *s, auth_now_t now)
 {
-    if (now.mono_ms - s->used_mono_ms >= AUTH_SESSION_IDLE_S * 1000ULL ||
-            now.mono_ms - s->login_mono_ms >= AUTH_SESSION_LIFETIME_S * 1000ULL) {
+    if (since_ms(s->used_mono_ms, now.mono_ms) >= AUTH_SESSION_IDLE_S * 1000ULL ||
+            since_ms(s->login_mono_ms, now.mono_ms) >= AUTH_SESSION_LIFETIME_S * 1000ULL) {
         return true;
     }
     // By the wall clock too, when it was set at the login and is now. One that went back counts as no time passed.
@@ -48,19 +57,27 @@ static bool is_expired(const session_t *s, auth_now_t now)
            now.wall_s - s->login_wall_s >= AUTH_SESSION_LIFETIME_S;
 }
 
-/* The index of the session with this id, or -1. Every entry is compared, whichever matches. */
-static int index_of(const char *id)
+/*
+ * The index of the session with this id in `at`. ESP_ERR_NOT_FOUND when there is none, or the hashing's error. Every
+ * entry is compared, whichever matches.
+ */
+static esp_err_t index_of(const char *id, size_t *at)
 {
     uint8_t hash[AUTH_HASH_LEN];
-    int found = -1;
+    esp_err_t found = ESP_ERR_NOT_FOUND;
 
-    if (id == NULL || strnlen(id, AUTH_SESSION_ID_LEN + 1) != AUTH_SESSION_ID_LEN ||
-            auth_sha256(id, AUTH_SESSION_ID_LEN, hash) != ESP_OK) {
-        return -1;
+    if (id == NULL || strnlen(id, AUTH_SESSION_ID_LEN + 1) != AUTH_SESSION_ID_LEN) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const esp_err_t err = auth_sha256(id, AUTH_SESSION_ID_LEN, hash);
+
+    if (err != ESP_OK) {
+        return err;
     }
     for (size_t i = 0; i < s_table.count; i++) {
         if (mbedtls_ct_memcmp(hash, s_table.entry[i].hash, AUTH_HASH_LEN) == 0) {
-            found = (int)i;
+            *at = i;
+            found = ESP_OK;
         }
     }
     return found;
@@ -140,14 +157,18 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
 
 bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred)
 {
-    const int at = index_of(id);
+    size_t at = 0;
 
     *cred = AUTH_CRED_ID_NONE;
-    if (at < 0 || is_expired(&s_table.entry[at], now)) {
+    if (index_of(id, &at) != ESP_OK || is_expired(&s_table.entry[at], now)) {
         return false;
     }
-    s_table.entry[at].used_mono_ms = now.mono_ms;
-    *cred = s_table.entry[at].cred;
+    session_t *s = &s_table.entry[at];
+
+    if (now.mono_ms > s->used_mono_ms) {
+        s->used_mono_ms = now.mono_ms;
+    }
+    *cred = s->cred;
     return true;
 }
 
@@ -168,16 +189,18 @@ size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max)
 
 esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended)
 {
-    const int at = index_of(id);
+    size_t at = 0;
 
     *ended = AUTH_CRED_ID_NONE;
-    if (at < 0) {
-        return ESP_ERR_NOT_FOUND;
+    esp_err_t err = index_of(id, &at);
+
+    if (err != ESP_OK) {
+        return err;
     }
     table_t next = s_table;
 
-    remove_at(&next, (size_t)at);
-    const esp_err_t err = save(ops, &next);
+    remove_at(&next, at);
+    err = save(ops, &next);
 
     if (err != ESP_OK) {
         return err;

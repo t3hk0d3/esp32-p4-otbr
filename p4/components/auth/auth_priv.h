@@ -106,7 +106,10 @@ typedef struct {
     void (*random)(void *buf, size_t len);
     uint64_t (*mono_ms)(void); /**< time since boot */
     int64_t (*wall_s)(void);   /**< Unix time, -1 while the clock is not set */
-    /** `len` is the buffer's size going in and the blob's coming out. ESP_ERR_NOT_FOUND for no blob. */
+    /**
+     * `*len` is the buffer's size going in and the stored blob's length coming out. ESP_ERR_NOT_FOUND for no blob. A
+     * blob larger than the buffer, or one that cannot be read, is another error, with the buffer untouched.
+     */
     esp_err_t (*load)(auth_blob_t which, void *buf, size_t *len);
     esp_err_t (*save)(auth_blob_t which, const void *buf, size_t len);
     esp_err_t (*erase)(auth_blob_t which);
@@ -156,7 +159,10 @@ bool auth_session_find(const char *id, auth_now_t now, auth_cred_id_t *cred);
 /** Drops up to `max` expired sessions, without a write to NVS. Returns how many ids went into `ended`. */
 size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max);
 
-/** Ends one session. ESP_ERR_NOT_FOUND when there is none; on any error nothing changes and `ended` is none. */
+/**
+ * Ends one session. ESP_ERR_NOT_FOUND when there is none, another error when that cannot be told or stored; on any
+ * error nothing changes and `ended` is none.
+ */
 esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
 
 /** Ends every session. On an error nothing changes. */
