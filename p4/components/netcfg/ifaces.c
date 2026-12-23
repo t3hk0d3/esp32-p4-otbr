@@ -300,14 +300,29 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
     }
 }
 
+// What a VLAN carries when its packets are filtered (mdns_tx_filter.c); nothing to say for one that passes through.
+static void log_mdns_filter(const iface_t *iface)
+{
+    if (netcfg_mdns_tx_passthrough(iface->roles)) {
+        return;
+    }
+    if (iface->roles & NETCFG_ROLE_THREAD_BACKBONE) {
+        ESP_LOGI(TAG, "mDNS on %s: without _meshcop._udp", iface->name);
+    } else {
+        ESP_LOGI(TAG, "mDNS on %s: hostname and _meshcop._udp only", iface->name);
+    }
+}
+
 esp_err_t netcfg_ifaces_start(void)
 {
     ESP_RETURN_ON_FALSE(s_net.created, ESP_ERR_INVALID_STATE, TAG, "no interfaces");
+    netcfg_mdns_tx_init();
     for (size_t i = 0; i < s_net.count; i++) {
         iface_t *iface = &s_net.iface[i];
 
         if (!netcfg_mdns_runs_on(iface->roles)) {
-            // the VLAN without thread-backbone is never registered, so it neither announces, answers nor joins the multicast groups
+            // a VLAN with neither thread-backbone nor thread-mgmt is never registered, so it neither announces, answers nor
+            // joins the multicast groups
             ESP_LOGI(TAG, "mDNS not on %s", iface->name);
             continue;
         }
@@ -317,6 +332,7 @@ esp_err_t netcfg_ifaces_start(void)
         if (err == ESP_OK) {
             iface->mdns = true;
             ESP_LOGI(TAG, "mDNS active on %s", iface->name);
+            log_mdns_filter(iface);
         } else {
             ESP_LOGW(TAG, "mDNS on %s unavailable: %s", iface->name, esp_err_to_name(err));
         }
@@ -392,6 +408,19 @@ netcfg_roles_t netcfg_backbone_roles(void)
     const int backbone = s_net.backbone; /* read once: the check and the read use the same index */
 
     return netif_at(backbone) ? s_net.iface[backbone].roles : 0;
+}
+
+// A netif the mDNS library knows is always in the table: it is registered after `created` is set, and netcfg_ifaces_destroy
+// unregisters it (under the lock the library sends with) before it clears the table.
+bool netcfg_ifaces_netif_roles(const esp_netif_t *netif, netcfg_roles_t *roles)
+{
+    const iface_t *iface = s_net.created && netif ? iface_of(netif) : NULL;
+
+    if (!iface) {
+        return false;
+    }
+    *roles = iface->roles;
+    return true;
 }
 
 /*

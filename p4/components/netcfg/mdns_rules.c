@@ -15,7 +15,7 @@
 
 bool netcfg_mdns_runs_on(netcfg_roles_t vlan_roles)
 {
-    return (vlan_roles & NETCFG_ROLE_THREAD_BACKBONE) != 0;
+    return (vlan_roles & (NETCFG_ROLE_THREAD_BACKBONE | NETCFG_ROLE_THREAD_MGMT)) != 0;
 }
 
 static bool is_hostname(const char *name, const char *hostname)

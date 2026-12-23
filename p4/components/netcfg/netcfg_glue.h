@@ -80,8 +80,28 @@ bool netcfg_ifaces_request_roles(httpd_req_t *req, netcfg_roles_t *roles);
  * renews its lease to send it (the address stays). Returns the last error of an existing interface, the name is kept anyway.
  */
 esp_err_t netcfg_ifaces_set_dhcp_name(const char *name);
+/**
+ * Roles of the VLAN of a netif; false when it is not one of netcfg's (or NULL). For any task and lwIP's thread: it reads
+ * the interface table, which is fixed between netcfg_ifaces_create and netcfg_ifaces_destroy, and takes no lock.
+ */
+bool netcfg_ifaces_netif_roles(const esp_netif_t *netif, netcfg_roles_t *roles);
 /** Number of VLANs of the running interfaces (0 before netcfg_ifaces_create and after netcfg_ifaces_destroy). */
 size_t netcfg_ifaces_vlan_count(void);
+
+/* ---- mdns_tx_filter.c: what mDNS sends per VLAN ---- */
+
+/** Packets the mDNS library sent, by what became of them, since the boot. */
+typedef struct {
+    uint32_t passed;    /**< sent as the original bytes */
+    uint32_t rewritten; /**< sent without the questions and records the VLAN's roles do not carry */
+    uint32_t emptied;   /**< not sent: nothing was left */
+    uint32_t malformed; /**< not sent: does not parse, or larger than the work buffer */
+    uint32_t left_out;  /**< records (not packets) that no longer fitted in a re-written packet */
+} netcfg_mdns_tx_counters_t;
+
+/** Create the filter's lock (once); called before the first netif is registered with mDNS. */
+void netcfg_mdns_tx_init(void);
+void netcfg_mdns_tx_counters(netcfg_mdns_tx_counters_t *out);
 
 /* ---- ip6_hooks.c ---- */
 

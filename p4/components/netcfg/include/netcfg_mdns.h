@@ -2,7 +2,7 @@
 
 // mDNS rules of the board (spec 5.13): on which interface mDNS runs, which records a VLAN carries by its roles, and which
 // received mDNS packets and records are our own announcements coming back through a reflector. Pure; the glue is in
-// ifaces.c and mdns_filter.c. Host-tested in test_host/.
+// ifaces.c, mdns_filter.c and mdns_tx_filter.c. Host-tested in test_host/.
 
 #include <stddef.h>
 #include <stdbool.h>
@@ -20,8 +20,8 @@ typedef struct {
 } netcfg_addr_t;
 
 /**
- * Is mDNS (hostname and every service) active on a VLAN? Only on the one with thread-backbone (the only VLAN of a one-VLAN
- * config has it); the other VLAN is not registered with the mDNS library at all, as mgmt in today's split mode.
+ * Does mDNS run on a VLAN? With thread-backbone or thread-mgmt, yes; what such a VLAN carries is
+ * netcfg_mdns_record_allowed. Any other VLAN is not registered with the mDNS library at all.
  */
 bool netcfg_mdns_runs_on(netcfg_roles_t vlan_roles);
 

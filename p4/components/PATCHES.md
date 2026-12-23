@@ -155,8 +155,25 @@ reason, spec reference.
    `CONFIG_MDNS_SKIP_SUPPRESSING_OWN_QUERIES` must stay unset (`tools/tests/test_mdns_config.py`). Every other `udp_recv` call passes through. The
    decision is `netcfg_mdns_source_is_foreign_own` (`mdns_rules.c`, host-tested). Reason: the V3 rig showed a rename storm
    (`esp-otbr-xxxxxx-N`, about 5 per second) behind a gateway that reflects mDNS between VLAN 10 and 20. Companion rule without
-   patch: in split mode `mgmt` is never registered with mDNS (`mdns_register_netif`), so it neither announces, answers nor joins
-   the multicast groups; the library drops datagrams that arrive on an unregistered netif. (spec 5.13)
+   patch: a VLAN with neither `thread-backbone` nor `thread-mgmt` is never registered with mDNS (`mdns_register_netif`), so it
+   neither announces, answers nor joins the multicast groups; the library drops datagrams that arrive on an unregistered netif.
+   (spec 5.13)
+   Second interposition, for what is sent (issue 83, VLAN roles stage 2): `-Wl,--wrap=mdns_priv_if_write`
+   (`-Wl,-u,__wrap_mdns_priv_if_write` keeps the archive member) and `p4/components/netcfg/mdns_tx_filter.c`. The library announces
+   every service on every registered interface; on a VLAN that lacks `thread-backbone` or `thread-mgmt` the filter takes out the
+   questions and records its roles do not carry (`netcfg_mdns_record_class`, `netcfg_mdns_record_allowed` in `mdns_rules.c`,
+   `netcfg_dns_filter` in `dns_packet.c`, all host-tested), does not send a packet left empty, and does not send one it cannot
+   parse. A VLAN with both roles and a packet with nothing to take out get the original bytes. A re-written packet has no name
+   compression, so no pointer can lead into a removed record; it can be larger than the original, and records that no longer fit
+   in the library's 1460 bytes are left out, additional records first.
+   It uses three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
+   `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
+   signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
+   its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
+   hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
+   the supervisor rebooted the board every 160 s; `mdns_priv_get_global_hostname()` takes no lock. Why not a source patch: the
+   spike showed that the wrapped function sees every packet the library sends, as finished bytes, so the managed component stays
+   unmodified; a patched copy would have to be generated and carried through every version.
 14. Applied. `esp_ot_br_server/src/esp_br_web_api.c` `rest_dataset`: `PUT /node/dataset/active` is accepted while Thread runs
    (ot-br-posix and upstream answer 409 unless the role is `disabled`). With Thread running, a request that is not a whole
    network (Active Timestamp, Network Key, Network Name, Ext PAN ID, Mesh-Local Prefix, PAN ID and Channel all present in
