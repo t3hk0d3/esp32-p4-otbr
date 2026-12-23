@@ -160,8 +160,9 @@ The gate runs when a request or a WebSocket handshake arrives. Long-lived connec
 
 - Deleting a token, ending a session (logout, timeout, eviction) and changing the password end the connections opened
   with that credential.
-- Turning auth on ends the connections opened without a valid credential. One that already sends a valid token, such as
-  a paired ZHA, stays. Turning auth off ends nothing.
+- Turning auth on ends the connections opened without a valid credential. One that already sends a valid token whose
+  scope allows that route, such as a paired ZHA, stays. A `read` token on the console does not. Turning auth off ends
+  nothing.
 - A WebSocket is closed with `httpd_sess_trigger_close`. A capture is not: its worker task still holds the request, so
   its loop checks whether the credential is still good and ends the stream itself.
 - Ordinary requests are short and are not tracked. An upload or install already running goes on.
