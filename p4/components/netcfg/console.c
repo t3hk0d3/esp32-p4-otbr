@@ -6,8 +6,33 @@
 #include "esp_check.h"
 #include "esp_console.h"
 #include "netcfg.h"
+#include "netcfg_glue.h"
 
 static const char *TAG = "netcfg_console";
+
+#ifdef OTBR_TEST_BUILD
+// The state with two more keys, the counters of the mDNS filters (mdns_tx_filter.c, mdns_filter.c). They are not part of the
+// API's state.
+static void print_state(const char *json)
+{
+    netcfg_mdns_tx_counters_t tx;
+    netcfg_mdns_rx_counters_t rx;
+
+    netcfg_mdns_tx_counters(&tx);
+    netcfg_mdns_rx_counters(&rx);
+    // the state is an object that is never empty: only its last } goes
+    printf("net: %.*s,\"mdns_tx\":{\"passed\":%u,\"rewritten\":%u,\"emptied\":%u,\"malformed\":%u,\"left_out\":%u},"
+           "\"mdns_rx\":{\"dropped_responses\":%u,\"reflected_removed\":%u,\"malformed\":%u}}\n",
+           (int)strlen(json) - 1, json, (unsigned)tx.passed, (unsigned)tx.rewritten, (unsigned)tx.emptied,
+           (unsigned)tx.malformed, (unsigned)tx.left_out, (unsigned)rx.dropped_responses,
+           (unsigned)rx.reflected_removed, (unsigned)rx.malformed);
+}
+#else
+static void print_state(const char *json)
+{
+    printf("net: %s\n", json);
+}
+#endif
 
 static int cmd_show(void)
 {
@@ -17,7 +42,7 @@ static int cmd_show(void)
         printf("net: not available (not started, or out of memory)\n");
         return 1;
     }
-    printf("net: %s\n", json);
+    print_state(json);
     free(json);
     return 0;
 }

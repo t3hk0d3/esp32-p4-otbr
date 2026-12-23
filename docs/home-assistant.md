@@ -20,11 +20,16 @@ devices on the board's Thread network reach Home Assistant through it.
   that, the integration can still connect by URL, but the board is missing from the Thread panel, together with its ⋮
   menu (**Add to preferred network**, **Change channel**, **Reset border router**).
 - **Two networks:** use the address of a network that carries **Thread management**. A network without that role
-  refuses Thread REST changes with 403. mDNS runs only on the network with the Thread backbone, so the Thread panel
-  lists the board only when Home Assistant is on that network (see [Networking](networking.md#networks-and-roles)).
-  To keep Home Assistant off the Thread VLAN, give the network Home Assistant is on both **Admin** and **Thread
-  management** and the other network the **Thread backbone**: add the board by URL with its address on the first
-  network. The Thread panel then does not list the board, but the integration works.
+  refuses Thread REST changes with 403. The board announces `_meshcop._udp` only on a network with that role, so the
+  Thread panel lists the board when Home Assistant is on such a network (see
+  [Networking](networking.md#mdns-on-each-network)). To keep Home Assistant off the Thread VLAN, give the network Home
+  Assistant is on both **Admin** and **Thread management** and the other network the **Thread backbone**: add the board
+  by URL with its address on the first network. The Thread panel lists the board there too.
+- **Phone commissioners:** a Thread commissioner app that finds the border router by mDNS needs one network that carries
+  both **Thread management** and the **Thread backbone**, and the phone must be on it. The board announces its border
+  agent (the service a Thread commissioner connects to) only on a network with Thread management, but the border agent
+  answers only on the Thread backbone network. With the two roles on different networks, such an app does not work on
+  either.
 
 ## Add the integration
 
@@ -103,7 +108,7 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
   says "Radio fault", "Thread cannot
   start", "Thread starting" or "No Thread radio", the REST API answers 503.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
-  the same network as the board's Thread backbone, or behind a gateway that reflects mDNS.
+  a network of the board that carries Thread management, or behind a gateway that reflects mDNS from one.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a
   packet capture it answers 409 (stop the capture), and in `STARTING` or `RADIO_FAULT` it answers 503. On firmware
   older than v0.2.0 it always refused; update the board.

@@ -2941,7 +2941,8 @@ static esp_err_t gated_handler(httpd_req_t *req)
 {
     const route_t *route = req->user_ctx;
 
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    // The confirm answers for itself: 403 wrong_interface on a network without the admin role (netcfg_confirm).
+    if (route->handler != network_confirm_post_handler && !netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
         return ESP_FAIL; // 403 is sent; failing the handler makes the server close the connection
     }
     return route->handler(req);

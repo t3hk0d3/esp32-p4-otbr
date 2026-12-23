@@ -9,6 +9,11 @@ release's `versions.txt`.
 
 ### Added
 
+- mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and
+  `_meshcop._udp`, so Home Assistant's Thread panel lists the board there; the board ignores mDNS answers received on
+  it. A Thread backbone network without Thread management announces everything except `_meshcop._udp`. No change for a
+  board with one network or with today's two-network setup. The border agent answers only on the Thread backbone
+  network. See `docs/networking.md`.
 - Networks and roles: the Ethernet page and `/device/network` take a list of at most two networks (VLANs), each with
   its own IPv4 settings and the roles it carries: Admin, Thread management, Thread backbone, RCP proxy, USB/IP and
   Zigbee. Today's single and split setups are two such configs and behave as before, also after an update. A network

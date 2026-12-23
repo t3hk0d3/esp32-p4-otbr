@@ -17,6 +17,7 @@ Environment:
 The board starts every test in single mode and is put back with the console command `net reset`.
 """
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -66,6 +67,27 @@ ROLES = (
 )
 USBIP_PORT = 3240
 OP_REQ_DEVLIST_HEX = "0111800500000000"  # USB/IP: version 1.1.1, code 0x8005, status 0
+MESHCOP = "_meshcop._udp.local"
+TREL = "_trel._udp.local"
+SERVICE_LIST = "_services._dns-sd._udp.local"
+# The service the Thread peer registers with the board's SRP server: a record of a Thread device on the backbone.
+PEER_SERVICE = "_otbrtest._udp"
+PEER_INSTANCE = "otbr-test-inst"
+PEER_HOST = "otbr-test-peer"
+PEER_SERVICE_PORT = 12345
+MDNS_READY_TIMEOUT_S = (
+    60  # for a service to be probed and announced after a boot or a registration
+)
+LISTEN_MAX_S = 900  # the listeners are killed by the test; this only bounds a lost one
+NAME_ROUND_S = 4
+NAME_ROUNDS = RENAME_WATCH_S // NAME_ROUND_S
+# The boot log of mDNS with VLAN A (admin, thread-mgmt) as `mgmt` and VLAN B (thread-backbone) as `thread_bb`.
+ROLES_MDNS_LOG = (
+    "mDNS active on mgmt",
+    "mDNS on mgmt: hostname and _meshcop._udp only",
+    "mDNS active on thread_bb",
+    "mDNS on thread_bb: without _meshcop._udp",
+)
 MODE_LOG = r"netcfg: mode (single|split)( \(trial\))?"
 
 # Runs in a container: one raw HTTP request, so that a closed connection is seen as EOF. Prints one JSON line.
@@ -204,6 +226,66 @@ MDNS_SNIPPET = textwrap.dedent("""
             print(json.dumps({"source": source[0].split("%")[0], "records": records}), flush=True)
 """)
 
+# Runs in a container: joins the mDNS group on port 5353 and prints "ready", then one JSON line per packet heard
+# (announcements, multicast answers and queries): {"source": ..., "records": [[section, name, type, value]]}, the
+# questions as section "qd"; a packet that does not parse has "error" instead of "records". Usage: seconds
+LISTEN_SNIPPET = textwrap.dedent("""
+    import json, socket, struct, sys, time
+    sys.path.insert(0, "/t")
+    import mdns_query
+    seconds = float(sys.argv[1])
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("::", 5353))
+    interface = socket.if_nametoindex("eth0")
+    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP,
+                    socket.inet_pton(socket.AF_INET6, "ff02::fb") + struct.pack("@I", interface))
+    sock.settimeout(0.5)
+    print("ready", flush=True)
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            packet, source = sock.recvfrom(9000)
+        except socket.timeout:
+            continue
+        line = {"source": source[0].split("%")[0]}
+        try:
+            line["records"] = [[s, n, t, v if v is None or isinstance(v, str) else v.hex()]
+                               for s, n, t, v in mdns_query.records(packet, questions=True)]
+        except Exception as error:
+            line["error"] = repr(error)
+        print(json.dumps(line), flush=True)
+""")
+
+# Runs in a container: rounds of AAAA queries for a name, a fresh socket per round; prints 1 for a round in which one
+# of the board's addresses answered for the name, else 0. Usage: name rounds round_seconds board_address...
+NAME_WATCH_SNIPPET = textwrap.dedent("""
+    import ipaddress, socket, sys, time
+    sys.path.insert(0, "/t")
+    import mdns_query
+    name, rounds, length = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+    board = {ipaddress.ip_address(a) for a in sys.argv[4:]}
+    interface = socket.if_nametoindex("eth0")
+    for _ in range(rounds):
+        sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        sock.bind(("::", 0))
+        sock.settimeout(0.2)
+        end, last, answered = time.monotonic() + length, 0.0, False
+        while time.monotonic() < end:
+            if not answered and time.monotonic() - last >= 1:
+                sock.sendto(mdns_query.build_query(name, 28), ("ff02::fb", 5353, 0, interface))
+                last = time.monotonic()
+            try:
+                packet, source = sock.recvfrom(1500)
+            except socket.timeout:
+                continue
+            if ipaddress.ip_address(source[0].split("%")[0]) in board:
+                answered = answered or any(
+                    s == "an" and t == 28 and n.lower() == name.lower() for s, n, t, _ in mdns_query.records(packet))
+        sock.close()
+        print(int(answered), flush=True)
+""")
+
 # Runs in a container: answers multicast DNS queries for one AAAA name with a fixed address for N seconds (legacy unicast
 # reply to the asker). Prints "ready" once it listens. Usage: name address seconds
 RESPONDER_SNIPPET = textwrap.dedent("""
@@ -238,8 +320,9 @@ def sh(command, *args):
     return ["python", "-c", command, *map(str, args)]
 
 
-def docker_run(side, argv, setup="", timeout=90, wait=True, name=None):
-    """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route)."""
+def docker_run(side, argv, setup="", timeout=90, wait=True, name=None, stdout=None):
+    """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route). Without
+    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one."""
     sysctls = [x for s in SYSCTLS for x in ("--sysctl", s)]
     command = [
         "docker",
@@ -267,7 +350,7 @@ def docker_run(side, argv, setup="", timeout=90, wait=True, name=None):
         *argv,
     ]
     if not wait:
-        return subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+        return subprocess.Popen(command, stdout=stdout or subprocess.PIPE, text=True)
     return subprocess.run(
         command, capture_output=True, text=True, timeout=timeout, check=False
     )
@@ -393,6 +476,20 @@ def net_show_settled(send, timeout=60):
         ):
             return state
         assert time.monotonic() < deadline, f"interfaces not ready: {state}"
+        time.sleep(2)
+
+
+def net_show_with_ipv4(send, timeout=60):
+    """net_show_settled once every interface has an IPv4 address too (DHCP can take longer than the link-local address)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        state = net_show_settled(send)
+        missing = [i["name"] for i in state["interfaces"] if not i["ipv4"]]
+        if not missing:
+            return state
+        assert time.monotonic() < deadline, (
+            f"no IPv4 address on {', '.join(missing)} after {timeout} s: {state}"
+        )
         time.sleep(2)
 
 
@@ -659,7 +756,8 @@ class TestSplitInterfaces:
         assert mdns_answers("thread", f"{name}.local", 28) > 0
         log = console_log(dut)
         assert f"{name}-" not in log
-        assert not re.search(r"(?i)conflict|renam", log), (
+        # GPIO setup logs "conflict found for GPIO[n]" at every boot
+        assert not re.search(r"(?i)conflict(?! found for GPIO)|renam", log), (
             "the board logged a name conflict"
         )
 
@@ -701,9 +799,13 @@ def ra_seen(side, seconds=SNIFF_SECONDS):
 
 
 def mdns_packets(side, name, qtype, full_window=False):
-    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]."""
+    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]. A query
+    that could not run fails here: its silence is not "no answer"."""
     result = docker_run(
         side, sh(MDNS_SNIPPET, name, qtype, int(full_window)), timeout=90
+    )
+    assert result.returncode == 0, (
+        f"the mDNS query for {name} on {side} failed: {result.stderr}"
     )
     packets = []
     for line in result.stdout.strip().splitlines():
@@ -779,6 +881,118 @@ def host_addresses(side, host):
         for _, rtype, value in mdns_records(side, host, qtype, full_window=True)
         if rtype in (1, 28)
     }
+
+
+def board_addresses(state, name):
+    """Every address of the board's interface `name`, the link-local one included (both VLANs share it)."""
+    iface = next(i for i in state["interfaces"] if i["name"] == name)
+    addresses = ([iface["ipv4"]] if iface["ipv4"] else []) + iface["ipv6"]
+    return {str(ipaddress.ip_address(a.split("%")[0])) for a in addresses}
+
+
+def from_board(packets, addresses):
+    """The packets the board sent itself, by their source. A reflector sends the board's records again from the
+    gateway's address; those are not the board's."""
+    return [
+        (source, records)
+        for source, records in packets
+        if str(ipaddress.ip_address(source)) in addresses
+    ]
+
+
+def entries(packets):
+    """Every (section, name, type, value) of `packets`."""
+    return [record for _, records in packets for record in records]
+
+
+def is_meshcop_entry(entry):
+    """Is the question or record of the _meshcop._udp service (the service list's entry for it included)?"""
+    _, name, rtype, value = entry
+    name = name.lower()
+    if name == MESHCOP or name.endswith("." + MESHCOP):
+        return True
+    return name == SERVICE_LIST and rtype == 12 and str(value).lower() == MESHCOP
+
+
+def heard_lines(path):
+    """The complete lines a listener has written so far."""
+    return path.read_text(errors="replace").split("\n")[:-1]
+
+
+def heard_packets(path):
+    """[(source, records)] a listener has heard so far; a packet that did not parse has its error as the record."""
+    packets = []
+    for line in heard_lines(path):
+        if line.startswith("{"):
+            packet = json.loads(line)
+            records = packet.get("records", [("error", packet.get("error"), 0, None)])
+            packets.append((packet["source"], [tuple(record) for record in records]))
+    return packets
+
+
+@contextlib.contextmanager
+def mdns_listener(side, path):
+    """A listener on the segment `side` (LISTEN_SNIPPET) that writes to `path` while the block runs."""
+    container = f"otbr-listen-{side}-{os.getpid()}"
+    with path.open("w") as output:
+        listener = docker_run(
+            side,
+            sh(LISTEN_SNIPPET, LISTEN_MAX_S),
+            wait=False,
+            name=container,
+            stdout=output,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while "ready" not in heard_lines(path):
+                assert listener.poll() is None and time.monotonic() < deadline, (
+                    f"the mDNS listener on {side} did not start"
+                )
+                time.sleep(0.2)
+            yield
+        finally:
+            subprocess.run(
+                ["docker", "kill", container], capture_output=True, check=False
+            )
+            listener.wait()
+
+
+def eventually(actual, holds=bool, timeout=MDNS_READY_TIMEOUT_S):
+    """The first result of `actual` for which `holds` is true, or the last one when `timeout` passes."""
+    deadline = time.monotonic() + timeout
+    while True:
+        got = actual()
+        if holds(got) or time.monotonic() >= deadline:
+            return got
+
+
+def name_watch(name, addresses):
+    """Ask for `name` on both VLANs at once for RENAME_WATCH_S; per side, one 1 or 0 per round (NAME_WATCH_SNIPPET).
+    `addresses` are the board's, per side."""
+    watchers = {
+        side: docker_run(
+            side,
+            sh(NAME_WATCH_SNIPPET, name, NAME_ROUNDS, NAME_ROUND_S, *sorted(own)),
+            wait=False,
+        )
+        for side, own in addresses.items()
+    }
+    return {
+        side: [
+            int(line)
+            for line in watcher.communicate(timeout=RENAME_WATCH_S + 60)[0].split()
+        ]
+        for side, watcher in watchers.items()
+    }
+
+
+def kept_answering(watched):
+    """Did the name of a name_watch answer on every side to the end? One lost round per side is allowed, so
+    never two in a row; the last round must answer."""
+    return all(
+        len(rounds) == NAME_ROUNDS and rounds.count(0) <= 1 and rounds[-1] == 1
+        for rounds in watched.values()
+    )
 
 
 CONTROL_NAME = "v3b-control.local"
@@ -1254,12 +1468,9 @@ class TestRolesIssue83:
                 True,
             ),
             (
-                "boot log: mDNS active on thread_bb only",
-                lambda: (
-                    "mDNS active on thread_bb" in log,
-                    "mDNS active on mgmt" in log,
-                ),
-                (True, False),
+                "boot log: mDNS on both VLANs, each with what it carries",
+                lambda: [line for line in ROLES_MDNS_LOG if line not in log],
+                [],
             ),
         ]
         for method, path, body in (
@@ -1338,6 +1549,283 @@ class TestRolesIssue83:
     def test_confirm_from_a_mesh_address_during_a_one_vlan_trial_is_refused(self):
         # During a one-VLAN trial, a confirm sent from a Thread mesh address answers 403 wrong_interface.
         raise AssertionError("skipped")
+
+
+class TestRolesIssue83Mdns:
+    """mDNS on the wire with VLAN A (admin, thread-mgmt) and VLAN B (thread-backbone), issue 83
+
+    manual, no script does these:
+    - Home Assistant on VLAN A: the Thread panel lists the board.
+    - A phone commissioner on VLAN A does not reach the border agent.
+    """
+
+    def test_a_and_b_announce_what_their_roles_allow(
+        self,
+        thread_peer_address,  # noqa: F811
+        peer,
+        roles_board,
+        rig,
+        dut,
+        send,
+        tmp_path,
+    ):
+        # A carries the hostname and _meshcop._udp, B everything except _meshcop._udp, and the name is kept.
+        heard_path = {side: tmp_path / f"mdns-{side}.jsonl" for side in NETWORK}
+        with (
+            mdns_listener("mgmt", heard_path["mgmt"]),
+            mdns_listener("thread", heard_path["thread"]),
+        ):
+            # the listeners run before the trial boot, so they hear the announcements that follow it
+            roles_board(roles_config(rig))
+            wait_ot_state(dut, {"leader", "router"}, LEADER_TIMEOUT_S)
+            peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
+            for command in (
+                f"srp client host name {PEER_HOST}",
+                "srp client host address auto",
+                f"srp client service add {PEER_INSTANCE} {PEER_SERVICE} {PEER_SERVICE_PORT}",
+                "srp client autostart enable",
+            ):
+                peer.command(command)
+            try:
+                self.check_the_wire(send, dut, heard_path)
+            finally:
+                peer.command("srp client autostart disable")
+                peer.command("srp client stop")
+                peer.command("srp client host clear")
+
+    def check_the_wire(self, send, dut, heard_path):
+        state = net_show_with_ipv4(send)
+        name = hostname_of(state)
+        host = f"{name}.local"
+        own = {
+            "mgmt": board_addresses(state, "mgmt"),
+            "thread": board_addresses(state, "thread_bb"),
+        }
+        ipv4 = {
+            side: next(i for i in state["interfaces"] if i["name"] == iface)["ipv4"]
+            for side, iface in (("mgmt", "mgmt"), ("thread", "thread_bb"))
+        }
+        answered = {"mgmt": [], "thread": []}  # the board's replies to this test
+
+        def ask(side, qname, qtype):
+            packets = from_board(
+                mdns_packets(side, qname, qtype, full_window=True), own[side]
+            )
+            answered[side] += packets
+            return entries(packets)
+
+        def answers(side, qname, qtype):
+            return [e for e in ask(side, qname, qtype) if e[0] == "an"]
+
+        def all_from_board(side):
+            return entries(
+                from_board(heard_packets(heard_path[side]), own[side]) + answered[side]
+            )
+
+        def host_values(side):
+            return {
+                value
+                for qtype in (1, 28)
+                for _, rname, rtype, value in eventually(
+                    lambda q=qtype: answers(side, host, q)
+                )
+                if rtype in (1, 28) and rname.lower() == host.lower()
+            }
+
+        def own_addresses_only(side):
+            def holds(values):
+                return (
+                    ipv4[side] in values
+                    and any(":" in v for v in values)
+                    and values <= own[side]
+                )
+
+            return holds
+
+        def pointers(side, service):
+            return {
+                value
+                for _, _, rtype, value in eventually(lambda: answers(side, service, 12))
+                if rtype == 12
+            }
+
+        def meshcop_on_a():
+            instances = pointers("mgmt", MESHCOP)
+            for instance in instances:
+                for qtype in (33, 16):
+                    ask("mgmt", instance, qtype)
+            records = entries(answered["mgmt"])
+            return {
+                "types": sorted(
+                    {t for _, n, t, _ in records if n in instances and t in (16, 33)}
+                    | ({12} if instances else set())
+                ),
+                "srv_targets": sorted(
+                    {v.lower() for _, n, t, v in records if n in instances and t == 33}
+                ),
+            }
+
+        def announced(side, wanted):
+            def missing():
+                records = [
+                    e
+                    for e in entries(
+                        from_board(heard_packets(heard_path[side]), own[side])
+                    )
+                    if e[0] == "an"
+                ]
+                return [
+                    label
+                    for label, matches in wanted.items()
+                    if not any(matches(e) for e in records)
+                ]
+
+            def poll():
+                time.sleep(1)
+                return missing()
+
+            return eventually(poll, holds=lambda got: not got)
+
+        def is_host(entry):
+            return entry[1].lower() == host.lower()
+
+        def not_for_a():
+            return sorted(
+                {
+                    str(e)
+                    for e in all_from_board("mgmt")
+                    if not (is_host(e) or is_meshcop_entry(e))
+                }
+            )
+
+        def meshcop_on_b():
+            ask("thread", MESHCOP, 12)
+            ask("thread", SERVICE_LIST, 12)
+            return sorted(
+                {str(e) for e in all_from_board("thread") if is_meshcop_entry(e)}
+            )
+
+        def renamed():
+            pattern = re.compile(rf"{re.escape(name)}-\d", re.IGNORECASE)
+            return sorted(
+                {
+                    str(e)
+                    for side in own
+                    for e in all_from_board(side)
+                    if pattern.search(f"{e[1]} {e[3]}")
+                }
+            ) + pattern.findall(console_log(dut))
+
+        def watch_behind_a_reflector():
+            # The control of TestSplitInterfaces, in both directions: a name served on one VLAN is answered on the other.
+            if control_answer("thread", "mgmt") and control_answer("mgmt", "thread"):
+                return name_watch(host, own)
+            warnings.warn(
+                "effects not checked: this gateway does not reflect mDNS between the VLANs, so that the name is kept "
+                "behind a reflector is not shown",
+                stacklevel=1,
+            )
+            return None
+
+        peer_instance = f"{PEER_INSTANCE}.{PEER_SERVICE}.local"
+        # The order matters: what must be there is waited for first, so that the silences checked after it mean something.
+        effects = [
+            (
+                "A: the hostname answers from the board with A's addresses only",
+                lambda: host_values("mgmt"),
+                own_addresses_only("mgmt"),
+            ),
+            (
+                "A: _meshcop._udp PTR, SRV and TXT from the board",
+                meshcop_on_a,
+                {"types": [12, 16, 33], "srv_targets": [host.lower()]},
+            ),
+            (
+                "A: the service list from the board names _meshcop._udp only",
+                lambda: pointers("mgmt", SERVICE_LIST),
+                {MESHCOP},
+            ),
+            (
+                "B: the hostname answers from the board with B's addresses only",
+                lambda: host_values("thread"),
+                own_addresses_only("thread"),
+            ),
+            (
+                "B: _trel._udp from the board",
+                lambda: pointers("thread", TREL),
+                bool,
+            ),
+            (
+                "B: the Thread device's service from the board",
+                lambda: pointers("thread", f"{PEER_SERVICE}.local"),
+                lambda got: peer_instance in got,
+            ),
+            (
+                "A: announcements of the hostname and _meshcop._udp were heard",
+                lambda: announced(
+                    "mgmt", {"hostname": is_host, "_meshcop._udp": is_meshcop_entry}
+                ),
+                [],
+            ),
+            (
+                "B: announcements of the hostname and _trel._udp were heard",
+                lambda: announced(
+                    "thread",
+                    {"hostname": is_host, "_trel._udp": lambda e: e[1].lower() == TREL},
+                ),
+                [],
+            ),
+            (
+                "A: a query for _trel._udp gets no answer from the board",
+                lambda: ask("mgmt", TREL, 12),
+                [],
+            ),
+            (
+                "A: a query for the Thread device's service gets no answer from the board",
+                lambda: ask("mgmt", f"{PEER_SERVICE}.local", 12),
+                [],
+            ),
+            ("B: no _meshcop._udp from the board", meshcop_on_b, []),
+            (
+                "behind a reflector: the hostname answers on A and on B for 60 s",
+                watch_behind_a_reflector,
+                lambda watched: watched is None or kept_answering(watched),
+            ),
+            # Last: these look at everything heard and counted up to here.
+            (
+                "A: every question and record from the board is of the hostname or _meshcop._udp",
+                not_for_a,
+                [],
+            ),
+            ("the board keeps its name", renamed, []),
+            (
+                "every packet from the board parses",
+                lambda: [
+                    e[1]
+                    for side in own
+                    for e in all_from_board(side)
+                    if e[0] == "error"
+                ],
+                [],
+            ),
+            (
+                "boot log: mDNS on both VLANs, each with what it carries",
+                lambda: [
+                    line for line in ROLES_MDNS_LOG if line not in console_log(dut)
+                ],
+                [],
+            ),
+            (
+                "net show: packets re-written, none malformed",
+                lambda: (
+                    (s := net_show(send))["mdns_tx"]["rewritten"] > 0,
+                    s["mdns_tx"]["malformed"],
+                    s["mdns_rx"]["malformed"],
+                ),
+                (True, 0, 0),
+            ),
+        ]
+        check_effects(effects)
 
 
 class TestRolesIssue83Services:

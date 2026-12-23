@@ -366,19 +366,20 @@ esp_err_t netcfg_set_trial(const netcfg_config_t *cfg)
 esp_err_t netcfg_confirm(httpd_req_t *req)
 {
     ESP_RETURN_ON_FALSE(s.ready, ESP_ERR_INVALID_STATE, TAG, "not started");
+    netcfg_roles_t roles = 0;
+    bool on_mesh = false;
+
+    // The place is checked first, so a network without the admin role learns nothing about a trial.
+    // A mesh address is never the place to confirm (as today, also with one VLAN, where it used to count as thread_bb).
+    if (!netcfg_ifaces_socket_roles(httpd_req_to_sockfd(req), &roles, &on_mesh) || on_mesh || !netcfg_confirm_allowed(roles)) {
+        return ESP_ERR_NOT_ALLOWED;
+    }
     xSemaphoreTake(s.lock, portMAX_DELAY);
     const bool on_trial = s.trial.on_trial;
 
     xSemaphoreGive(s.lock);
     if (!on_trial) {
         return ESP_ERR_INVALID_STATE;
-    }
-    netcfg_roles_t roles = 0;
-    bool on_mesh = false;
-
-    // A mesh address is never the place to confirm (as today, also with one VLAN, where it used to count as thread_bb).
-    if (!netcfg_ifaces_socket_roles(httpd_req_to_sockfd(req), &roles, &on_mesh) || on_mesh || !netcfg_confirm_allowed(roles)) {
-        return ESP_ERR_NOT_ALLOWED;
     }
     xSemaphoreTake(s.lock, portMAX_DELAY);
     const esp_err_t err = netcfg_trial_confirm(&s.trial);

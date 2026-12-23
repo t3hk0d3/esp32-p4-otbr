@@ -152,7 +152,7 @@ For keeping records off the wrong VLAN (section 6.3) there are three ways:
   library. Duplicates probing, announcing and answering.
 
 Preferred: M2, with M1 as the fallback if rewriting packets turns out to be fragile. A spike settles this before the
-stage 2 plan is written (section 8).
+stage 2 plan is written (section 8). The spike (2026-12-23, section 9) chose M2.
 
 For IPv6 DNS servers on a VLAN (section 6.5) there were three ways, after the user asked for stateless DHCPv6:
 
@@ -353,7 +353,9 @@ mDNS between them can deliver one VLAN's record on the other, either with the bo
 own-announcement rule drops it) or re-sent from the gateway's own address (nothing drops it today, and the library
 would rename the host). New rule: a received A or AAAA record for the board's own hostname whose address belongs to
 another VLAN of the board is not a conflict and is ignored. The board must never rename itself because of a
-reflector between two of its VLANs.
+reflector between two of its VLANs. The rule holds for every section of every packet, queries included: the rig's
+gateway also re-sends the board's name probes (a question with the proposed addresses as authority records), and
+those silenced the backbone VLAN in the spike (section 9).
 
 The decisions are pure functions in `netcfg` (which record class, which roles; whose address); the mechanism is M2
 or M1 of section 3.
@@ -503,6 +505,32 @@ addition in stage 3: a router-advertised DNS server as a fallback after the IPv4
   the Thread VLAN, not commissioning.
 - **Rewriting mDNS packets** (M2) must keep every packet valid, also with compressed names that point into a removed
   record. Fallback M1, which is a source patch of a managed component and new for this project.
+- **mDNS spike** (on p4-otbr-a, 2026-12-23; throwaway branch `spike/vlan-mdns-per-vlan` on top of stage 1; VLAN 10
+  with `admin` and `thread-mgmt`, VLAN 20 with `thread-backbone`; a listener in a container on each VLAN asking for
+  the hostname, `_meshcop._udp`, `_trel._udp`, `_http._tcp` and the service list every 3 s).
+  - *M2 works.* `--wrap=mdns_priv_if_write` saw every outgoing packet. Rewritten with all names written out in full
+    (no compression), every packet the listeners got from the board parsed (about 200 in 90 s on VLAN 10, none
+    malformed). VLAN 10 carried the hostname with VLAN 10's addresses, `_meshcop._udp` and its entry in the service
+    list, nothing else; question-only packets of the board's own browsers were left empty and not sent. Packets grow
+    without compression (198 to 250 bytes, 386 to 564).
+  - *The wrapper runs with the library's lock held.* Calling `mdns_hostname_get` from it deadlocked the mDNS task;
+    the OpenThread lock got stuck behind it and the supervisor rebooted the board every 160 s. The wrapper may call
+    no public function of the library; the spike read the hostname through the lock-free
+    `mdns_priv_get_global_hostname`.
+  - *The rig's gateway reflects everything both ways* between VLAN 10 and 20, queries and answers, re-sent from its
+    own address on the other VLAN (`fdaa:10::`, `2a06:9801:c7:aa20::1`), never from the board's. With both VLANs
+    registered and no further rule, the backbone VLAN stopped sending 15 s after boot and stayed silent (no rename,
+    interfaces still enabled). Dropping reflected answers alone did not help; dropping reflected queries too did:
+    both VLANs then answered for the whole run and the hostname stayed. So the reflector rule must cover the
+    board's reflected name probes (section 6.3). The spike dropped whole packets; the design removes the record.
+  - *A reflector undoes the filter from outside:* the gateway re-sent the backbone VLAN's `_trel._udp` and hostname
+    records onto VLAN 10. The board cannot prevent that; the docs say so.
+  - *The border agent answers only on the backbone VLAN.* A DTLS ClientHello to its port (49154) got a reply on
+    VLAN 20 and none on VLAN 10. `_meshcop._udp` on a `thread-mgmt` VLAN without the backbone therefore lists the
+    board (Home Assistant's Thread panel) but a commissioner on that VLAN cannot connect. As decided above: the
+    record is still announced and the docs say what works there.
+  - Not measured: a backbone VLAN without `thread-mgmt` (the filter then removes `_meshcop._udp` there), goodbyes,
+    packets near the size limit, a run longer than a few minutes.
 - **Old-shape `PUT` after roles were changed** resets the roles to today's table. That is what the body says, and it
   goes through the trial, but a script written for today's API silently undoes a roles change.
 - **Why not DHCPv6** (spike 1 on p4-otbr-a, 2026-12-20, split mode, backbone on VLAN 49, lwIP's client started from
