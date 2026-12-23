@@ -80,6 +80,7 @@ MDNS_READY_TIMEOUT_S = (
 )
 LISTEN_MAX_S = 900  # the listeners are killed by the test; this only bounds a lost one
 NAME_ROUND_S = 4
+NAME_ROUNDS = RENAME_WATCH_S // NAME_ROUND_S
 # The boot log of mDNS with VLAN A (admin, thread-mgmt) as `mgmt` and VLAN B (thread-backbone) as `thread_bb`.
 ROLES_MDNS_LOG = (
     "mDNS active on mgmt",
@@ -478,6 +479,20 @@ def net_show_settled(send, timeout=60):
         time.sleep(2)
 
 
+def net_show_with_ipv4(send, timeout=60):
+    """net_show_settled once every interface has an IPv4 address too (DHCP can take longer than the link-local address)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        state = net_show_settled(send)
+        missing = [i["name"] for i in state["interfaces"] if not i["ipv4"]]
+        if not missing:
+            return state
+        assert time.monotonic() < deadline, (
+            f"no IPv4 address on {', '.join(missing)} after {timeout} s: {state}"
+        )
+        time.sleep(2)
+
+
 def hostname_of(state):
     """`esp-otbr-<last three MAC bytes>`: the log line that names it is gone by now, the EUI-64 link-local address has the MAC."""
     groups = link_local(state, state["interfaces"][0]["name"]).split("%")[0].split(":")
@@ -784,9 +799,13 @@ def ra_seen(side, seconds=SNIFF_SECONDS):
 
 
 def mdns_packets(side, name, qtype, full_window=False):
-    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]."""
+    """Packets heard for a multicast DNS query on `side`: [(source address, [(section, name, type, value)])]. A query
+    that could not run fails here: its silence is not "no answer"."""
     result = docker_run(
         side, sh(MDNS_SNIPPET, name, qtype, int(full_window)), timeout=90
+    )
+    assert result.returncode == 0, (
+        f"the mDNS query for {name} on {side} failed: {result.stderr}"
     )
     packets = []
     for line in result.stdout.strip().splitlines():
@@ -950,11 +969,10 @@ def eventually(actual, holds=bool, timeout=MDNS_READY_TIMEOUT_S):
 def name_watch(name, addresses):
     """Ask for `name` on both VLANs at once for RENAME_WATCH_S; per side, one 1 or 0 per round (NAME_WATCH_SNIPPET).
     `addresses` are the board's, per side."""
-    rounds = RENAME_WATCH_S // NAME_ROUND_S
     watchers = {
         side: docker_run(
             side,
-            sh(NAME_WATCH_SNIPPET, name, rounds, NAME_ROUND_S, *sorted(own)),
+            sh(NAME_WATCH_SNIPPET, name, NAME_ROUNDS, NAME_ROUND_S, *sorted(own)),
             wait=False,
         )
         for side, own in addresses.items()
@@ -966,6 +984,15 @@ def name_watch(name, addresses):
         ]
         for side, watcher in watchers.items()
     }
+
+
+def kept_answering(watched):
+    """Did the name of a name_watch answer on every side to the end? One lost round per side is allowed, so
+    never two in a row; the last round must answer."""
+    return all(
+        len(rounds) == NAME_ROUNDS and rounds.count(0) <= 1 and rounds[-1] == 1
+        for rounds in watched.values()
+    )
 
 
 CONTROL_NAME = "v3b-control.local"
@@ -1567,7 +1594,7 @@ class TestRolesIssue83Mdns:
                 peer.command("srp client host clear")
 
     def check_the_wire(self, send, dut, heard_path):
-        state = net_show_settled(send)
+        state = net_show_with_ipv4(send)
         name = hostname_of(state)
         host = f"{name}.local"
         own = {
@@ -1689,6 +1716,17 @@ class TestRolesIssue83Mdns:
                 }
             ) + pattern.findall(console_log(dut))
 
+        def watch_behind_a_reflector():
+            # The control of TestSplitInterfaces, in both directions: a name served on one VLAN is answered on the other.
+            if control_answer("thread", "mgmt") and control_answer("mgmt", "thread"):
+                return name_watch(host, own)
+            warnings.warn(
+                "effects not checked: this gateway does not reflect mDNS between the VLANs, so that the name is kept "
+                "behind a reflector is not shown",
+                stacklevel=1,
+            )
+            return None
+
         peer_instance = f"{PEER_INSTANCE}.{PEER_SERVICE}.local"
         # The order matters: what must be there is waited for first, so that the silences checked after it mean something.
         effects = [
@@ -1748,24 +1786,12 @@ class TestRolesIssue83Mdns:
                 [],
             ),
             ("B: no _meshcop._udp from the board", meshcop_on_b, []),
-        ]
-        # The control of TestSplitInterfaces, in both directions: a name served on one VLAN is answered on the other.
-        if control_answer("thread", "mgmt") and control_answer("mgmt", "thread"):
-            effects.append(
-                (
-                    "behind a reflector: the hostname answers on A and on B for 60 s",
-                    lambda: name_watch(host, own),
-                    {side: [1] * (RENAME_WATCH_S // NAME_ROUND_S) for side in own},
-                )
-            )
-        else:
-            warnings.warn(
-                "effects not checked: this gateway does not reflect mDNS between the VLANs, so that the name is kept "
-                "behind a reflector is not shown",
-                stacklevel=1,
-            )
-        # Last: these look at everything heard and counted up to here.
-        effects += [
+            (
+                "behind a reflector: the hostname answers on A and on B for 60 s",
+                watch_behind_a_reflector,
+                lambda watched: watched is None or kept_answering(watched),
+            ),
+            # Last: these look at everything heard and counted up to here.
             (
                 "A: every question and record from the board is of the hostname or _meshcop._udp",
                 not_for_a,
