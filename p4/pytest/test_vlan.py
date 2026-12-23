@@ -659,7 +659,8 @@ class TestSplitInterfaces:
         assert mdns_answers("thread", f"{name}.local", 28) > 0
         log = console_log(dut)
         assert f"{name}-" not in log
-        assert not re.search(r"(?i)conflict|renam", log), (
+        # GPIO setup logs "conflict found for GPIO[n]" at every boot
+        assert not re.search(r"(?i)conflict(?! found for GPIO)|renam", log), (
             "the board logged a name conflict"
         )
 
