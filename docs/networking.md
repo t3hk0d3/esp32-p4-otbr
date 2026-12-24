@@ -75,7 +75,8 @@ Bodies in the old `single` and `split` shape are still accepted.
     in the old form and survives a downgrade. Any other setup, including one with IPv6 **Static** or **Off**, is stored
     in a form that v0.8.0 and older do not read: after a downgrade the board starts with its defaults (one untagged
     network, DHCP, IPv6 on), which can lock out a board on a tagged-only switch port. Connect USB-C and run
-    `net reset`, or re-apply a setup. This follows from the design; it was not checked on a board.
+    `net reset`, or re-apply a setup. Both cases were checked on a board (2026-12-24), with an older build that reads
+    the configuration exactly as v0.8.0 does.
 
 ### IPv6 on a network
 
@@ -103,7 +104,8 @@ With **Static**:
 - IPv6 connections the board starts itself (to a time server, a syslog server and so on) leave by the Thread
   backbone's network, also to a host in the static /64.
 - If another device already has the address, the board does not use it
-  ([Troubleshooting](troubleshooting.md#common-problems)).
+  ([Troubleshooting](troubleshooting.md#common-problems)). The board asks once, when the link comes up. A switch port
+  that starts forwarding only some seconds later loses that question, and then both devices use the address.
 
 The DNS server from the router:
 

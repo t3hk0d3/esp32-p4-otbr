@@ -606,8 +606,8 @@ addition in stage 3: a router-advertised DNS server as a fallback after the IPv4
   server is kept (the last slot), and only one advertised on the backbone's network is taken; any on-link host there
   can set it. There is no case of a lease with three IPv4 servers: lwIP's DHCPv4 client never writes the last slot.
   A backbone router that does not advertise RDNSS gives no IPv6 DNS server at all (2026-12-23, stage 3 plan review). Accepted for stage 3; a real choice is part of the DNS and NTP question
-  below. Not checked on a board: the slot layout of section 6.5 (spike 2 checked the filter, not the slot
-  remapping), lookups when only the advertised server is set, and `off` (nothing like it has run on a board).
+  below. Checked on a board on 2026-12-24: the slot layout of section 6.5, lookups when only the advertised
+  server is set, and `off`.
 - **DHCPv6 later.** If wanted, it fits as a fourth mode (stateless, on a VLAN while prefix delegation is off) with
   the build changes of spikes 3 and 4 (DHCPv6 on, PPP off, the offset probe on every lwIP option change) and its
   servers placed like the advertised ones.

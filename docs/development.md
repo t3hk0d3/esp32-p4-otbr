@@ -511,8 +511,8 @@ Thread backbone only on the other:
 
 ### IPv6 per network
 
-Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Built and tested on the host
-only; nothing here has been run on a board. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
+Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Run on p4-otbr-a
+on 2026-12-24 with build `18867e1`; what is still open is listed below. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
 (`make test-target TEST=p4/pytest/test_vlan.py MARK=vlan_switch`, the VLAN rig; test advertisements go to the board's
 own address, never to all nodes). They cover:
 
@@ -522,11 +522,18 @@ own address, never to all nodes). They cover:
   after one server's "no such name"; lifetime 0 empties the last slot only; prefix delegation next to RDNSS;
   advertisements and removals on the other network are ignored.
 - `static`: link-local and the configured address only; RDNSS ignored; a host in the /64 gets an answer without a
-  router; an address another host holds is not used.
-- `off`: no address, no answer to ping or HTTP over IPv6, RDNSS ignored, IPv4 unchanged, no IPv6 frame from link-up on.
+  router; an address another host holds is not used (skipped on the rig, see below).
+- `off`: no address, no answer to ping or HTTP over IPv6, RDNSS ignored, IPv4 unchanged, no IPv6 frame from the moment
+  the switch port forwards.
 - A PUT that changes only `ipv6` is a trial and reverts; a link-local static address is refused.
 
-To check in the same pass, on one board (read `app.version` before every action):
+Rig facts the tests allow for: after a board reset the switch port forwards nothing for some 14 s, and a real router
+that advertises its own DNS server takes the last slot from the test's whenever it is asked to advertise (by the board
+at boot, by OpenThread, by a new Linux host).
+
+By hand, on one board (read `app.version` before every action). Done on 2026-12-24: 1 for the interfaces and
+`dns_servers`, 2 for Off and Static with the review, the trial and Keep, `test_multicast_ra.py`, and 4 with a build from
+before the network roles whose `netcfg/config.c` equals v0.8.0's. Open: the rest of 2 and 3, and 5.
 
 1. With the stored config, before any test: the border router runs as before (infrastructure interface, prefix
    delegation) and `dns_servers` starts with the server the board had before.
@@ -539,7 +546,8 @@ To check in the same pass, on one board (read `app.version` before every action)
    ones included. With no IPv4 DNS server and an advertised one, look up an internet name from a Thread device and
    record whether the advertised server gets the query; put the answer in [Networking](networking.md#ipv6-on-a-network).
 
-Not covered by the rig: a link drop and return on a `static` or `off` network (the address comes back, `off` stays
+Not covered by the rig: the duplicate address check (the board asks once, at link-up, before the switch port forwards,
+so the holder never hears it; it needs a port that forwards at once); a link drop and return on a `static` or `off` network (the address comes back, `off` stays
 off, the last DNS slot empties on the backbone) unless the switch port can be bounced; a lease with two IPv4 servers
 that both deny a name; a connection the board starts to a host in the static /64; lookups over more than 30 minutes;
 a router that stops advertising its DNS server. With mDNS on two networks (stage 2), also: a `thread-mgmt` network
