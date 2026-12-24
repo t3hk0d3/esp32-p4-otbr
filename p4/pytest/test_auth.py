@@ -19,12 +19,23 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
-from board_auth import Secret, SlowPost, WebSocketProbe, expect_answer
+from board_auth import (
+    LOGIN_OFF_ACK,
+    Secret,
+    SlowPost,
+    WebSocketProbe,
+    expect_answer,
+    secrets_hidden,
+    session_cookie,
+)
 from conftest import (
     BOOT_TIMEOUT_S,
     GOT_IP,
     THREAD_TEST_CHANNEL,
+    require_border_router,
+    start_capture,
     stop_capture,
+    wait_for_mode,
     wait_reachable,
 )
 
@@ -32,7 +43,6 @@ SWITCHING_PROTOCOLS = requests.codes.switching_protocols
 FOREIGN_ORIGIN = {"Origin": "http://attacker.example"}
 STATUS = "/device/status"
 LIVE_LOG = "/device/logging/ws"
-CAPTURE = "/device/sniffer.pcap"
 NO_SUCH_TOKEN = "/device/auth/tokens/none"  # an id has 8 hex digits: 404 at worst
 FREE_FAILURES = 5
 LONG_WAIT_S = 3  # a refusal this long outlasts the requests made during it
@@ -45,7 +55,6 @@ BODY_TIMING = (1.5, 5)
 SLOW_BODY = {"length": 512, "every_s": 0.25, "give_up_s": 20}  # 2 minutes in all
 SOCKET_CLOSE_S = 10  # well before the 30 s after which the board closes a live log that answers no ping
 STAYS_OPEN_S = 3
-CAPTURE_READ_S = 30
 RADIO_READY_S = 60
 
 
@@ -61,33 +70,33 @@ def capture_stopped(base_url):
     stop_capture(base_url)
 
 
-def wait_for_mode(board_auth, credential, mode, timeout):
-    """Poll GET /device/status until the board is in `mode`; return the last mode."""
-    deadline = time.monotonic() + timeout
-    while True:
-        current = board_auth.get_json(STATUS, credential)["mode"]
-        if current == mode or time.monotonic() > deadline:
-            return current
-        time.sleep(0.5)
+@pytest.fixture
+def border_router(base_url):
+    """The board is a running border router; else a skip. Request it before the login is on."""
+    require_border_router(base_url)
 
 
-def start_capture(board_auth, credential):
-    """Open a capture as a stream; the answer comes once it runs."""
-    response = board_auth.request(
-        "GET",
-        CAPTURE,
-        credential,
-        params={"channel": THREAD_TEST_CHANNEL, "duration": 600},
-        stream=True,
-        timeout=(10, CAPTURE_READ_S),
-    )
-    if response.status_code != requests.codes.ok:
-        expect_answer(response, requests.codes.ok)
-    return response
+def open_live_log(address, token):
+    """A live log WebSocket opened with a token; a skip when both of the board's places are taken."""
+    probe = WebSocketProbe(address, LIVE_LOG, token.credential)
+    if probe.status == requests.codes.service_unavailable:
+        probe.close()
+        pytest.skip(
+            "the board has no free live log (2 at most): close the Logs pages that are open in a browser"
+        )
+    return probe
+
+
+def capture_with(board_auth, credential):
+    """A running capture, on a channel tests may use."""
+    with secrets_hidden("starting a capture"):
+        return start_capture(
+            f"http://{board_auth.address}", THREAD_TEST_CHANNEL, 600, credential
+        )
 
 
 def how_stream_ends(response, seconds):
-    """Read a stream: "ended" with its last chunk, "cut off" without it (or silent for CAPTURE_READ_S), or "open"."""
+    """Read a stream: "ended" with its last chunk, "cut off" without it (or silent for its read timeout), or "open"."""
     deadline = time.monotonic() + seconds
     try:
         for _ in response.iter_content(chunk_size=None):
@@ -126,6 +135,7 @@ class TestLogin:
         assert expect_answer(response, requests.codes.ok) == {"status": "ok"}
         flags = re.sub(r"[0-9a-f]{32}", "<id>", response.headers["Set-Cookie"])
         assert flags == "otbr_session=<id>; HttpOnly; SameSite=Strict; Path=/"
+        board_auth.get_json(STATUS, session_cookie(response))
 
     def test_the_session_of_a_login_is_the_admin(self, board_auth):
         # On the right password: the session may do everything.
@@ -288,12 +298,8 @@ class TestTokenDelete:
         session = board_auth.enable()
         address = board_auth.address
         with (
-            contextlib.closing(
-                WebSocketProbe(address, LIVE_LOG, deleted.credential)
-            ) as ends,
-            contextlib.closing(
-                WebSocketProbe(address, LIVE_LOG, kept.credential)
-            ) as stays,
+            contextlib.closing(open_live_log(address, deleted)) as ends,
+            contextlib.closing(open_live_log(address, kept)) as stays,
         ):
             assert (ends.status, stays.status) == (SWITCHING_PROTOCOLS,) * 2
             board_auth.delete_token(deleted.id, session)
@@ -303,20 +309,15 @@ class TestTokenDelete:
         expect_answer(response, requests.codes.unauthorized, "unauthorized")
 
     def test_ends_the_log_and_the_capture_of_that_token_and_the_next_capture_starts(
-        self, capture_stopped, board_auth
+        self, capture_stopped, border_router, board_auth
     ):
         # On an open log WebSocket and a running capture opened with that token: the board ends both, and the next
         # capture starts.
-        mode = wait_for_mode(board_auth, None, "BR_RUNNING", RADIO_READY_S)
-        if mode != "BR_RUNNING":
-            pytest.skip(f"a capture needs a running border router, the mode is {mode}")
         token = board_auth.create_token("admin")
         session = board_auth.enable()
         with (
-            contextlib.closing(
-                WebSocketProbe(board_auth.address, LIVE_LOG, token.credential)
-            ) as log,
-            start_capture(board_auth, token.credential) as capture,
+            contextlib.closing(open_live_log(board_auth.address, token)) as log,
+            capture_with(board_auth, token.credential) as capture,
         ):
             assert log.status == SWITCHING_PROTOCOLS
             assert [
@@ -327,11 +328,11 @@ class TestTokenDelete:
             board_auth.delete_token(token.id, session)
             assert log.closed_within(SOCKET_CLOSE_S)
             assert how_stream_ends(capture, SOCKET_CLOSE_S) == "ended"
-        assert (
-            wait_for_mode(board_auth, session, "BR_RUNNING", RADIO_READY_S)
-            == "BR_RUNNING"
-        )
-        with start_capture(board_auth, session):
+        with secrets_hidden("waiting for the border router"):
+            wait_for_mode(
+                f"http://{board_auth.address}", "BR_RUNNING", RADIO_READY_S, session
+            )
+        with capture_with(board_auth, session):
             assert board_auth.get_json(STATUS, session)["sniffer"]["active"]
             stopped = board_auth.request(
                 "DELETE", "/device/sniffer", session, timeout=30
@@ -392,7 +393,7 @@ class TestConsoleReset:
         board_auth.enable()
         with pytest.raises(AssertionError, match="401 unauthorized"):
             board_auth.get_json(STATUS)
-        send("auth reset", rb"auth off; password cleared; tokens kept")
+        send("auth reset", LOGIN_OFF_ACK)
         board_auth.get_json(STATUS)
         assert not board_auth.state()["enabled"]
         send("auth show", rb"auth: off, sessions: 0, tokens: \d+")

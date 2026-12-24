@@ -17,7 +17,7 @@ import pytest
 import python_otbr_api
 import requests
 from board_auth import expect_answer, secrets_hidden
-from conftest import wait_ot_state
+from conftest import require_border_router, wait_ot_state
 
 REPO = Path(__file__).resolve().parents[2]
 DRIVER = REPO / "tools" / "otbr_compat.py"
@@ -101,8 +101,9 @@ def read_everything(url):
 class TestPythonOtbrApiWithAToken:
     """python-otbr-api with http://ha:<token>@<board>, the URL Home Assistant is paired with"""
 
-    def test_reads_the_same_after_the_login_goes_on(self, board_auth):
+    def test_reads_the_same_after_the_login_goes_on(self, base_url, board_auth):
         # On auth turned on after pairing: reads the active dataset, and everything else it read before.
+        require_border_router(base_url)
         token = board_auth.create_token("thread")
         url = token.url("http", "ha", board_auth.address)
         before = read_everything(url)

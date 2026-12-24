@@ -169,8 +169,9 @@ tools/trel_peer/down.sh; tools/trel_peer/flash_c6.sh cli     # back to the ot_cl
 commands into the RCP's UART.
 
 `test_auth.py`, and the tests of `test_ha_compat.py` and `test_zigbee.py` that use a token, turn the board's login on and
-off again after each test. They skip when it is on already. If a run was killed and other suites then get 401, use the
-console `auth reset` and delete the API tokens named `pytest-…` on **System › Security**.
+off again after each test. Ctrl-C and the `timeout` wait until that is done (a line says so): do not kill the run
+meanwhile. They skip when the login is on already (`-rs` shows why), and fail when API tokens named `pytest-…` say that a
+killed run left it on: then use the console `auth reset` and delete those tokens on **System › Security**.
 
 A test that kills the radio (`rcp_kill`, `c6_hold`) leaves a flag: after an aborted run use the console `c6_hold 0` and
 reboot (and `c6_jumper_ignore 0` after an aborted `test_hosted_install.py`). A killed `test_routing.py` or

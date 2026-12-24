@@ -731,12 +731,18 @@ async def stack_answers(app):
 @pytest.fixture
 def zigbee_ready(base_url, zigbee_mode):
     """zigbee_ready(radio): as zigbee_mode, but a radio that runs Zigbee already is used, and left, as it is; a skip
-    when a client uses it. Request `board_auth` after it: the way back needs an open board."""
+    when a client uses it, or when the radio is in a mode that zigbee_mode would not put back. Request `board_auth`
+    after it: the way back needs an open board."""
 
     def enter(radio):
         channel = channel_id(base_url, radio)
-        if channel_mode(base_url, channel) != ZIGBEE_MODE:
+        mode = channel_mode(base_url, channel)
+        if mode == resting_mode(channel):
             return zigbee_mode(radio)
+        if mode != ZIGBEE_MODE:
+            pytest.skip(
+                f"{channel} is in mode {mode!r}, and the way back from Zigbee is {resting_mode(channel)!r}"
+            )
         status = wait_state(base_url, EXPECTED_STATE, RUNNING_TIMEOUT_S)
         if status["client"] is not None:
             pytest.skip("a Zigbee client (ZHA?) is connected, zigpy would push it out")

@@ -16,12 +16,18 @@ import time
 
 import pytest
 import requests
+from raw_websocket import upgrade
 
 LOGIN_OFF_ACK = rb"auth off; password cleared; tokens kept"  # what `auth reset` prints
+TOKEN_PREFIX = "pytest-"
+OWN_TOKEN = rb'auth: token [0-9a-f]{8} "pytest-'  # a line of `auth show`
 TOKENS_MAX = 8
 TOKENS_FOR_A_TEST = 2
 ANSWER_WAIT_S = 20  # for a board that may be restarting
 TURN_OFF_WAIT_S = 90  # the throttle refuses a password for 60 s at most
+# All of it: three looks at the state (30 s each), the password (100 s), the console (50 s), the tokens (40 s), and
+# before that conftest's test flags on the console (45 s).
+RESTORE_MAX_MIN = 6
 HTTP_PORT = 80
 CLOSE_WAIT_S = 5  # for the end of a connection after its last answer
 SESSION_COOKIE = re.compile(r"otbr_session=([0-9a-f]{32});")
@@ -61,22 +67,64 @@ def secrets_hidden(what):
         raise pytest.fail.Exception(message, pytrace=False) from None
 
 
-@contextlib.contextmanager
-def sigterm_as_interrupt():
-    """`make test-target` ends a slow run with SIGTERM, which would skip the finalizers: make it a Ctrl-C."""
-    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
+class Interruptions:
+    """SIGINT and SIGTERM (`make test-target` ends a slow run with one) while a test has the login on.
+
+    During the test the first one is a KeyboardInterrupt: pytest then runs the finalizers. Every other one waits until
+    the board is put back, and so does a first one that comes after hold(). A waiting one is raised at the end, so the
+    run still ends as interrupted. A signal that the process ignores stays ignored."""
+
+    SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+    def __init__(self, say):
+        self._say = say
+        self._raised = False
+        self._held = False
+        self._waiting = False
+        self._previous = {}
+
+    def __enter__(self):
+        for number in self.SIGNALS:
+            if signal.getsignal(number) != signal.SIG_IGN:
+                self._previous[number] = signal.signal(number, self._arrived)
+        return self
+
+    def _arrived(self, number, frame):
+        if self._held or self._raised:
+            self._waiting = True
+            return
+        self._raised = True
+        raise KeyboardInterrupt(signal.Signals(number).name)
+
+    def hold(self, after_the_test=False):
+        """From now on signals wait. `after_the_test`: the test ended by itself, so an interrupt that was raised in it
+        got lost on the way (in a destructor, say) and is due again."""
+        if after_the_test and self._raised:
+            self._raised, self._waiting = False, True
+        if not self._held:
+            self._held = True
+            self._say(
+                "putting the board back (login off, test tokens deleted): seconds as a rule, "
+                f"{RESTORE_MAX_MIN} minutes at most; Ctrl-C and SIGTERM wait for it"
+            )
+
+    def __exit__(self, kind, error, traceback):
+        if error is not None and (self._waiting or self._raised):
+            self._say(str(error))  # pytest reports only the interruption then
+        for number, handler in self._previous.items():
+            signal.signal(number, handler)
+        if self._waiting and not self._raised:
+            raise KeyboardInterrupt from None
 
 
-class Credential:
-    """A request header that says who is asking."""
+class Credential(dict):
+    """The request header that says who is asking, as `headers` of a request. repr() hides it."""
 
     def __init__(self, header, value):
-        self.header = header
-        self.value = Secret(value)
+        super().__init__({header: Secret(value).reveal()})
+
+    def __repr__(self):
+        return "<credential>"
 
 
 def bearer(token):
@@ -139,11 +187,13 @@ def reveal_body(body):
 class BoardAuth:
     """The login of one board during one test. `password` is random; tokens carry a random tag in their names."""
 
-    def __init__(self, address, reset_on_console):
+    def __init__(self, address, reset_on_console, has_leftover_token):
         self.address = address
         self.password = Secret(secrets.token_urlsafe(24))
+        self.signals = None  # the fixture's Interruptions
         self._reset_on_console = reset_on_console
-        self._tag = f"pytest-{secrets.token_hex(4)}-"
+        self._has_leftover_token = has_leftover_token
+        self._tag = f"{TOKEN_PREFIX}{secrets.token_hex(4)}-"
         self._made = 0
         self._may_be_on = False  # by this test
         self._others = set()  # ids of the tokens that were there before
@@ -160,14 +210,7 @@ class BoardAuth:
                 method,
                 f"http://{self.address}{path}",
                 json=None if json is None else reveal_body(json),
-                headers={
-                    **(headers or {}),
-                    **(
-                        {credential.header: credential.value.reveal()}
-                        if credential
-                        else {}
-                    ),
-                },
+                headers={**(headers or {}), **(credential or {})},
                 **options,
             )
         except requests.RequestException as error:
@@ -189,20 +232,41 @@ class BoardAuth:
     # ---- changes ----
 
     def start(self):
-        """Look at the board and skip the test when it is not ours to change. Changes nothing."""
+        """Look at the board and skip the test when it is not ours to change; fail when it looks like an earlier run
+        left the login on. Changes nothing."""
         if self.state()["enabled"]:
-            pytest.skip(
-                "the login of this board is on already, and this suite does not touch it: turn it off first "
-                "(System > Security, or `auth reset` on the serial console)"
-            )
+            self._refuse_locked_board()
         self._others = {token["id"] for token in self.tokens()}
         if len(self._others) > TOKENS_MAX - TOKENS_FOR_A_TEST:
             pytest.skip(
                 f"the board has {len(self._others)} API tokens; a test needs room for {TOKENS_FOR_A_TEST} more"
             )
 
+    def _refuse_locked_board(self):
+        leftover = self._has_leftover_token()
+        if leftover:
+            pytest.fail(
+                f"the login of this board is on, and the board has API tokens named {TOKEN_PREFIX}*: an earlier run of "
+                "these tests was probably killed before it put the board back. If you did not turn the login on, "
+                "type `auth reset` on the serial console and delete those tokens (System > Security). Nothing was "
+                "changed",
+                pytrace=False,
+            )
+        seen = (
+            "the serial console did not say whether an earlier run of these tests left it on"
+            if leftover is None
+            else f"no API token named {TOKEN_PREFIX}* is there, so it is not from these tests"
+        )
+        pytest.skip(
+            f"NOT TESTED: the login of this board is on already ({seen}). Turn it off first (System > Security, or "
+            "`auth reset` on the serial console). Nothing was changed"
+        )
+
     def enable(self):
         """Turn the login on; return the credential of the session that comes with it."""
+        if self._made == 0:
+            # So that a board which this run leaves locked tells whose doing it is.
+            self.create_token("read")
         self._may_be_on = True  # first: the answer can get lost
         response = self.request(
             "PUT", "/device/auth", json={"enabled": True, "password": self.password}
@@ -322,24 +386,9 @@ class WebSocketProbe:
 
     def __init__(self, address, path, credential=None, timeout=10):
         self.sock = connect(address, timeout)
-        lines = [
-            f"GET {path} HTTP/1.1",
-            f"Host: {address}",
-            "Connection: Upgrade",
-            "Upgrade: websocket",
-            "Sec-WebSocket-Version: 13",
-            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
-        ]
-        if credential:
-            lines.append(f"{credential.header}: {credential.value.reveal()}")
-        self.sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
         head = b""
         with contextlib.suppress(ConnectionError):
-            while b"\r\n\r\n" not in head:
-                chunk = self.sock.recv(1024)
-                if not chunk:
-                    break
-                head += chunk
+            head, _ = upgrade(self.sock, path, address, credential)
         self.status = answer_status(head)
 
     def closed_within(self, seconds):

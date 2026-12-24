@@ -15,7 +15,7 @@ import pexpect
 import pytest
 import requests
 import serial
-from board_auth import LOGIN_OFF_ACK, BoardAuth, sigterm_as_interrupt
+from board_auth import LOGIN_OFF_ACK, OWN_TOKEN, BoardAuth, Interruptions
 from pytest_embedded_serial_esp.serial import EspSerial
 
 SPIFFSGEN = Path(os.environ.get("IDF_PATH", "")) / "components/spiffs/spiffsgen.py"
@@ -29,6 +29,7 @@ BOOT_SLOT_ATTEMPTS = 10
 CLEAR_ATTEMPTS = 3
 CLEAR_ACK_TIMEOUT_S = 5
 BOOT_SLOT_ACK_TIMEOUT_S = 5
+CONSOLE_LIST_S = 2  # for the lines of a list that has begun
 CONSOLE_READY = rb"Returned from app_main"  # logged when app_main returns, after the radio and HTTP start
 PEER_PORT = os.environ.get(
     "PEER_PORT", "/dev/ttyACM1"
@@ -87,17 +88,45 @@ def http(board_ip):
         yield session
 
 
+def print_past_capture(config, line):
+    """Print a line that is seen at once, also without -s."""
+    capture = config.pluginmanager.getplugin("capturemanager")
+    with capture.global_and_fixture_disabled():
+        print(f"\n{line}", flush=True)
+
+
+def has_leftover_token(dut):
+    """Whether `auth show` on the serial console lists a token of the login tests; None when it does not answer."""
+    try:
+        send_until_ack(dut, "auth show", rb"auth: (on|off), sessions: \d+, tokens: \d+")
+        dut.expect(OWN_TOKEN, timeout=CONSOLE_LIST_S)
+    except pexpect.TIMEOUT:
+        return False
+    except (Exception, pytest.fail.Exception):  # noqa: BLE001  (only the skip text depends on it)
+        return None
+    return True
+
+
 @pytest.fixture
-def board_auth(dut, board_ip):
+def board_auth(dut, board_ip, request):
     """The board's login (board_auth.BoardAuth), off at the start: the test turns it on. Afterwards it is off again and
-    the test's tokens are gone, also after a failure, Ctrl-C or SIGTERM; the test fails when that did not work.
+    the test's tokens are gone, also after a failure, Ctrl-C or SIGTERM; the test fails when that did not work. Signals
+    that come while the board is put back wait until that is done.
 
     Request it after a fixture that puts the board back without a credential (zigbee_mode, a capture), so that this one
     is finalised first."""
-    auth = BoardAuth(board_ip, lambda: send_until_ack(dut, "auth reset", LOGIN_OFF_ACK))
+    auth = BoardAuth(
+        board_ip,
+        reset_on_console=lambda: send_until_ack(dut, "auth reset", LOGIN_OFF_ACK),
+        has_leftover_token=lambda: has_leftover_token(dut),
+    )
     auth.start()
-    with sigterm_as_interrupt():
+    with Interruptions(
+        lambda line: print_past_capture(request.config, line)
+    ) as signals:
+        auth.signals = signals
         yield auth
+        signals.hold()
         auth.restore()
 
 
@@ -106,18 +135,43 @@ CAPTURE_START_TIMEOUT_S = 30
 PCAP_GLOBAL_HEADER_LEN = 24
 
 
-def start_capture(base_url, channel=15, duration=3600):
+def start_capture(base_url, channel=15, duration=3600, headers=None):
     """Open GET /device/sniffer.pcap as a stream and return the response once the headers arrived (the capture runs).
 
     The first chunk (pcap global header) is only sent after the sniffer mode was entered."""
     response = requests.get(
         f"{base_url}/device/sniffer.pcap",
         params={"channel": channel, "duration": duration},
+        headers=headers,
         stream=True,
         timeout=CAPTURE_START_TIMEOUT_S,
     )
     assert response.status_code == requests.codes.ok, response.text
     return response
+
+
+def wait_for_mode(base_url, mode, timeout, headers=None):
+    """Poll GET /device/status until the board is in `mode`; fail with the last one."""
+    deadline = time.monotonic() + timeout
+    current = None
+    while time.monotonic() < deadline:
+        response = requests.get(
+            f"{base_url}/device/status", headers=headers, timeout=10
+        )
+        assert response.status_code == requests.codes.ok
+        current = response.json()["mode"]
+        if current == mode:
+            return
+        time.sleep(0.2)
+    pytest.fail(f"mode is {current}, expected {mode}")
+
+
+def require_border_router(base_url):
+    """Skip the test unless the board is a running border router, or becomes one while it starts."""
+    try:
+        wait_for_mode(base_url, "BR_RUNNING", BOOT_TIMEOUT_S)
+    except pytest.fail.Exception as error:
+        pytest.skip(f"needs a running border router: {error}")
 
 
 def stop_capture(base_url, response=None):
@@ -406,7 +460,11 @@ def pytest_runtest_teardown(item):
 
     A hook, not a fixture: it runs before any fixture is torn down, while the `dut` console still exists (an
     autouse fixture is finalised last, after `dut` is gone). The flags take effect from the next boot."""
-    dut = getattr(item, "funcargs", {}).get("dut")
+    funcargs = getattr(item, "funcargs", {})
+    if "board_auth" in funcargs:
+        # Here, before pytest takes the first finalizer off its list: an interruption between the two would lose it.
+        funcargs["board_auth"].signals.hold(after_the_test=True)
+    dut = funcargs.get("dut")
     if dut is None:
         return
     # The console may be gone (crash, reset): nothing to clean up then.
