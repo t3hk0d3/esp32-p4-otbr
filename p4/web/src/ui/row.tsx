@@ -7,14 +7,27 @@ function breakable(value: string): ComponentChildren {
   return parts.map((part, i) => (i < parts.length - 1 ? [`${part}:`, <wbr key={i} />] : part));
 }
 
-/** A key/value row: label on the left, the value right-aligned in tabular numerals, selectable as one unit. */
-export function Row({ label, value }: { label: string; value: string }) {
+/**
+ * A key/value row: label on the left, the value right-aligned in tabular numerals, selectable as one unit. A list has
+ * one line per entry, each selectable by itself.
+ */
+export function Row({ label, value }: { label: string; value: string | string[] }) {
   return (
     <div class={styles.row}>
       <span class={styles.label}>{label}</span>
-      <span class={styles.value} data-value>
-        {breakable(value)}
-      </span>
+      {Array.isArray(value) ? (
+        <span class={styles.lines} data-value>
+          {value.map((line) => (
+            <span key={line} class={styles.value}>
+              {breakable(line)}
+            </span>
+          ))}
+        </span>
+      ) : (
+        <span class={styles.value} data-value>
+          {breakable(value)}
+        </span>
+      )}
     </div>
   );
 }

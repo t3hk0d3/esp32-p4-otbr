@@ -644,16 +644,26 @@ function sameAddress(text: string, groups: readonly number[]): boolean {
   return parseIpv6(text)?.join() === groups.join();
 }
 
+/** What the IPv6 row of a running network says, a line each. */
+export type Ipv6Fact = {
+  /** The live addresses as the board prints them, or "none yet" alone; empty with IPv6 off. */
+  addresses: string[];
+  mode: 'automatic' | 'static' | 'off';
+  /** The configured address the board does not have, '' without one. */
+  note: string;
+};
+
 /** The IPv6 row of a running network: the live addresses and the mode; a configured address the board does not have. */
-export function ipv6Fact(live: NetworkInterface | null, running: VlanDraft): string {
-  if (running.ipv6 === 'off') return 'off';
+export function ipv6Fact(live: NetworkInterface | null, running: VlanDraft): Ipv6Fact {
+  if (running.ipv6 === 'off') return { addresses: [], mode: 'off', note: '' };
   const list = Array.isArray(live?.ipv6) ? live.ipv6 : [];
-  const mode = running.ipv6 === 'static' ? 'static' : 'automatic';
-  const fact = `${list.join(', ') || 'none yet'} ${mode}`;
   const want = running.ipv6 === 'static' ? parseIpv6(cleanIpv6Input(running.ipv6addr)) : null;
-  return want && !list.some((a) => sameAddress(a, want))
-    ? `${fact} (${formatIpv6(want)} not in use)`
-    : fact;
+  const missing = want && !list.some((a) => sameAddress(a, want));
+  return {
+    addresses: list.length ? list : ['none yet'],
+    mode: running.ipv6 === 'static' ? 'static' : 'automatic',
+    note: missing ? `(${formatIpv6(want)} not in use)` : '',
+  };
 }
 
 /** The board's DNS servers in the order it asks them; null (no row) when the board does not say. */

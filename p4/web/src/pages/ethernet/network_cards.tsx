@@ -1,4 +1,4 @@
-import type { DeviceNetwork } from '../../api/types';
+import type { DeviceNetwork, NetworkInterface } from '../../api/types';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { Row } from '../../ui/row';
@@ -32,6 +32,12 @@ function Errors({ list }: { list: string[] }) {
       ))}
     </div>
   );
+}
+
+/** The lines of the "IPv6" row: an address each, the mode, the note. */
+function ipv6Lines(live: NetworkInterface | null, running: VlanDraft): string[] {
+  const { addresses, mode, note } = ipv6Fact(live, running);
+  return [...addresses, mode, note].filter(Boolean);
 }
 
 type CardProps = {
@@ -88,7 +94,7 @@ function NetworkCard({ n, d, cur, net, removable, errors, disabled, timeServers 
           <Row label="IPv4" value={ipv4Fact(live, running)} />
           {configured && <Row label="Configured" value={configured} />}
           {servers && <Row label="Time server" value={`${servers} DHCP`} />}
-          <Row label="IPv6" value={ipv6Fact(live, running)} />
+          <Row label="IPv6" value={ipv6Lines(live, running)} />
           {dns && <Row label="DNS servers" value={dns} />}
         </div>
       ) : (

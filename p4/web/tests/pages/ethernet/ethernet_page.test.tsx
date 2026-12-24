@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NetworkConfig } from '../../../src/api/types';
+import type { NetworkConfig, NetworkInterface } from '../../../src/api/types';
 import { eth } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
 import { operation } from '../../../src/state/operation';
@@ -46,6 +46,11 @@ const address = (card: string) =>
 /** The text of a card's row by its label; null without the row. */
 const row = (card: string, label: string) =>
   inCard(card).queryByText(label)?.parentElement?.textContent ?? null;
+/** The lines of a card's "IPv6" row. */
+const ipv6Lines = (card: string) =>
+  [...(inCard(card).getByText('IPv6').nextElementSibling?.children ?? [])].map(
+    (line) => line.textContent,
+  );
 const reviewRows = () =>
   within(review() as HTMLElement)
     .getAllByRole('row')
@@ -350,15 +355,26 @@ describe('EthernetPage', () => {
   });
 
   describe('On the running cards', () => {
-    it('the "IPv6" row says the addresses and the mode, and a configured address not in use', async () => {
+    it('the "IPv6" row has a line per address and one for the mode', async () => {
+      const [mgmt, backbone] = NET_ISSUE83.interfaces ?? [];
+      const live = { ...backbone, ipv6: ['fe80::1', 'fdaa:1::1'] } as NetworkInterface;
+      await open({ ...NET_ISSUE83, interfaces: [mgmt as NetworkInterface, live] });
+      expect(ipv6Lines('VLAN 20')).toEqual(['fe80::1', 'fdaa:1::1', 'automatic']);
+    });
+
+    it('the "IPv6" row without an address says "none yet" and the mode', async () => {
       await open({ ...NET_ISSUE83, active: STATIC6_CFG });
-      expect(row('Untagged', 'IPv6')).toBe('IPv6none yet static (fd00:20::5 not in use)');
-      expect(row('VLAN 20', 'IPv6')).toBe('IPv6none yet automatic');
+      expect(ipv6Lines('VLAN 20')).toEqual(['none yet', 'automatic']);
+    });
+
+    it('the "IPv6" row has a configured address not in use on its own line', async () => {
+      await open({ ...NET_ISSUE83, active: STATIC6_CFG });
+      expect(ipv6Lines('Untagged')).toEqual(['none yet', 'static', '(fd00:20::5 not in use)']);
     });
 
     it('the "IPv6" row of a network with IPv6 off says "off"', async () => {
       await open({ ...NET_ISSUE83, active: OFF6_CFG });
-      expect(row('Untagged', 'IPv6')).toBe('IPv6off');
+      expect(ipv6Lines('Untagged')).toEqual(['off']);
     });
 
     it('the backbone\'s card alone has the row "DNS servers"', async () => {

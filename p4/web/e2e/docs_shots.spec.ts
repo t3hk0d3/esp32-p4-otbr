@@ -339,6 +339,7 @@ const ISSUE83 = {
   },
   vlan_rx_dropped: 0,
   fallback: false,
+  dns_servers: ['192.168.1.1', null, 'fdaa:1::1'],
   interfaces: [
     {
       name: 'mgmt',

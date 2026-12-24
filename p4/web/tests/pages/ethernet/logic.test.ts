@@ -1323,32 +1323,52 @@ describe('ethernet.logic', () => {
     const eth = NETWORK.interfaces?.[0] ?? null;
     const at = (ipv6addr: string) => net({ ipv6: 'static', ipv6addr });
     describe('slaac, with the live addresses', () => {
-      it('lists them as automatic, or says none yet', () => {
-        expect(ipv6Fact(eth, net())).toBe('fe80::1, fdaa:1::1 automatic');
-        expect(ipv6Fact(null, net())).toBe('none yet automatic');
+      it('gives them one by one, as the board prints them', () => {
+        expect(ipv6Fact(eth, net()).addresses).toEqual(['fe80::1', 'fdaa:1::1']);
+      });
+      it('is "automatic", without a note', () => {
+        expect(ipv6Fact(eth, net())).toMatchObject({ mode: 'automatic', note: '' });
       });
     });
     describe('static, with the live addresses', () => {
-      it('lists them as static, or says none yet', () => {
-        expect(ipv6Fact(eth, at('fdaa:1::1'))).toBe('fe80::1, fdaa:1::1 static');
-        expect(ipv6Fact(null, at(''))).toBe('none yet static');
+      it('gives them one by one', () => {
+        expect(ipv6Fact(eth, at('fdaa:1::1')).addresses).toEqual(['fe80::1', 'fdaa:1::1']);
+      });
+      it('is "static", without a note', () => {
+        expect(ipv6Fact(eth, at('fdaa:1::1'))).toMatchObject({ mode: 'static', note: '' });
+      });
+    });
+    describe('slaac or static, without a live address', () => {
+      it('says "none yet" in their place', () => {
+        expect(ipv6Fact(null, net())).toEqual({
+          addresses: ['none yet'],
+          mode: 'automatic',
+          note: '',
+        });
+        expect(ipv6Fact(null, at(''))).toEqual({
+          addresses: ['none yet'],
+          mode: 'static',
+          note: '',
+        });
       });
     });
     describe('off', () => {
-      it('is "off"', () => {
-        expect(ipv6Fact(eth, net({ ipv6: 'off' }))).toBe('off');
+      it('is "off" alone', () => {
+        expect(ipv6Fact(eth, net({ ipv6: 'off' }))).toEqual({
+          addresses: [],
+          mode: 'off',
+          note: '',
+        });
       });
     });
     describe('static, the configured address not among the live ones', () => {
-      it('ends with the address not in use', () => {
-        expect(ipv6Fact(eth, at('fd00:20::5'))).toBe(
-          'fe80::1, fdaa:1::1 static (fd00:20::5 not in use)',
-        );
-        expect(ipv6Fact(null, at('fd00:20::5'))).toBe('none yet static (fd00:20::5 not in use)');
+      it('notes the address not in use', () => {
+        expect(ipv6Fact(eth, at('fd00:20::5')).note).toBe('(fd00:20::5 not in use)');
+        expect(ipv6Fact(null, at('fd00:20::5')).note).toBe('(fd00:20::5 not in use)');
       });
       it('compares parsed addresses, not texts', () => {
         const live = { name: 'mgmt', vlan: 0, ipv6: ['FD00:20:0:0:0:0:0:5'] };
-        expect(ipv6Fact(live, at('fd00:20::5'))).toBe('FD00:20:0:0:0:0:0:5 static');
+        expect(ipv6Fact(live, at('fd00:20::5')).note).toBe('');
       });
     });
   });
