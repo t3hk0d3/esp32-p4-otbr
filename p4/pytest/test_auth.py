@@ -24,6 +24,7 @@ from board_auth import (
     Secret,
     SlowPost,
     WebSocketProbe,
+    basic,
     expect_answer,
     secrets_hidden,
     session_cookie,
@@ -40,11 +41,16 @@ from conftest import (
 )
 
 SWITCHING_PROTOCOLS = requests.codes.switching_protocols
-FOREIGN_ORIGIN = {"Origin": "http://attacker.example"}
+ATTACKER = "http://attacker.example"
+FOREIGN_ORIGIN = {"Origin": ATTACKER}
 STATUS = "/device/status"
 LIVE_LOG = "/device/logging/ws"
 NO_SUCH_TOKEN = "/device/auth/tokens/none"  # an id has 8 hex digits: 404 at worst
 FREE_FAILURES = 5
+MISTYPED_TOKENS = (
+    12  # more than the failures of one address, and than the 10 checks a minute of all
+)
+WEB_SITE_HOST = {"Host": "rebound.example"}  # a name DNS rebinding could use
 LONG_WAIT_S = 3  # a refusal this long outlasts the requests made during it
 WRONG_LOGINS_MAX = (
     8  # the board checks 10 passwords a minute; the right one still has to fit
@@ -179,6 +185,24 @@ class TestLogin:
             answer = board_auth.login(board_auth.password)
         expect_answer(answer, requests.codes.ok)
 
+    def test_mistyped_tokens_do_not_use_up_password_tries(self, board_auth):
+        # On a Basic password that starts like a token, many times: always 401, and the right password still logs in.
+        board_auth.enable()
+        mistyped = basic(Secret(f"otbr_{secrets.token_urlsafe(16)}"))
+        for _ in range(MISTYPED_TOKENS):
+            answer = board_auth.request("GET", STATUS, mistyped)
+            expect_answer(answer, requests.codes.unauthorized, "unauthorized")
+        expect_answer(board_auth.login(board_auth.password), requests.codes.ok)
+
+    def test_password_that_starts_like_a_token_is_refused_with_400(self, board_auth):
+        # On turning the login on with such a password: 400, and the login stays off.
+        password = Secret(f"otbr_{secrets.token_urlsafe(16)}")
+        response = board_auth.request(
+            "PUT", "/device/auth", json={"enabled": True, "password": password}
+        )
+        expect_answer(response, requests.codes.bad_request, "invalid_request")
+        assert not board_auth.state()["enabled"]
+
     def test_slow_body_is_cut_off_and_others_are_answered(self, board_auth):
         # On a body that arrives in pieces: ended after about 2 s with a 400, and other clients get their answers.
         board_auth.enable()
@@ -261,6 +285,68 @@ class TestForeignOrigin:
         own = board_auth.request("POST", "/auth/logout", session)
         expect_answer(own, requests.codes.no_content)
         assert not board_auth.state(session)["authenticated"]
+
+    def test_websocket_is_refused_with_403_with_the_login_off_and_on(self, board_auth):
+        # On the live log's handshake: 403 for a foreign Origin, whatever the credential; the board's own Origin opens it.
+        token = board_auth.create_token("admin")
+        foreign_headers = (FOREIGN_ORIGIN, token.credential.with_origin(ATTACKER))
+        own_headers = token.credential.with_origin(f"http://{board_auth.address}")
+        for login_on in (False, True):
+            if login_on:
+                board_auth.enable()
+            for headers in foreign_headers:
+                with contextlib.closing(
+                    WebSocketProbe(board_auth.address, LIVE_LOG, headers)
+                ) as foreign:
+                    assert foreign.status == requests.codes.forbidden, login_on
+            with contextlib.closing(
+                WebSocketProbe(board_auth.address, LIVE_LOG, own_headers)
+            ) as own:
+                assert own.status in (
+                    SWITCHING_PROTOCOLS,
+                    requests.codes.service_unavailable,  # both live logs are taken
+                ), login_on
+
+
+class TestNameOfAWebSite:
+    """a Host header that could be a web site's, as after DNS rebinding"""
+
+    def test_change_of_the_access_is_refused_with_403_while_the_login_is_off(
+        self, board_auth
+    ):
+        # On turning the login on and on a token's deletion: 403 bad_host, and nothing changes; reading goes on.
+        for method, path, body in (
+            ("PUT", "/device/auth", {"enabled": True, "password": board_auth.password}),
+            ("DELETE", NO_SUCH_TOKEN, None),
+        ):
+            answer = board_auth.request(method, path, json=body, headers=WEB_SITE_HOST)
+            expect_answer(answer, requests.codes.forbidden, "bad_host")
+        read = board_auth.request("GET", STATUS, headers=WEB_SITE_HOST)
+        expect_answer(read, requests.codes.ok)
+        assert not board_auth.state()["enabled"]
+
+
+class TestReplyHeaders:
+    """the headers that tell a browser what it may keep and show in a frame"""
+
+    def test_ui_cannot_be_framed_and_keeps_its_own_cache_rule(self, board_auth):
+        # On /ui/: X-Frame-Options and frame-ancestors, and not no-store.
+        headers = board_auth.request("GET", "/ui/").headers
+        assert headers["X-Frame-Options"] == "DENY"
+        assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+        assert headers["Cache-Control"] == "no-cache"
+
+    def test_dynamic_answers_and_refusals_are_not_stored(self, board_auth):
+        # On the device API, the Thread REST API, the metrics and the login: no-store, once; on a 401 too.
+        paths = (STATUS, "/node/state", "/api/node", "/metrics", "/auth/state")
+        for path in paths:
+            answer = board_auth.request("GET", path)
+            assert answer.headers["Cache-Control"] == "no-store", path
+        board_auth.enable()
+        for path in paths[:-1]:
+            answer = board_auth.request("GET", path)
+            expect_answer(answer, requests.codes.unauthorized, "unauthorized")
+            assert answer.headers["Cache-Control"] == "no-store", path
 
 
 class TestReboot:
@@ -377,6 +463,15 @@ class TestZigbeeSocket:
         ) as probe:
             assert probe.status == SWITCHING_PROTOCOLS
             assert not probe.closed_within(STAYS_OPEN_S)
+
+
+class TestConsoleKdf:
+    """auth kdf (test builds)"""
+
+    def test_the_sha_engine_gives_the_keys_of_psa(self, send):
+        # On several lengths and counts: PASS, with both times in the line.
+        match = send("auth kdf", rb"auth kdf: (PASS|FAIL)([^\r\n]*)")
+        assert match.group(1) == b"PASS", match.group(2)
 
 
 class TestConsoleReset:

@@ -127,6 +127,13 @@ class Credential(dict):
     def __init__(self, header, value):
         super().__init__({header: Secret(value).reveal()})
 
+    def with_origin(self, origin):
+        """The same credential in a request from a browser's page at `origin`."""
+        ((header, value),) = self.items()
+        both = Credential(header, value)
+        both["Origin"] = origin
+        return both
+
     def __repr__(self):
         return "<credential>"
 
