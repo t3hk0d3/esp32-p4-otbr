@@ -598,8 +598,8 @@ The board carries one or two networks on its Ethernet port; each carries roles (
 - The stored config keeps today's shape when today's shape can say it (one network, or two networks with exactly the
   split roles above, and every `ipv6` at `slaac`); any other config is stored in the new shape. v0.8.0 and older do not
   read the new shape: after a downgrade the board starts with its defaults (one untagged network, DHCP, IPv6 on),
-  which can leave a board on a tagged-only switch port unreachable. Re-apply a config, or use `net reset` on the
-  console.
+  which can leave a board on a tagged-only switch port unreachable. `net reset` sets the same defaults: give the
+  board a port with an untagged network, then apply the config again.
 - `dns_servers` in `GET /device/network` is what the board's own resolver uses: an array of 3 entries, each an address text
   or `null`, asked in this order. Entries 0 and 1 are the IPv4 servers (from the DHCP lease or the static settings).
   Entry 2 is the server from the router advertisements on the network with `thread-backbone`; advertisements on any

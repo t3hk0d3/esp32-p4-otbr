@@ -77,8 +77,9 @@ Bodies in the old `single` and `split` shape are still accepted.
     A setup that one network or today's two-network split can express, with IPv6 automatic on every network, is stored
     in the old form and survives a downgrade. Any other setup, including one with IPv6 **Static** or **Off**, is stored
     in a form that v0.8.0 and older do not read: after a downgrade the board starts with its defaults (one untagged
-    network, DHCP, IPv6 on), which can lock out a board on a tagged-only switch port. Connect USB-C and run
-    `net reset`, or re-apply a setup.
+    network, DHCP, IPv6 on), which can lock out a board on a tagged-only switch port. `net reset` does not help there, it
+    sets the same defaults: connect the board to a port with an untagged network (or add one to its port), then apply
+    the setup again.
 
 ### IPv6 on a network
 
