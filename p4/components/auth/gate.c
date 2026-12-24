@@ -32,6 +32,8 @@ static const char *TAG = "auth";
 #define TICK_PRIORITY 3
 #define TICK_MS (30 * 1000) // how long a WebSocket can outlive its expired session
 #define RETRY_MS 500        // the server's queue was full
+#define DISCARD_MAX 4096    // the largest unread body that is read before a refusal
+#define DISCARD_MS 500      // and the longest that takes, however slowly it arrives
 
 static bool s_ready;                         // written once, before the server starts
 static _Atomic(httpd_handle_t) s_server;
@@ -250,6 +252,39 @@ static auth_request_t describe(httpd_req_t *req, auth_conn_t conn, const headers
 
 /* ---- the gate ---- */
 
+/*
+ * Closing a socket with unread data resets the connection, and the client loses the refusal. So a small body is read and
+ * dropped first. This runs on the server's task: DISCARD_MS bounds the whole read, not each recv. Larger and chunked
+ * bodies (content_len 0) are left unread.
+ */
+static void discard_body(httpd_req_t *req)
+{
+    const int fd = httpd_req_to_sockfd(req);
+    const int64_t end_us = esp_timer_get_time() + DISCARD_MS * 1000;
+    size_t left = req->content_len <= DISCARD_MAX ? req->content_len : 0;
+    char scratch[128];
+
+    while (left > 0) {
+        const int64_t wait_us = end_us - esp_timer_get_time();
+
+        if (wait_us < 1000) { // lwIP counts milliseconds, and 0 would wait forever
+            break;
+        }
+        const struct timeval wait = {.tv_usec = wait_us};
+
+        if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) != 0) {
+            break;
+        }
+        const int got = httpd_req_recv(req, scratch, left < sizeof(scratch) ? left : sizeof(scratch));
+
+        if (got <= 0) {
+            break;
+        }
+        left -= (size_t)got;
+    }
+    mbedtls_platform_zeroize(scratch, sizeof(scratch)); // it can hold a password
+}
+
 /* Never with WWW-Authenticate: a browser would ask for a password itself, and keep it. */
 static void send_refusal(httpd_req_t *req, const char *status, const char *code, const char *detail)
 {
@@ -296,6 +331,9 @@ esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
         headers_t headers;
 
         if (read_headers(req, &headers) != ESP_OK) {
+            if (conn != AUTH_CONN_WEBSOCKET) {
+                discard_body(req);
+            }
             send_refusal(req, "500 Internal Server Error", "internal", "cannot read the request's headers");
             return ESP_FAIL;
         }
@@ -308,6 +346,9 @@ esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
     }
     if (decision.verdict == AUTH_ALLOW) {
         return ESP_OK;
+    }
+    if (conn != AUTH_CONN_WEBSOCKET) { // a handshake has no body
+        discard_body(req);
     }
     refuse(req, &decision);
     return ESP_FAIL;

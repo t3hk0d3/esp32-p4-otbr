@@ -263,6 +263,8 @@ esp_err_t auth_core_init(const auth_ops_t *ops)
     static StaticSemaphore_t lock_buffer;
     static StaticSemaphore_t check_buffer;
 
+    // The mutexes first, before anything that can fail, and keep it so: auth_conn_closed() takes s_lock for every socket
+    // the server closes, also when auth_init() failed.
     if (s_lock == NULL) {
         s_lock = xSemaphoreCreateMutexStatic(&lock_buffer);
         s_check = xSemaphoreCreateMutexStatic(&check_buffer);

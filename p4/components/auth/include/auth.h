@@ -132,7 +132,7 @@ void auth_bind_server(httpd_handle_t server);
  * Whether the request may go on: ESP_OK, or ESP_FAIL with the answer sent and `Connection: close`; the handler then
  * returns ESP_FAIL, so that the server closes the connection. Call it first in every handler, after the role check, on
  * the server's task: for a WebSocket before the handshake, with AUTH_CONN_WEBSOCKET. Can take as long as a password
- * check.
+ * check, and before a refusal up to 500 ms more to read an unread body of at most 4 KB.
  */
 esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn);
 
