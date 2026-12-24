@@ -570,9 +570,9 @@ The board carries one or two networks on its Ethernet port; each carries roles (
  "trel": true}
 ```
 
-- `vlan` is `0` for untagged or 1 to 4094. `ipv4` is `{"dhcp": true}` or a static `addr`, `mask`, `gw` and optional
-  `dns`. `roles` lists the role names `admin`, `thread-mgmt`, `thread-backbone`, `rcp-proxy`, `usb-ip` and `zigbee`.
-  An unknown key in an entry is refused.
+- `vlan` is `0` for untagged or 1 to 4094. `ipv4` is `{"dhcp": true}` or a static `addr` and `mask`, with optional
+  `gw` and `dns`. `roles` lists the role names `admin`, `thread-mgmt`, `thread-backbone`, `rcp-proxy`, `usb-ip` and
+  `zigbee`. An unknown key in an entry is refused.
 - `ipv6` is the network's IPv6 mode: `{"mode": "slaac"}`, `{"mode": "off"}` or `{"mode": "static", "addr": "<address>"}`
   ([what they do](networking.md#ipv6-on-a-network)). It is optional in a PUT, and **a network without it is set to
   `slaac`**: a PUT is the whole config, so send `ipv6` back to keep `static` or `off`. `GET` always has it.
@@ -588,22 +588,23 @@ The board carries one or two networks on its Ethernet port; each carries roles (
 - Rules: one or two entries; exactly one entry has `thread-backbone`; at least one has `admin`; every entry has a
   role; with one entry it has all six roles; VLAN IDs differ and at most one is untagged; the static address rules
   apply to each entry, and two static IPv4 addresses must not share a subnet.
-- Today's shape is still accepted as input: `{"mode":"single","single":{...},"trel":...}` is one network with all six
-  roles, and `{"mode":"split","mgmt":{...},"thread_bb":{...},"trel":...}` is `mgmt` with `admin`, `rcp-proxy`,
+- Today's shape is still accepted as input: `{"mode":"single","single":{...},"trel":...}` is one network with all
+  six roles, and `{"mode":"split","mgmt":{...},"thread_bb":{...},"trel":...}` is `mgmt` with `admin`, `rcp-proxy`,
   `usb-ip` and `zigbee`, and `thread_bb` with `thread-mgmt`, `thread-backbone` and `rcp-proxy`. A body with both
-  `mode` and `vlans`, or with neither, is refused. An `ipv6` key in `single`, `mgmt` or `thread_bb` is refused
-  (`detail` `ipv6`): this shape cannot set it, and its networks are `slaac`. Output is always the new shape: `active`
-  and `trial` of `GET /device/network` changed from `{"mode": ..., ...}` to `{"vlans": [...], "trel": ...}`; this is
-  the one change that breaks a script reading them.
+  `mode` and `vlans`, or with neither, is refused. An `ipv6` key in `single`, `mgmt` or `thread_bb`, or at the top
+  level of a body of either shape, is refused (`detail` `ipv6`): today's shape cannot set it, and its networks are
+  `slaac`. Output is always the new shape: `active` and `trial` of `GET /device/network` changed from `{"mode": ...,
+  ...}` to `{"vlans": [...], "trel": ...}`; this is the one change that breaks a script reading them.
 - The stored config keeps today's shape when today's shape can say it (one network, or two networks with exactly the
   split roles above, and every `ipv6` at `slaac`); any other config is stored in the new shape. v0.8.0 and older do not
   read the new shape: after a downgrade the board starts with its defaults (one untagged network, DHCP, IPv6 on),
   which can leave a board on a tagged-only switch port unreachable. Re-apply a config, or use `net reset` on the
-  console. This comes from the design, not from a check on a board.
-- `dns_servers` in `GET /device/network` is what the board's resolver uses: an array of 3 entries, each an address text
+  console.
+- `dns_servers` in `GET /device/network` is what the board's own resolver uses: an array of 3 entries, each an address text
   or `null`, asked in this order. Entries 0 and 1 are the IPv4 servers (from the DHCP lease or the static settings).
   Entry 2 is the server from the router advertisements on the network with `thread-backbone`; advertisements on any
-  other network are ignored, and only the first server of an advertisement is kept.
+  other network are ignored, and only the first server of an advertisement is kept. Lookups forwarded for Thread
+  devices leave entry 2 out while entry 0 or 1 is set.
 - `interfaces[].ipv6` lists the addresses the network really has, uncompressed. A `static` address that the board does
   not use (another device has it, or another interface of the board already had an address in its /64 when the link
   came up) is missing there; `off` gives an empty list.

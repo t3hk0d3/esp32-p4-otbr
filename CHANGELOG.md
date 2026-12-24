@@ -39,10 +39,10 @@ release's `versions.txt`.
   today's split roles, with IPv6 automatic everywhere) is stored in today's shape and survives a downgrade. Any other
   config, including one with IPv6 `static` or `off`, is stored in the new shape, which v0.8.0 and older do not read:
   the board then starts with its defaults (one untagged network, DHCP, IPv6 on), which can lock out a tagged-only
-  switch port. Re-apply a config or use `net reset` on the console. This follows from the design; it was not checked on
-  a board.
+  switch port. Re-apply a config or use `net reset` on the console.
 - **On every board:** a DNS server that the router advertises (RDNSS) on the Thread backbone's network is now used as
-  a fallback after the IPv4 DNS servers. Any host on that network can advertise one.
+  a fallback after the IPv4 DNS servers, and for the lookups of Thread devices when there is no IPv4 DNS server. Any
+  host on that network can advertise one.
 - A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
   Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
   strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.

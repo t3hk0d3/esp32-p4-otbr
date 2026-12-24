@@ -27,7 +27,10 @@ Rules:
 - Exactly one network carries the Thread backbone, and at least one carries Admin.
 - Every network carries at least one role. With two networks, one of them may carry every role too.
 - At most one network is untagged, and VLAN IDs differ.
-- Nothing passes between two networks. What the board announces with [mDNS](glossary.md) on a network depends on the
+- The board passes nothing between two networks. That does not make a network with untrusted devices harmless: with
+  false router advertisements they can make the board miss the router of the Thread backbone's network, and with it its
+  IPv6 addresses there and the Thread devices' way out. Set IPv6 to [**Off**](#ipv6-on-a-network) on such a network.
+- What the board announces with [mDNS](glossary.md) on a network depends on the
   network's roles: see [mDNS on each network](#mdns-on-each-network).
 
 A few setups:
@@ -75,8 +78,7 @@ Bodies in the old `single` and `split` shape are still accepted.
     in the old form and survives a downgrade. Any other setup, including one with IPv6 **Static** or **Off**, is stored
     in a form that v0.8.0 and older do not read: after a downgrade the board starts with its defaults (one untagged
     network, DHCP, IPv6 on), which can lock out a board on a tagged-only switch port. Connect USB-C and run
-    `net reset`, or re-apply a setup. Both cases were checked on a board (2026-12-24), with an older build that reads
-    the configuration exactly as v0.8.0 does.
+    `net reset`, or re-apply a setup.
 
 ### IPv6 on a network
 
@@ -95,9 +97,10 @@ With **Static**:
 
 - The address is a global or unique-local IPv6 address, for example `fd12:3456:789a:20::5`. The prefix length is
   always /64; there is nothing to type for it.
-- Give the network a /64 of its own, one that no other network and not the Thread mesh uses. **The board does not
-  catch an address inside the prefix of the Thread backbone's network**, so check that yourself. It refuses an address
-  only when it already has another one in that /64 at the moment the link comes up.
+- Give the network a /64 of its own, one that no other network and not the Thread mesh uses. **The board accepts any
+  valid address and does not check its /64 reliably**, so check that yourself; the page warns when it sees an overlap
+  with the other network. When the board already has another address in that /64 at the moment the link comes up, it
+  leaves the static address unused.
 - Devices in the /64 are answered directly. Devices further away are answered through your router, when the router
   announces itself (router advertisements) on that network.
 - There is no IPv6 gateway or DNS server setting.
@@ -110,15 +113,18 @@ With **Static**:
 The DNS server from the router:
 
 - The board takes it from the Thread backbone's network only. One advertised server is kept.
-- It is a fallback after the IPv4 DNS servers: the board asks it when they do not answer, or when there is none. With
-  two IPv4 servers it also asks it when both of them say that a name does not exist.
+- It is a fallback after the IPv4 DNS servers: for its own lookups the board asks it when they do not answer, or when
+  there is none. With two IPv4 servers it also asks it when both of them say that a name does not exist.
+- Lookups the board forwards for Thread devices go to the advertised server only when there is no IPv4 DNS server at
+  all, not when the IPv4 servers fail to answer.
 - **Any device on that network can set it** by sending a router advertisement. Use a network you trust.
 - The board ignores how long the router says the server is valid; only a lifetime of 0 removes it. Otherwise it stays
   until another advertisement replaces it, the link drops or the board restarts.
 
 A change of the IPv6 mode or address is applied like any other network change: on trial, with
-[Keep new settings](#confirm-or-revert). The card of each network shows its IPv6 addresses, one per line, with the mode
-below them, and the card of the Thread backbone's network lists the board's DNS servers.
+[Keep new settings](#confirm-or-revert). Removing a network sets the one that is left to **Automatic**. The card of
+each network shows its IPv6 addresses, one per line, with the mode below them, and the card of the Thread backbone's
+network lists the board's DNS servers.
 
 API: the `ipv6` key of each network in `PUT /device/network` ([HTTP API](api.md#networks-and-roles)). Read the current
 setup and the DNS servers with `curl http://<board>/device/network`; in a PUT, a network without `ipv6` is set to

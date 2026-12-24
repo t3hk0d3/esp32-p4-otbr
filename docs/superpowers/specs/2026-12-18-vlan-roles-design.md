@@ -429,12 +429,28 @@ own decision.
 
   The IPv4 servers therefore stay first, and the router-advertised server is a fallback that lwIP's resolver asks
   when they do not answer or when there are none, and also after both of two IPv4 servers deny a name (section 2).
-  Any host on the backbone's network can set it, and it stays until the link drops or the board restarts. An
-  advertisement on the other VLAN never touches it (2026-12-23, stage 3 plan review). (Author's call: the slot layout. It keeps today's DNS behaviour for a board that keeps
-  its stored config, apart from the added fallback, and avoids what spikes 1 and 4 saw, a second source pushing out
-  the IPv4 lease's server.) The callback runs in lwIP's thread and looks up the VLAN by interface without a lock
-  (Author's call: a per-interface flag set when the interface is created, which a change of `ipv6` does anyway
-  through the trial restart).
+  Any host on the backbone's network can set it, and it stays until the link drops or the board restarts. A server
+  advertised or removed on the other VLAN never touches it (2026-12-23, stage 3 plan review). OpenThread's resolver,
+  which forwards the lookups of Thread devices, works differently: it asks every server it is given at once and the
+  first answer wins (seen on p4-otbr-a, 2026-12-24). So `netcfg` wraps the function it reads the slots with
+  (`esp_netif_get_dns_info`) and answers "empty" for an advertised server in the last slot while there is an IPv4
+  server (`netcfg_dns_hidden_fallback`). Thread devices therefore get no fallback when the IPv4 servers do not
+  answer (2026-12-24, stage 3 PR review). (Author's call: the slot layout. It keeps today's DNS behaviour for a
+  board that keeps its stored config, apart from the added fallback, and avoids what spikes 1 and 4 saw, a second
+  source pushing out the IPv4 lease's server.) The callback runs in lwIP's thread and looks up the VLAN by interface
+  without a lock (Author's call: a per-interface flag set when the interface is created, which a change of `ipv6`
+  does anyway through the trial restart).
+- **Roles by the peer's address** (USB/IP, RCP proxy). lwIP's route lookup without a source answers "backbone" for a
+  host in the other VLAN's /64. For the client of an accepted TCP connection `netcfg` therefore first asks whether that
+  /64 is only the other VLAN's (`netcfg_client_allowed`). Not for a UDP source, which any host of the backbone's
+  network can forge, nor for a connect target: the board's packets to both leave by the backbone, whose roles decide.
+  So the RCP proxy over UDP does not work over IPv6 there. A client further away, behind a router, is judged by
+  the backbone's roles too (2026-12-24, stage 3 PR review).
+- **Known limit: lwIP's router table.** It has 3 entries for all interfaces, any router advertisement takes a free one,
+  and with none free the whole advertisement of a further router is ignored (`nd6.c`), prefixes and DNS server
+  included. A host on a `slaac` or `static` VLAN without `thread-backbone` can so keep out a backbone router that comes
+  later, after a boot or a link change. A limit per VLAN would break homes with several border routers that advertise,
+  so there is none; `off` closes it for that VLAN (2026-12-24, stage 3 PR review).
 - A change of `ipv6` restarts into a trial like any interface change (Author's call: the interface flag is set when
   the interface is created, and a static address or `off` that cuts off the admin's browser must be revertible).
 - `GET /device/network`: `interfaces[]` keeps listing the addresses the VLAN really has; the mode is in `active`, and

@@ -118,14 +118,16 @@ under `rcp_proxy`:
 | listen | The first client wins; later ones are accepted and closed at once (a FIN, or a reset when they had already sent bytes). A client that opens with an HTTP request is refused too (see Security notes). TCP keepalive notices a dead client. | The first source that sends becomes the peer. Other sources are dropped and counted until the peer has been silent for 30 s, or you kick it. |
 | connect | Retries with back-off 1, 2, 4, 8, 16, then 30 s; the back-off resets to 1 s after a connection that lasted 60 s. A connect that gets no answer gives up after 10 s. | Datagrams go to `host:port`; only datagrams from that address are accepted. |
 
-Listen sockets, TCP clients (by the address they came in on and by their own address), UDP sources and connect targets
-follow the [network access rules](../networking.md) (per-VLAN rule, Thread-mesh refusal). In split mode a TCP or UDP proxy
-client is judged by the route back to it, so a routed client that reached the management address is refused when its
-route back leaves on an interface that does not serve the proxy. A connect host that is a name is
-looked up in the background: the channel shows `connecting` meanwhile, and the other radio's proxy keeps running.
-Ports 80 and 179 are refused. Two channels cannot listen on the same adapter and port: a PUT that would make a second
-channel in `rcp-proxy` listen where another one (also an unplugged one) is stored listening is refused with 409
-`port_taken`, naming the port and that channel.
+Listen sockets, TCP clients (by the address they came in on and by their own address), UDP sources and connect
+targets follow the [network access rules](../networking.md) (per-VLAN rule, Thread-mesh refusal). With two networks
+a proxy client is judged by the route back to it, so a routed client that reached the management address is refused
+when its route back leaves on an interface that does not serve the proxy. The network without the Thread backbone
+has one limit over IPv6: a TCP client in its /64 is judged by that network's roles, but a UDP peer there is always
+judged by the backbone network's, because the board's datagrams to it leave by the backbone. Use IPv4 or TCP there.
+A connect host that is a name is looked up in the background: the channel shows `connecting` meanwhile, and the
+other radio's proxy keeps running. Ports 80 and 179 are refused. Two channels cannot listen on the same adapter and
+port: a PUT that would make a second channel in `rcp-proxy` listen where another one (also an unplugged one) is
+stored listening is refused with 409 `port_taken`, naming the port and that channel.
 
 **Framing.** A USB channel passes bytes as they are. On the C6 the proxy turns spinel frames into HDLC bytes and back,
 so a Linux `otbr-agent` (`spinel+hdlc+uart` through `socat`) can drive the C6; when a TCP client becomes the peer (its

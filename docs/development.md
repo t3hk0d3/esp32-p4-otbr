@@ -511,29 +511,31 @@ Thread backbone only on the other:
 
 ### IPv6 per network
 
-Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Run on p4-otbr-a
-on 2026-12-24 with build `18867e1`; what is still open is listed below. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
+Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Run on p4-otbr-a on
+2026-12-24; what is still open is listed below. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
 (`make test-target TEST=p4/pytest/test_vlan.py MARK=vlan_switch`, the VLAN rig; test advertisements go to the board's
 own address, never to all nodes). They cover:
 
 - OpenThread's infrastructure interface is the backbone's and running with the new build options.
 - `slaac`: link-local and one address per advertised prefix; the lease's DNS server first and the advertised one last;
-  lookups use the lease's server, the advertised one when it is silent or there is none (link-local and global), never
-  after one server's "no such name"; lifetime 0 empties the last slot only; prefix delegation next to RDNSS;
-  advertisements and removals on the other network are ignored.
+  the board's lookups use the advertised server when the IPv4 one is silent or there is none (link-local and global),
+  never after one server's "no such name" (the same with a leased server is skipped where the lease has two); a Thread
+  device's lookups use it only without an IPv4 server; lifetime 0 and a link drop empty the last slot only; prefix
+  delegation next to RDNSS; advertisements and removals on the other network are ignored.
 - `static`: link-local and the configured address only; RDNSS ignored; a host in the /64 gets an answer without a
-  router; an address another host holds is not used (skipped on the rig, see below).
+  router, over HTTP and USB/IP; the address is back after a link drop, but not when another host took it meanwhile.
 - `off`: no address, no answer to ping or HTTP over IPv6, RDNSS ignored, IPv4 unchanged, no IPv6 frame from the moment
-  the switch port forwards.
+  the switch port forwards, still off after a link drop. `net show` of a test build counts what `off` dropped and blocked
+  (`ip6_off`). The output block has no test of its own: without an address nothing on the board tries to send there.
+- `eth_link down` and `eth_link up` (test builds) post the Ethernet driver's link events while the port keeps running, so
+  the switch port forwards all along; a pulled cable is not the same.
 - A PUT that changes only `ipv6` is a trial and reverts; a link-local static address is refused.
 
 Rig facts the tests allow for: after a board reset the switch port forwards nothing for some 14 s, and a real router
 that advertises its own DNS server takes the last slot from the test's whenever it is asked to advertise (by the board
 at boot, by OpenThread, by a new Linux host).
 
-By hand, on one board (read `app.version` before every action). Done on 2026-12-24: 1 for the interfaces and
-`dns_servers`, 2 for Off and Static with the review, the trial and Keep, `test_multicast_ra.py`, and 4 with a build from
-before the network roles whose `netcfg/config.c` equals v0.8.0's. Open: the rest of 2 and 3, and 5.
+By hand, on one board (read `app.version` before every action):
 
 1. With the stored config, before any test: the border router runs as before (infrastructure interface, prefix
    delegation) and `dns_servers` starts with the server the board had before.
@@ -542,16 +544,14 @@ before the network roles whose `netcfg/config.c` equals v0.8.0's. Open: the rest
 3. Also `test_multicast_ra.py`, `test_names.py` and `test_routing.py`. Restore the network config afterwards.
 4. Downgrade: today's split config with both networks `slaac`, stored by the test build, is still in use after v0.8.0;
    with the other network `off`, v0.8.0 starts with its defaults.
-5. **Open question:** the prebuilt border router's upstream DNS resolver appears to read the board's DNS slots, IPv6
-   ones included. With no IPv4 DNS server and an advertised one, look up an internet name from a Thread device and
-   record whether the advertised server gets the query; put the answer in [Networking](networking.md#ipv6-on-a-network).
 
-Not covered by the rig: the duplicate address check (the board asks once, at link-up, before the switch port forwards,
-so the holder never hears it; it needs a port that forwards at once); a link drop and return on a `static` or `off` network (the address comes back, `off` stays
-off, the last DNS slot empties on the backbone) unless the switch port can be bounced; a lease with two IPv4 servers
-that both deny a name; a connection the board starts to a host in the static /64; lookups over more than 30 minutes;
-a router that stops advertising its DNS server. With mDNS on two networks (stage 2), also: a `thread-mgmt` network
-with IPv6 `off` has IPv4-only mDNS, and a tentative static address does not start mDNS over IPv6 early.
+Not covered: the duplicate address check right after a boot (the board asks once, at link-up; behind a switch port that
+does not forward yet the holder never hears it, and both use the address); the refusal of a static address whose /64
+another interface already has; a lease with two IPv4 servers that both deny a name; a connection the board starts to a
+host in the static /64; lookups over more than 30 minutes; a router that stops advertising its DNS server. With mDNS on
+two networks (stage 2), also: a `thread-mgmt` network with IPv6 `off` has IPv4-only mDNS, and a tentative static address
+does not start mDNS over IPv6 early. Nor the RCP proxy over IPv6 with two networks: a UDP source with an address in the
+other network's /64 must get the backbone's roles (`netcfg_client_allowed` is for TCP clients only).
 
 **How it works** (ESP-IDF v6.1 facts the code rests on):
 
@@ -581,6 +581,9 @@ with IPv6 `off` has IPv4-only mDNS, and a tentative static address does not star
   next slot is filled. With `[IPv4, IPv4, advertised]` a denied name is asked of the advertised server, with
   `[IPv4, empty, advertised]` not. Its socket is unbound: a query to a global or unique-local server leaves by the
   backbone, to a link-local one by the interface of its zone.
+- **OpenThread's upstream resolver** (prebuilt `libopenthread_br.a`) reads the slots with `esp_netif_get_dns_info` and
+  sends a Thread device's lookup to all of them at once. `netcfg` wraps that function (`--wrap`, `dns_glue.c`) and shows
+  the advertised server as an empty slot while there is an IPv4 one.
 - lwIP's DHCPv4 client never writes the last DNS slot, and esp_netif keeps it across DHCP client starts and stops.
 
 ### Radio firmware from the browser flasher
