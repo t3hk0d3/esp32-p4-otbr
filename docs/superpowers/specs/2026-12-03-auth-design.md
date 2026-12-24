@@ -300,7 +300,7 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
 
 ## Left to the builder
 
-- PBKDF2 iteration count: 10000, about 65 ms per check on the P4 (measured 2026-12-24 in a probe).
+- PBKDF2 iteration count: 10000, 70 ms per check on the P4 (measured 2026-12-24 on the board; through PSA it took 857 ms).
 - The login screen's look; it follows the current UI.
 - Exact NVS key layout.
 

@@ -12,7 +12,7 @@ extern "C" {
 
 /* ---- password record ---- */
 
-/** About 65 ms per check on the P4's SHA engine, at 400 MHz. */
+/** 70 ms per check on the P4's SHA engine, measured on a rev 1.3 board. */
 #define AUTH_PBKDF2_ITERATIONS 10000
 /** The most a stored record may ask for: one check at 0xFFFFFFFF would block the web server for a day or more. */
 #define AUTH_PBKDF2_MAX_ITERATIONS 1000000
