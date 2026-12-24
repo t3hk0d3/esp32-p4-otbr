@@ -120,8 +120,12 @@ diagnostics download of ZHA. Take it out before you share such a file. If one go
 
 ## Logging in
 
-A page that needs the login shows it on top of itself; changes you had not saved are still there afterwards. **Log out**
-is at the top right.
+When a login ends by itself, the page shows the login on top of itself, and changes you had not saved are still there
+afterwards.
+
+**Log out** is at the top right. It loads the page anew, here and in the other tabs of this browser, so nothing the board
+showed is left in them. Changes you had not saved are lost, and an upload that still runs in one of the tabs is cut off.
+The nicknames you gave devices on the Topology page stay in the browser.
 
 - A login ends after 12 hours without use, and after 7 days in any case. It survives a restart of the board.
 - Up to 8 browsers can be logged in. A ninth logs out the one that logged in first.

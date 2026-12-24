@@ -257,7 +257,8 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
 - `esp_br_web.c` (vendored, new patches): the CORS headers go; `NETCFG_GATE` also calls the gate.
 - `zigbee/ws.c`: the gate after the role check.
 - Web UI (`p4/web/`): a login screen over the page on any 401, so an expired login loses no unsaved edits; the Security
-  page and its new token dialog, which the Thread and Zigbee pages open too; Log out.
+  page and its new token dialog, which the Thread and Zigbee pages open too; Log out, which empties the page and loads
+  it anew, in the browser's other tabs too, so that nobody reads the old data out of it.
 - `Makefile`: `TOKEN=<token>` for the targets that call a board (`ota`, `radio`, `recover`, `status`).
 - Docs: new `docs/security.md`; every page that says there is no authentication or shows a `curl` call.
 

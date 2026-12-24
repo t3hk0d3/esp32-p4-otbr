@@ -1,3 +1,4 @@
+import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
 import { auth, login, logout, pageHeld, refreshAuth, startAuth } from '../../src/state/auth';
@@ -17,6 +18,9 @@ type Route = () => Response | Promise<Response>;
 let routes: Record<string, Route>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let stop: () => void = () => {};
+let reload: ReturnType<typeof vi.spyOn>;
+/** What was left in the document when the page was loaded anew. */
+let atReload: string | null;
 
 const count = (path: string) => fetchMock.mock.calls.filter((c) => c[0] === path).length;
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -33,6 +37,11 @@ beforeEach(() => {
     return route ? route() : json({ error: 'not_found' }, 404);
   });
   vi.stubGlobal('fetch', fetchMock);
+  atReload = null;
+  reload = vi.spyOn(location, 'reload').mockImplementation(() => {
+    atReload = document.body.innerHTML;
+  });
+  localStorage.clear();
   auth.value = null;
   locked.value = false;
   pageHeld.value = false;
@@ -48,8 +57,26 @@ afterEach(async () => {
   locked.value = false;
   pageHeld.value = false;
   status.value = null;
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** A page with something fetched and something typed. */
+function mountPage(): void {
+  document.body.innerHTML = '<div id="app"></div>';
+  render(
+    h('main', null, 'shown secret', h('input', { value: 'typed secret' })),
+    document.getElementById('app') as HTMLElement,
+  );
+}
+/** Another tab logs out: its write to localStorage reaches this one as an event. */
+function logoutElsewhere(): void {
+  localStorage.setItem('otbr.logout', 'elsewhere');
+}
+const storageEvent = (key: string) => window.dispatchEvent(new StorageEvent('storage', { key }));
+const pageShow = (persisted: boolean) =>
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
 
 describe('auth', () => {
   describe('refreshAuth', () => {
@@ -116,10 +143,6 @@ describe('auth', () => {
         await early;
         expect(locked.value).toBe(true);
         expect(auth.value).toEqual(NEEDED);
-        // The question after the logout is another one; its answer counts.
-        expect(answers).toHaveLength(2);
-        answers[1]?.(json(NEEDED));
-        await settle();
       });
     });
   });
@@ -179,25 +202,126 @@ describe('auth', () => {
     });
 
     describe('on success', () => {
-      it('locks the UI', async () => {
+      it('empties the page, then loads it anew', async () => {
+        mountPage();
+        expect(document.body.innerHTML).toContain('secret');
         expect(await logout()).toBe('');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(atReload).toBe('<div id="app"></div>');
         expect(locked.value).toBe(true);
         expect(auth.value).toEqual(NEEDED);
       });
+
+      it('leaves a mark for the other tabs, without anything of the board in it', async () => {
+        await logout();
+        expect(Object.keys(localStorage)).toEqual(['otbr.logout']);
+        expect(localStorage.getItem('otbr.logout')).toMatch(/^\d+$/);
+      });
+
+      it('also loads the page anew when the browser refuses localStorage', async () => {
+        vi.stubGlobal('localStorage', undefined);
+        expect(await logout()).toBe('');
+        expect(reload).toHaveBeenCalledTimes(1);
+      });
     });
 
-    describe('on a failure', () => {
-      it('does not lock, and says why', async () => {
+    describe('on a refusal', () => {
+      it('does not lock, keeps the page and says why', async () => {
+        mountPage();
         routes['/auth/logout'] = () => json({ error: 'storage_failed', detail: 'no space' }, 500);
         routes['/auth/state'] = () => json(LOGGED_IN);
         expect(await logout()).toBe('You are still logged in. Request failed (HTTP 500): no space');
-        await settle();
         expect(locked.value).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+        expect(document.body.innerHTML).toContain('shown secret');
+        expect(localStorage.getItem('otbr.logout')).toBeNull();
+      });
+    });
+
+    describe('on no answer', () => {
+      it('claims neither way, and keeps the page', async () => {
+        routes['/auth/logout'] = down;
+        routes['/auth/state'] = down;
+        expect(await logout()).toBe(
+          'You may still be logged in. No answer from the board (the connection was closed or it is rebooting).',
+        );
+        expect(locked.value).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it('loads the page anew when the board did log out, whatever an earlier question answers', async () => {
+        const answers: ((r: Response) => void)[] = [];
+        routes['/auth/state'] = () => new Promise<Response>((r) => answers.push(r));
+        routes['/auth/logout'] = down;
+        void refreshAuth();
+        const out = logout();
+        await settle();
+        answers[0]?.(json(LOGGED_IN));
+        await settle();
+        answers[1]?.(json(NEEDED));
+        expect(await out).toBe('');
+        expect(reload).toHaveBeenCalledTimes(1);
       });
     });
   });
 
   describe('startAuth', () => {
+    describe('on a logout in another tab', () => {
+      beforeEach(async () => {
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        localStorage.setItem('otbr.logout', 'before');
+        stop = startAuth();
+        await settle();
+        mountPage();
+      });
+
+      it('empties this page too, then loads it anew', () => {
+        logoutElsewhere();
+        storageEvent('otbr.logout');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(atReload).toBe('<div id="app"></div>');
+      });
+
+      it('a page that comes back from the back/forward cache is loaded anew', () => {
+        logoutElsewhere();
+        pageShow(true);
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(atReload).toBe('<div id="app"></div>');
+      });
+
+      it('does nothing without a logout: another key, a first show, or back from the cache', () => {
+        storageEvent('otbr.theme');
+        pageShow(true);
+        logoutElsewhere();
+        pageShow(false);
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it('does nothing after the stop', () => {
+        stop();
+        logoutElsewhere();
+        storageEvent('otbr.logout');
+        pageShow(true);
+        expect(reload).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('on a login that expires', () => {
+      it('locks and keeps the page with its edits', async () => {
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        stop = startAuth();
+        await settle();
+        mountPage();
+        routes['/auth/state'] = () => json(NEEDED);
+        routes['/device/a'] = () => json({ error: 'unauthorized' }, 401);
+        await request('GET', '/device/a');
+        await settle();
+        expect(locked.value).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+        expect(document.querySelector('input')?.value).toBe('typed secret');
+      });
+    });
+
     describe('on several 401 at once', () => {
       it('asks GET /auth/state once and locks', async () => {
         routes['/auth/state'] = () => json(LOGGED_IN);

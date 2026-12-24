@@ -168,6 +168,73 @@ test.describe('Login', () => {
       const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
       expect(stored).not.toContain(PASSWORD);
     });
+
+    /** Everything of the page: its text and markup, and what its fields hold. */
+    const contents = (page: Page) =>
+      page.evaluate(() =>
+        [
+          document.documentElement.outerHTML,
+          ...[...document.querySelectorAll('input, textarea')].map(
+            (f) => (f as HTMLInputElement).value,
+          ),
+        ].join('\n'),
+      );
+
+    test('nothing the page showed or a person typed is left, in the other tab neither, nor after Back', async ({
+      page,
+      context,
+    }) => {
+      const session = await stubAuth(page, { loggedIn: true });
+      const other = await context.newPage();
+      const otherSession = await stubAuth(other, { loggedIn: true });
+      await other.goto('/ui/ethernet');
+      await hostname(other).fill('typed-elsewhere');
+
+      await page.goto('/ui/');
+      await page.getByRole('link', { name: 'Ethernet' }).first().click();
+      await hostname(page).fill('typed-here');
+      const shown = page.locator('main #networks').getByText(/\d+\.\d+\.\d+\.\d+/);
+      const address =
+        /\d+\.\d+\.\d+\.\d+/.exec((await shown.first().textContent()) ?? '')?.[0] ??
+        'no address shown';
+      expect(await contents(page)).toContain(address);
+      expect(await contents(page)).toContain('typed-here');
+
+      // One board: the session ends for both tabs.
+      otherSession.end();
+      await page.getByRole('button', { name: 'Log out' }).click();
+      for (const [tab, typed] of [
+        [page, 'typed-here'],
+        [other, 'typed-elsewhere'],
+      ] as const) {
+        await expect(loginScreen(tab)).toContainText('This board needs a login.');
+        await expect(loginScreen(tab)).not.toContainText('still on the page');
+        const left = await contents(tab);
+        expect(left).not.toContain(address);
+        expect(left).not.toContain(typed);
+      }
+
+      await page.goBack();
+      await expect(loginScreen(page)).toBeVisible();
+      expect(await contents(page)).not.toContain(address);
+      expect(session.writes).toEqual([]);
+
+      // After a login the page is read again, without the edit.
+      await page.goForward();
+      await logIn(page);
+      await expect(hostname(page)).not.toHaveValue('typed-here');
+    });
+
+    test('without an answer it says so and keeps the page', async ({ page }) => {
+      await stubAuth(page, { loggedIn: true });
+      await page.route('**/auth/logout', (route) => route.abort('connectionreset'));
+      await page.goto('/ui/ethernet');
+      await hostname(page).fill('edited');
+      await page.getByRole('button', { name: 'Log out' }).click();
+      await expect(page.getByText('You may still be logged in.')).toBeVisible();
+      await expect(loginScreen(page)).toHaveCount(0);
+      await expect(hostname(page)).toHaveValue('edited');
+    });
   });
 });
 

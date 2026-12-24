@@ -42,7 +42,8 @@ describe('TopBar', () => {
   });
 
   describe('On auth on and a session', () => {
-    it('shows Log out, which locks the UI', async () => {
+    it('shows Log out, which loads the page anew', async () => {
+      const reload = vi.spyOn(location, 'reload').mockImplementation(() => {});
       vi.stubGlobal(
         'fetch',
         vi.fn(async (path: string) =>
@@ -55,7 +56,8 @@ describe('TopBar', () => {
       render(<TopBar theme={theme} pageTitle={null} segments={[]} />);
       fireEvent.click(logOut() as HTMLElement);
       await act(() => new Promise<void>((r) => setTimeout(r, 0)));
-      expect(locked.value).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+      reload.mockRestore();
     });
 
     it('says why when the logout failed', async () => {
@@ -69,7 +71,7 @@ describe('TopBar', () => {
       render(<TopBar theme={theme} pageTitle={null} segments={[]} />);
       fireEvent.click(logOut() as HTMLElement);
       await act(() => new Promise<void>((r) => setTimeout(r, 0)));
-      expect(screen.getByRole('alert').textContent).toContain('You are still logged in.');
+      expect(screen.getByRole('alert').textContent).toContain('You may still be logged in.');
       expect(locked.value).toBe(false);
     });
   });

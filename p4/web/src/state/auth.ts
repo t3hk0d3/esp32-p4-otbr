@@ -1,4 +1,5 @@
 import { batch, effect, signal } from '@preact/signals';
+import { render } from 'preact';
 import { getAuthState, postLogin, postLogout } from '../api/auth';
 import { onLostWrite, onUnauthorized } from '../api/client';
 import type { AuthState } from '../api/types';
@@ -8,6 +9,7 @@ import { locked } from './lock';
 
 // The login of the web UI. The board says whether one is needed (GET /auth/state); while it is, the UI is locked: the
 // login screen covers the page, which stays mounted with its edits. The password is only passed on, never kept.
+// Log out is different: the page is dropped with everything it read and what was typed, in all tabs of this browser.
 
 const LOGGED_IN: AuthState = { enabled: true, authenticated: true, scope: 'admin' };
 const LOGGED_OUT: AuthState = { enabled: true, authenticated: false, scope: null };
@@ -20,6 +22,9 @@ export const auth = signal<AuthState | null>(null);
  * would read the board once, get only 401s, and still show those errors after the login.
  */
 export const pageHeld = signal(false);
+
+/** In localStorage, the time of this browser's last logout: other tabs get an event, a page from the cache compares. */
+const LOGOUT_KEY = 'otbr.logout';
 
 /** Grows with each login and logout: an answer to a question asked before one is dropped. */
 let epoch = 0;
@@ -82,13 +87,42 @@ export async function login(password: string): Promise<string> {
   return r.status === 401 ? 'Wrong password.' : errorMessage(r);
 }
 
-/** Logs out and locks the UI: '', or why this browser is still logged in. */
+/** The mark of the last logout; null without one, or when the browser refuses its storage. */
+function lastLogout(): string | null {
+  try {
+    return localStorage.getItem(LOGOUT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Loads the page anew, so that neither the document nor the memory holds what it showed. */
+function dropPage(): void {
+  // Emptied first: a browser may fill the fields of a reloaded page with what was typed (Firefox does).
+  const root = document.getElementById('app');
+  if (root) render(null, root);
+  location.reload();
+}
+
+/** Logs out and drops the page, here and in the other tabs: '', or why this browser is still logged in. */
 export async function logout(): Promise<string> {
   const r = await postLogout();
   if (r.ok) supersede(LOGGED_OUT);
-  // Also after a success: with the login turned off meanwhile there is nothing to lock.
-  void refreshAuth();
-  return r.ok ? '' : `You are still logged in. ${errorMessage(r)}`;
+  else {
+    // The answer can get lost after the board did it. A question from before the logout does not tell.
+    epoch += 1;
+    asking = null;
+    await refreshAuth();
+    if (!locked.peek())
+      return `You ${r.status === 0 ? 'may still be' : 'are still'} logged in. ${errorMessage(r)}`;
+  }
+  try {
+    localStorage.setItem(LOGOUT_KEY, String(Date.now()));
+  } catch {
+    // The other tabs find out by their next read, and lock.
+  }
+  dropPage();
+  return '';
 }
 
 /** Asks for the login state and locks the UI from now on when the board wants a login. Returns the stop. */
@@ -106,8 +140,23 @@ export function startAuth(): () => void {
   void refreshAuth().then(() => {
     if (!locked.peek()) pageHeld.value = false;
   });
+  const seen = lastLogout();
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === LOGOUT_KEY) dropPage();
+  };
+  const onShow = (e: PageTransitionEvent) => {
+    // From the back/forward cache, as it was left: it got no event.
+    if (e.persisted && lastLogout() !== seen) dropPage();
+  };
+  addEventListener('storage', onStorage);
+  addEventListener('pageshow', onShow);
   // The status is answered although the UI is locked: a login in another tab, or the login was turned off.
-  return effect(() => {
+  const stopWatch = effect(() => {
     if (status.value !== null && locked.peek()) void refreshAuth();
   });
+  return () => {
+    stopWatch();
+    removeEventListener('storage', onStorage);
+    removeEventListener('pageshow', onShow);
+  };
 }
