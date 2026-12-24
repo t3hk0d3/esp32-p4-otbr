@@ -5,6 +5,9 @@
  * key "on" is kept next to it: written after the password and erased before it. With "on" but no password, the password
  * was damaged. A password without "on" is a power cut between the two writes, or a mark that could not be written: it
  * counts, and the mark is written when it is loaded.
+ *
+ * A blob starts with its version, and an unknown version counts as damaged: a board that went back to an older release
+ * would lock its owner out. So a new version goes under a new key, and the old key is still written for one release.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -85,6 +88,10 @@ esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len)
     nvs_handle_t nvs;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs);
 
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGE(TAG, "%s: the storage cannot be opened: %s", KEYS[which], esp_err_to_name(err));
+        return ESP_ERR_INVALID_STATE;
+    }
     if (err == ESP_OK) {
         err = nvs_get_blob(nvs, KEYS[which], buf, len);
         if (err == ESP_ERR_NVS_NOT_FOUND && which == AUTH_BLOB_PASSWORD) {

@@ -170,7 +170,7 @@ TEST_CASE("On a save that fails: the error, no session, and the full table as be
 
     login_t ninth = {.id = "left over", .cred = 7, .ended = 7};
 
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_session_create(&fake_ops, ninth.id, &ninth.cred, &ninth.ended));
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_create(&fake_ops, ninth.id, &ninth.cred, &ninth.ended));
     TEST_ASSERT_EQUAL_STRING("", ninth.id);
     TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, ninth.cred);
     TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, ninth.ended);

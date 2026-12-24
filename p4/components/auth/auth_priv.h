@@ -81,8 +81,6 @@ esp_err_t auth_pbkdf2_compare(auth_pbkdf2_t fast, size_t pw_len, uint32_t iterat
 
 #define AUTH_HASH_LEN 32
 #define AUTH_TOKEN_RANDOM_LEN 32
-/** "otbr_" and 43 base64url characters. */
-#define AUTH_TOKEN_LEN 48
 
 /** The text of a new token and its hash, which is the SHA-256 of the text. ESP_FAIL, both zeroed, when it fails. */
 esp_err_t auth_token_make(const uint8_t random[AUTH_TOKEN_RANDOM_LEN], char text[AUTH_TOKEN_LEN + 1],
@@ -115,7 +113,6 @@ void auth_random_reset(void);
 
 /* ---- request headers ---- */
 
-#define AUTH_SESSION_ID_LEN 32
 
 typedef enum {
     AUTH_CRED_NONE,     /**< no header */
@@ -170,8 +167,9 @@ typedef struct {
     int64_t (*wall_s)(void);   /**< Unix time, -1 while the clock is not set */
     /**
      * `*len` is the buffer's size going in and the stored blob's length coming out. ESP_ERR_NOT_FOUND for no blob. A
-     * blob larger than the buffer, or one that cannot be read, is another error. After any error the buffer may hold
-     * anything, a part of a damaged blob included: do not use it.
+     * blob larger than the buffer, or one that cannot be read, is another error. ESP_ERR_INVALID_STATE only when the
+     * storage itself cannot be opened, which says nothing about the blob. After any error the buffer may hold anything,
+     * a part of a damaged blob included: do not use it.
      */
     esp_err_t (*load)(auth_blob_t which, void *buf, size_t *len);
     /** ESP_OK also when the blob is stored but the old one could not be removed. */
@@ -186,6 +184,13 @@ typedef struct {
 esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len);
 esp_err_t auth_nvs_save(auth_blob_t which, const void *buf, size_t len);
 esp_err_t auth_nvs_erase(auth_blob_t which);
+
+/**
+ * Saves a table that must take the place of the stored one. A full NVS has no room for the new one next to the old one;
+ * without the old one it has, so on a failure this erases it and saves again (`empty`: the erasing is enough). An
+ * error of save() when the old one is still stored, ESP_ERR_NOT_FINISHED when neither is.
+ */
+esp_err_t auth_store_replace(const auth_ops_t *ops, auth_blob_t which, const void *buf, size_t len, bool empty);
 
 /** Both clocks at one moment. */
 typedef struct {
@@ -215,9 +220,9 @@ auth_cred_id_t auth_cred_id_new(void);
 #define AUTH_SESSIONS_BLOB_MAX (2 + AUTH_SESSIONS_MAX * (AUTH_HASH_LEN + 8))
 
 /**
- * A new session, stored before it counts. A full table drops its oldest login, whose id is then `ended` (else none);
- * expire first, so that a dead session does not push out a live one. On an error nothing changes, `id` is empty and
- * `cred` and `ended` are none.
+ * A new session, stored before it counts, on a full NVS too (auth_store_replace()). A full table drops its oldest login,
+ * whose id is then `ended` (else none); expire first, so that a dead session does not push out a live one. On an error
+ * the table is as before, `id` is empty and `cred` and `ended` are none; ESP_ERR_NOT_FINISHED only without random bytes.
  */
 esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1], auth_cred_id_t *cred,
                               auth_cred_id_t *ended);
@@ -281,7 +286,6 @@ void auth_session_restore(const void *blob, size_t len, auth_now_t now);
  * auth_tokens_find() and auth_tokens_at() return is good only until it is released or the table changes.
  */
 
-#define AUTH_TOKEN_ID_LEN 8
 /** The largest stored table: version, count, and per token the id, scope, creation time, name and hash. */
 #define AUTH_TOKENS_BLOB_MAX \
     (2 + AUTH_TOKENS_MAX * (AUTH_TOKEN_ID_LEN + 1 + 8 + AUTH_TOKEN_NAME_MAX + AUTH_HASH_LEN))
@@ -397,7 +401,7 @@ void auth_throttle_reset(void);
  * Loads the state from `ops`, which must stay valid. To be called before everything in auth.h but the scope functions,
  * and before what follows here.
  */
-esp_err_t auth_core_init(const auth_ops_t *ops);
+void auth_core_init(const auth_ops_t *ops);
 
 /** A request as it arrived. A header that was not sent is NULL. */
 typedef struct {

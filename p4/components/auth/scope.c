@@ -3,32 +3,53 @@
 #include "auth.h"
 
 #define ANY_METHOD (-1)
+#define ANY_WRITE (-2) // not GET, HEAD or OPTIONS
 #define UPDATE_PATH "/device/update"
-#define ACCESS_PATH "/device/auth"
 #define LOGIN_PATH "/auth"
 
 typedef enum {
     EXACT,
-    UNDER, // the path followed by '/' and anything
+    WITHIN, // the path itself, or followed by '/' and anything
 } match_t;
+
+/* What a web page could take the board over with while the login is off; see judge_source() in core.c. */
+typedef enum {
+    UNGUARDED,
+    ACCESS,   // changes the login or the tokens
+    FIRMWARE, // writes firmware, the board's or a radio's
+} guard_t;
 
 typedef struct {
     int method;
     const char *path;
     match_t match;
     auth_scope_t scope;
+    guard_t guard;
 } rule_t;
 
-#define GET_EXACT(path, scope) {HTTP_GET, (path), EXACT, (scope)}
+#define GET_EXACT(path, scope) {HTTP_GET, (path), EXACT, (scope), UNGUARDED}
+#define THREAD_API(path, match) {ANY_METHOD, (path), (match), AUTH_SCOPE_THREAD, UNGUARDED}
+#define GUARDED_WRITE(path, guard) {ANY_WRITE, (path), WITHIN, AUTH_SCOPE_ADMIN, (guard)}
 
-/* First match wins; what no row matches needs ADMIN. Paths are compared as received, not decoded: httpd picks the
- * handler that way. The Thread REST dispatcher decodes afterwards, but it serves only what these rows call THREAD. */
+/* First match wins; what no row matches needs ADMIN and is not guarded. Paths are compared as received, not decoded:
+ * httpd picks the handler that way. The Thread REST dispatcher decodes afterwards, but it serves only what these rows
+ * call THREAD. */
 static const rule_t RULES[] = {
-    {ANY_METHOD, "/node", EXACT, AUTH_SCOPE_THREAD},
-    {ANY_METHOD, "/node", UNDER, AUTH_SCOPE_THREAD},
-    {ANY_METHOD, "/api", UNDER, AUTH_SCOPE_THREAD},
-    {ANY_METHOD, "/.well-known/thread/br-rest", EXACT, AUTH_SCOPE_THREAD},
-    {ANY_METHOD, "/zigbee", EXACT, AUTH_SCOPE_ZIGBEE},
+    // Named one by one below /api too: another API there must not open to Home Assistant's token.
+    THREAD_API("/node", WITHIN),
+    THREAD_API("/api/node", EXACT),
+    THREAD_API("/api/actions", WITHIN),
+    THREAD_API("/api/devices", WITHIN),
+    THREAD_API("/api/diagnostics", WITHIN),
+    THREAD_API("/.well-known/thread/br-rest", EXACT),
+    {ANY_METHOD, "/zigbee", EXACT, AUTH_SCOPE_ZIGBEE, UNGUARDED},
+
+    // ADMIN as without a row, but guarded.
+    GUARDED_WRITE("/device/auth", ACCESS),
+    GUARDED_WRITE("/device/ota", FIRMWARE),
+    GUARDED_WRITE(UPDATE_PATH, FIRMWARE),
+    GUARDED_WRITE("/device/radio/firmware", FIRMWARE),
+    GUARDED_WRITE("/device/radio/recover", FIRMWARE),
 
     // Named one by one: a new GET route stays ADMIN until it gets a row.
     GET_EXACT("/metrics", AUTH_SCOPE_READ),
@@ -51,8 +72,7 @@ static const rule_t RULES[] = {
     GET_EXACT(UPDATE_PATH, AUTH_SCOPE_READ), // but see update_without_check()
 
     // The web UI's files hold no board data.
-    GET_EXACT("/ui", AUTH_SCOPE_NONE),
-    {HTTP_GET, "/ui", UNDER, AUTH_SCOPE_NONE},
+    {HTTP_GET, "/ui", WITHIN, AUTH_SCOPE_NONE, UNGUARDED},
     GET_EXACT("/favicon.ico", AUTH_SCOPE_NONE),
     // "/" and the old page names: the redirect table of esp_br_web_route.c.
     GET_EXACT("/", AUTH_SCOPE_NONE),
@@ -74,8 +94,8 @@ static const rule_t RULES[] = {
     GET_EXACT("/about.html", AUTH_SCOPE_NONE),
 
     GET_EXACT("/auth/state", AUTH_SCOPE_NONE),
-    {HTTP_POST, "/auth/login", EXACT, AUTH_SCOPE_NONE},
-    {HTTP_POST, "/auth/logout", EXACT, AUTH_SCOPE_NONE},
+    {HTTP_POST, "/auth/login", EXACT, AUTH_SCOPE_NONE, UNGUARDED},
+    {HTTP_POST, "/auth/logout", EXACT, AUTH_SCOPE_NONE, UNGUARDED},
 };
 
 static const struct {
@@ -88,14 +108,31 @@ static const struct {
     {"admin", AUTH_SCOPE_ADMIN},
 };
 
-static bool rule_matches(const rule_t *rule, const char *path, size_t len, int method)
+static bool changes_something(int method)
 {
-    const size_t n = strlen(rule->path);
+    return method != HTTP_GET && method != HTTP_HEAD && method != HTTP_OPTIONS;
+}
 
-    if ((rule->method != ANY_METHOD && rule->method != method) || len < n || memcmp(path, rule->path, n) != 0) {
-        return false;
+static bool method_matches(int rule, int method)
+{
+    return rule == ANY_METHOD || (rule == ANY_WRITE ? changes_something(method) : rule == method);
+}
+
+/* The first row for the path of `uri`, which ends at a '?' or '#'; NULL without one. */
+static const rule_t *find_rule(const char *uri, int method)
+{
+    const size_t len = strcspn(uri, "?#");
+
+    for (size_t i = 0; i < sizeof(RULES) / sizeof(RULES[0]); i++) {
+        const rule_t *rule = &RULES[i];
+        const size_t n = strlen(rule->path);
+
+        if (method_matches(rule->method, method) && len >= n && memcmp(uri, rule->path, n) == 0 &&
+                (len == n || (rule->match == WITHIN && uri[n] == '/'))) {
+            return rule;
+        }
     }
-    return rule->match == EXACT ? len == n : len > n && path[n] == '/';
+    return NULL;
 }
 
 /* Whether GET /device/update with this query surely starts no check: every `check` parameter is literally
@@ -127,19 +164,14 @@ auth_scope_t auth_classify(const char *uri, int method)
     if (method == HTTP_OPTIONS) {
         return AUTH_SCOPE_NONE;
     }
+    const rule_t *rule = find_rule(uri, method);
     const size_t len = strcspn(uri, "?#");
 
-    for (size_t i = 0; i < sizeof(RULES) / sizeof(RULES[0]); i++) {
-        if (!rule_matches(&RULES[i], uri, len, method)) {
-            continue;
-        }
-        if (len == strlen(UPDATE_PATH) && memcmp(uri, UPDATE_PATH, len) == 0 && uri[len] != '\0' &&
-                !update_without_check(uri + len + 1)) {
-            return AUTH_SCOPE_ADMIN;
-        }
-        return RULES[i].scope;
+    if (rule == NULL || (strcmp(rule->path, UPDATE_PATH) == 0 && uri[len] != '\0' &&
+                         !update_without_check(uri + len + 1))) {
+        return AUTH_SCOPE_ADMIN;
     }
-    return AUTH_SCOPE_ADMIN;
+    return rule->scope;
 }
 
 /* Whether the uri's path is this one or under it. */
@@ -150,29 +182,21 @@ static bool path_is_in(const char *uri, const char *path)
     return strncmp(uri, path, n) == 0 && (uri[n] == '\0' || strchr("/?#", uri[n]) != NULL);
 }
 
-static bool changes_something(int method)
+static bool is_guarded(const char *uri, int method, guard_t guard)
 {
-    return method != HTTP_GET && method != HTTP_HEAD && method != HTTP_OPTIONS;
+    const rule_t *rule = uri != NULL ? find_rule(uri, method) : NULL;
+
+    return rule != NULL && rule->guard == guard;
 }
 
 bool auth_changes_access(const char *uri, int method)
 {
-    return uri != NULL && changes_something(method) && path_is_in(uri, ACCESS_PATH);
+    return is_guarded(uri, method, ACCESS);
 }
 
 bool auth_writes_firmware(const char *uri, int method)
 {
-    static const char *const PATHS[] = {"/device/ota", UPDATE_PATH, "/device/radio/firmware", "/device/radio/recover"};
-
-    if (uri == NULL || !changes_something(method)) {
-        return false;
-    }
-    for (size_t i = 0; i < sizeof(PATHS) / sizeof(PATHS[0]); i++) {
-        if (path_is_in(uri, PATHS[i])) {
-            return true;
-        }
-    }
-    return false;
+    return is_guarded(uri, method, FIRMWARE);
 }
 
 bool auth_reply_is_private(const char *uri, int method)

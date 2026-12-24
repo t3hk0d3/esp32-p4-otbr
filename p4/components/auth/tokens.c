@@ -111,11 +111,14 @@ static bool is_token_scope(int scope)
     return scope >= AUTH_SCOPE_READ && scope <= AUTH_SCOPE_ADMIN;
 }
 
-static esp_err_t save(const auth_ops_t *ops, const table_t *table)
+/* The stored form of the table, and its length. */
+static size_t encode(const table_t *table, uint8_t blob[AUTH_TOKENS_BLOB_MAX])
 {
-    uint8_t blob[AUTH_TOKENS_BLOB_MAX] = {BLOB_VERSION, (uint8_t)table->count};
     uint8_t *p = blob + BLOB_HEADER_LEN;
 
+    memset(blob, 0, AUTH_TOKENS_BLOB_MAX); // the zeros pad the names
+    blob[0] = BLOB_VERSION;
+    blob[1] = (uint8_t)table->count;
     for (size_t i = 0; i < table->count; i++) {
         const auth_token_t *t = &table->entry[i];
 
@@ -125,12 +128,20 @@ static esp_err_t save(const auth_ops_t *ops, const table_t *table)
         for (int b = 0; b < 8; b++) {
             *p++ = (uint8_t)((uint64_t)t->created_s >> (8 * b));
         }
-        memcpy(p, t->name, strlen(t->name)); // the blob starts as zeros, which pad it
+        memcpy(p, t->name, strlen(t->name));
         p += AUTH_TOKEN_NAME_MAX;
         memcpy(p, t->hash, AUTH_HASH_LEN);
         p += AUTH_HASH_LEN;
     }
-    return ops->save(AUTH_BLOB_TOKENS, blob, (size_t)(p - blob));
+    return (size_t)(p - blob);
+}
+
+static esp_err_t save(const auth_ops_t *ops, const table_t *table)
+{
+    uint8_t blob[AUTH_TOKENS_BLOB_MAX];
+    const size_t len = encode(table, blob);
+
+    return ops->save(AUTH_BLOB_TOKENS, blob, len);
 }
 
 /* One token of the blob; false for what save() never writes. */
@@ -250,6 +261,7 @@ esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t 
 
     next.count++;
     if (err == ESP_OK) {
+        // Without auth_store_replace(): on a full NVS that could cost the tokens that are in use.
         err = save(ops, &next);
         if (err == ESP_ERR_NO_MEM) {
             err = ESP_FAIL; // from this function that code says the table is full
@@ -278,16 +290,8 @@ esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id
     *ended = s_table.entry[at].cred;
     s_table.count--;
     memmove(&s_table.entry[at], &s_table.entry[at + 1], (s_table.count - at) * sizeof(s_table.entry[0]));
-    const esp_err_t err = save(ops, &s_table);
+    uint8_t blob[AUTH_TOKENS_BLOB_MAX];
+    const size_t len = encode(&s_table, blob);
 
-    if (err == ESP_OK) {
-        return ESP_OK;
-    }
-    // A full NVS has no room for the new table next to the old one. Without the old one it has.
-    const esp_err_t erased = ops->erase(AUTH_BLOB_TOKENS);
-
-    if (erased != ESP_OK && erased != ESP_ERR_NOT_FOUND) {
-        return err;
-    }
-    return s_table.count == 0 || save(ops, &s_table) == ESP_OK ? ESP_OK : ESP_ERR_NOT_FINISHED;
+    return auth_store_replace(ops, AUTH_BLOB_TOKENS, blob, len, s_table.count == 0);
 }

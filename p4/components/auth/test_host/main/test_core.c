@@ -73,7 +73,7 @@ static void reboot(void)
     s_in_verify = NULL;
     s_in_derive = NULL;
     auth_throttle_reset();
-    TEST_ASSERT_EQUAL(ESP_OK, auth_core_init(&fake_ops));
+    auth_core_init(&fake_ops);
 }
 
 /* A board with empty NVS. */
@@ -290,6 +290,7 @@ TEST_CASE("On an unreadable password blob: auth on, tokens work, every login fai
 
         TEST_ASSERT_NOT_NULL(strstr(s_log, "auth reset"));
         TEST_ASSERT_TRUE(state().enabled);
+        TEST_ASSERT_EQUAL(AUTH_PROBLEM_PASSWORD, state().problem);
         TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
         TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/node", NULL, NULL));
         TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(PASSWORD, id));
@@ -300,6 +301,27 @@ TEST_CASE("On an unreadable password blob: auth on, tokens work, every login fai
         TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, auth_enable(PASSWORD, id));
         expect_nvs_unchanged();
     }
+}
+
+TEST_CASE("On a storage that did not start, without a login before too: locked, and the log and the state say why",
+          "[auth]")
+{
+    char id[33];
+
+    start();
+    fake.load_err = ESP_ERR_INVALID_STATE;
+    fake.save_err = ESP_ERR_INVALID_STATE;
+    fake.erase_err = ESP_ERR_INVALID_STATE;
+    log_start();
+    reboot();
+    log_stop();
+
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "storage did not start"));
+    TEST_ASSERT_TRUE(state().enabled);
+    TEST_ASSERT_EQUAL(AUTH_PROBLEM_STORAGE, state().problem);
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/status", NULL, NULL));
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_POST, "/device/ota", NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(PASSWORD, id));
 }
 
 TEST_CASE("On a boot after a change: the password, the tokens and the sessions are there again", "[auth]")
@@ -682,6 +704,64 @@ TEST_CASE("On any state, an unreadable blob included: erases the password and th
     }
 }
 
+TEST_CASE("On auth_reset and a storage that did not start: the error, but the board is open until a restart", "[auth]")
+{
+    start();
+    fake.load_err = ESP_ERR_INVALID_STATE;
+    fake.save_err = ESP_ERR_INVALID_STATE;
+    fake.erase_err = ESP_ERR_INVALID_STATE;
+    log_start();
+    reboot();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, auth_disable());
+    TEST_ASSERT_TRUE(state().enabled);
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, auth_reset());
+    TEST_ASSERT_FALSE(state().enabled);
+    TEST_ASSERT_EQUAL(AUTH_PROBLEM_NONE, state().problem);
+    // The way out: new firmware over the network.
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_POST, "/device/ota", NULL, NULL));
+
+    reboot();
+    log_stop();
+    TEST_ASSERT_TRUE(state().enabled);
+}
+
+TEST_CASE("On auth_reset and a password that cannot be erased: off, its sessions end, and it is right after a restart",
+          "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+    fake.erase_err = ESP_FAIL;
+    log_start();
+    const esp_err_t err = auth_reset();
+    log_stop();
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, err);
+    TEST_ASSERT_FALSE(state().enabled);
+    TEST_ASSERT_EQUAL(0, state().sessions);
+    TEST_ASSERT_FALSE(auth_logout(owner.id) == ESP_OK);
+
+    fake.erase_err = ESP_OK;
+    reboot();
+    TEST_ASSERT_TRUE(state().enabled);
+    login();
+}
+
+TEST_CASE("On auth_reset with NVS in order: as auth_disable, after a restart too", "[auth]")
+{
+    start();
+    const token_t token = make_token("HA", AUTH_SCOPE_THREAD);
+    enable();
+    TEST_ASSERT_EQUAL(ESP_OK, auth_reset());
+    for (int i = 0; i < 2; i++) {
+        TEST_ASSERT_FALSE(state().enabled);
+        TEST_ASSERT_EQUAL(1, state().token_count);
+        reboot();
+    }
+    enable();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
+}
+
 TEST_CASE("On auth off already: ESP_OK", "[auth]")
 {
     start();
@@ -780,6 +860,21 @@ TEST_CASE("On passwords no board can have, any number of times: wrong without a 
     }
     TEST_ASSERT_EQUAL(0, s_verifies);
     login();
+}
+
+TEST_CASE("On a login that NVS has no room for next to the old table: logged in, and after a restart too", "[auth]")
+{
+    char id[33];
+
+    start();
+    const browser_t first = enable();
+    fake.full_until_erased = true;
+    TEST_ASSERT_EQUAL(ESP_OK, try_login(PASSWORD, id));
+    const browser_t second = browser(id);
+
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/status", NULL, first.cookie));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/status", NULL, second.cookie));
 }
 
 TEST_CASE("On auth off: a login is ESP_ERR_INVALID_STATE", "[auth]")
@@ -1349,7 +1444,8 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
         log_start();
         const esp_err_t err = auth_enable(PASSWORD, id);
         log_stop();
-        TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, err);
+        // The sessions' table was erased for a second try, so the first error is not the whole story: ESP_FAIL.
+        TEST_ASSERT_EQUAL(i == 0 ? ESP_ERR_NO_MEM : ESP_FAIL, err);
         TEST_ASSERT_EQUAL_STRING("", id);
         TEST_ASSERT_FALSE(state().enabled);
         TEST_ASSERT_EQUAL(0, state().sessions);
@@ -1369,7 +1465,7 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
     log_start();
     const esp_err_t login_err = try_login(PASSWORD, id);
     log_stop();
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, login_err);
+    TEST_ASSERT_EQUAL(ESP_FAIL, login_err);
     TEST_ASSERT_EQUAL_STRING("", id);
     fake.save_err = ESP_OK;
     // The stored sessions are erased before the password is refused, and are stored again.
@@ -1445,6 +1541,21 @@ TEST_CASE("On auth off: ALLOW, whatever the credential", "[auth]")
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_PUT, "/device/network", header, NULL));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, header, NULL));
     TEST_ASSERT_EQUAL(0, s_verifies);
+}
+
+TEST_CASE("On auth off, a request with a token: last_used is updated when its scope allows the need, else not", "[auth]")
+{
+    // The owner pairs first and looks here whether it worked, before turning the login on.
+    start();
+    fake.wall_s = WALL;
+    const token_t token = make_token("HA", AUTH_SCOPE_THREAD);
+
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/status", token.header, NULL));
+    TEST_ASSERT_EQUAL_INT64(-1, state().tokens[0].last_used_s);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node/dataset/active", NULL, NULL));
+    TEST_ASSERT_EQUAL_INT64(-1, state().tokens[0].last_used_s);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node/dataset/active", token.header, NULL));
+    TEST_ASSERT_EQUAL_INT64(WALL, state().tokens[0].last_used_s);
 }
 
 TEST_CASE("On auth off, a change of the login or the tokens under a web site's name: BAD_HOST; with auth on it is allowed",

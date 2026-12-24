@@ -23,6 +23,10 @@ static int cmd_show(void)
     auth_get_state(&s_state);
     printf("auth: %s, sessions: %u, tokens: %u\n", s_state.enabled ? "on" : "off", (unsigned)s_state.sessions,
            (unsigned)s_state.token_count);
+    if (s_state.problem != AUTH_PROBLEM_NONE) {
+        printf("auth: no password is right: %s\n",
+               s_state.problem == AUTH_PROBLEM_STORAGE ? "the storage did not start" : "the stored one is damaged");
+    }
     for (size_t i = 0; i < s_state.token_count; i++) {
         const auth_token_info_t *t = &s_state.tokens[i];
 
@@ -36,13 +40,13 @@ static int cmd_show(void)
 
 static int cmd_reset(void)
 {
-    const esp_err_t err = auth_disable();
+    const esp_err_t err = auth_reset();
 
-    if (err != ESP_OK) {
-        printf("auth: reset failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
     auth_close_ended();
+    if (err != ESP_OK) {
+        printf("auth off until the next restart: the storage cannot be changed (%s)\n", esp_err_to_name(err));
+        return 0;
+    }
     printf("auth off; password cleared; tokens kept\n");
     return 0;
 }

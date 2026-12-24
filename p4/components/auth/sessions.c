@@ -89,9 +89,9 @@ static void remove_at(table_t *table, size_t at)
     memmove(&table->entry[at], &table->entry[at + 1], (table->count - at) * sizeof(table->entry[0]));
 }
 
-static esp_err_t save(const auth_ops_t *ops, const table_t *table)
+/* The stored form of the table, and its length. */
+static size_t encode(const table_t *table, uint8_t blob[AUTH_SESSIONS_BLOB_MAX])
 {
-    uint8_t blob[AUTH_SESSIONS_BLOB_MAX];
     uint8_t *p = blob;
 
     *p++ = BLOB_VERSION;
@@ -103,7 +103,23 @@ static esp_err_t save(const auth_ops_t *ops, const table_t *table)
             *p++ = (uint8_t)((uint64_t)table->entry[i].login_wall_s >> (8 * b));
         }
     }
-    return ops->save(AUTH_BLOB_SESSIONS, blob, (size_t)(p - blob));
+    return (size_t)(p - blob);
+}
+
+static esp_err_t save(const auth_ops_t *ops, const table_t *table)
+{
+    uint8_t blob[AUTH_SESSIONS_BLOB_MAX];
+    const size_t len = encode(table, blob);
+
+    return ops->save(AUTH_BLOB_SESSIONS, blob, len);
+}
+
+static esp_err_t replace(const auth_ops_t *ops, const table_t *table)
+{
+    uint8_t blob[AUTH_SESSIONS_BLOB_MAX];
+    const size_t len = encode(table, blob);
+
+    return auth_store_replace(ops, AUTH_BLOB_SESSIONS, blob, len, table->count == 0);
 }
 
 static esp_err_t make_id(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1])
@@ -148,7 +164,11 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
         session.used_mono_ms = session.login_mono_ms;
         session.cred = auth_cred_id_new();
         next.entry[next.count++] = session;
-        err = save(ops, &next);
+        err = replace(ops, &next);
+        if (err == ESP_ERR_NOT_FINISHED) {
+            save(ops, &s_table); // the others were erased for nothing; at worst they end with a restart
+            err = ESP_FAIL; // from this function the other code says that there are no random bytes
+        }
     }
     if (err != ESP_OK) {
         mbedtls_platform_zeroize(id, AUTH_SESSION_ID_LEN + 1);
@@ -259,12 +279,7 @@ esp_err_t auth_session_store(const auth_ops_t *ops)
 
 esp_err_t auth_session_store_ended(const auth_ops_t *ops)
 {
-    const esp_err_t err = save(ops, &s_table);
-
-    if (err == ESP_OK || auth_session_erase_stored(ops) != ESP_OK) {
-        return err;
-    }
-    return s_table.count == 0 || save(ops, &s_table) == ESP_OK ? ESP_OK : ESP_ERR_NOT_FINISHED;
+    return replace(ops, &s_table);
 }
 
 esp_err_t auth_session_end_all(const auth_ops_t *ops)

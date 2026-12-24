@@ -1,5 +1,5 @@
 // The login's routes. Passwords, tokens and session ids are wiped after use and never logged. The handlers run on the
-// server's task, so bodies are on the heap; a password check keeps that task for about 65 ms.
+// server's task, so bodies are on the heap; a password check keeps that task for about 70 ms.
 #include "auth_handlers.h"
 
 #include <inttypes.h>
@@ -13,8 +13,6 @@
 
 // The longest a request's body may take to arrive, all of it: the server has one task, and /auth/ is open to anybody.
 #define BODY_TIMEOUT_MS 2000
-#define SESSION_SIZE 33
-#define TOKEN_SIZE 49
 #define OK_BODY "{\"status\":\"ok\"}"
 
 /*
@@ -191,18 +189,19 @@ esp_err_t device_api_auth_state_handler(httpd_req_t *req)
     exchange_t x = exchange(req);
     auth_state_t *state = malloc(sizeof(*state));
     auth_scope_t scope;
-    char body[96];
+    char body[128];
 
     if (!state) {
         return send_no_memory(&x);
     }
     auth_get_state(state);
     const bool enabled = state->enabled;
+    const auth_problem_t problem = state->problem;
 
     free(state);
     const bool authenticated = auth_request_scope(req, &scope);
 
-    device_api_auth_state_json(body, sizeof(body), enabled, authenticated, scope);
+    device_api_auth_state_json(body, sizeof(body), enabled, problem, authenticated, scope);
     return send_reply(&x, 200, body);
 }
 
@@ -226,7 +225,7 @@ esp_err_t device_api_auth_login_handler(httpd_req_t *req)
                ? send_error(&x, 400, "invalid_request", "password: missing, or not a string") : send_invalid(&x, field);
     }
     uint8_t ip[16];
-    char session[SESSION_SIZE];
+    char session[AUTH_SESSION_ID_LEN + 1];
     uint32_t retry_after_s = 0;
 
     auth_peer_ip(req, ip); // without an address: all zero, throttled as one more client
@@ -244,7 +243,7 @@ esp_err_t device_api_auth_login_handler(httpd_req_t *req)
 esp_err_t device_api_auth_logout_handler(httpd_req_t *req)
 {
     exchange_t x = exchange(req);
-    char session[SESSION_SIZE];
+    char session[AUTH_SESSION_ID_LEN + 1];
     esp_err_t err = auth_check_origin(req);
     esp_err_t result;
 
@@ -310,7 +309,7 @@ esp_err_t device_api_auth_put_handler(httpd_req_t *req)
     if (parsed != ESP_OK) {
         return send_invalid(&x, field);
     }
-    char session[SESSION_SIZE] = "";
+    char session[AUTH_SESSION_ID_LEN + 1] = "";
     uint32_t retry_after_s = 0;
     uint8_t ip[16];
     device_api_auth_call_t call;
@@ -362,7 +361,7 @@ esp_err_t device_api_auth_token_post_handler(httpd_req_t *req)
         return send_invalid(&x, field);
     }
     auth_token_info_t info;
-    char text[TOKEN_SIZE];
+    char text[AUTH_TOKEN_LEN + 1];
     char reply[DEVICE_API_AUTH_TOKEN_JSON_MAX];
     const esp_err_t err = auth_token_create(token.name, token.scope, &info, text);
 
@@ -382,7 +381,7 @@ esp_err_t device_api_auth_token_post_handler(httpd_req_t *req)
 esp_err_t device_api_auth_token_delete_handler(httpd_req_t *req)
 {
     exchange_t x = exchange(req);
-    char id[9];
+    char id[AUTH_TOKEN_ID_LEN + 1];
     esp_err_t err = device_api_auth_token_path(req->uri, id);
 
     if (err == ESP_OK) {

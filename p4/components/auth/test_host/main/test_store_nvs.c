@@ -204,7 +204,7 @@ TEST_CASE("On a damaged password: an error on every boot but never ESP_ERR_NOT_F
     TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, load_password(got));
 }
 
-TEST_CASE("On a password longer than the buffer, or NVS that is not initialised: another error than ESP_ERR_NOT_FOUND",
+TEST_CASE("On a password longer than the buffer: an error of its own; on NVS that did not start: ESP_ERR_INVALID_STATE",
           "[auth]")
 {
     uint8_t got[AUTH_RECORD_BLOB_LEN];
@@ -215,10 +215,9 @@ TEST_CASE("On a password longer than the buffer, or NVS that is not initialised:
 
     TEST_ASSERT_NOT_EQUAL(ESP_OK, err);
     TEST_ASSERT_NOT_EQUAL(ESP_ERR_NOT_FOUND, err);
+    TEST_ASSERT_NOT_EQUAL(ESP_ERR_INVALID_STATE, err);
     TEST_ASSERT_EQUAL(ESP_OK, nvs_flash_deinit());
-    err = load_password(got);
-    TEST_ASSERT_NOT_EQUAL(ESP_OK, err);
-    TEST_ASSERT_NOT_EQUAL(ESP_ERR_NOT_FOUND, err);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, load_password(got));
     TEST_ASSERT_NOT_EQUAL(ESP_OK, save_new());
     TEST_ASSERT_NOT_EQUAL(ESP_OK, erase());
 }

@@ -72,7 +72,7 @@ esp_err_t auth_seed_random(void)
     return err;
 }
 
-esp_err_t auth_init(void)
+void auth_init(void)
 {
     static const auth_ops_t ops = {
         .random = random_bytes,
@@ -89,9 +89,8 @@ esp_err_t auth_init(void)
         ESP_LOGE(TAG, "the SHA engine's PBKDF2 fails its check (%s): password checks are right, but take about 1 s",
                  esp_err_to_name(kdf_err));
     }
-    ESP_RETURN_ON_ERROR(auth_core_init(&ops), TAG, "only the public pages are served");
+    auth_core_init(&ops);
     s_ready = true;
-    return ESP_OK;
 }
 
 /* ---- closing what ended ---- */
@@ -433,7 +432,7 @@ bool auth_request_scope(httpd_req_t *req, auth_scope_t *scope)
     return found;
 }
 
-esp_err_t auth_request_session(httpd_req_t *req, char id[33])
+esp_err_t auth_request_session(httpd_req_t *req, char id[AUTH_SESSION_ID_LEN + 1])
 {
     char *cookie;
 

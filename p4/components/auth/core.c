@@ -2,7 +2,7 @@
  * The state of the login, its management, and the decision on every request.
  *
  * s_lock guards all of it, the tables of tokens, sessions, connections and the throttle included. A password check or
- * derivation takes about 65 ms, so it runs without s_lock: other tasks, such as a capture that asks whether it may go
+ * derivation takes about 70 ms, so it runs without s_lock: other tasks, such as a capture that asks whether it may go
  * on, do not wait for it. Requests do, those with a token too: the web server answers one at a time, on the task that
  * checks. s_check, taken before s_lock, lets one password check run at a time. A change is stored first and applied
  * after that succeeded, but what ends a credential holds whatever NVS says.
@@ -15,8 +15,6 @@
 #include "http_parser.h"
 #include "mbedtls/platform_util.h"
 #include "auth_priv.h"
-
-_Static_assert(AUTH_SESSION_ID_LEN + 1 == 33 && AUTH_TOKEN_LEN + 1 == 49, "the buffers auth.h asks for");
 
 /* Who sent a request. */
 typedef struct {
@@ -34,7 +32,7 @@ static SemaphoreHandle_t s_check;
 
 static struct {
     bool on;
-    bool readable;                /* else `record` is empty and no password is right */
+    auth_problem_t problem;       /* not NONE: `record` is empty and no password is right */
     auth_password_record_t record;
     auth_cred_id_t password_cred; /* a new one for every password, none while the login is off */
 } s_auth;
@@ -174,7 +172,7 @@ static esp_err_t derive_record(const char *password, auth_password_record_t *out
 static void apply_record(const auth_password_record_t *record)
 {
     s_auth.on = true;
-    s_auth.readable = true;
+    s_auth.problem = AUTH_PROBLEM_NONE;
     s_auth.record = *record;
     s_auth.password_cred = auth_cred_id_new();
     auth_throttle_cache_clear();
@@ -191,7 +189,7 @@ static esp_err_t check_password(const char *password, const uint8_t *header_hash
     if (!s_auth.on) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (!s_auth.readable) {
+    if (s_auth.problem != AUTH_PROBLEM_NONE) {
         return ESP_ERR_INVALID_RESPONSE; // nothing to guess, so nothing to count
     }
     if (!auth_password_valid(password)) {
@@ -256,11 +254,17 @@ static void load_password(void)
     if (err == ESP_ERR_NOT_FOUND) {
         return;
     }
-    // Damaged settings must not open the board.
     s_auth.on = true;
-    s_auth.readable = err == ESP_OK;
     s_auth.password_cred = auth_cred_id_new();
-    if (err != ESP_OK) {
+    if (err == ESP_OK) {
+        return;
+    }
+    // Damaged settings must not open the board. Nor must a storage that did not start: it may hold a password.
+    s_auth.problem = err == ESP_ERR_INVALID_STATE ? AUTH_PROBLEM_STORAGE : AUTH_PROBLEM_PASSWORD;
+    if (s_auth.problem == AUTH_PROBLEM_STORAGE) {
+        ESP_LOGE(TAG, "the storage did not start, so whether there is a password is not known: the board is locked; "
+                 "'auth reset' on the serial console opens it until the next restart");
+    } else {
         ESP_LOGE(TAG, "the stored password cannot be read (%s): the login stays on and no password is right; "
                  "'auth reset' on the serial console turns it off", esp_err_to_name(err));
     }
@@ -295,13 +299,11 @@ static void load_sessions(void)
     }
 }
 
-esp_err_t auth_core_init(const auth_ops_t *ops)
+void auth_core_init(const auth_ops_t *ops)
 {
     static StaticSemaphore_t lock_buffer;
     static StaticSemaphore_t check_buffer;
 
-    // The mutexes first, before anything that can fail, and keep it so: auth_conn_closed() takes s_lock for every socket
-    // the server closes, also when auth_init() failed.
     if (s_lock == NULL) {
         s_lock = xSemaphoreCreateMutexStatic(&lock_buffer);
         s_check = xSemaphoreCreateMutexStatic(&check_buffer);
@@ -314,7 +316,6 @@ esp_err_t auth_core_init(const auth_ops_t *ops)
     load_tokens();
     load_sessions();
     give(s_lock);
-    return ESP_OK;
 }
 
 /* ---- management ---- */
@@ -325,6 +326,7 @@ void auth_get_state(auth_state_t *out)
     take(s_lock);
     expire_sessions();
     out->enabled = s_auth.on;
+    out->problem = s_auth.problem;
     out->sessions = auth_session_count();
     out->token_count = auth_tokens_count();
     for (size_t i = 0; i < out->token_count; i++) {
@@ -376,15 +378,18 @@ esp_err_t auth_enable(const char *password, char session[AUTH_SESSION_ID_LEN + 1
     return err;
 }
 
-esp_err_t auth_disable(void)
+/* `at_the_board`: off in any case, until a restart when the password cannot be erased. */
+static esp_err_t turn_off(bool at_the_board)
 {
     take(s_lock);
     esp_err_t err = s_ops->erase(AUTH_BLOB_PASSWORD);
 
-    if (err == ESP_OK || err == ESP_ERR_NOT_FOUND) {
+    if (err == ESP_ERR_NOT_FOUND) {
         err = ESP_OK;
+    }
+    if (err == ESP_OK || at_the_board) {
         s_auth.on = false;
-        s_auth.readable = false;
+        s_auth.problem = AUTH_PROBLEM_NONE;
         mbedtls_platform_zeroize(&s_auth.record, sizeof(s_auth.record));
         s_auth.password_cred = AUTH_CRED_ID_NONE;
         auth_throttle_cache_clear();
@@ -392,6 +397,16 @@ esp_err_t auth_disable(void)
     }
     give(s_lock);
     return err;
+}
+
+esp_err_t auth_disable(void)
+{
+    return turn_off(false);
+}
+
+esp_err_t auth_reset(void)
+{
+    return turn_off(true);
 }
 
 esp_err_t auth_login(const char *password, const uint8_t ip[16], char session[AUTH_SESSION_ID_LEN + 1],
@@ -618,8 +633,9 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out)
         // Nothing more to look at.
     } else if (!public && s_auth.on) {
         out->verdict = judge(rq, &cred, &caller, out);
-    } else if (!public && rq->conn != AUTH_CONN_REQUEST && find_caller(rq, &cred, true, &caller)) {
-        // Allowed anyway. Turning the login on keeps the connection only when it would allow the same request.
+    } else if (!public && find_caller(rq, &cred, true, &caller)) {
+        // Allowed anyway. But the owner looks for the use of a token before turning the login on, and that keeps a
+        // connection only when it would allow the same request.
         out->have = caller.scope;
         if (!auth_scope_allows(caller.scope, out->need)) {
             caller = (caller_t) {

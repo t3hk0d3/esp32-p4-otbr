@@ -41,7 +41,7 @@ esp_err_t auth_scope_parse(const char *name, auth_scope_t *out);
 
 /*
  * Any task whose stack is in internal RAM may call these. What NVS refuses is returned as its error and leaves the state
- * as it was, but a logout and the deletion of a token hold until a restart. A session id is 32 characters and the NUL;
+ * as it was, but a logout, the deletion of a token and auth_reset() hold until a restart. A session id is text;
  * an IP address is 16 bytes, IPv4 as IPv4-mapped IPv6. A password must not be NULL.
  */
 
@@ -49,10 +49,14 @@ esp_err_t auth_scope_parse(const char *name, auth_scope_t *out);
 #define AUTH_PASSWORD_MAX 64
 #define AUTH_TOKEN_PREFIX "otbr_" /**< what every token starts with, and no password */
 #define AUTH_TOKENS_MAX 8
-#define AUTH_TOKEN_NAME_MAX 32
+#define AUTH_TOKEN_NAME_MAX 32 /**< bytes */
+/* The length of these texts, without the NUL: a buffer has one more. */
+#define AUTH_SESSION_ID_LEN 32
+#define AUTH_TOKEN_LEN 48 /**< the prefix and 43 characters */
+#define AUTH_TOKEN_ID_LEN 8
 
 typedef struct {
-    char id[9];
+    char id[AUTH_TOKEN_ID_LEN + 1];
     char name[AUTH_TOKEN_NAME_MAX + 1];
     auth_scope_t scope;
     int64_t created_s;   /**< Unix time, -1: not known, the clock was not set */
@@ -60,8 +64,16 @@ typedef struct {
     bool connected;      /**< it holds an open WebSocket or capture */
 } auth_token_info_t;
 
+/** Why no password is right although the login is on. Only auth_reset() helps. */
+typedef enum {
+    AUTH_PROBLEM_NONE,
+    AUTH_PROBLEM_STORAGE,  /**< NVS did not start, so nobody knows whether there is a password: the board stays locked */
+    AUTH_PROBLEM_PASSWORD, /**< the stored password is damaged; the tokens work */
+} auth_problem_t;
+
 typedef struct {
     bool enabled;
+    auth_problem_t problem; /**< NONE while the login is off */
     size_t token_count;
     auth_token_info_t tokens[AUTH_TOKENS_MAX];
     size_t sessions;
@@ -77,10 +89,16 @@ bool auth_password_valid(const char *password);
  * ESP_ERR_INVALID_STATE when it is on already, ESP_ERR_INVALID_SIZE for a password auth_password_valid() refuses,
  * ESP_ERR_NOT_FINISHED when its key could not be derived or there are no random bytes. On an error `session` is empty.
  */
-esp_err_t auth_enable(const char *password, char session[33]);
+esp_err_t auth_enable(const char *password, char session[AUTH_SESSION_ID_LEN + 1]);
 
 /** Turns the login off: forgets the password and the sessions, keeps the tokens and every connection. */
 esp_err_t auth_disable(void);
+
+/**
+ * As auth_disable(), for somebody at the board itself: the login is off afterwards whatever NVS says. After an error of
+ * NVS it is on again, with its problem or its password, after a restart.
+ */
+esp_err_t auth_reset(void);
 
 /**
  * A new session. ESP_ERR_INVALID_RESPONSE for a wrong password, ESP_ERR_TIMEOUT when no password may be checked for
@@ -88,7 +106,8 @@ esp_err_t auth_disable(void);
  * password could not be checked or there are no random bytes (errors of the board's, not counted as a wrong one). A
  * password that no board can have is wrong without being counted. On an error `session` is empty.
  */
-esp_err_t auth_login(const char *password, const uint8_t ip[16], char session[33], uint32_t *retry_after_s);
+esp_err_t auth_login(const char *password, const uint8_t ip[16], char session[AUTH_SESSION_ID_LEN + 1],
+                     uint32_t *retry_after_s);
 
 /**
  * Ends one session and its connections. ESP_ERR_NOT_FOUND when there is none. After an error of NVS it has ended too,
@@ -109,7 +128,8 @@ esp_err_t auth_set_password(const char *current, const char *next, const uint8_t
  * ESP_ERR_INVALID_ARG for a scope of NONE or a name auth_token_name_valid() refuses, ESP_ERR_NO_MEM when there are
  * AUTH_TOKENS_MAX already, ESP_ERR_NOT_FINISHED without random bytes. On an error `text` is empty.
  */
-esp_err_t auth_token_create(const char *name, auth_scope_t scope, auth_token_info_t *info, char text[49]);
+esp_err_t auth_token_create(const char *name, auth_scope_t scope, auth_token_info_t *info,
+                            char text[AUTH_TOKEN_LEN + 1]);
 
 /**
  * Whether a new token may have this name: 1 to AUTH_TOKEN_NAME_MAX bytes of UTF-8 without control characters (C0, DEL
@@ -153,10 +173,10 @@ void auth_conn_closed(int fd);
 esp_err_t auth_seed_random(void);
 
 /**
- * Loads the login's state from NVS, which must be initialised. Call once, before the web server starts. When it fails,
- * auth_gate() refuses everything but the public routes.
+ * Loads the login's state from NVS. Call once, after NVS was started and before the web server is. When NVS did not
+ * start, the login is on with AUTH_PROBLEM_STORAGE. Without this call auth_gate() refuses all but the public routes.
  */
-esp_err_t auth_init(void);
+void auth_init(void);
 
 /** The server whose WebSockets are closed when their credential ends. Call when it has started. */
 void auth_bind_server(httpd_handle_t server);
@@ -187,7 +207,7 @@ esp_err_t auth_peer_ip(httpd_req_t *req, uint8_t ip[16]);
 bool auth_request_scope(httpd_req_t *req, auth_scope_t *scope);
 
 /** The id of the live session in the request's cookies. ESP_ERR_NOT_FOUND, and an empty `id`, without one. */
-esp_err_t auth_request_session(httpd_req_t *req, char id[33]);
+esp_err_t auth_request_session(httpd_req_t *req, char id[AUTH_SESSION_ID_LEN + 1]);
 
 /**
  * Reads `len` bytes of the request's body into `buf`, or drops them when `buf` is NULL, with one deadline for all of

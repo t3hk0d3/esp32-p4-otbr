@@ -243,8 +243,12 @@ int device_api_auth_json(char *buf, size_t cap, const auth_state_t *state)
     return written(&w);
 }
 
-int device_api_auth_state_json(char *buf, size_t cap, bool enabled, bool authenticated, auth_scope_t scope)
+int device_api_auth_state_json(char *buf, size_t cap, bool enabled, auth_problem_t problem, bool authenticated,
+                               auth_scope_t scope)
 {
+    static const char *const problems[] = {
+        [AUTH_PROBLEM_NONE] = NULL, [AUTH_PROBLEM_STORAGE] = "storage", [AUTH_PROBLEM_PASSWORD] = "password"
+    };
     json_out_t w;
 
     json_out_init(&w, buf, cap);
@@ -254,6 +258,8 @@ int device_api_auth_state_json(char *buf, size_t cap, bool enabled, bool authent
     json_out_bool(&w, authenticated);
     json_out_raw(&w, ",\"scope\":");
     json_out_str(&w, authenticated ? auth_scope_name(scope) : NULL);
+    json_out_raw(&w, ",\"problem\":");
+    json_out_str(&w, problems[problem]);
     json_out_raw(&w, "}");
     return written(&w);
 }
@@ -289,7 +295,7 @@ void device_api_auth_cookie(char *buf, size_t cap, const char *session)
     snprintf(buf, cap, "otbr_session=%s; HttpOnly; SameSite=Strict; Path=/", session);
 }
 
-esp_err_t device_api_auth_token_path(const char *uri, char id[9])
+esp_err_t device_api_auth_token_path(const char *uri, char id[AUTH_TOKEN_ID_LEN + 1])
 {
     const size_t prefix = strlen(DEVICE_API_AUTH_TOKENS_PREFIX);
 
@@ -298,7 +304,7 @@ esp_err_t device_api_auth_token_path(const char *uri, char id[9])
     }
     const size_t len = strcspn(uri + prefix, "?#");
 
-    if (len == 0 || len > 8) {
+    if (len == 0 || len > AUTH_TOKEN_ID_LEN) {
         return ESP_ERR_NOT_FOUND;
     }
     memcpy(id, uri + prefix, len);
@@ -368,7 +374,7 @@ device_api_error_t device_api_map_auth_error(esp_err_t err, device_api_auth_call
         }
         // The board could not compute, which says nothing about the password.
         return (device_api_error_t) {
-            500, "internal", "the password could not be processed; try again"
+            500, "internal", "the password could not be processed; try again, or restart the board"
         };
     default:
         // What ends a credential has taken effect all the same (auth.h).

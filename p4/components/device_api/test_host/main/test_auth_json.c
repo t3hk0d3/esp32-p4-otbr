@@ -339,7 +339,7 @@ TEST_CASE("Auth token body: name and scope", "[device_api]")
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        char body[96];
+        char body[128];
         device_api_auth_token_req_t req;
         const char *field = NULL;
 
@@ -421,12 +421,17 @@ TEST_CASE("Auth GET body of 8 tokens with the longest fields fits", "[device_api
 
 TEST_CASE("Auth state body: enabled, authenticated and the scope or null", "[device_api]")
 {
-    char body[96];
+    char body[128];
 
-    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_state_json(body, sizeof(body), true, true, AUTH_SCOPE_ADMIN));
-    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"authenticated\":true,\"scope\":\"admin\"}", body);
-    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_state_json(body, sizeof(body), true, false, AUTH_SCOPE_NONE));
-    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"authenticated\":false,\"scope\":null}", body);
+    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_state_json(body, sizeof(body), true, AUTH_PROBLEM_NONE, true,
+                                                               AUTH_SCOPE_ADMIN));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"authenticated\":true,\"scope\":\"admin\",\"problem\":null}", body);
+    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_state_json(body, sizeof(body), true, AUTH_PROBLEM_STORAGE, false,
+                                                               AUTH_SCOPE_NONE));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"authenticated\":false,\"scope\":null,\"problem\":\"storage\"}", body);
+    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_state_json(body, sizeof(body), true, AUTH_PROBLEM_PASSWORD, false,
+                                                               AUTH_SCOPE_NONE));
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"authenticated\":false,\"scope\":null,\"problem\":\"password\"}", body);
 }
 
 TEST_CASE("Auth new token body: its fields and the text", "[device_api]")

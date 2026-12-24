@@ -482,7 +482,8 @@ TEST_CASE("On a Host that can be a web site's: false", "[auth]")
         "evil.example.local.com", "notlocal.xlocal", ".local", "evil.xlan", "otbr.local..", "home.arpa", "192.0.2.5.evil.example",
         "192.0.2.256", "192.0.2", "192.0.2.5.6", "0300.0.2.5", "evil.example/.local", "evil.example?.local",
         "evil.example#.lan", "u@evil.local", "evil.local:80x", "otbr.local:80:80", "[fd00::1", "[]", "[evil.example]",
-        "[fd00::1].evil.example", "otbr.local evil", "evil.example,otbr.local"
+        "[fd00::1].evil.example", "otbr.local evil", "evil.example,otbr.local",
+        "1a2b3c4d.evil.example", "1a2.3.4"
     };
 
     for (size_t i = 0; i < COUNT(hosts); i++) {

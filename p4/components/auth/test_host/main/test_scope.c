@@ -27,14 +27,27 @@ static void expect_each(auth_scope_t scope, int method, const char *const *uris,
 
 /* ---- auth_classify ---- */
 
-TEST_CASE("On /node, /node/*, /api/*, /.well-known/thread/br-rest: needs THREAD", "[auth]")
+TEST_CASE("On /node, /node/*, the four Thread APIs below /api, /.well-known/thread/br-rest: needs THREAD", "[auth]")
 {
-    static const char *const uris[] = {"/node", "/node/", "/node/state", "/node/dataset/active", "/api/", "/api/node",
-                                       "/api/actions/1234", "/.well-known/thread/br-rest"
+    static const char *const uris[] = {"/node", "/node/", "/node/state", "/node/dataset/active", "/api/node",
+                                       "/api/actions", "/api/actions/1234", "/api/devices", "/api/devices/00112233",
+                                       "/api/diagnostics", "/api/diagnostics/1234", "/.well-known/thread/br-rest"
                                       };
 
     for (size_t m = 0; m < COUNT(ALL_METHODS); m++) {
         expect_each(AUTH_SCOPE_THREAD, ALL_METHODS[m], uris, COUNT(uris));
+    }
+}
+
+TEST_CASE("On anything else below /api: needs ADMIN, whatever moves there", "[auth]")
+{
+    static const char *const uris[] = {
+        "/api", "/api/", "/api/device/ota", "/api/device/auth/tokens", "/api/device/status", "/api/node/x",
+        "/api/actionsx", "/api//node", "/api/new"
+    };
+
+    for (size_t m = 0; m < COUNT(ALL_METHODS); m++) {
+        expect_each(AUTH_SCOPE_ADMIN, ALL_METHODS[m], uris, COUNT(uris));
     }
 }
 
@@ -201,64 +214,78 @@ TEST_CASE("On a query string: classifies by the path", "[auth]")
     expect(AUTH_SCOPE_ADMIN, HTTP_GET, "/form_network?x=1&y=/node");
 }
 
-TEST_CASE("On every route device_api registers: needs the scope listed", "[auth]")
+TEST_CASE("On every route device_api registers: needs the scope listed, and is guarded while the login is off where listed", "[auth]")
 {
-    // device_api_register()'s table and its two WebSockets, with an id where the pattern ends in "*".
+    // device_api_register()'s table and its two WebSockets, with an id where the pattern ends in "*". A new route fails
+    // tools/tests/test_access_checks.py until it has a row here. What a web page could use to take over a board whose
+    // login is off needs a guard, which is a row in scope.c.
     static const struct {
         const char *uri;
         int method;
         auth_scope_t scope;
+        enum { UNGUARDED, ACCESS, FIRMWARE } guard;
     } routes[] = {
-        {"/device/status", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/sniffer.pcap", HTTP_GET, AUTH_SCOPE_ADMIN},
-        {"/device/sniffer", HTTP_DELETE, AUTH_SCOPE_ADMIN},
-        {"/device/ota", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/ota/url", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/update", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/update", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/radio/firmware", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/radio/recover", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/radio/log", HTTP_GET, AUTH_SCOPE_ADMIN},
-        {"/device/reboot", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/diag", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/network", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/network", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/network/confirm", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/zigbee", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/usbip", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/usbip", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/usb", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/usb", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/names", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/names", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/time", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/time", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/thread", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/thread", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/thread/router_bans", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/thread/router_bans", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/topology", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/topology", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/routing", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/routing", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/console", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/console", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/logging", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/logging", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/channels", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/channels", HTTP_POST, AUTH_SCOPE_ADMIN},
-        {"/device/pins", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/radio/jumper", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/channels/builtin-c6", HTTP_PUT, AUTH_SCOPE_ADMIN},
-        {"/device/channels/builtin-c6", HTTP_DELETE, AUTH_SCOPE_ADMIN},
-        {"/device/thread/router_bans/0011223344556677", HTTP_DELETE, AUTH_SCOPE_ADMIN},
-        {"/metrics", HTTP_GET, AUTH_SCOPE_READ},
-        {"/device/console/ws", HTTP_GET, AUTH_SCOPE_ADMIN},
-        {"/device/logging/ws", HTTP_GET, AUTH_SCOPE_ADMIN},
+        {"/device/status", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/sniffer.pcap", HTTP_GET, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/sniffer", HTTP_DELETE, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/ota", HTTP_POST, AUTH_SCOPE_ADMIN, FIRMWARE},
+        {"/device/ota/url", HTTP_POST, AUTH_SCOPE_ADMIN, FIRMWARE},
+        {"/device/update", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/update", HTTP_POST, AUTH_SCOPE_ADMIN, FIRMWARE},
+        {"/device/radio/firmware", HTTP_POST, AUTH_SCOPE_ADMIN, FIRMWARE},
+        {"/device/radio/recover", HTTP_POST, AUTH_SCOPE_ADMIN, FIRMWARE},
+        {"/device/radio/log", HTTP_GET, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/reboot", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/diag", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/network", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/network", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/network/confirm", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/zigbee", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/usbip", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/usbip", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/usb", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/usb", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/names", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/names", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/time", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/time", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/thread", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/thread", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/thread/router_bans", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/thread/router_bans", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/topology", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/topology", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/routing", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/routing", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/console", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/console", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/logging", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/logging", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/channels", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/channels", HTTP_POST, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/pins", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/device/radio/jumper", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/channels/builtin-c6", HTTP_PUT, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/channels/builtin-c6", HTTP_DELETE, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/thread/router_bans/0011223344556677", HTTP_DELETE, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/metrics", HTTP_GET, AUTH_SCOPE_READ, UNGUARDED},
+        {"/auth/state", HTTP_GET, AUTH_SCOPE_NONE, UNGUARDED},
+        {"/auth/login", HTTP_POST, AUTH_SCOPE_NONE, UNGUARDED},
+        {"/auth/logout", HTTP_POST, AUTH_SCOPE_NONE, UNGUARDED},
+        {"/device/auth", HTTP_GET, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/auth", HTTP_PUT, AUTH_SCOPE_ADMIN, ACCESS},
+        {"/device/auth/tokens", HTTP_POST, AUTH_SCOPE_ADMIN, ACCESS},
+        {"/device/auth/tokens/0a1b2c3d", HTTP_DELETE, AUTH_SCOPE_ADMIN, ACCESS},
+        {"/device/console/ws", HTTP_GET, AUTH_SCOPE_ADMIN, UNGUARDED},
+        {"/device/logging/ws", HTTP_GET, AUTH_SCOPE_ADMIN, UNGUARDED},
     };
 
     for (size_t i = 0; i < COUNT(routes); i++) {
         expect(routes[i].scope, routes[i].method, routes[i].uri);
+        TEST_ASSERT_EQUAL_MESSAGE(routes[i].guard == ACCESS, auth_changes_access(routes[i].uri, routes[i].method),
+                                  routes[i].uri);
+        TEST_ASSERT_EQUAL_MESSAGE(routes[i].guard == FIRMWARE, auth_writes_firmware(routes[i].uri, routes[i].method),
+                                  routes[i].uri);
     }
 }
 

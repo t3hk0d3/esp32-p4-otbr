@@ -225,11 +225,8 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mDNS start: %s", esp_err_to_name(err));
     }
-    // The login (after NVS, before the server): without it the server serves only the public pages.
-    err = auth_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "auth_init: %s, every request that needs a login is refused", esp_err_to_name(err));
-    }
+    // The login: after NVS, before the server.
+    auth_init();
     // device_api registers its handlers while the server starts, before the catch-all GET handler (patch 10); it
     // needs no OpenThread, so it is also served in RADIO_FAULT.
     device_api_set_base_expected(radio_base_version_start, radio_base_version_end);

@@ -72,7 +72,8 @@ esp_err_t device_api_auth_parse_token(const char *body, size_t len, device_api_a
 int device_api_auth_json(char *buf, size_t cap, const auth_state_t *state);
 
 /** GET /auth/state; the scope is null without a valid credential. */
-int device_api_auth_state_json(char *buf, size_t cap, bool enabled, bool authenticated, auth_scope_t scope);
+int device_api_auth_state_json(char *buf, size_t cap, bool enabled, auth_problem_t problem, bool authenticated,
+                               auth_scope_t scope);
 
 /** A new token, the only body that holds its secret. */
 int device_api_auth_token_json(char *buf, size_t cap, const auth_token_info_t *info, const char *text);
@@ -84,7 +85,7 @@ bool device_api_auth_is_json(const char *content_type);
 void device_api_auth_cookie(char *buf, size_t cap, const char *session);
 
 /** The id after DEVICE_API_AUTH_TOKENS_PREFIX, a query ignored. ESP_ERR_NOT_FOUND when no token can have it. */
-esp_err_t device_api_auth_token_path(const char *uri, char id[9]);
+esp_err_t device_api_auth_token_path(const char *uri, char id[AUTH_TOKEN_ID_LEN + 1]);
 
 typedef enum {
     DEVICE_API_AUTH_CALL_LOGIN,
