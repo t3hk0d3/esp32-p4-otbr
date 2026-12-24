@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "sdkconfig.h"
+#if !CONFIG_IDF_TARGET_LINUX
+#include "esp_http_server.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -105,8 +109,56 @@ typedef enum { AUTH_CONN_REQUEST, AUTH_CONN_WEBSOCKET, AUTH_CONN_CAPTURE } auth_
 /** Whether the WebSocket or capture on this socket may go on. False for a socket with neither. */
 bool auth_conn_alive(int fd);
 
-/** The socket was closed: forgets what it was. */
+/**
+ * Forgets what the socket was. The web server calls it for every socket it closes, before the number is free again; a
+ * capture that ends on a socket that stays open calls it itself.
+ */
 void auth_conn_closed(int fd);
+
+/* ---- the web server (not in host tests) ---- */
+
+#if !CONFIG_IDF_TARGET_LINUX
+
+/**
+ * Loads the login's state from NVS, which must be initialised. Call once, before the web server starts. When it fails,
+ * auth_gate() refuses everything but the public routes.
+ */
+esp_err_t auth_init(void);
+
+/** The server whose WebSockets are closed when their credential ends. Call when it has started. */
+void auth_bind_server(httpd_handle_t server);
+
+/**
+ * Whether the request may go on: ESP_OK, or ESP_FAIL with the answer sent and `Connection: close`; the handler then
+ * returns ESP_FAIL, so that the server closes the connection. Call it first in every handler, after the role check, on
+ * the server's task: for a WebSocket before the handshake, with AUTH_CONN_WEBSOCKET. Can take as long as a password
+ * check.
+ */
+esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn);
+
+/**
+ * Closes the WebSockets whose credential ended. Any task may call it, after each of the management calls above that
+ * ends connections: on the server's task they are queued for closing on return, from any other a moment later. Never
+ * waits for the network. A capture ends itself, see auth_conn_alive().
+ */
+void auth_close_ended(void);
+
+/** The client's address, IPv4 as IPv4-mapped IPv6; all zero on an error. */
+esp_err_t auth_peer_ip(httpd_req_t *req, uint8_t ip[16]);
+
+/**
+ * Whether the request carries a valid token or session, and its scope (NONE when not). Never checks a password: false
+ * for one, even when it is right.
+ */
+bool auth_request_scope(httpd_req_t *req, auth_scope_t *scope);
+
+/** The session id in the request's cookie, valid or not. ESP_ERR_NOT_FOUND, and an empty `id`, without one. */
+esp_err_t auth_request_session(httpd_req_t *req, char id[33]);
+
+/** Registers the console command `auth`: `auth show`, `auth reset`. */
+esp_err_t auth_console_register(void);
+
+#endif
 
 #ifdef __cplusplus
 }

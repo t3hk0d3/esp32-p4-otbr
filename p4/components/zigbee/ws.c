@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "auth.h"
 #include "board_cores.h"
 #include "esp_check.h"
 #include "esp_http_server.h"
@@ -93,12 +94,15 @@ static void session_free(void *ctx)
     s->active = false;
 }
 
-// Before the upgrade: the per-VLAN policy (NETCFG_SVC_ZIGBEE: a VLAN with the zigbee role), then no stack, no client
-// (the skeleton's "no channel running ziggurat: refused").
+// Before the upgrade: the per-VLAN policy (NETCFG_SVC_ZIGBEE: a VLAN with the zigbee role), the login, then no stack, no
+// client (the skeleton's "no channel running ziggurat: refused").
 static esp_err_t ws_handshake(httpd_req_t *req)
 {
     if (!netcfg_request_allowed(req, NETCFG_SVC_ZIGBEE)) {
         return ESP_FAIL; // 403 is sent; the server closes the connection without upgrading it
+    }
+    if (auth_gate(req, AUTH_CONN_WEBSOCKET) != ESP_OK) {
+        return ESP_FAIL; // the answer is sent
     }
     if (!atomic_load(&g_zigbee.started)) {
         ESP_LOGW(TAG, "WebSocket refused: no channel runs ziggurat");

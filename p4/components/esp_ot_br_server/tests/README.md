@@ -19,7 +19,8 @@ Tests cover node schemas, dataset parsing and media types, conditional writes,
 leader rejection and timeout responses, discovery, OPTIONS/Allow, unknown
 routes, method errors, collection media negotiation, sparse fields, action
 creation and deletion, mesh diagnostic queries, late callbacks, fragmented
-request bodies, URL decoding, response header lifetimes, the absence of CORS headers, and body limits.
+request bodies, URL decoding, response header lifetimes, the absence of CORS headers, the interface policy and login
+gates, the socket close hook, and body limits.
 
 On hardware, verify commissioner joiner events, energy reports, discovery of
 routers and end devices, diagnostic TLVs and mesh queries, and pending dataset

@@ -9,7 +9,7 @@
 typedef struct {
     auth_conn_t conn;
     int fd;
-    auth_cred_id_t cred; /* none: opened without a credential while the login was off */
+    auth_cred_id_t cred; /* none: opened while the login was off, with no credential that would allow it */
     bool ended;
 } conn_t;
 
@@ -112,4 +112,11 @@ size_t auth_conns_take_ended_websockets(int *fds, size_t max)
         }
     }
     return n;
+}
+
+void auth_conns_return_ended_websocket(int fd)
+{
+    if (auth_conns_track(fd, AUTH_CONN_WEBSOCKET, AUTH_CRED_ID_NONE)) {
+        find_conn(fd)->ended = true;
+    }
 }

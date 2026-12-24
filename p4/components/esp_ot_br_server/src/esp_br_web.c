@@ -14,11 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include "sdkconfig.h"
 
+#include "auth.h" /* patch 61 */
 #include "br_core.h"
 #include "cJSON.h"
 #include "esp_br_web.h"
@@ -95,15 +97,26 @@ httpd_handle_t esp_br_web_get_server(void)
 #define REST_PATH_COUNT     4 /* esp_otbr_thread_rest_register: paths x methods, asserted there */
 #define REST_METHOD_COUNT   7
 #define REST_ROUTE_SLOTS    (REST_PATH_COUNT * REST_METHOD_COUNT)
-#define EXTRA_HANDLER_SLOTS 51      /* device_api (46 registrations, the console and live log WebSockets included), /zigbee and the catch-all, plus three slots of headroom (patches 19, 24, 26, 28, 29, 34, 35, 38, 40, 45, 56, 57) */
+#define EXTRA_HANDLER_SLOTS 58      /* device_api (46 registrations, the console and live log WebSockets included, and 7 of the login), /zigbee and the catch-all, plus three slots of headroom (patches 19, 24, 26, 28, 29, 34, 35, 38, 40, 45, 56, 57, 61) */
 /* Patch 12: per-interface policy (spec 5.13). netcfg_request_allowed sends the 403 itself; failing the handler makes the
- * server close the connection. Single mode (the default) allows everything. */
-#define NETCFG_GATE(req, svc)                       \
-    do {                                            \
-        if (!netcfg_request_allowed((req), (svc))) { \
-            return ESP_FAIL;                        \
-        }                                           \
+ * server close the connection. Single mode (the default) allows everything.
+ * Patch 61: then the login. auth_gate sends its refusal itself too, and allows everything while the login is off. */
+#define NETCFG_GATE(req, svc)                                 \
+    do {                                                      \
+        if (!netcfg_request_allowed((req), (svc)) ||          \
+            auth_gate((req), AUTH_CONN_REQUEST) != ESP_OK) {  \
+            return ESP_FAIL;                                  \
+        }                                                     \
     } while (0)
+
+/* Patch 61: the server's close_fn, which must close the socket itself. The login forgets the socket first: once it is
+ * closed, another task's socket can get its number. */
+static void close_socket(httpd_handle_t server, int fd)
+{
+    (void)server;
+    auth_conn_closed(fd);
+    close(fd);
+}
 
 static esp_err_t (*s_extra_handlers_cb)(httpd_handle_t server);
 
@@ -1535,6 +1548,7 @@ static httpd_handle_t *start_esp_br_http_server(const char *base_path)
     config.core_id = 1; /* patch 1: management core (core 0 runs the network path) */
     config.max_open_sockets = ESP_BR_WEB_MAX_OPEN_SOCKETS; /* patch 21 */
     config.lru_purge_enable = true;
+    config.close_fn = close_socket; /* patch 61 */
     s_server.port = config.server_port;
 
     esp_br_web_api_init();

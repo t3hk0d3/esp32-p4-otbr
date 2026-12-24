@@ -614,3 +614,10 @@ size_t auth_take_ended_websockets(int *fds, size_t max)
     give(s_lock);
     return n;
 }
+
+void auth_return_ended_websocket(int fd)
+{
+    take(s_lock);
+    auth_conns_return_ended_websocket(fd);
+    give(s_lock);
+}

@@ -1400,6 +1400,26 @@ TEST_CASE("On a revoked credential: its WebSocket fds are given out for closing,
     TEST_ASSERT_FALSE(auth_conn_alive(13));
 }
 
+TEST_CASE("On an ended WebSocket that could not be closed yet: given out again, unless it was closed meanwhile", "[auth]")
+{
+    int fds[2];
+
+    start();
+    const token_t token = make_token("script", AUTH_SCOPE_ADMIN);
+
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, token.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(11, AUTH_CONN_WEBSOCKET, token.header, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_token_delete(token.info.id));
+    TEST_ASSERT_EQUAL(2, auth_take_ended_websockets(fds, 2));
+    auth_return_ended_websocket(10);
+    auth_return_ended_websocket(11);
+    TEST_ASSERT_FALSE(auth_conn_alive(10));
+    auth_conn_closed(10);
+
+    expect_ended(11, 0);
+    expect_ended(0, 0);
+}
+
 TEST_CASE("On an expired session: its connections end, seen by the capture and by the list alone", "[auth]")
 {
     for (int i = 0; i < 2; i++) {

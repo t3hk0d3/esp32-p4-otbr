@@ -1,16 +1,16 @@
-# The core files are pure and host-tested; what needs the board is added for the target only.
-set(core_srcs "scope.c" "creds.c" "sessions.c" "throttle.c" "tokens.c" "conns.c" "core.c")
+# The core files and the NVS store are host-tested; the rest needs the board and is added for the target only.
+set(srcs "scope.c" "creds.c" "sessions.c" "throttle.c" "tokens.c" "conns.c" "core.c" "store_nvs.c")
 
 if(IDF_TARGET STREQUAL "linux")
-    idf_component_register(SRCS ${core_srcs}
+    idf_component_register(SRCS ${srcs}
                            INCLUDE_DIRS "include" "."
                            REQUIRES http_parser
-                           PRIV_REQUIRES mbedtls)
+                           PRIV_REQUIRES mbedtls nvs_flash)
     return()
 endif()
 
-idf_component_register(SRCS ${core_srcs}
+idf_component_register(SRCS ${srcs} "gate.c" "console.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
-                       REQUIRES http_parser
-                       PRIV_REQUIRES mbedtls)
+                       REQUIRES http_parser esp_http_server
+                       PRIV_REQUIRES mbedtls nvs_flash board_cores console esp_hw_support esp_timer freertos lwip timesync)

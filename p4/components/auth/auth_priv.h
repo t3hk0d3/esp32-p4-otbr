@@ -116,6 +116,11 @@ typedef struct {
     esp_err_t (*erase)(auth_blob_t which);
 } auth_ops_t;
 
+/** The three NVS operations of the board (store_nvs.c), as auth_ops_t wants them. Erasing what is not there is ESP_OK. */
+esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len);
+esp_err_t auth_nvs_save(auth_blob_t which, const void *buf, size_t len);
+esp_err_t auth_nvs_erase(auth_blob_t which);
+
 /** Both clocks at one moment. */
 typedef struct {
     uint64_t mono_ms;
@@ -236,7 +241,8 @@ esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id
 /* ---- connections ---- */
 
 /*
- * The open WebSockets and captures by socket, with the credential id that opened each (none: no valid credential).
+ * The open WebSockets and captures by socket, with the credential id that opened each. None: opened while the login was
+ * off, without a valid credential or with a token whose scope does not allow the route.
  * None of these functions locks: they are called with core.c's mutex held.
  */
 
@@ -266,6 +272,9 @@ bool auth_conns_alive(int fd);
 
 /** Up to `max` sockets of ended WebSockets, each given out once and then forgotten. */
 size_t auth_conns_take_ended_websockets(int *fds, size_t max);
+
+/** Puts back a socket that was given out: it is an ended WebSocket again. */
+void auth_conns_return_ended_websocket(int fd);
 
 /* ---- password-check throttle ---- */
 
@@ -346,6 +355,12 @@ bool auth_identify(const auth_request_t *rq, auth_scope_t *scope);
  * numbers can be used again. Call it until it returns less than `max`.
  */
 size_t auth_take_ended_websockets(int *fds, size_t max);
+
+/**
+ * Gives back a socket from auth_take_ended_websockets() that could not be closed yet, and is still open: the next call
+ * gives it out again, unless auth_conn_closed() came first.
+ */
+void auth_return_ended_websocket(int fd);
 
 #ifdef __cplusplus
 }

@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "auth.h"
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
@@ -49,6 +50,7 @@ static bool syslog_clock(struct timeval *out)
 
 static esp_err_t register_extra_handlers(httpd_handle_t server)
 {
+    auth_bind_server(server);
     ESP_RETURN_ON_ERROR(device_api_register(server), TAG, "device_api_register");
     const esp_err_t err = zigbee_register_ws(server);
 
@@ -215,6 +217,11 @@ void app_main(void)
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mDNS start: %s", esp_err_to_name(err));
+    }
+    // The login (after NVS, before the server): without it the server serves only the public pages.
+    err = auth_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "auth_init: %s, every request that needs a login is refused", esp_err_to_name(err));
     }
     // device_api registers its handlers while the server starts, before the catch-all GET handler (patch 10); it
     // needs no OpenThread, so it is also served in RADIO_FAULT.

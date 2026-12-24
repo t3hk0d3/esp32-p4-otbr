@@ -19,11 +19,11 @@ endif()
 
 # openthread: only for spinel.c (encode/decode); nothing here calls OpenThread. lwip: the client's address and the
 # send-buffer check, on the HTTP server task (ws.c). board_cores: task placement. reboot_gate: the client's hard reset.
-# netcfg: the WebSocket's per-interface policy.
+# netcfg: the WebSocket's per-interface policy. auth: its login.
 idf_component_register(SRCS ${pure_srcs} "zigbee.c" "platform.c" "ws.c" "status.c" "zlog.c"
                        INCLUDE_DIRS "include"
                        REQUIRES esp_http_server
                        PRIV_REQUIRES radio_mux esp_timer esp_hw_support freertos heap log mbedtls esp_system
-                                     openthread lwip board_cores reboot_gate netcfg logging timesync)
+                                     openthread lwip board_cores reboot_gate netcfg auth logging timesync)
 target_include_directories(${COMPONENT_LIB} PRIVATE "${spinel_dir}")
 include(${CMAKE_CURRENT_LIST_DIR}/build_ziggurat.cmake)

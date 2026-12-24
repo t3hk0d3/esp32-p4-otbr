@@ -888,6 +888,19 @@ the sequence above.
    Assistant calls the API from its server and needs no CORS. Host tests: `tests/test_rest.c` (`run_request`: no reply
    has an `Access-Control-*` header), `tests/README.md`.
 
+61. Applied (auth, Task 6, 2026-12-24). `src/esp_br_web.c`: the login.
+   - `NETCFG_GATE` (patch 12) also calls `auth_gate(req, AUTH_CONN_REQUEST)` after the interface policy, so that every
+     handler of this component (Thread REST API, Web GUI, catch-all) asks for a login while it is on. A refusal is
+     sent by `auth_gate`; the handler fails and the server closes the connection, as for the interface policy.
+   - `config.close_fn` is `close_socket`: `auth_conn_closed(fd)`, then `close(fd)` (a server with a `close_fn` does not
+     close the socket itself). Every socket the server closes goes through it, so the login never keeps an entry of a
+     WebSocket or capture that is gone.
+   - `EXTRA_HANDLER_SLOTS` 51 -> 58, for the seven routes of the login in `device_api`.
+   - `CMakeLists.txt`: requires `auth`.
+   Host tests: `tests/test_rest.c` (`test_auth_gate`: a refused request never reaches the dispatcher, and the interface
+   policy comes first; `test_close_hook`: the login forgets the socket before it is closed, and it is closed), the
+   stubs in `tests/host_platform.{h,c}`, the hook's extraction in `tests/run_host_tests.py`, `tests/README.md`.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

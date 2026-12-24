@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include "auth.h"
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
@@ -623,8 +624,10 @@ static bool peer_gone(int fd)
     return got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
 }
 
-// Streams the capture until it ends (duration, DELETE, fault), the client leaves, or a send fails. A failed send and a
-// disconnect stop the capture (back to BR_RUNNING); a fault ends the response cleanly with the terminating chunk.
+// Streams the capture until it ends (duration, DELETE, fault), its login or token ends, the client leaves, or a send
+// fails. A failed send and a disconnect stop the capture (back to BR_RUNNING); a fault and an ended login end the
+// response cleanly with the terminating chunk. The server leaves the socket alone until finish_request(), so its number
+// is this capture's until then.
 static void pcap_task(void *arg)
 {
     pcap_job_t *job = arg;
@@ -652,6 +655,10 @@ static void pcap_task(void *arg)
     httpd_resp_set_type(req, "application/vnd.tcpdump.pcap");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sniffer.pcap\"");
     for (;;) {
+        if (!auth_conn_alive(fd)) { // first: on a busy channel every round has frames to send
+            ESP_LOGI(TAG, "the capture's login has ended, stopping the capture");
+            break;
+        }
         const size_t n = sniffer_read(buf, CHUNK_BYTES, PCAP_READ_MS);
 
         if (n > 0) {
@@ -689,12 +696,14 @@ static void pcap_task(void *arg)
 done:
     free(buf);
     free(job);
+    auth_conn_closed(fd); // the connection may stay open for other requests
     finish_request(req, &saved);
     device_api_op_end(DEVICE_API_OP_PCAP);
     vTaskDelete(NULL);
 }
 
-static esp_err_t pcap_get_handler(httpd_req_t *req)
+// Starts the capture stream, or answers why not. `started`: the stream task has the request now.
+static esp_err_t start_pcap(httpd_req_t *req, bool *started)
 {
     char *query = request_query(req);
     uint32_t channel = 0;
@@ -743,8 +752,22 @@ static esp_err_t pcap_get_handler(httpd_req_t *req)
         httpd_req_async_handler_complete(async_req);
         free(job);
         device_api_op_end(DEVICE_API_OP_PCAP);
+        return ESP_OK;
     }
+    *started = true;
     return ESP_OK;
+}
+
+static esp_err_t pcap_get_handler(httpd_req_t *req)
+{
+    const int fd = httpd_req_to_sockfd(req);
+    bool started = false;
+    const esp_err_t err = start_pcap(req, &started);
+
+    if (!started) {
+        auth_conn_closed(fd); // no capture after all; the connection may stay open
+    }
+    return err;
 }
 
 static esp_err_t sniffer_delete_handler(httpd_req_t *req)
@@ -2936,7 +2959,7 @@ typedef struct {
     esp_err_t (*handler)(httpd_req_t *req);
 } route_t;
 
-// Every /device/ route goes through the per-interface policy first (spec 5.13); the route is in user_ctx.
+// Every /device/ route goes through the per-interface policy (spec 5.13), then the login; the route is in user_ctx.
 static esp_err_t gated_handler(httpd_req_t *req)
 {
     const route_t *route = req->user_ctx;
@@ -2945,14 +2968,24 @@ static esp_err_t gated_handler(httpd_req_t *req)
     if (route->handler != network_confirm_post_handler && !netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
         return ESP_FAIL; // 403 is sent; failing the handler makes the server close the connection
     }
+    // For every route, the confirm too.
+    if (auth_gate(req, route->handler == pcap_get_handler ? AUTH_CONN_CAPTURE : AUTH_CONN_REQUEST) != ESP_OK) {
+        return ESP_FAIL; // the answer is sent
+    }
     return route->handler(req);
 }
 
-// A WebSocket route's policy check, before the handshake (its frames then need none). In NO_RADIO the console has no
-// OpenThread to talk to: 503 as the Thread REST API answers.
+// A WebSocket route's checks before the handshake (its frames then need none): the interface policy and the login.
+static bool ws_allowed(httpd_req_t *req)
+{
+    return netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API) && auth_gate(req, AUTH_CONN_WEBSOCKET) == ESP_OK;
+}
+
+// The console's checks before the handshake. In NO_RADIO it has no OpenThread to talk to: 503 as the Thread REST API
+// answers.
 static esp_err_t gated_ws_handshake(httpd_req_t *req)
 {
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    if (!ws_allowed(req)) {
         return ESP_FAIL;
     }
     const int refused = device_api_console_ws_refusal(br_core_get_mode());
@@ -2964,11 +2997,11 @@ static esp_err_t gated_ws_handshake(httpd_req_t *req)
     return ESP_OK;
 }
 
-// The live log's policy check, before the handshake: the interface policy (403), the level in the URL (400) and the
-// number of viewers (503).
+// The live log's checks before the handshake: the interface policy (403), the login (401, 403, 429), the level in the
+// URL (400) and the number of viewers (503).
 static esp_err_t gated_logs_ws_handshake(httpd_req_t *req)
 {
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    if (!ws_allowed(req)) {
         return ESP_FAIL;
     }
     char *query = request_query(req);
