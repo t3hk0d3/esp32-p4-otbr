@@ -37,8 +37,11 @@ typedef struct {
 esp_err_t auth_password_derive(const char *pw, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                                auth_password_record_t *out);
 
-/** Whether `pw` is the record's password, by the record's iteration count. False when it cannot be checked. */
-bool auth_password_verify(const auth_password_record_t *rec, const char *pw);
+/**
+ * Whether `pw` is the record's password, by the record's iteration count: ESP_OK, or ESP_ERR_INVALID_RESPONSE for any
+ * other. ESP_FAIL when it cannot be checked, which says nothing about `pw`.
+ */
+esp_err_t auth_password_verify(const auth_password_record_t *rec, const char *pw);
 
 /** The stored form, the iteration count little-endian. */
 void auth_record_encode(const auth_password_record_t *rec, uint8_t blob[AUTH_RECORD_BLOB_LEN]);
@@ -292,6 +295,9 @@ auth_throttle_t auth_throttle_begin(const uint8_t ip[16], uint64_t now_ms);
 /** The result of a check that was allowed. */
 void auth_throttle_end(const uint8_t ip[16], bool ok, uint64_t now_ms);
 
+/** Instead of auth_throttle_end(), for a check that gave no result: the latest allowed one counts towards nothing. */
+void auth_throttle_cancel(void);
+
 /** Whether the Authorization header with this SHA-256 held the right password less than 60 s ago. */
 bool auth_throttle_cached(const uint8_t header_hash[AUTH_HASH_LEN], uint64_t now_ms);
 
@@ -328,6 +334,7 @@ typedef enum {
     AUTH_FORBIDDEN,    /**< a valid credential whose scope is not enough */
     AUTH_BAD_ORIGIN,   /**< a session cookie sent from another site's page */
     AUTH_TOO_MANY,     /**< password checks are refused for now, or no room to remember a WebSocket or capture */
+    AUTH_INTERNAL,     /**< the password could not be checked: an error of the board's */
 } auth_verdict_t;
 
 typedef struct {

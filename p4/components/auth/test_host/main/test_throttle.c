@@ -86,6 +86,19 @@ TEST_CASE("On a refusal: the seconds left are rounded up, and the wait is not ex
     expect_allowed(1, T0 + 4000);
 }
 
+TEST_CASE("On a check without a result: it counts towards no limit, and what was counted before stays", "[auth]")
+{
+    auth_throttle_reset();
+    auth_throttle_cancel(); // nothing to take back
+    fail(1, T0, 4);
+    for (int i = 0; i < 20; i++) {
+        expect_allowed(1, T0);
+        auth_throttle_cancel();
+    }
+    fail(1, T0, 1);
+    expect_refused(1, T0, 1);
+}
+
 TEST_CASE("On a success: the IP starts again at zero", "[auth]")
 {
     const ip_t one = ip(1);

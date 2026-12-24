@@ -151,6 +151,8 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 - 401 `{"error":"unauthorized"}`: no credential, or one that is not valid.
 - 403 `{"error":"forbidden","detail":"scope <have> cannot <need>"}`: a valid credential with the wrong scope.
 - 403 `bad_origin`; 429 `too_many_attempts` with `Retry-After`.
+- 500 `internal`: the password could not be checked (PBKDF2 or memory failed). Refused, logged, and not counted as a
+  wrong password.
 - The same JSON everywhere, `/node/*` and `/api/*` included (the HA client only looks at the status).
 - No redirects: the web UI loads without a login and shows its login screen when the board answers 401.
 

@@ -81,16 +81,19 @@ esp_err_t auth_password_derive(const char *pw, uint32_t iterations, const uint8_
     return ESP_OK;
 }
 
-bool auth_password_verify(const auth_password_record_t *rec, const char *pw)
+esp_err_t auth_password_verify(const auth_password_record_t *rec, const char *pw)
 {
     auth_password_record_t given;
 
-    if (auth_password_derive(pw, rec->iterations, rec->salt, &given) != ESP_OK) {
-        return false;
+    const esp_err_t err = auth_password_derive(pw, rec->iterations, rec->salt, &given);
+
+    if (err != ESP_OK) {
+        // No password has that length. Anything else says nothing about this one.
+        return err == ESP_ERR_INVALID_SIZE ? ESP_ERR_INVALID_RESPONSE : ESP_FAIL;
     }
     const bool match = mbedtls_ct_memcmp(given.key, rec->key, AUTH_KEY_LEN) == 0;
     mbedtls_platform_zeroize(&given, sizeof(given));
-    return match;
+    return match ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
 void auth_record_encode(const auth_password_record_t *rec, uint8_t blob[AUTH_RECORD_BLOB_LEN])

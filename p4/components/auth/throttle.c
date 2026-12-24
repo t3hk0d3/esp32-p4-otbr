@@ -135,6 +135,13 @@ void auth_throttle_end(const uint8_t ip[IP_LEN], bool ok, uint64_t now_ms)
     s_throttle.last_fail_ms = now_ms;
 }
 
+void auth_throttle_cancel(void)
+{
+    if (s_throttle.check_count > 0) {
+        s_throttle.check_count--;
+    }
+}
+
 /* The entry of this hash, or NULL. Every entry is compared, whichever matches. */
 static cache_entry_t *find_cached(const uint8_t header_hash[AUTH_HASH_LEN])
 {

@@ -362,6 +362,10 @@ device_api_error_t device_api_map_auth_error(esp_err_t err, device_api_auth_call
         return (device_api_error_t) {
             500, "no_memory", "out of memory"
         };
+    case ESP_ERR_NOT_FINISHED: // the board could not compute: says nothing about the password
+        return (device_api_error_t) {
+            500, "internal", "the password could not be processed; try again"
+        };
     default:
         return (device_api_error_t) {
             500, "storage_failed", "the change could not be stored"

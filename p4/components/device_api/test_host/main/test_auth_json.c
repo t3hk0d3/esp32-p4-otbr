@@ -511,6 +511,10 @@ TEST_CASE("Auth errors of the management calls: status and code", "[device_api]"
     expect_error(ESP_ERR_INVALID_ARG, DEVICE_API_AUTH_CALL_TOKEN_CREATE, 400, "invalid_request");
     expect_error(ESP_ERR_NOT_FOUND, DEVICE_API_AUTH_CALL_TOKEN_DELETE, 404, "not_found");
     expect_error(ESP_ERR_NO_MEM, DEVICE_API_AUTH_CALL_LOGIN, 500, "no_memory");
+    // The password could not be checked or derived: not a wrong one, and nothing about the storage.
+    expect_error(ESP_ERR_NOT_FINISHED, DEVICE_API_AUTH_CALL_LOGIN, 500, "internal");
+    expect_error(ESP_ERR_NOT_FINISHED, DEVICE_API_AUTH_CALL_CHANGE, 500, "internal");
+    expect_error(ESP_ERR_NOT_FINISHED, DEVICE_API_AUTH_CALL_ENABLE, 500, "internal");
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_LOGOUT, 500, "storage_failed");
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_DISABLE, 500, "storage_failed");
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_TOKEN_DELETE, 500, "storage_failed");

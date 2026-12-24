@@ -20,10 +20,11 @@
 /* ---- the password code, watched (--wrap in CMakeLists.txt) ---- */
 
 static int s_verifies;             /* password checks since start() */
+static bool s_pbkdf2_fails;        /* a check or derivation fails as it does without memory */
 static void (*s_in_verify)(void);  /* runs once, while a check runs */
 static void (*s_in_derive)(void);  /* runs once, while core.c derives a new password */
 
-bool __real_auth_password_verify(const auth_password_record_t *rec, const char *pw);
+esp_err_t __real_auth_password_verify(const auth_password_record_t *rec, const char *pw);
 esp_err_t __real_auth_password_derive(const char *pw, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                                       auth_password_record_t *out);
 
@@ -37,18 +38,18 @@ static void run_once(void (**hook)(void))
     }
 }
 
-bool __wrap_auth_password_verify(const auth_password_record_t *rec, const char *pw)
+esp_err_t __wrap_auth_password_verify(const auth_password_record_t *rec, const char *pw)
 {
     s_verifies++;
     run_once(&s_in_verify);
-    return __real_auth_password_verify(rec, pw);
+    return s_pbkdf2_fails ? ESP_FAIL : __real_auth_password_verify(rec, pw);
 }
 
 esp_err_t __wrap_auth_password_derive(const char *pw, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                                       auth_password_record_t *out)
 {
     run_once(&s_in_derive);
-    return __real_auth_password_derive(pw, iterations, salt, out);
+    return s_pbkdf2_fails ? ESP_FAIL : __real_auth_password_derive(pw, iterations, salt, out);
 }
 
 /* ---- helpers ---- */
@@ -68,6 +69,7 @@ static const uint8_t s_ip[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 
 static void reboot(void)
 {
     s_verifies = 0;
+    s_pbkdf2_fails = false;
     s_in_verify = NULL;
     s_in_derive = NULL;
     auth_throttle_reset();
@@ -401,7 +403,7 @@ TEST_CASE("On auth off and a valid password: stores the record, returns a sessio
 
     TEST_ASSERT_EQUAL(ESP_OK, auth_record_decode(blob->data, blob->len, &record));
     TEST_ASSERT_EQUAL_UINT32(AUTH_PBKDF2_ITERATIONS, record.iterations);
-    TEST_ASSERT_TRUE(__real_auth_password_verify(&record, PASSWORD));
+    TEST_ASSERT_EQUAL(ESP_OK, __real_auth_password_verify(&record, PASSWORD));
     TEST_ASSERT_FALSE(nvs_contains(PASSWORD, strlen(PASSWORD)));
     TEST_ASSERT_TRUE(state().enabled);
     TEST_ASSERT_EQUAL(1, state().sessions);
@@ -749,6 +751,73 @@ TEST_CASE("On a new password of 7 characters: ESP_ERR_INVALID_SIZE without a che
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, auth_set_password(PASSWORD, "1234567", s_ip, &retry));
     TEST_ASSERT_EQUAL(0, s_verifies);
     login();
+}
+
+/* ---- a check that cannot run ---- */
+
+static size_t count_in(const char *text, const char *what)
+{
+    size_t n = 0;
+
+    for (const char *at = strstr(text, what); at != NULL; at = strstr(at + 1, what)) {
+        n++;
+    }
+    return n;
+}
+
+/* One wrong password more is still allowed, and the one after it is refused: 4 were counted before. */
+static void expect_4_counted(void)
+{
+    char id[33];
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(OTHER_PASSWORD, id));
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, try_login(PASSWORD, id));
+}
+
+TEST_CASE("On a password check that fails inside: ESP_ERR_NOT_FINISHED for the right one too, logged once without the "
+          "password, and not counted", "[auth]")
+{
+    char id[33] = "x";
+    uint32_t retry = 99;
+
+    start();
+    const browser_t owner = enable();
+    for (int n = 0; n < 4; n++) {
+        TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(OTHER_PASSWORD, id));
+    }
+    remember_nvs();
+    s_pbkdf2_fails = true;
+    log_start();
+    const esp_err_t err = auth_login(PASSWORD, s_ip, id, &retry);
+    log_stop();
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, err);
+    TEST_ASSERT_EQUAL_STRING("", id);
+    TEST_ASSERT_EQUAL_UINT32(0, retry);
+    TEST_ASSERT_EQUAL(1, count_in(s_log, "password"));
+    TEST_ASSERT_NULL(strstr(s_log, PASSWORD));
+
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
+    TEST_ASSERT_EQUAL_UINT32(0, retry);
+    // More than the checks allowed in a minute: the global limit does not count them either.
+    for (int n = 0; n < 12; n++) {
+        TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, try_login(PASSWORD, id));
+    }
+    expect_nvs_unchanged();
+    TEST_ASSERT_EQUAL(1, state().sessions);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    s_pbkdf2_fails = false;
+    expect_4_counted();
+}
+
+TEST_CASE("On a new password that cannot be derived: ESP_ERR_NOT_FINISHED, and nothing changes", "[auth]")
+{
+    char id[33] = "x";
+
+    start();
+    s_pbkdf2_fails = true;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_enable(PASSWORD, id));
+    TEST_ASSERT_EQUAL_STRING("", id);
+    TEST_ASSERT_FALSE(state().enabled);
 }
 
 /* ---- a password that changes while a check runs ---- */
@@ -1329,6 +1398,32 @@ TEST_CASE("On a wrong Basic password: UNAUTHORIZED, and TOO_MANY with the second
     TEST_ASSERT_EQUAL(5, s_verifies);
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/status", token.header, NULL));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/status", NULL, owner.cookie));
+}
+
+TEST_CASE("On a Basic password that cannot be checked: INTERNAL, not counted and not remembered as right", "[auth]")
+{
+    char header[160];
+    char id[33];
+
+    start();
+    enable();
+    for (int n = 0; n < 4; n++) {
+        TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, try_login(OTHER_PASSWORD, id));
+    }
+    basic("x", PASSWORD, header);
+    auth_request_t rq = request(HTTP_GET, "/device/status");
+
+    rq.authorization = header;
+    s_pbkdf2_fails = true;
+    for (int n = 0; n < 2; n++) {
+        const auth_decision_t got = decide(&rq);
+
+        TEST_ASSERT_EQUAL(AUTH_INTERNAL, got.verdict);
+        TEST_ASSERT_EQUAL(AUTH_SCOPE_NONE, got.have);
+        TEST_ASSERT_EQUAL_UINT32(0, got.retry_after_s);
+    }
+    s_pbkdf2_fails = false;
+    expect_4_counted();
 }
 
 /* ---- auth_identify ---- */

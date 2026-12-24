@@ -82,34 +82,38 @@ TEST_CASE("On a derivation PSA refuses: ESP_FAIL and a zeroed record", "[auth]")
 
 /* ---- auth_password_verify ---- */
 
-TEST_CASE("On the right password: true", "[auth]")
+TEST_CASE("On the right password: ESP_OK", "[auth]")
 {
     // The record's count is not AUTH_PBKDF2_ITERATIONS, so it is the one used.
     const auth_password_record_t rec = record_of(PASSWORD);
 
-    TEST_ASSERT_TRUE(auth_password_verify(&rec, PASSWORD));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_password_verify(&rec, PASSWORD));
 }
 
-TEST_CASE("On a wrong, empty or one-byte-different password: false", "[auth]")
+TEST_CASE("On a wrong, empty, too long or one-byte-different password: ESP_ERR_INVALID_RESPONSE", "[auth]")
 {
     static const char *const wrong[] = {"battery staple", "", "correct horsf", "Correct horse", "correct hors",
-                                        "correct horse "
+                                        "correct horse ",
+                                        "correct horse correct horse correct horse correct horse correct horse"
                                        };
     auth_password_record_t rec = record_of(PASSWORD);
 
     for (size_t i = 0; i < COUNT(wrong); i++) {
-        TEST_ASSERT_FALSE_MESSAGE(auth_password_verify(&rec, wrong[i]), wrong[i]);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_RESPONSE, auth_password_verify(&rec, wrong[i]), wrong[i]);
     }
 
     // The key's last byte is compared too.
     rec.key[sizeof(rec.key) - 1] ^= 1;
-    TEST_ASSERT_FALSE(auth_password_verify(&rec, PASSWORD));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, auth_password_verify(&rec, PASSWORD));
+}
 
-    // A derivation that PSA refuses is no match.
-    rec = record_of(PASSWORD);
+TEST_CASE("On a derivation that PSA refuses: ESP_FAIL, which is no match and no wrong password", "[auth]")
+{
+    auth_password_record_t rec = record_of(PASSWORD);
+
     rec.iterations = 0;
     memset(rec.key, 0, sizeof(rec.key));
-    TEST_ASSERT_FALSE(auth_password_verify(&rec, PASSWORD));
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_password_verify(&rec, PASSWORD));
 }
 
 /* ---- auth_record_encode, auth_record_decode ---- */

@@ -134,13 +134,19 @@ static esp_err_t save_record(const auth_password_record_t *record)
     return err;
 }
 
-/* Slow, so without s_lock. */
+/* Slow, so without s_lock. ESP_ERR_INVALID_SIZE, or ESP_ERR_NOT_FINISHED for an error of the board's. */
 static esp_err_t derive_record(const char *password, auth_password_record_t *out)
 {
     uint8_t salt[AUTH_SALT_LEN];
 
     s_ops->random(salt, sizeof(salt));
-    return auth_password_derive(password, AUTH_PBKDF2_ITERATIONS, salt, out);
+    const esp_err_t err = auth_password_derive(password, AUTH_PBKDF2_ITERATIONS, salt, out);
+
+    if (err == ESP_OK || err == ESP_ERR_INVALID_SIZE) {
+        return err;
+    }
+    ESP_LOGE(TAG, "cannot derive the key of a new password (out of memory?)");
+    return ESP_ERR_NOT_FINISHED;
 }
 
 static void apply_record(const auth_password_record_t *record)
@@ -179,10 +185,16 @@ static esp_err_t check_password(const char *password, const uint8_t *header_hash
     const auth_cred_id_t cred = s_auth.password_cred;
 
     give(s_lock);
-    const bool ok = auth_password_verify(&record, password);
+    const esp_err_t verified = auth_password_verify(&record, password);
+    const bool ok = verified == ESP_OK;
     mbedtls_platform_zeroize(&record, sizeof(record));
     take(s_lock);
 
+    if (!ok && verified != ESP_ERR_INVALID_RESPONSE) {
+        ESP_LOGE(TAG, "cannot check a password (out of memory?)");
+        auth_throttle_cancel(); // s_check is held, so the latest check is this one
+        return ESP_ERR_NOT_FINISHED;
+    }
     if (s_auth.password_cred != cred) {
         return ESP_ERR_INVALID_RESPONSE; // changed or cleared meanwhile: this says nothing about the caller
     }
@@ -515,6 +527,9 @@ static auth_verdict_t judge(const auth_request_t *rq, const auth_cred_t *cred, c
     if (cred->kind == AUTH_CRED_PASSWORD) {
         const esp_err_t err = check_basic(cred->password, rq->authorization, rq->ip, &out->retry_after_s);
 
+        if (err == ESP_ERR_NOT_FINISHED) {
+            return AUTH_INTERNAL;
+        }
         if (err != ESP_OK) {
             return err == ESP_ERR_TIMEOUT ? AUTH_TOO_MANY : AUTH_UNAUTHORIZED;
         }

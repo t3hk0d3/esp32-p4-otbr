@@ -69,8 +69,8 @@ void auth_get_state(auth_state_t *out);
 
 /**
  * Turns the login on and logs the caller in. Connections opened without a credential that is valid now are ended.
- * ESP_ERR_INVALID_STATE when it is on already, ESP_ERR_INVALID_SIZE for a password that is not 8 to 64 bytes. On an
- * error `session` is empty.
+ * ESP_ERR_INVALID_STATE when it is on already, ESP_ERR_INVALID_SIZE for a password that is not 8 to 64 bytes,
+ * ESP_ERR_NOT_FINISHED when its key could not be derived. On an error `session` is empty.
  */
 esp_err_t auth_enable(const char *password, char session[33]);
 
@@ -79,7 +79,8 @@ esp_err_t auth_disable(void);
 
 /**
  * A new session. ESP_ERR_INVALID_RESPONSE for a wrong password, ESP_ERR_TIMEOUT when no password may be checked for
- * `retry_after_s` seconds (else 0), ESP_ERR_INVALID_STATE while the login is off. On an error `session` is empty.
+ * `retry_after_s` seconds (else 0), ESP_ERR_INVALID_STATE while the login is off, ESP_ERR_NOT_FINISHED when the
+ * password could not be checked (an error of the board's, not counted as a wrong one). On an error `session` is empty.
  */
 esp_err_t auth_login(const char *password, const uint8_t ip[16], char session[33], uint32_t *retry_after_s);
 
@@ -88,7 +89,8 @@ esp_err_t auth_logout(const char *session);
 
 /**
  * Changes the password, and ends every session (the caller's too) and every connection but the tokens'. Errors as
- * auth_login() for `current`; ESP_ERR_INVALID_SIZE, with nothing checked, for a `next` that is not 8 to 64 bytes.
+ * auth_login() for `current`; ESP_ERR_INVALID_SIZE, with nothing checked, for a `next` that is not 8 to 64 bytes;
+ * ESP_ERR_NOT_FINISHED also when the key of `next` could not be derived.
  * When NVS refuses the password and then the sessions too, the old password stays but every session ends.
  */
 esp_err_t auth_set_password(const char *current, const char *next, const uint8_t ip[16], uint32_t *retry_after_s);

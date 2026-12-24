@@ -343,6 +343,9 @@ static void refuse(httpd_req_t *req, const auth_decision_t *d)
         httpd_resp_set_hdr(req, "Retry-After", seconds);
         send_refusal(req, "429 Too Many Requests", "too_many_attempts", text);
         break;
+    case AUTH_INTERNAL:
+        send_refusal(req, "500 Internal Server Error", "internal", "the password could not be checked");
+        break;
     default:
         send_refusal(req, "401 Unauthorized", "unauthorized", "log in or send a valid token");
         break;
