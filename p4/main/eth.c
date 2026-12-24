@@ -7,7 +7,6 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "netcfg.h"
-#include "netcfg_ip6.h"
 
 static const char *TAG = "eth";
 
@@ -32,15 +31,14 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&event->ip_info.ip));
 }
 
-// Where a global address comes from: the IPv6 mode of its VLAN. Only the VLAN without thread-backbone can be other than slaac.
-static const char *address_origin(const esp_netif_t *netif)
+// Where a global address comes from: the IPv6 mode of its VLAN. Only the VLAN without thread-backbone can be other than slaac;
+// netcfg makes a static one without the autoconfig flag, and one with IPv6 off gets no address. The flag is read only there:
+// OpenThread's netif does not have it either. No netcfg lock: this runs on the event task.
+static const char *address_origin(esp_netif_t *netif)
 {
-    netcfg_config_t cfg;
+    const bool is_static = netif == netcfg_other_netif() && !(esp_netif_get_flags(netif) & ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED);
 
-    if (netif != netcfg_other_netif() || netcfg_get_running(&cfg) != ESP_OK) {
-        return netcfg_ip6_mode_name(NETCFG_IP6_SLAAC);
-    }
-    return netcfg_ip6_mode_name(netcfg_ip6_other_mode(&cfg));
+    return netcfg_ip6_mode_name(is_static ? NETCFG_IP6_STATIC : NETCFG_IP6_SLAAC);
 }
 
 static void on_got_ip6(void *arg, esp_event_base_t base, int32_t id, void *data)

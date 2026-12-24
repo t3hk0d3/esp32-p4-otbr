@@ -11,7 +11,9 @@
 // - netif/ppp/ppp.c cdns: clears a slot with the IPv4 any-address, which is a write and not a removal.
 // - An emptied slot holds the IPv4 any-address, so its type alone does not say that it holds an IPv4 server.
 //
-// Everything but init and configure runs on the lwIP thread, where the slots live: no netcfg lock, no waiting.
+// The slots live on the lwIP thread, and the static functions below run there: no netcfg lock, no waiting. The
+// netcfg_dns_glue_* functions are called from other tasks: init, clear_advertised and servers hop to the lwIP thread,
+// configure only sets the variables below.
 #include <string.h>
 
 #include "esp_check.h"
@@ -26,7 +28,7 @@
 #include "netcfg_ip6.h"
 
 #if !CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF || CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS < 1
-#error "The DNS glue needs CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF and CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS from p4/sdkconfig.defaults: an existing p4/sdkconfig keeps its values: delete it and build again (docs/development.md)."
+#error "The DNS glue needs CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF and CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS from p4/sdkconfig.defaults: an existing p4/sdkconfig (p4/sdkconfig.test for a test build) keeps its values: delete it and build again (docs/development.md)."
 #endif
 
 _Static_assert(NETCFG_DNS_SLOTS == CONFIG_LWIP_DNS_MAX_SERVERS, "netcfg's DNS slots are lwIP's");
@@ -38,6 +40,7 @@ static const char *TAG = "netcfg_dns";
 
 // Set while the Ethernet driver is stopped, so before any advertisement is received, as the hooks' netifs (ip6_hooks.c).
 static struct netif *volatile s_backbone;
+// For the log only. Not guarded: netcfg_dns_glue_configure writes it while the driver is stopped.
 static char s_backbone_name[NETCFG_IFACE_NAME_MAX];
 
 static bool holds_ipv4(const ip_addr_t *slot)

@@ -424,6 +424,12 @@ void netcfg_ifaces_destroy(void)
         esp_event_handler_unregister(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip_event);
         esp_event_handler_unregister(IP_EVENT, IP_EVENT_GOT_IP6, on_ip_event);
     }
+    // Before the netifs are freed: the mesh interface still brings packets to the hooks, which read these netifs.
+    netcfg_ip6_hooks_configure(NULL, NULL, false);
+    // In this order: an advertisement still queued for the lwIP thread must not fill the slot again.
+    netcfg_dns_glue_configure(NULL);
+    // Waits for the lwIP thread, so a hook that had already read one of the netifs is done as well.
+    clear_advertised_dns();
     for (size_t i = 0; i < s_net.count; i++) {
         iface_t *iface = &s_net.iface[i];
 
@@ -435,10 +441,6 @@ void netcfg_ifaces_destroy(void)
         }
         esp_netif_destroy(iface->netif);
     }
-    netcfg_ip6_hooks_configure(NULL, NULL, false);
-    // In this order: an advertisement still queued for the lwIP thread must not fill the slot again.
-    netcfg_dns_glue_configure(NULL);
-    clear_advertised_dns();
     if (s_net.eth) {
         const esp_err_t err = netcfg_mcast_glue_reset(); // groups the netifs left behind, all-nodes, pass-all-multicast
 

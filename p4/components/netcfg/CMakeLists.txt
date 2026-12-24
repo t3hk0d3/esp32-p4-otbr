@@ -1,5 +1,6 @@
 if(IDF_TARGET STREQUAL "linux")
-    # Host tests cover the pure files: configuration, policy, confirm-or-revert state machine, VLAN frame demux, multicast group table, DNS packet filter, IPv6 mode rules.
+    # Host tests cover the pure files: configuration, policy, confirm-or-revert state machine, VLAN frame demux, multicast group
+    # table, DNS packet filter, IPv6 rules (modes, static address, DNS slots).
     idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "dns_packet.c" "ip6_rules.c"
                            INCLUDE_DIRS "include" "."
                            REQUIRES esp_netif)
