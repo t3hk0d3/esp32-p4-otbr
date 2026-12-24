@@ -10,7 +10,8 @@
 #include "auth_priv.h"
 
 #define BLOCK_LEN 64
-/* The engine is shared with TLS: about 2 ms at a time. */
+/* The engine is shared with TLS, and is given back after this many iterations. Nothing says that another task gets it
+ * then: it may wait for the whole check, about 65 ms. */
 #define ITERATIONS_PER_TURN 256
 
 _Static_assert(AUTH_PASSWORD_MAX <= BLOCK_LEN, "HMAC hashes a longer key first, which is not done here");

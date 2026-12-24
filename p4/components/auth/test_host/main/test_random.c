@@ -71,6 +71,45 @@ TEST_CASE("On a generator that repeats itself: every 32 bytes are still others",
     }
 }
 
+TEST_CASE("On another seed and the same generator output: other bytes", "[auth]")
+{
+    uint8_t a[32], b[32];
+
+    start(1);
+    TEST_ASSERT_EQUAL(ESP_OK, auth_random_fill(a, sizeof(a), fresh));
+    start(2);
+    TEST_ASSERT_EQUAL(ESP_OK, auth_random_fill(b, sizeof(b), fresh));
+    TEST_ASSERT_TRUE(memcmp(a, b, sizeof(a)) != 0);
+}
+
+TEST_CASE("On other generator output and the same seed: other bytes", "[auth]")
+{
+    uint8_t a[32], b[32];
+
+    start(1);
+    TEST_ASSERT_EQUAL(ESP_OK, auth_random_fill(a, sizeof(a), fresh));
+    start(1);
+    s_fresh_byte = 1;
+    TEST_ASSERT_EQUAL(ESP_OK, auth_random_fill(b, sizeof(b), fresh));
+    TEST_ASSERT_TRUE(memcmp(a, b, sizeof(a)) != 0);
+}
+
+TEST_CASE("On a known seed and output: SHA-256 of the seed, the output and the counter, from 0", "[auth]")
+{
+    // Python: sha256(bytes(range(1, 65)) + b"\xab" * 32 + n.to_bytes(4, "little")) for n = 0, then the start of n = 1.
+    static const uint8_t expected[40] = {
+        0xcb, 0xd6, 0x41, 0x3c, 0x4c, 0x81, 0x1a, 0xf9, 0xbf, 0x51, 0xbe, 0xb3, 0xae, 0xd2, 0x71, 0x00,
+        0x6b, 0x5e, 0x35, 0xa9, 0x8b, 0x7f, 0x7c, 0x1d, 0x02, 0x72, 0x4d, 0x10, 0xe7, 0x55, 0x6c, 0xe7,
+        0xf2, 0x6b, 0x82, 0xe0, 0x84, 0x9e, 0xaa, 0xf7,
+    };
+    uint8_t out[40];
+
+    start(1);
+    s_fresh_byte = 0xab;
+    TEST_ASSERT_EQUAL(ESP_OK, auth_random_fill(out, sizeof(out), fresh));
+    TEST_ASSERT_EQUAL_MEMORY(expected, out, sizeof(out));
+}
+
 TEST_CASE("On a length that is no multiple of 32: fills exactly that many bytes", "[auth]")
 {
     uint8_t out[48];

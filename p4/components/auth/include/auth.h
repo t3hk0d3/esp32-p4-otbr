@@ -92,7 +92,7 @@ esp_err_t auth_login(const char *password, const uint8_t ip[16], char session[33
 
 /**
  * Ends one session and its connections. ESP_ERR_NOT_FOUND when there is none. After an error of NVS it has ended too,
- * but is valid again after a restart.
+ * but is valid again after a restart. ESP_OK also when it ended for good but a restart loses the other sessions.
  */
 esp_err_t auth_logout(const char *session);
 

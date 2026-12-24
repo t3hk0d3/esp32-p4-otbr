@@ -17,6 +17,7 @@ void auth_random_reset(void)
 {
     mbedtls_platform_zeroize(s_seed, sizeof(s_seed));
     s_seeded = false;
+    atomic_store(&s_counter, 0);
 }
 
 esp_err_t auth_random_seed(const uint8_t seed[AUTH_SEED_LEN])

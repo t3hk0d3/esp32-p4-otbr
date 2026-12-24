@@ -365,7 +365,7 @@ static void refuse(httpd_req_t *req, const auth_decision_t *d)
         break;
     case AUTH_BAD_HOST:
         send_refusal(req, "403 Forbidden", "bad_host",
-                     "while the login is off, open the board by its IP address to change the login or the tokens");
+                     "while the login is off, open the board by its IP address to change login, tokens or firmware");
         break;
     case AUTH_TOO_MANY:
         snprintf(text, sizeof(text), "try again in %" PRIu32 " s", d->retry_after_s);

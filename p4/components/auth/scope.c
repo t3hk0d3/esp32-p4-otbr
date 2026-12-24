@@ -150,10 +150,29 @@ static bool path_is_in(const char *uri, const char *path)
     return strncmp(uri, path, n) == 0 && (uri[n] == '\0' || strchr("/?#", uri[n]) != NULL);
 }
 
+static bool changes_something(int method)
+{
+    return method != HTTP_GET && method != HTTP_HEAD && method != HTTP_OPTIONS;
+}
+
 bool auth_changes_access(const char *uri, int method)
 {
-    return uri != NULL && method != HTTP_GET && method != HTTP_HEAD && method != HTTP_OPTIONS &&
-           path_is_in(uri, ACCESS_PATH);
+    return uri != NULL && changes_something(method) && path_is_in(uri, ACCESS_PATH);
+}
+
+bool auth_writes_firmware(const char *uri, int method)
+{
+    static const char *const PATHS[] = {"/device/ota", UPDATE_PATH, "/device/radio/firmware", "/device/radio/recover"};
+
+    if (uri == NULL || !changes_something(method)) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(PATHS) / sizeof(PATHS[0]); i++) {
+        if (path_is_in(uri, PATHS[i])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool auth_reply_is_private(const char *uri, int method)

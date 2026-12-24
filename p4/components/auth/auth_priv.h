@@ -63,7 +63,7 @@ typedef esp_err_t (*auth_pbkdf2_t)(const char *pw, size_t pw_len, uint32_t itera
 esp_err_t auth_pbkdf2_psa(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                           uint8_t key[AUTH_KEY_LEN]);
 
-/** On the SHA engine (kdf_engine.c, not on the host), which it gives back in between for others. */
+/** On the SHA engine (kdf_engine.c, not on the host), which others may have to wait for until the end. */
 esp_err_t auth_pbkdf2_engine(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                              uint8_t key[AUTH_KEY_LEN]);
 
@@ -133,9 +133,6 @@ typedef struct {
 /** The credential of an Authorization header's value; NULL is no header. */
 void auth_parse_authorization(const char *header, auth_cred_t *out);
 
-/** Session ids of one Cookie header that are looked up; the others are ignored. */
-#define AUTH_COOKIES_MAX 8
-
 /**
  * The session id number `n` (from 0, badly formed ones not counted) in a Cookie header's value: a page of another port
  * or path on the same host can add its own. ESP_ERR_NOT_FOUND, `id` untouched, when there are fewer or `header` is NULL.
@@ -154,6 +151,9 @@ bool auth_host_is_local(const char *host);
 
 /** Whether the request turns the login on or off, or creates or deletes a token. `uri` and `method` as auth_classify(). */
 bool auth_changes_access(const char *uri, int method);
+
+/** Whether the request writes firmware: the board's (upload, URL, GitHub) or the radio's (push, recovery). As above. */
+bool auth_writes_firmware(const char *uri, int method);
 
 /** Whether a reply to the request must not be kept by a browser: all but those of the UI's files and of OPTIONS. */
 bool auth_reply_is_private(const char *uri, int method);
@@ -248,7 +248,8 @@ size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max);
 
 /**
  * Ends one session. ESP_ERR_NOT_FOUND when there is none, and another error with `ended` none when that cannot be told.
- * An error with `ended` set: it has ended, but NVS still has it, so it is live again after a restart.
+ * With `ended` set it has ended, and an error is NVS's: ESP_ERR_NOT_FINISHED when a restart loses the other sessions,
+ * any other when it is live again after a restart.
  */
 esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
 
@@ -260,6 +261,12 @@ esp_err_t auth_session_erase_stored(const auth_ops_t *ops);
 
 /** Stores the table as it is. */
 esp_err_t auth_session_store(const auth_ops_t *ops);
+
+/**
+ * Stores a table that lost sessions, which must not come back: when NVS has no room for it next to the old one, the old
+ * one is erased first. Errors as auth_session_end().
+ */
+esp_err_t auth_session_store_ended(const auth_ops_t *ops);
 
 /**
  * Replaces the table with the stored one, at boot: idle time and the monotonic lifetime count from `now`. A blob that
@@ -406,8 +413,8 @@ typedef enum {
     AUTH_ALLOW,
     AUTH_UNAUTHORIZED, /**< no credential, or one that is not valid */
     AUTH_FORBIDDEN,    /**< a valid credential whose scope is not enough */
-    AUTH_BAD_ORIGIN,   /**< a WebSocket, or a write with a session cookie, from another site's page */
-    AUTH_BAD_HOST,     /**< login off: a change of the login or the tokens under a name that can be a web site's */
+    AUTH_BAD_ORIGIN,   /**< from another site's page: a WebSocket, a write with a session cookie, or, login off, firmware */
+    AUTH_BAD_HOST,     /**< login off: a change of login, tokens or firmware under a name that can be a web site's */
     AUTH_TOO_MANY,     /**< password checks are refused for now, or no room to remember a WebSocket or capture */
     AUTH_INTERNAL,     /**< the password could not be checked: an error of the board's */
 } auth_verdict_t;

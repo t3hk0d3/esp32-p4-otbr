@@ -411,6 +411,22 @@ TEST_CASE("On a session that expired: it is ended after a restart too, with one 
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, other.cookie));
 }
 
+TEST_CASE("On an expiry with no room for a second table: it stays ended after a restart, and the others stay valid", "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+    const browser_t other = login();
+
+    fake_advance_s(6 * HOUR);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, other.cookie));
+    fake_advance_s(6 * HOUR);
+    fake.full_until_erased = true;
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, other.cookie));
+}
+
 TEST_CASE("On an expiry that cannot be stored: the session has ended, one warning, and no write per request", "[auth]")
 {
     start();
@@ -418,6 +434,7 @@ TEST_CASE("On an expiry that cannot be stored: the session has ended, one warnin
 
     fake_advance_s(12 * HOUR);
     fake.save_err = ESP_ERR_NO_MEM;
+    fake.erase_err = ESP_FAIL;
     const int saves = fake.saves;
 
     log_start();
@@ -817,6 +834,21 @@ TEST_CASE("On a logout: the session and its connections end, others stay", "[aut
     TEST_ASSERT_TRUE(auth_conn_alive(11));
 }
 
+TEST_CASE("On a logout that ends the stored session but loses the others: ESP_OK, and a warning", "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+
+    login();
+    fake.save_err = ESP_ERR_NO_MEM;
+    log_start();
+    TEST_ASSERT_EQUAL(ESP_OK, auth_logout(owner.id));
+    log_stop();
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "restart"));
+    reboot();
+    TEST_ASSERT_EQUAL(0, state().sessions);
+}
+
 TEST_CASE("On a logout that cannot be stored: the error, but the session and its connections end until a restart",
           "[auth]")
 {
@@ -825,6 +857,7 @@ TEST_CASE("On a logout that cannot be stored: the error, but the session and its
 
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, NULL, owner.cookie));
     fake.save_err = ESP_ERR_NO_MEM;
+    fake.erase_err = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_logout(owner.id));
     TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
     expect_ended(10, 0);
@@ -1447,6 +1480,55 @@ TEST_CASE("On auth off, a change of the login or the tokens under a web site's n
     }
 }
 
+TEST_CASE("On auth off, a write of firmware from a browser: only from the board's own page, under a local name", "[auth]")
+{
+    static const char *const routes[] = {"/device/ota", "/device/ota?x=1", "/device/ota/url", "/device/update?force=1",
+                                         "/device/radio/firmware?from_url=http://x/y", "/device/radio/recover"
+                                        };
+
+    start();
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        auth_request_t rq = request(HTTP_POST, routes[i]);
+
+        rq.origin = "http://" HOST;
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_ALLOW, decide(&rq).verdict, routes[i]);
+        rq.origin = "http://evil.example";
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_BAD_ORIGIN, decide(&rq).verdict, routes[i]);
+        rq.origin = "null";
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_BAD_ORIGIN, decide(&rq).verdict, routes[i]);
+        // DNS rebinding: the page's own name, twice.
+        rq.origin = "http://rebound.example";
+        rq.host = "rebound.example";
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_BAD_HOST, decide(&rq).verdict, routes[i]);
+        // A script, by any name.
+        rq.origin = NULL;
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_ALLOW, decide(&rq).verdict, routes[i]);
+    }
+    // Other changes through a reverse proxy go on working.
+    static const char *const others[] = {"/device/reboot", "/device/topology", "/device/network/confirm"};
+
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        auth_request_t rq = request(HTTP_POST, others[i]);
+
+        rq.origin = "https://otbr.example.com";
+        rq.host = "otbr.example.com";
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_ALLOW, decide(&rq).verdict, others[i]);
+    }
+}
+
+TEST_CASE("On auth on, a write of firmware with a token: allowed whatever Origin and Host say", "[auth]")
+{
+    start();
+    const token_t token = make_token("script", AUTH_SCOPE_ADMIN);
+    auth_request_t rq = request(HTTP_POST, "/device/ota");
+
+    enable();
+    rq.authorization = token.header;
+    rq.origin = "https://otbr.example.com";
+    rq.host = "otbr.example.com";
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+}
+
 TEST_CASE("On a WebSocket with a foreign Origin: BAD_ORIGIN with auth off, and with a token or a password, unchecked",
           "[auth]")
 {
@@ -1481,22 +1563,25 @@ TEST_CASE("On a WebSocket with a foreign Origin: BAD_ORIGIN with auth off, and w
     }
 }
 
-TEST_CASE("On a stale or planted otbr_session before the valid one: the valid one counts, up to 8 of them", "[auth]")
+TEST_CASE("On a stale or planted otbr_session before the valid one: the valid one counts, however many there are", "[auth]")
 {
 #define PLANTED "otbr_session=ffffffffffffffffffffffffffffffff; "
-    char cookie[600];
+    char cookie[1024]; // the longest header the board takes
     char id[33];
 
     start();
     const browser_t owner = enable();
 
-    snprintf(cookie, sizeof(cookie), PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED "%s", owner.cookie);
+    cookie[0] = '\0';
+    while (strlen(cookie) + strlen(PLANTED) + strlen(owner.cookie) < sizeof(cookie)) {
+        strcat(cookie, PLANTED);
+    }
+    strcat(cookie, owner.cookie);
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, cookie));
     TEST_ASSERT_EQUAL(ESP_OK, auth_find_session(cookie, id));
     TEST_ASSERT_EQUAL_STRING(owner.id, id);
-    snprintf(cookie, sizeof(cookie), PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED "%s", owner.cookie);
-    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, cookie));
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_find_session(cookie, id));
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, PLANTED PLANTED));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_find_session(PLANTED PLANTED, id));
     TEST_ASSERT_EQUAL_STRING("", id);
     TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_find_session(NULL, id));
 }

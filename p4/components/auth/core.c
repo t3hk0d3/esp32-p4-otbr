@@ -73,6 +73,15 @@ static void end_conns_without_token(auth_cred_id_t password_cred)
     auth_conns_end_except(keep, count);
 }
 
+/* Whether what ended stays ended after a restart. */
+static bool stays_ended(esp_err_t err)
+{
+    if (err == ESP_ERR_NOT_FINISHED) {
+        ESP_LOGW(TAG, "cannot store the other sessions: a restart logs everybody out");
+    }
+    return err == ESP_OK || err == ESP_ERR_NOT_FINISHED;
+}
+
 static void expire_sessions(void)
 {
     auth_cred_id_t ended[AUTH_SESSIONS_MAX];
@@ -83,8 +92,12 @@ static void expire_sessions(void)
         auth_conns_end(ended[i]);
     }
     // Once, also when it fails: the next change of the table stores it whole.
-    if ((dated || n > 0) && auth_session_store(s_ops) != ESP_OK) {
-        ESP_LOGW(TAG, "cannot store the sessions: %u that ended are valid again after a restart", (unsigned)n);
+    if (n > 0) {
+        if (!stays_ended(auth_session_store_ended(s_ops))) {
+            ESP_LOGW(TAG, "cannot store that %u sessions ended: they are valid again after a restart", (unsigned)n);
+        }
+    } else if (dated && auth_session_store(s_ops) != ESP_OK) {
+        ESP_LOGW(TAG, "cannot store when the sessions began: after a restart their 7 days count anew");
     }
 }
 
@@ -407,7 +420,7 @@ esp_err_t auth_logout(const char *session)
 
     auth_conns_end(ended);
     give(s_lock);
-    return err;
+    return stays_ended(err) ? ESP_OK : err;
 }
 
 /* With s_lock held. */
@@ -513,8 +526,9 @@ static bool find_caller(const auth_request_t *rq, const auth_cred_t *cred, bool 
         };
         return true;
     }
-    // Another page of this host can add a cookie of the same name in front of the login's.
-    for (size_t n = 0; !found && n < AUTH_COOKIES_MAX && auth_parse_session_cookie(rq->cookie, n, id) == ESP_OK; n++) {
+    // Another page of this host can add cookies of the same name in front of the login's. The web server's limit on a
+    // header's length (CONFIG_HTTPD_MAX_REQ_HDR_LEN) bounds how many.
+    for (size_t n = 0; !found && auth_parse_session_cookie(rq->cookie, n, id) == ESP_OK; n++) {
         found = use ? auth_session_find(id, now(), &session) : auth_session_peek(id, now(), &session);
     }
     mbedtls_platform_zeroize(id, sizeof(id));
@@ -539,8 +553,17 @@ static auth_verdict_t judge_source(const auth_request_t *rq)
     if (rq->conn == AUTH_CONN_WEBSOCKET && !auth_origin_matches(rq->origin, rq->host)) {
         return AUTH_BAD_ORIGIN;
     }
-    // While it is off, a page that uses DNS rebinding could take the board over with a password or a token of its own.
-    if (!s_auth.on && auth_changes_access(rq->uri, rq->method) && !auth_host_is_local(rq->host)) {
+    if (s_auth.on) {
+        return AUTH_ALLOW;
+    }
+    // While it is off, a web page could take the board over for good: with firmware, which any page can send as a plain
+    // form post, or with a password or a token of its own through DNS rebinding. Browsers name the page of every post.
+    const bool firmware = rq->origin != NULL && auth_writes_firmware(rq->uri, rq->method);
+
+    if (firmware && !auth_origin_matches(rq->origin, rq->host)) {
+        return AUTH_BAD_ORIGIN;
+    }
+    if ((firmware || auth_changes_access(rq->uri, rq->method)) && !auth_host_is_local(rq->host)) {
         return AUTH_BAD_HOST;
     }
     return AUTH_ALLOW;
@@ -640,7 +663,7 @@ esp_err_t auth_find_session(const char *cookie, char id[AUTH_SESSION_ID_LEN + 1]
     bool found = false;
 
     take(s_lock);
-    for (size_t n = 0; !found && n < AUTH_COOKIES_MAX && auth_parse_session_cookie(cookie, n, id) == ESP_OK; n++) {
+    for (size_t n = 0; !found && auth_parse_session_cookie(cookie, n, id) == ESP_OK; n++) {
         found = auth_session_peek(id, now(), &session);
     }
     give(s_lock);

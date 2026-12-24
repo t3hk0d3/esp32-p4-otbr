@@ -344,6 +344,20 @@ TEST_CASE("On a write to /device/auth or below: changes the access; a read or an
     TEST_ASSERT_FALSE(auth_changes_access(NULL, HTTP_PUT));
 }
 
+TEST_CASE("On a write of the board's or the radio's firmware: auth_writes_firmware; no read, and no other change", "[auth]")
+{
+    TEST_ASSERT_TRUE(auth_writes_firmware("/device/ota", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_writes_firmware("/device/ota/url", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_writes_firmware("/device/update?force=1", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_writes_firmware("/device/radio/firmware?from_url=x", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_writes_firmware("/device/radio/recover", HTTP_POST));
+    TEST_ASSERT_FALSE(auth_writes_firmware("/device/update?check=true", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_writes_firmware("/device/ota", HTTP_OPTIONS));
+    TEST_ASSERT_FALSE(auth_writes_firmware("/device/radio/jumper", HTTP_PUT));
+    TEST_ASSERT_FALSE(auth_writes_firmware("/device/reboot", HTTP_POST));
+    TEST_ASSERT_FALSE(auth_writes_firmware(NULL, HTTP_POST));
+}
+
 TEST_CASE("On any reply but the UI's files, redirects and OPTIONS: private", "[auth]")
 {
     TEST_ASSERT_TRUE(auth_reply_is_private("/node/dataset/active", HTTP_GET));

@@ -378,18 +378,51 @@ TEST_CASE("On a logout of no session: ESP_ERR_NOT_FOUND and no write", "[auth]")
     TEST_ASSERT_EQUAL(1, fake.saves);
 }
 
-TEST_CASE("On a logout that cannot be saved: the error, and the session has ended until the next boot", "[auth]")
+TEST_CASE("On a logout that NVS neither saves nor erases: the error, and the session has ended until the next boot", "[auth]")
 {
     start();
     const login_t session = login();
     auth_cred_id_t ended = 7;
 
     fake.save_err = ESP_FAIL;
+    fake.erase_err = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_end(&fake_ops, session.id, &ended));
     TEST_ASSERT_EQUAL_UINT32(session.cred, ended);
     TEST_ASSERT_FALSE(found(session.id));
     reboot(-1);
     TEST_ASSERT_TRUE(found(session.id));
+}
+
+TEST_CASE("On a logout with no room for a second table: it stays ended after a restart, and the others stay valid", "[auth]")
+{
+    start();
+    const login_t gone = login();
+    const login_t other = login();
+    auth_cred_id_t ended;
+
+    fake.full_until_erased = true;
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_end(&fake_ops, gone.id, &ended));
+    TEST_ASSERT_EQUAL_UINT32(gone.cred, ended);
+    reboot(-1);
+    TEST_ASSERT_FALSE(found(gone.id));
+    TEST_ASSERT_TRUE(found(other.id));
+}
+
+TEST_CASE("On a logout that NVS erases but does not store again: ESP_ERR_NOT_FINISHED, and a restart ends the others too",
+          "[auth]")
+{
+    start();
+    const login_t gone = login();
+    const login_t other = login();
+    auth_cred_id_t ended;
+
+    fake.save_err = ESP_FAIL;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_session_end(&fake_ops, gone.id, &ended));
+    TEST_ASSERT_EQUAL_UINT32(gone.cred, ended);
+    TEST_ASSERT_TRUE(found(other.id));
+    reboot(-1);
+    TEST_ASSERT_FALSE(found(gone.id));
+    TEST_ASSERT_FALSE(found(other.id));
 }
 
 TEST_CASE("On a logout whose id cannot be hashed: that error, and the session stays", "[auth]")

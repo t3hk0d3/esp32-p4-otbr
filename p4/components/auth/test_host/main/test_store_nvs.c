@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
@@ -7,6 +8,7 @@
 #include "nvs_flash.h"
 #include "unity.h"
 #include "auth_priv.h"
+#include "fake_ops.h"
 
 /* The NVS of the linux target: ESP-IDF's code on an emulated flash. */
 
@@ -272,6 +274,55 @@ TEST_CASE("On a new password whose old one cannot be removed: ESP_OK, as a resta
     }
     esp_log_level_set("auth", level);
     TEST_ASSERT_GREATER_THAN(0, failed_removals);
+}
+
+static int s_erases;
+
+static esp_err_t counted_erase(auth_blob_t which)
+{
+    s_erases++;
+    return auth_nvs_erase(which);
+}
+
+TEST_CASE("On a full NVS: a logout still stays ended after a restart, and the other session stays valid", "[auth]")
+{
+    static const uint8_t filler[1500] = {1};
+    char gone[AUTH_SESSION_ID_LEN + 1], other[AUTH_SESSION_ID_LEN + 1];
+    uint8_t blob[AUTH_SESSIONS_BLOB_MAX];
+    size_t len = sizeof(blob);
+    auth_cred_id_t cred, ended;
+    auth_ops_t ops = fake_ops;
+    nvs_handle_t nvs;
+    char key[16];
+
+    fake_reset();
+    ops.save = auth_nvs_save;
+    ops.erase = counted_erase;
+    s_erases = 0;
+    empty_nvs();
+    auth_session_restore(NULL, 0, fake_now());
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_create(&ops, gone, &cred, &ended));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_create(&ops, other, &cred, &ended));
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_open("filler", NVS_READWRITE, &nvs));
+    int n = 0;
+
+    do {
+        snprintf(key, sizeof(key), "b%d", n++);
+    } while (nvs_set_blob(nvs, key, filler, sizeof(filler)) == ESP_OK);
+    do {
+        snprintf(key, sizeof(key), "i%d", n++);
+    } while (nvs_set_u8(nvs, key, 1) == ESP_OK);
+    nvs_close(nvs);
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, auth_nvs_save(AUTH_BLOB_TOKENS, filler, 42)); // no room for one more session
+
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_end(&ops, gone, &ended));
+    TEST_ASSERT_EQUAL(1, s_erases);
+    restart();
+    TEST_ASSERT_EQUAL(ESP_OK, auth_nvs_load(AUTH_BLOB_SESSIONS, blob, &len));
+    auth_session_restore(blob, len, fake_now());
+    TEST_ASSERT_FALSE(auth_session_peek(gone, fake_now(), &cred));
+    TEST_ASSERT_TRUE(auth_session_peek(other, fake_now(), &cred));
+    empty_nvs();
 }
 
 TEST_CASE("On a power cut anywhere in a write of the password: the old state, the new one, or locked", "[auth]")

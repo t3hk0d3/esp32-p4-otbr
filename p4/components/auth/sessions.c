@@ -241,7 +241,7 @@ esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t
     // Whatever NVS says: who logs out must be out.
     *ended = s_table.entry[at].cred;
     remove_at(&s_table, at);
-    return save(ops, &s_table);
+    return auth_session_store_ended(ops);
 }
 
 esp_err_t auth_session_erase_stored(const auth_ops_t *ops)
@@ -255,6 +255,16 @@ esp_err_t auth_session_erase_stored(const auth_ops_t *ops)
 esp_err_t auth_session_store(const auth_ops_t *ops)
 {
     return save(ops, &s_table);
+}
+
+esp_err_t auth_session_store_ended(const auth_ops_t *ops)
+{
+    const esp_err_t err = save(ops, &s_table);
+
+    if (err == ESP_OK || auth_session_erase_stored(ops) != ESP_OK) {
+        return err;
+    }
+    return s_table.count == 0 || save(ops, &s_table) == ESP_OK ? ESP_OK : ESP_ERR_NOT_FINISHED;
 }
 
 esp_err_t auth_session_end_all(const auth_ops_t *ops)
