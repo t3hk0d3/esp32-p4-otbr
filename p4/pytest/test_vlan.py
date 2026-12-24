@@ -2010,6 +2010,7 @@ STATIC_ADDR = "2001:db8:20::2"  # in no prefix that the rig or its router advert
 STATIC_HOST_ADDR = "2001:db8:20::10"
 STATIC = {"mode": "static", "addr": STATIC_ADDR}
 THREAD_LOOKUP_ADDR = "203.0.113.44"  # what the IPv4 server answers a Thread device
+THREAD_LOOKUP_TRIES = 6
 PEER_LOOKUP_TIMEOUT_S = 25  # the peer asks three times, 7 s apart
 RA_PREFIX = {"mgmt": "fdee:8888:0:3::/64", "thread": "fdee:8888:0:4::/64"}
 LINK_LOCAL_SERVER = "fe80::53:1"
@@ -2497,14 +2498,24 @@ class TestIpv6Modes:
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
         peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
         ot(dut, "dns server upstream enable")
-        mesh_local = next(a for a in ot(dut, "ipaddr mleid") if ":" in a)
+        mesh_local = next(  # among log lines
+            a for a in ot(dut, "ipaddr mleid") if re.fullmatch(r"[0-9a-f:]+", a)
+        )
         with (
             dns_responder("thread", B_DENIER_ADDR, name, THREAD_LOOKUP_ADDR) as lines4,
             dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines6,
         ):
-            advertise_dns(send, state, LINK_LOCAL_SERVER, [dns.get("dns"), None])
-            answer = peer_resolve4(peer, name, mesh_local)
-            expect_servers(send, [dns.get("dns"), None, LINK_LOCAL_SERVER])
+            # The rig's router advertises its own server when OpenThread solicits it: try again until the slot is the test's.
+            expected = [dns.get("dns"), None, LINK_LOCAL_SERVER]
+            for _ in range(THREAD_LOOKUP_TRIES):
+                send_ra("thread", state, *RDNSS[LINK_LOCAL_SERVER])
+                before = net_show(send)["dns_servers"]
+                answer = peer_resolve4(peer, name, mesh_local)
+                after = net_show(send)["dns_servers"]
+                if same_servers(before, expected) and same_servers(after, expected):
+                    break
+            else:
+                pytest.fail(f"another router took the last DNS slot: {before}, {after}")
         wanted, unused = (lines4, lines6) if ipv4_server else (lines6, lines4)
         assert queries_for(name, wanted), answer
         assert not queries_for(name, unused), unused
