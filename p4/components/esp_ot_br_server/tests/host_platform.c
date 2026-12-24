@@ -87,7 +87,7 @@ void esp_restart(void)
 {
     assert(!"Unexpected restart");
 }
-void reboot_gate_restart(uint32_t delay_ms)
+void reboot_gate_restart_when_confirmed(uint32_t delay_ms)
 {
     (void)delay_ms;
     assert(!"Unexpected restart");

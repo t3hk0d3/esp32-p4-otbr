@@ -515,8 +515,9 @@ exit:
     cJSON_Delete(query);
     if (reset) {
         /* httpd_resp_send has submitted the response before rebooting. Patch 23: through the reboot gate, so that a
-           running update or radio push is not cut off (the reboot follows once it ends). */
-        reboot_gate_restart(200);
+           running update or radio push is not cut off (the reboot follows once it ends). Patch 62: nor an update
+           undone that is not confirmed yet. */
+        reboot_gate_restart_when_confirmed(200);
     }
     return error;
 }
