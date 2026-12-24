@@ -54,7 +54,8 @@ type TokenDialogProps = {
 
 /**
  * Creates an API token and shows it once, for Home Assistant as the address with the token in it. The secret is only
- * in the state of the open dialog: it is gone when the dialog closes, the page changes or a login is needed.
+ * in the state of the open dialog: it is gone when the dialog closes, the page changes or a login is needed. So a page
+ * renders it at its top level, never in a part that goes away with the board's data or the layout.
  */
 export function TokenDialog({ open, purpose, onClose }: TokenDialogProps) {
   return open ? <OpenDialog purpose={purpose ?? 'thread'} onClose={onClose} /> : null;
@@ -73,10 +74,19 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
   const creating = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  /** The last addresses given: they stand in while the board has none for a moment (a restart of its network). */
+  const kept = useRef<Partial<Record<TokenPurpose, string>>>({});
   const isLocked = locked.value;
 
   const isHa = (id: TokenPurpose) => id === 'thread' || id === 'zha';
-  const available = (id: TokenPurpose) => !isHa(id) || addressFor(id, names).url !== null;
+  const addressOf = (id: TokenPurpose): Address => {
+    const now = addressFor(id, names);
+    if (now.url !== null) kept.current[id] = now.url;
+    // Any other note says that no network has the role any more.
+    else if (now.note === NO_ADDRESS) return { ...now, url: kept.current[id] ?? null };
+    return now;
+  };
+  const available = (id: TokenPurpose) => !isHa(id) || addressOf(id).url !== null;
   const name = edited ?? tokenPurpose(chosen).name;
 
   useEffect(() => {
@@ -119,7 +129,7 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
       nameInput.current?.focus();
       return;
     }
-    const address = isHa(chosen) ? addressFor(chosen, names).url : null;
+    const address = isHa(chosen) ? addressOf(chosen).url : null;
     creating.current = true;
     setBusy(true);
     const r = await createToken(name.trim(), tokenPurpose(chosen).scope);
@@ -216,7 +226,7 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
                   />
                   <span>
                     {p.label}{' '}
-                    <span class={styles.about}>{can ? p.hint : addressFor(p.id, names).note}</span>
+                    <span class={styles.about}>{can ? p.hint : addressOf(p.id).note}</span>
                   </span>
                 </label>
               );

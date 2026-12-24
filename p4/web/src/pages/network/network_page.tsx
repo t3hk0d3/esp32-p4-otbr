@@ -1,9 +1,10 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { status } from '../../state/board';
 import { threadGate } from '../../state/thread_gate';
 import { usePagePoller } from '../../state/use_page_poller';
 import { type PageSection, PageSections } from '../../ui/page_sections';
 import { ThreadGate } from '../../ui/thread_gate';
+import { TokenDialog } from '../../ui/token_dialog';
 import { changeState } from './change_state';
 import { DatasetSection } from './dataset_section';
 import { DiscoverSection } from './discover_section';
@@ -25,6 +26,7 @@ export function NetworkPage() {
   usePagePoller(loadNetwork, POLL_MS);
   const gated = threadGate(status.value, 'running') !== null;
   const stale = networkState.stale.value;
+  const [pairing, setPairing] = useState(false);
 
   // Secrets do not outlive the page, and not the network they belong to.
   useEffect(() => resetSecrets, []);
@@ -39,7 +41,7 @@ export function NetworkPage() {
         {
           id: 'home-assistant',
           title: 'Home Assistant',
-          content: <HaSection names={networkState.names.value} />,
+          content: <HaSection names={networkState.names.value} onPair={() => setPairing(true)} />,
         },
         { id: 'thread-network', title: 'Thread network', content: <ThreadNetworkSection /> },
         leader,
@@ -79,6 +81,7 @@ export function NetworkPage() {
         </p>
       )}
       <PageSections sections={sections} />
+      <TokenDialog open={pairing} purpose="thread" onClose={() => setPairing(false)} />
     </div>
   );
 }

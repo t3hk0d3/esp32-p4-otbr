@@ -7,14 +7,12 @@ import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { MessageLine } from '../../ui/message_line';
-import { TokenDialog } from '../../ui/token_dialog';
 import { clockNotSet, createdText, deleteText, lastUseText, scopeView } from './logic';
 import styles from './security_page.module.css';
-import { loadSecurity, NO_OUTCOME, removeToken } from './security_state';
+import { NO_OUTCOME, removeToken } from './security_state';
 
 /** The API tokens: what each may do and when it was used, New token and Delete. */
-export function TokensSection({ data }: { data: DeviceAuth }) {
-  const [creating, setCreating] = useState(false);
+export function TokensSection({ data, onNew }: { data: DeviceAuth; onNew: () => void }) {
   const [asked, setAsked] = useState<ApiToken | null>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState(NO_OUTCOME);
@@ -46,7 +44,7 @@ export function TokensSection({ data }: { data: DeviceAuth }) {
       <div class={styles.head} ref={head}>
         <h2 class={styles.cardTitle}>API tokens</h2>
         <span class={styles.muted}>{`${data.tokens.length} of ${TOKENS_MAX}`}</span>
-        <Button onClick={() => setCreating(true)}>New token</Button>
+        <Button onClick={onNew}>New token</Button>
       </div>
       {data.enabled && (
         <p class={styles.muted}>
@@ -93,13 +91,6 @@ export function TokensSection({ data }: { data: DeviceAuth }) {
       >
         <p class={styles.text}>{asked && deleteText(asked, data.enabled)}</p>
       </ConfirmDialog>
-      <TokenDialog
-        open={creating}
-        onClose={() => {
-          setCreating(false);
-          void loadSecurity();
-        }}
-      />
     </section>
   );
 }

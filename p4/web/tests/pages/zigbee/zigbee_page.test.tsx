@@ -6,6 +6,7 @@ import { ZigbeePage } from '../../../src/pages/zigbee/zigbee_page';
 import { auth } from '../../../src/state/auth';
 import { network, status, zigbee, zigbeeError } from '../../../src/state/board';
 import { stubDialog } from '../../ui/dialog_stub';
+import { CREATED, json, SECRET } from '../security/fixtures';
 import { RUNNING, STATUS, zb } from './fixtures';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -166,6 +167,30 @@ describe('ZigbeePage', () => {
       });
       const zha = screen.getByRole('radio', { name: /^Home Assistant, Zigbee/ });
       expect((zha as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('a token on screen stays while the Zigbee state is missing for one poll (a radio restart)', async () => {
+      stubDialog();
+      auth.value = { enabled: false, authenticated: false, scope: null };
+      fetchMock.mockImplementation(async (_path: string, init?: RequestInit) =>
+        init?.method === 'POST' ? json(CREATED, 201) : json({}),
+      );
+      render(<ZigbeePage />);
+      for (const name of ['Connect Home Assistant', 'Create token'])
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name }));
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      const path = `ws://zha:${SECRET}@${location.host}/zigbee`;
+      expect(screen.getByText(path)).toBeTruthy();
+      for (const state of [null, RUNNING]) {
+        act(() => {
+          zigbee.value = state;
+        });
+        expect(screen.getByText(path)).toBeTruthy();
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByText(path)).toBeNull();
     });
 
     it('on older firmware there is no Connect button', () => {

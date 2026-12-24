@@ -6,10 +6,8 @@ import { network, status } from '../../src/state/board';
 import { locked } from '../../src/state/lock';
 import { TokenDialog } from '../../src/ui/token_dialog';
 import { NAMES, NETWORK, STATUS } from '../pages/overview/fixtures';
-import { json, token } from '../pages/security/fixtures';
+import { CREATED, json, SECRET, token } from '../pages/security/fixtures';
 import { stubDialog } from './dialog_stub';
-
-const SECRET = 'otbr_AZaz09-_AZaz09-_AZaz09-_AZaz09-_AZaz09-_AZa';
 
 let routes: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -67,7 +65,7 @@ beforeEach(() => {
     'GET /device/auth': () => json({ enabled: false, tokens: [token()], sessions: 0 }),
     'GET /device/names': () => json(NAMES),
     'POST /device/auth/tokens': (init) =>
-      json({ id: '9', created: 1, token: SECRET, ...JSON.parse(String(init?.body)) }, 201),
+      json({ id: '9e8d7c6b', created: 1, token: SECRET, ...JSON.parse(String(init?.body)) }, 201),
   };
   fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     const route = routes[`${init?.method ?? 'GET'} ${path}`];
@@ -150,6 +148,44 @@ describe('TokenDialog', () => {
       await open('thread');
       expect(radio(THREAD).disabled).toBe(true);
       expect(dialog().getByText('No address to give yet.')).toBeTruthy();
+    });
+  });
+
+  describe('On an address that goes away while the dialog is open (the board restarts its network)', () => {
+    const without = { interfaces: [{ name: 'eth', vlan: 0, ipv4: '' }] };
+
+    it('keeps the address it had', async () => {
+      routes['GET /device/names'] = () => json({}, 500);
+      await open('thread');
+      act(() => {
+        network.value = without;
+      });
+      expect(radio(THREAD).checked).toBe(true);
+      await create();
+      expect(dialog().getByText(`http://ha:${SECRET}@192.168.1.117`)).toBeTruthy();
+    });
+
+    it('takes a new address instead', async () => {
+      await open('thread');
+      act(() => {
+        network.value = { interfaces: [{ name: 'eth', vlan: 0, ipv4: '192.168.1.118' }] };
+      });
+      await create();
+      expect(dialog().getByText(`http://ha:${SECRET}@192.168.1.118`)).toBeTruthy();
+    });
+
+    it('does not keep it when no network carries the role any more', async () => {
+      await open('thread');
+      act(() => {
+        network.value = {
+          mode: 'split',
+          interfaces: [
+            { name: 'a', vlan: 1, ipv4: '10.0.0.1', roles: ['admin'] },
+            { name: 'b', vlan: 2, ipv4: '10.0.0.2', roles: ['thread-backbone'] },
+          ],
+        };
+      });
+      expect(radio(THREAD).disabled).toBe(true);
     });
   });
 
@@ -299,7 +335,7 @@ describe('TokenDialog', () => {
       act(() => {
         locked.value = true;
       });
-      answer(json({ id: '9', name: 'x', scope: 'thread', created: 1, token: SECRET }, 201));
+      answer(json(CREATED, 201));
       await settle();
       act(() => {
         locked.value = false;

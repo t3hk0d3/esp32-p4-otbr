@@ -1,7 +1,8 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { hrefFor } from '../../shell/nav';
 import { usePagePoller } from '../../state/use_page_poller';
 import { Chip } from '../../ui/chip';
+import { TokenDialog } from '../../ui/token_dialog';
 import { LoginSection } from './login_section';
 import styles from './security_page.module.css';
 import { loadSecurity, resetSecurity, securityState } from './security_state';
@@ -14,6 +15,7 @@ export function SecurityPage() {
   usePagePoller(loadSecurity, POLL_MS);
   // The next visit asks a board without a login again: it may have new firmware.
   useEffect(() => resetSecurity, []);
+  const [creating, setCreating] = useState(false);
   const { data, missing, stale } = securityState;
   const d = data.value;
   return (
@@ -38,7 +40,14 @@ export function SecurityPage() {
         </p>
       )}
       {d && <LoginSection data={d} />}
-      {d && <TokensSection data={d} />}
+      {d && <TokensSection data={d} onNew={() => setCreating(true)} />}
+      <TokenDialog
+        open={creating}
+        onClose={() => {
+          setCreating(false);
+          void loadSecurity();
+        }}
+      />
     </div>
   );
 }

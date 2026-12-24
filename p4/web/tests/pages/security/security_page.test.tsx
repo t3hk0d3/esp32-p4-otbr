@@ -8,7 +8,7 @@ import { network, status, zigbee } from '../../../src/state/board';
 import { locked } from '../../../src/state/lock';
 import { stubDialog } from '../../ui/dialog_stub';
 import { NETWORK, STATUS } from '../overview/fixtures';
-import { json, NOW, OFF, ON, token } from './fixtures';
+import { CREATED, json, NOW, OFF, ON, SECRET, token } from './fixtures';
 
 type Answer = (init?: RequestInit) => Response | Promise<Response>;
 
@@ -497,6 +497,17 @@ describe('SecurityPage', () => {
   });
 
   describe('On New token', () => {
+    it('a token on screen stays when the board says once that it has no such route', async () => {
+      routes['POST /device/auth/tokens'] = () => json(CREATED, 201);
+      await open(ON);
+      await click(button('New token'));
+      await click(button('Create token'));
+      routes['GET /device/auth'] = () => json({ error: 'not_found' }, 404);
+      await settle(10000);
+      expect(screen.queryByRole('region', { name: 'API tokens' })).toBeNull();
+      expect(screen.getByText(`http://ha:${SECRET}@192.168.1.117`)).toBeTruthy();
+    });
+
     it('opens the dialog, and the list is read again when it closes', async () => {
       await open(ON);
       await click(button('New token'));

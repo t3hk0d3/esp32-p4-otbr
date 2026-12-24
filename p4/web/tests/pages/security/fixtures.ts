@@ -16,6 +16,16 @@ export const token = (change: Partial<ApiToken> = {}): ApiToken => ({
   ...change,
 });
 
+/** What POST /device/auth/tokens answers with, once. */
+export const SECRET = 'otbr_AZaz09-_AZaz09-_AZaz09-_AZaz09-_AZaz09-_AZa';
+export const CREATED = {
+  id: '9e8d7c6b',
+  name: 'Home Assistant',
+  scope: 'thread',
+  created: 1,
+  token: SECRET,
+};
+
 export const TOKENS: ApiToken[] = [
   token({ last_used: NOW - 10 }),
   token({ id: '2', name: 'ZHA', scope: 'zigbee', connected: true }),

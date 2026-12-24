@@ -49,6 +49,7 @@ export function ZigbeePage() {
   const z = s?.zigbee_channel ? zigbee.value : null;
   const error = zigbeeError.value;
   const shared = sharedChannel(s, z);
+  const [pairing, setPairing] = useState(false);
 
   return (
     <div class={styles.page}>
@@ -66,7 +67,8 @@ export function ZigbeePage() {
         </p>
       )}
 
-      {z && <Coordinator z={z} shared={shared} />}
+      {z && <Coordinator z={z} shared={shared} onPair={() => setPairing(true)} />}
+      <TokenDialog open={pairing} purpose="zha" onClose={() => setPairing(false)} />
     </div>
   );
 }
@@ -74,9 +76,11 @@ export function ZigbeePage() {
 function Coordinator({
   z,
   shared,
+  onPair,
 }: {
   z: NonNullable<typeof zigbee.value>;
   shared: number | null;
+  onPair: () => void;
 }) {
   const state = zigbeeState(z);
   const reason = reasonLine(z);
@@ -84,7 +88,6 @@ function Coordinator({
   const memory = memoryView(z);
   const zha = zhaAddress(network.value, location.host);
   const login = auth.value;
-  const [pairing, setPairing] = useState(false);
   return (
     <>
       <section class={styles.state} aria-label={state.title}>
@@ -137,10 +140,9 @@ function Coordinator({
           )}
           {login && (
             <p class={styles.hint}>
-              <Button onClick={() => setPairing(true)}>Connect Home Assistant</Button>
+              <Button onClick={onPair}>Connect Home Assistant</Button>
             </p>
           )}
-          <TokenDialog open={pairing} purpose="zha" onClose={() => setPairing(false)} />
         </Panel>
 
         <section class={styles.card} aria-label="Client">
