@@ -67,6 +67,10 @@ SYSCTLS = [
         ("accept_ra_rt_info_max_plen", 64),
     )
 ]
+# For a container that must not make the VLAN's real router advertise: Linux solicits when an interface comes up.
+NO_SOLICITATION = [
+    f"net.ipv6.conf.{scope}.router_solicitations=0" for scope in ("all", "default")
+]
 # The role names on the wire, in the order of the web UI's matrix.
 ROLES = (
     "admin",
@@ -331,10 +335,21 @@ def sh(command, *args):
     return ["python", "-c", command, *map(str, args)]
 
 
-def docker_run(side, argv, setup="", timeout=90, wait=True, name=None, stdout=None):
+def docker_run(
+    side,
+    argv,
+    setup="",
+    timeout=90,
+    wait=True,
+    name=None,
+    stdout=None,
+    solicit=True,
+):
     """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route). Without
-    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one."""
-    sysctls = [x for s in SYSCTLS for x in ("--sysctl", s)]
+    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one. Without `solicit` the
+    container sends no router solicitation (NO_SOLICITATION)."""
+    settings = SYSCTLS if solicit else SYSCTLS + NO_SOLICITATION
+    sysctls = [x for s in settings for x in ("--sysctl", s)]
     command = [
         "docker",
         "run",
@@ -1978,6 +1993,9 @@ class TestRolesIssue83Zigbee:
 
 
 # --- IPv6 mode per VLAN (stage 3) ---
+# The router of a real VLAN may advertise a DNS server of its own, which takes the last slot from the test's. It does so
+# when it is asked: at the board's boot, by each new container (so send_ra and running_container do not solicit) and by
+# OpenThread while Thread runs (so the tests that need the slot for themselves call stop_thread).
 # VLAN A is `mgmt` (admin, thread-mgmt), VLAN B is `thread_bb` (thread-backbone). A has a static IPv4 address without a DNS
 # server in all these tests: it is reached the same way in every IPv6 mode, and slots 0 and 1 are B's DNS servers alone.
 A_ADDR = "192.0.2.2"
@@ -2005,6 +2023,8 @@ LOOKUP_WAIT_S = 25  # net_lookup itself gives up after 20 s
 NET_WAIT_S = 20
 QUIET_S = 5  # an address or a DNS server that must not appear would be there by then (DAD takes 1 to 2 s)
 LEASE_WAIT_S = 60
+ROUTER_ANSWER_S = 2
+PORT_FORWARDS_WAIT_S = 30
 CONTAINER_START_S = 60
 PD_STATE_WAIT_S = 30
 
@@ -2046,7 +2066,7 @@ def running_container(side, argv, setup=""):
     """A container on `side` that runs until the block ends; the block starts once it has printed its first line (it is
     ready then). Yields a list that holds the other lines it printed, filled when the block has ended."""
     name = f"otbr-ipv6-{uuid.uuid4().hex[:12]}"
-    process = docker_run(side, argv, setup=setup, wait=False, name=name)
+    process = docker_run(side, argv, setup=setup, wait=False, name=name, solicit=False)
     lines = []
     # Killing the container ends its output, and with it a readline() that would otherwise wait for ever.
     silent = threading.Event()
@@ -2147,8 +2167,16 @@ def send_ra(side, state, *options):
         'for i in 1 2 3; do python -I /t/ra_sender.py "$@" || exit 1; sleep 1; done'
     )
     argv = ["sh", "-c", script, "sh", board, RA_PREFIX[side], *options]
-    result = docker_run(side, argv, setup=neighbour_setup(state))
+    result = docker_run(side, argv, setup=neighbour_setup(state), solicit=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def stop_thread(send):
+    """Until the next boot OpenThread sends no router solicitation, which the VLAN's real router would answer with its own
+    DNS server (`br disable` is not enough: its tracker of advertisements still solicits when the board becomes leader).
+    The wait is for an answer that is already on its way."""
+    send("ot thread stop", rb"Done")
+    time.sleep(ROUTER_ANSWER_S)
 
 
 def advertise_dns(send, state, server, ipv4_servers):
@@ -2173,6 +2201,16 @@ def net_lookup(dut, name):
 def admin_http(method, path, body=""):
     """(status, connection closed, body) of one request from VLAN A to the board's static IPv4 address there."""
     return http_from("mgmt", A_ADDR, method, path, body, setup=A_HOST_SETUP)
+
+
+def admin_http_after_boot(method, path):
+    """admin_http, sent again while it does not connect: the switch port forwards nothing for some 14 s after a board
+    reset, and with static IPv4 the board is ready before that."""
+    deadline = time.monotonic() + PORT_FORWARDS_WAIT_S
+    while True:
+        reply = admin_http(method, path)
+        if reply[0] is not None or time.monotonic() > deadline:
+            return reply
 
 
 def ipv6_config(rig, ipv6, b_ipv4=None):
@@ -2224,7 +2262,7 @@ def ipv6_board(saved_network, to_split_trial, send, rig):
     def apply(ipv6, b_ipv4=None):
         to_split_trial(ipv6_config(rig, ipv6, b_ipv4))
         net_show_settled(send, ip6_off=("mgmt",) if ipv6 == OFF else ())
-        status, _, body = admin_http("POST", "/device/network/confirm")
+        status, _, body = admin_http_after_boot("POST", "/device/network/confirm")
         assert status == requests.codes.ok, body
         return net_show(send)
 
@@ -2267,6 +2305,16 @@ def wait_static_address(send):
     state = wait_net(send, has_static_address)
     assert has_static_address(state), state
     return state
+
+
+def probes_for(address, frames):
+    """The duplicate address detection probes for `address` among the lines of FRAMES_SNIPPET: IPv6 from the unspecified
+    address to the solicited-node group."""
+    group = (
+        "ff0200000000000000000001ff" + ipaddress.ip_address(address).packed[-3:].hex()
+    )
+    ipv6 = [line.split()[1] for line in frames if line.startswith("ipv6 ")]
+    return [f for f in ipv6 if f[44:76] == "0" * 32 and f[76:108] == group]
 
 
 def check_static_addresses(state):
@@ -2322,6 +2370,7 @@ class TestIpv6Modes:
         # knows no such name, so the advertised server, which does, must see no query (fact 5 of the stage 3 plan).
         name = "lease.vlan-ipv6.test"
         state = ipv6_board(SLAAC, {"dhcp": True})
+        stop_thread(send)
         lease = lease_servers(send)
         if lease[1] is not None:
             pytest.skip(
@@ -2339,6 +2388,7 @@ class TestIpv6Modes:
         # On mode slaac, the IPv4 server does not answer: a name lookup is answered through the advertised server.
         name = "silent.vlan-ipv6.test"
         state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
         with dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines:
             advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
             answer = net_lookup(dut, name)
@@ -2359,6 +2409,7 @@ class TestIpv6Modes:
         # slot, and a name lookup is answered through it.
         name = "only.vlan-ipv6.test"
         state = ipv6_board(SLAAC)
+        stop_thread(send)
         with dns_responder("thread", server, name, LOOKUP_ADDR) as lines:
             advertise_dns(send, state, server, [None, None])
             answer = net_lookup(dut, name)
@@ -2371,6 +2422,7 @@ class TestIpv6Modes:
         # On one IPv4 server that answers "no such name": the lookup fails and the advertised server sees no query.
         name = "denied.vlan-ipv6.test"
         state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_DENIER_ADDR})
+        stop_thread(send)
         with (
             dns_responder("thread", B_DENIER_ADDR, name) as denier_lines,
             dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines,
@@ -2384,6 +2436,7 @@ class TestIpv6Modes:
     def test_lifetime_0_empties_the_last_slot_only(self, ipv6_board, send):
         # On an advertisement with lifetime 0 for the server in the last slot: it is empty, the IPv4 servers are unchanged.
         state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
         advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
         send_ra("thread", state, *RDNSS[LINK_LOCAL_SERVER], "--rdnss-lifetime", "0")
         expect_servers(send, [B_UNUSED_ADDR, None, None])
@@ -2428,6 +2481,7 @@ class TestIpv6Modes:
         # On lifetime 0 for the backbone's server, sent on the other VLAN: dns_servers[2] is unchanged. A global server: it
         # has no zone, so lwIP does find it in the slot.
         state = ipv6_board(SLAAC)
+        stop_thread(send)
         advertise_dns(send, state, ON_LINK_SERVER, [None, None])
         send_ra("mgmt", state, "--rdnss", ON_LINK_SERVER, "--rdnss-lifetime", "0")
         prefix = RA_PREFIX["mgmt"]
@@ -2473,13 +2527,18 @@ class TestIpv6Modes:
     ):
         # On mode static, a rig host already holds the address: the VLAN lists its link-local address only. This proves
         # something only when test_static_has_the_link_local_and_the_configured_address passes in the same run: an address
-        # that is never added, for any reason, looks the same here.
-        setup = f"ip addr add {STATIC_ADDR}/64 dev eth0 && sleep 3 && echo ready && "
-        with running_container("mgmt", ["sleep", "900"], setup):
+        # that is never added, for any reason, looks the same here. The board asks once, at link-up: on a switch port that
+        # does not forward yet by then the question never reaches the holder, and there is nothing to test.
+        mac = board_mac(net_show_settled(send))
+        setup = f"ip addr add {STATIC_ADDR}/64 dev eth0 && sleep 3 && "
+        holder = running_container("mgmt", sh(FRAMES_SNIPPET, mac), setup)
+        with holder as frames:
             state = ipv6_board(STATIC)
             assert state["active"]["vlans"][0]["ipv6"] == STATIC
             time.sleep(QUIET_S)
             addresses = interface_of(net_show(send), "mgmt")["ipv6"]
+        if not probes_for(STATIC_ADDR, frames):
+            pytest.skip("the switch port did not forward the board's duplicate check")
         assert len(addresses) == 1 and is_link_local(addresses[0]), addresses
 
     # mode off
@@ -2526,14 +2585,20 @@ class TestIpv6Modes:
         self, dut, ipv6_board, reboot, send
     ):
         # On mode off, from link-up for 12 s: no IPv6 frame with the board's MAC as source is seen on that VLAN. The sniffer
-        # starts before a reboot into the confirmed config, so it hears the link-up; the board's IPv4 frames (its ARP
-        # announcement at link-up) show that it hears the board at all.
+        # starts before a reboot into the confirmed config; the board's replies to its IPv4 pings show that it hears the
+        # board. What the board sends before its switch port forwards (some 14 s on the rig) is not seen here.
         state = ipv6_board(OFF)
-        with running_container("mgmt", sh(FRAMES_SNIPPET, board_mac(state))) as frames:
+        ping = f"while :; do ping -c 1 -W 1 {A_ADDR}; sleep 1; done >/dev/null 2>&1"
+        setup = f"ip addr add 192.0.2.11/24 dev eth0 && {{ {ping} & }} && "
+        sniffer = running_container("mgmt", sh(FRAMES_SNIPPET, board_mac(state)), setup)
+        with sniffer as frames:
             reboot()
             wait_mode(dut, "split", False)
             dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
             net_show_settled(send, ip6_off=("mgmt",))
+            assert (
+                admin_http_after_boot("GET", "/device/status")[0] == requests.codes.ok
+            )
             time.sleep(SNIFF_SECONDS)
         assert not [f for f in frames if f.startswith("ipv6")], frames
         assert [f for f in frames if f.startswith("other")], "no frame of the board"
