@@ -181,6 +181,7 @@ reboot (and `c6_jumper_ignore 0` after an aborted `test_hosted_install.py`). A k
 `p4/pytest/.routing-restore.json`; put them back and delete the file (the next run refuses to start while it exists):
 `curl -X PUT http://<board>/device/routing -H 'Content-Type: application/json' -d @p4/pytest/.routing-restore.json && rm p4/pytest/.routing-restore.json`. A Thread peer that stops answering is fixed by an RTS reset. Test builds add console commands (`p4/main/test_cmds.c`)
 that the on-board tests use; never ship them.
+`auth kdf` compares the password check on the SHA engine with ESP-IDF's own and prints `PASS` or `FAIL` with both times.
 
 ## On-board checks
 

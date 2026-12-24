@@ -20,6 +20,9 @@ These stay open:
   another, with TCP or UDP, or the board itself connects out to a host you set. A firewall rule for TCP port 6638 alone
   does not cover all of that.
 - **The [USB/IP server](usbip.md)** (TCP port 3240) has no login. It is off by default.
+
+    Whoever reaches one of these two controls the radio or USB device behind it completely. They can read the network
+    keys that a Zigbee or Thread dongle stores, and replace its firmware.
 - **The console on the USB port.** Whoever can plug a cable into the board can turn the login off.
 - The files of the web UI itself. They are the same on every board and hold nothing of yours.
 
@@ -47,8 +50,8 @@ connected.
 
 | What is it for? | Access in the list | Scope in the API | What it opens |
 | --- | --- | --- | --- |
-| Home Assistant, Thread | Thread | `thread` | the Thread REST API, reading and changing. The network key is part of it |
-| Home Assistant, Zigbee (ZHA) | Zigbee | `zigbee` | the Zigbee connection for ZHA |
+| Home Assistant, Thread | Thread | `thread` | the Thread REST API, reading and changing. The network key is part of it, and so is resetting Thread: that erases the board's Thread network and restarts the board |
+| Home Assistant, Zigbee (ZHA) | Zigbee | `zigbee` | the Zigbee connection for ZHA. That is full control of the Zigbee network: reading its keys, letting devices join, listening to its traffic, and restarting the board |
 | Monitoring | Read only | `read` | the metrics, and reading the board's status and settings. Not the network key |
 | Script with full control | Full control | `admin` | everything the admin password opens |
 
@@ -56,6 +59,8 @@ connected.
 - The board keeps at most 8 tokens. Give each program its own, so that you can delete one without touching the others.
 - The list shows when a token was last used. The board forgets that when it restarts.
 - **Delete** works at once and also closes connections that use the token.
+- A restart that a Thread or Zigbee token asks for right after an update waits until the new firmware is confirmed, about
+  a minute. Otherwise it would undo the update.
 
 Which token each address of the API needs: [HTTP API](api.md#login-and-api-tokens).
 
@@ -153,6 +158,13 @@ The nicknames you gave devices on the Topology page stay in the browser.
 The tokens are kept, so Home Assistant stays connected throughout. `auth show` on the same console says whether the
 login is on and lists the tokens' names, not the tokens.
 
+## If a page says to open the board by its IP address
+
+While the login is off, the board lets you turn it on, or create and delete tokens, only when the address bar shows its
+IP address, a name without a dot, or a name that ends in `.local`, `.lan`, `.home.arpa` or `.internal`. Any other name
+could belong to a web site that tries to take the board over. Open `http://<IP address>/` for that step. Once the login
+is on, every name works.
+
 ## Limits
 
 - **No HTTPS.** The board speaks plain HTTP. Someone who can listen on your network can read the password when you
@@ -176,7 +188,27 @@ login is on and lists the tokens' names, not the tokens.
 - **Older firmware has no login.** After a downgrade to a release before this feature, the board is open to your
   network, whatever you set. The password and the tokens stay stored, and count again once a firmware with the login
   runs. This follows from the code; it was not tried on a board.
+- **While the login is off, anyone on your network can take the board over:** they can turn the login on with a password
+  of their own, or create a token with full control that goes on working after you turn the login on. **Turn on login**
+  therefore lists each token with its access. Someone who locked you out is removed with `auth reset`.
 - **While the login is off**, a web site that you open in your browser may reach the board too: it can send it commands,
-  and with a trick called DNS rebinding also read its answers. With the login on, the board refuses such a site.
+  and with a trick called DNS rebinding also read its answers and the live log. It cannot turn the login on or create a
+  token. With the login on, the board refuses such a site.
+- **Another service at the same address or on the same site** as the board, such as another port of a reverse proxy, counts
+  as the same site for a browser. While you are logged in, a page of it can start a packet capture or a check for updates.
+  It cannot read the result or change a setting.
+- **A web site can guess passwords through your browser.** With DNS rebinding such guesses come from your own address, so
+  they can make the board refuse your login for a while. A long password is what protects you.
+- **The web UI does not show inside another page**, for example in a Webpage panel of Home Assistant. Otherwise a page
+  could make you click its buttons without your seeing it.
+- **If the settings storage is full or broken**, a deleted token or a logout works at once, but the board says that it could
+  not store it: the token or login is then valid again after a restart. For a login, change the password once the storage
+  works again. A token is in the list again after that restart: delete it then.
+- **Test builds can log secrets.** Firmware built with `make build-test` can write the headers of requests to its log,
+  passwords and tokens included, when somebody raises the log level to debug. Do not use one with a real password.
+  Released firmware has no such messages in it.
+- **Others on your network can still get in the way.** Whether the login is on or not, one very slow connection can hold up
+  the whole web server, many idle connections can push out ZHA's connection, and the body of a request in chunked form is
+  not read but taken for the next request on that connection.
 - Erasing the flash, for example with **Erase the flash first** in the [browser flasher](flash.md), deletes the password
   and all tokens: the login is then off.

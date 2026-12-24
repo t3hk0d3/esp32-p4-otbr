@@ -15,7 +15,9 @@ release's `versions.txt`.
   Assistant** on Thread › Network and on Zigbee › Coordinator gives the address with a token in it. Pair before you turn
   the login on: tokens can be created while it is off. `auth reset` on the USB console turns the login off when the
   password is forgotten. New routes: `/auth/state`, `/auth/login`, `/auth/logout`, `/device/auth` and
-  `/device/auth/tokens`. There is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
+  `/device/auth/tokens`. While the login is off, it can be
+  turned on, and tokens created or deleted, only under the board's IP address or a local name (403 `bad_host` else). There
+  is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
   login, so a downgrade opens the board. See `docs/security.md`.
 - `make ota`, `radio`, `recover` and `status` take `TOKEN=<API token>` for a board with the login on.
 - mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and

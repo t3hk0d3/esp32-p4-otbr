@@ -21,15 +21,25 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
 | Session cookie | `otbr_session`, set by `POST /auth/login`; `HttpOnly`, `SameSite=Strict`, never `Secure` | everything (`admin`) |
 
 - An `Authorization` header decides alone, also when it is wrong and a valid cookie is next to it.
-- A token is `otbr_` and 43 characters of `A-Z a-z 0-9 - _`.
+- A token is `otbr_` and 43 characters of `A-Z a-z 0-9 - _`. Any other `Authorization: Basic` password that starts with
+  `otbr_` is a mistyped token: 401, and not counted as a wrong password.
 - A session ends after 12 hours without a request and 7 days after the login. It survives a restart, from which the
   12 hours count again. At most 8: a ninth login ends the oldest.
-- With a session cookie, a request with a method other than `GET` or `HEAD`, and every WebSocket handshake, must come
-  from the board's own pages: an `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing
-  `Origin` is accepted. Tokens and the password are not checked for this.
+- With several `otbr_session` cookies in a request, the first valid one of the first 8 counts.
+- With a session cookie, a request with a method other than `GET` or `HEAD` must come from the board's own pages: an
+  `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing `Origin` is accepted. Tokens and the
+  password are not checked for this.
+- Every WebSocket handshake with an `Origin` that does not match `Host` is refused in the same way, whatever the
+  credential, and with the login off too.
 - WebSockets and packet captures remember the credential that opened them. They are closed when that token is deleted
   or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the
   login on closes those opened without a token that allows them; turning it off closes none.
+
+### Headers of every answer
+
+- `Cache-Control: no-store` on every answer but the web UI's files, the redirects to them and answers to `OPTIONS`.
+- The web UI's files have `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`: no page can
+  show them in a frame.
 
 ### Scope of each route
 
@@ -44,6 +54,10 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
 `admin` opens every route. The other scopes open only their own and the public ones: a `thread` or `zigbee` token cannot
 read `/device/status`.
 
+`thread` and `zigbee` can restart the board: `DELETE /node` erases the Thread settings and restarts, and a hard reset sent
+over `/zigbee` restarts. In the first minute after an update that restart waits until the new firmware is confirmed, as
+it would undo the update otherwise. `POST /device/reboot` does not wait.
+
 ### Answers when refused
 
 With the login on, any route that needs a scope can answer these, `/node/*` and `/api/*` included. The board never sends
@@ -53,7 +67,8 @@ With the login on, any route that needs a scope can answer these, `/node/*` and 
 | --- | --- |
 | 401 `unauthorized` | no credential, or one that is not valid (any more) |
 | 403 `forbidden` | a valid token with another scope; `detail` is `scope <have> cannot <need>`, e.g. `scope read cannot admin` |
-| 403 `bad_origin` | a session cookie in a request from another site, or through a reverse proxy that adds HTTPS or changes `Host` |
+| 403 `bad_origin` | a session cookie in a request from another site, or through a reverse proxy that adds HTTPS or changes `Host`; a WebSocket opened by such a page, whatever the credential and with the login off too |
+| 403 `bad_host` | only with the login off: `PUT /device/auth`, and creating or deleting a token, with a `Host` that is not an IP address, a name without a dot, or a name ending in `.local`, `.lan`, `.home.arpa` or `.internal`. Use the board's IP address. A request without `Host` is accepted |
 | 429 `too_many_attempts` | only with a password: too many wrong ones. `Retry-After` has the seconds to wait. Also, whatever the credential and with the login off too, for a WebSocket or capture while 16 of them are open |
 | 500 `internal` | the board could not read the request's headers, or could not check the password (out of memory). Not counted as a wrong password: try again |
 
@@ -64,7 +79,8 @@ with Admin.
 Limits on passwords (login, `Authorization: Basic`, change of the password): after 5 wrong ones in a row from one
 address, that address waits 1 s, doubling with each further one up to 60 s. For 60 s after any wrong one, at most 10 are
 checked in 60 s from all addresses together. Tokens and sessions are never limited. A password in an `Authorization`
-header that was right is not checked again for 60 s.
+header that was right is not checked again for 60 s. A password that cannot be the admin password (not 8 to 64 bytes, or
+starting with `otbr_`) is wrong without being counted.
 
 A refused upload may end in a closed connection before the client has read the answer. `GET /auth/state` with the same
 credential then tells whether the login is why.
@@ -75,14 +91,14 @@ credential then tells whether the login is why.
 | --- | --- | --- |
 | `GET /auth/state` | `{"enabled": bool, "authenticated": bool, "scope": "admin"\|"thread"\|"zigbee"\|"read"\|null}`: whether the login is on, and what the token or session cookie of this request may do. A password is not checked here: it reads as `authenticated: false` | |
 | `POST /auth/login` | body `{"password": "<text>"}`; 200 `{"status":"ok"}` with the session cookie | 400 `invalid_request`, `length_required`; 401 `unauthorized` (`wrong password`); 409 `auth_off`; 413 `payload_too_large`; 415 `unsupported_type`; 429 `too_many_attempts` with `Retry-After`; 500 `storage_failed`, `internal` (the password could not be checked or processed; not counted as a wrong one) |
-| `POST /auth/logout` | no body; ends the session of the cookie and clears it; 204, also without a session | 403 `bad_origin`; 500 `storage_failed` |
+| `POST /auth/logout` | no body; ends the session of the cookie and clears it; 204, also without a session | 403 `bad_origin`; 500 `storage_failed` (logged out and the cookie cleared, but the session is valid again after a restart) |
 | `GET /device/auth` | `{"enabled": bool, "tokens": [...], "sessions": <number>}`; per token `id`, `name`, `scope`, `created` and `last_used` (epoch seconds; `null` while not known: the clock was not set, or not used since the restart), `connected` (a WebSocket or capture is open). Never the token itself | |
-| `PUT /device/auth` | `{"enabled": true, "password": "<new>"}` turns the login on; 200 with the session cookie, so the caller is logged in. `{"enabled": false}` turns it off, and forgets the password and the sessions; the tokens stay. `{"password": "<new>", "current_password": "<old>"}` changes the password and ends every session, the caller's too. 200 `{"status":"ok"}` | 400 `invalid_request` (`detail` names the field; a new password is 8 to 64 bytes), `length_required`; 403 `wrong_password` (`current_password`); 409 `already_on`, `auth_off` (a change while the login is off); 413 `payload_too_large`; 415 `unsupported_type`; 429 `too_many_attempts` with `Retry-After`; 500 `storage_failed`, `internal` (the password could not be checked or processed; not counted as a wrong one) |
-| `POST /device/auth/tokens` | body `{"name": "<1 to 32 bytes>", "scope": "admin"\|"thread"\|"zigbee"\|"read"}`; 201 `{"id", "name", "scope", "created", "token"}`. The only answer that has the token | 400 `invalid_request` (`detail` names the field), `length_required`; 409 `too_many_tokens` (8 at most); 413 `payload_too_large`; 415 `unsupported_type`; 500 `storage_failed` |
-| `DELETE /device/auth/tokens/{id}` | deletes a token and closes its connections; 204 | 404 `not_found`; 500 `storage_failed` |
+| `PUT /device/auth` | `{"enabled": true, "password": "<new>"}` turns the login on; 200 with the session cookie, so the caller is logged in. `{"enabled": false}` turns it off, and forgets the password and the sessions; the tokens stay. `{"password": "<new>", "current_password": "<old>"}` changes the password and ends every session, the caller's too. 200 `{"status":"ok"}` | 400 `invalid_request` (`detail` names the field; a new password is 8 to 64 bytes and does not start with `otbr_`), `length_required`; 403 `bad_host`, `wrong_password` (`current_password`); 409 `already_on`, `auth_off` (a change while the login is off); 413 `payload_too_large`; 415 `unsupported_type`; 429 `too_many_attempts` with `Retry-After`; 500 `storage_failed`, `internal` (the password could not be checked or processed; not counted as a wrong one) |
+| `POST /device/auth/tokens` | body `{"name": "<1 to 32 bytes>", "scope": "admin"\|"thread"\|"zigbee"\|"read"}`; 201 `{"id", "name", "scope", "created", "token"}`. The only answer that has the token. The name is UTF-8 without control characters | 400 `invalid_request` (`detail` names the field), `length_required`; 403 `bad_host`; 409 `too_many_tokens` (8 at most); 413 `payload_too_large`; 415 `unsupported_type`; 500 `storage_failed`, `internal` (no random numbers for a token) |
+| `DELETE /device/auth/tokens/{id}` | deletes a token and closes its connections; 204 | 403 `bad_host`; 404 `not_found`; 500 `storage_failed` (deleted, but `detail` says what a restart does: this token is valid again, or the other tokens are lost) |
 
 - `/device/auth` and `/device/auth/tokens` need `admin`. While the login is off they are open, like the rest: tokens can
-  be created and deleted then.
+  be created and deleted then, except under a name that gives 403 `bad_host`.
 - The bodies must be sent as `Content-Type: application/json` (else 415), be at most 512 bytes (else 413) and arrive
   within 2 seconds in total (else 400 `invalid_request`, `the body did not arrive in time`, and the connection closes).
 
