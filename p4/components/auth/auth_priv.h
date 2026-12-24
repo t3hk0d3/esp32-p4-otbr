@@ -12,9 +12,9 @@ extern "C" {
 
 /* ---- password record ---- */
 
-/** Provisional until measured on the P4 (target: about 100 ms per check). */
+/** About 65 ms per check on the P4's SHA engine, at 400 MHz. */
 #define AUTH_PBKDF2_ITERATIONS 10000
-/** The most a stored record may ask for: one check at 0xFFFFFFFF would block the web server for hours. */
+/** The most a stored record may ask for: one check at 0xFFFFFFFF would block the web server for a day or more. */
 #define AUTH_PBKDF2_MAX_ITERATIONS 1000000
 
 #define AUTH_SALT_LEN 16
@@ -51,6 +51,31 @@ void auth_record_encode(const auth_password_record_t *rec, uint8_t blob[AUTH_REC
  * AUTH_PBKDF2_MAX_ITERATIONS.
  */
 esp_err_t auth_record_decode(const uint8_t *blob, size_t len, auth_password_record_t *out);
+
+/**
+ * PBKDF2-HMAC-SHA256: the first 32 bytes, for a password of 1 to AUTH_PASSWORD_MAX bytes and at least one iteration.
+ * Any task may call it.
+ */
+typedef esp_err_t (*auth_pbkdf2_t)(const char *pw, size_t pw_len, uint32_t iterations,
+                                   const uint8_t salt[AUTH_SALT_LEN], uint8_t key[AUTH_KEY_LEN]);
+
+/** Through PSA: right everywhere, and slow on the P4 (about 90 us per iteration). */
+esp_err_t auth_pbkdf2_psa(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
+                          uint8_t key[AUTH_KEY_LEN]);
+
+/** On the SHA engine (kdf_engine.c, not on the host), which it gives back in between for others. */
+esp_err_t auth_pbkdf2_engine(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
+                             uint8_t key[AUTH_KEY_LEN]);
+
+/** Uses `fast` from now on when it gives what PSA does, else PSA and the error of auth_pbkdf2_compare(). At boot only. */
+esp_err_t auth_pbkdf2_use(auth_pbkdf2_t fast);
+
+/** With the function in use: PSA's until auth_pbkdf2_use(). */
+esp_err_t auth_pbkdf2(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
+                      uint8_t key[AUTH_KEY_LEN]);
+
+/** Whether `fast` gives what PSA does for one made-up password. ESP_ERR_INVALID_RESPONSE when not. */
+esp_err_t auth_pbkdf2_compare(auth_pbkdf2_t fast, size_t pw_len, uint32_t iterations);
 
 /* ---- token secret ---- */
 

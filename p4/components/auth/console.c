@@ -1,9 +1,17 @@
-// Console command `auth` in every build: `auth show`, and `auth reset` for a forgotten password.
+// Console command `auth` in every build: `auth show`, and `auth reset` for a forgotten password. Test builds add
+// `auth kdf`: whether the SHA engine gives the same keys as PSA.
 #include <stdio.h>
 #include <string.h>
 #include "esp_check.h"
 #include "esp_console.h"
 #include "auth.h"
+#ifdef OTBR_TEST_BUILD
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "auth_priv.h"
+#endif
 
 static const char *TAG = "auth";
 
@@ -39,6 +47,61 @@ static int cmd_reset(void)
     return 0;
 }
 
+#ifdef OTBR_TEST_BUILD
+static int64_t kdf_time_us(auth_pbkdf2_t kdf, esp_err_t *err)
+{
+    static const uint8_t salt[AUTH_SALT_LEN];
+    uint8_t key[AUTH_KEY_LEN];
+    const int64_t start = esp_timer_get_time();
+
+    *err = kdf("correct horse", 13, AUTH_PBKDF2_ITERATIONS, salt, key);
+    return esp_timer_get_time() - start;
+}
+
+/* One line: PASS or FAIL, then the cases and the times. */
+static void kdf_task(void *done)
+{
+    static const uint8_t LENGTHS[] = {1, 8, 13, 55, 56, 63, 64};
+    static const uint32_t COUNTS[] = {1, 2, 256, 257, 1000};
+    int cases = 0;
+    int wrong = 0;
+    esp_err_t psa_err;
+    esp_err_t engine_err;
+
+    for (size_t l = 0; l < sizeof(LENGTHS) / sizeof(LENGTHS[0]); l++) {
+        for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
+            cases++;
+            wrong += auth_pbkdf2_compare(auth_pbkdf2_engine, LENGTHS[l], COUNTS[c]) != ESP_OK;
+        }
+    }
+    cases++;
+    wrong += auth_pbkdf2_compare(auth_pbkdf2_engine, AUTH_PASSWORD_MAX, AUTH_PBKDF2_ITERATIONS) != ESP_OK;
+
+    const int64_t psa_us = kdf_time_us(auth_pbkdf2_psa, &psa_err);
+    const int64_t engine_us = kdf_time_us(auth_pbkdf2_engine, &engine_err);
+    const bool ok = wrong == 0 && psa_err == ESP_OK && engine_err == ESP_OK;
+
+    printf("auth kdf: %s, %d of %d cases differ; %d iterations: PSA %d us, engine %d us\n", ok ? "PASS" : "FAIL", wrong,
+           cases, AUTH_PBKDF2_ITERATIONS, (int)psa_us, (int)engine_us);
+    xSemaphoreGive(done);
+    vTaskDelete(NULL);
+}
+
+/* About 5 s, on a task of its own: the console's stack is too small for PSA. */
+static int cmd_kdf(void)
+{
+    static StaticSemaphore_t buffer;
+    const SemaphoreHandle_t done = xSemaphoreCreateBinaryStatic(&buffer);
+
+    if (xTaskCreate(kdf_task, "auth_kdf", 8192, done, uxTaskPriorityGet(NULL), NULL) != pdPASS) {
+        printf("auth kdf: FAIL, no memory for its task\n");
+        return 1;
+    }
+    xSemaphoreTake(done, portMAX_DELAY);
+    return 0;
+}
+#endif
+
 static int cmd_auth(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "show") == 0) {
@@ -47,6 +110,11 @@ static int cmd_auth(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "reset") == 0) {
         return cmd_reset();
     }
+#ifdef OTBR_TEST_BUILD
+    if (argc == 2 && strcmp(argv[1], "kdf") == 0) {
+        return cmd_kdf();
+    }
+#endif
     printf("usage: auth show | auth reset\n");
     return 1;
 }

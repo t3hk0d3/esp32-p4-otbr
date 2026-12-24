@@ -1,5 +1,5 @@
 # The core files and the NVS store are host-tested; the rest needs the board and is added for the target only.
-set(srcs "scope.c" "creds.c" "sessions.c" "throttle.c" "tokens.c" "conns.c" "core.c" "store_nvs.c" "random.c")
+set(srcs "scope.c" "creds.c" "sessions.c" "throttle.c" "tokens.c" "conns.c" "core.c" "store_nvs.c" "random.c" "kdf.c")
 
 if(IDF_TARGET STREQUAL "linux")
     idf_component_register(SRCS ${srcs}
@@ -9,7 +9,7 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-idf_component_register(SRCS ${srcs} "gate.c" "console.c"
+idf_component_register(SRCS ${srcs} "gate.c" "console.c" "kdf_engine.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
                        REQUIRES http_parser esp_http_server

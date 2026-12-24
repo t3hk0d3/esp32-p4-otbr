@@ -83,6 +83,12 @@ esp_err_t auth_init(void)
         .erase = auth_nvs_erase,
     };
 
+    const esp_err_t kdf_err = auth_pbkdf2_use(auth_pbkdf2_engine);
+
+    if (kdf_err != ESP_OK) {
+        ESP_LOGE(TAG, "the SHA engine's PBKDF2 fails its check (%s): password checks are right, but take about 1 s",
+                 esp_err_to_name(kdf_err));
+    }
     ESP_RETURN_ON_ERROR(auth_core_init(&ops), TAG, "only the public pages are served");
     s_ready = true;
     return ESP_OK;

@@ -2,9 +2,10 @@
  * The state of the login, its management, and the decision on every request.
  *
  * s_lock guards all of it, the tables of tokens, sessions, connections and the throttle included. A password check or
- * derivation takes about 100 ms, so it runs without s_lock: a request with a token, or a capture asking whether it may
- * go on, never waits for a login. s_check, taken before s_lock, lets one password check run at a time. A change is
- * stored first and applied after that succeeded.
+ * derivation takes about 65 ms, so it runs without s_lock: other tasks, such as a capture that asks whether it may go
+ * on, do not wait for it. Requests do, those with a token too: the web server answers one at a time, on the task that
+ * checks. s_check, taken before s_lock, lets one password check run at a time. A change is stored first and applied
+ * after that succeeded, but what ends a credential holds whatever NVS says.
  */
 #include <string.h>
 #include "esp_check.h"

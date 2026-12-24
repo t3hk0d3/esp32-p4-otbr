@@ -39,29 +39,6 @@ esp_err_t auth_sha256(const void *data, size_t len, uint8_t out[AUTH_HASH_LEN])
 
 /* ---- password record ---- */
 
-static psa_status_t pbkdf2(const char *pw, size_t pw_len, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
-                           uint8_t key[AUTH_KEY_LEN])
-{
-    psa_key_derivation_operation_t op = PSA_KEY_DERIVATION_OPERATION_INIT;
-    psa_status_t status = psa_key_derivation_setup(&op, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256));
-
-    // PSA wants the cost, the salt and the password in this order.
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, iterations);
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_SALT, salt, AUTH_SALT_LEN);
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_PASSWORD, (const uint8_t *)pw, pw_len);
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_output_bytes(&op, key, AUTH_KEY_LEN);
-    }
-    psa_key_derivation_abort(&op);
-    return status;
-}
-
 esp_err_t auth_password_derive(const char *pw, uint32_t iterations, const uint8_t salt[AUTH_SALT_LEN],
                                auth_password_record_t *out)
 {
@@ -73,7 +50,7 @@ esp_err_t auth_password_derive(const char *pw, uint32_t iterations, const uint8_
     out->version = AUTH_RECORD_VERSION;
     out->iterations = iterations;
     memcpy(out->salt, salt, AUTH_SALT_LEN);
-    if (!psa_ready() || pbkdf2(pw, len, iterations, salt, out->key) != PSA_SUCCESS) {
+    if (auth_pbkdf2(pw, len, iterations, salt, out->key) != ESP_OK) {
         mbedtls_platform_zeroize(out, sizeof(*out));
         return ESP_FAIL;
     }
