@@ -17,6 +17,9 @@ export function errorMessage(r: Extract<ApiResult<unknown>, { ok: false }>): str
     return 'The connection was lost, and the board needs a login. Log in, then check the result before you try again.';
   // The detail is for programs ("send a valid token").
   if (r.status === 401) return 'The board needs a login. Log in, then try again.';
+  // While the login is off, a name that a web site could also have is not enough to set the password.
+  if (r.error === 'bad_host')
+    return 'The board refused this because of the name in the address bar. While the login is off, open the board by its IP address to turn the login on or to change tokens.';
   // The page behind a reverse proxy has another address than the one the board is asked by.
   if (r.error === 'bad_origin')
     return "The board refused this because the page was not opened by the board's own address. With the login on, changes through a reverse proxy are refused: open the board directly, by its http:// address.";

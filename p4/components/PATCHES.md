@@ -901,6 +901,16 @@ the sequence above.
    policy comes first; `test_close_hook`: the login forgets the socket before it is closed, and it is closed), the
    stubs in `tests/host_platform.{h,c}`, the hook's extraction in `tests/run_host_tests.py`, `tests/README.md`.
 
+62. Applied (auth security review, 2026-12-24). `src/esp_br_web.c`:
+   - `ui_get_handler` sends `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` with the files
+     of `/ui`: a page that shows the UI in a frame could otherwise make a logged-in owner click its buttons.
+   - The reset of `DELETE /node` (patch 23) goes through `reboot_gate_restart_when_confirmed()`: a `thread` token could
+     otherwise undo an update by a reset before the new image is marked valid.
+   - `Cache-Control: no-store` on every reply but the UI's files comes from `auth_gate()` (patch 61), not from a change
+     here.
+   The stub in `tests/host_platform.{h,c}` has the new name. The headers are checked on a board
+   (`p4/pytest/test_auth.py`).
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

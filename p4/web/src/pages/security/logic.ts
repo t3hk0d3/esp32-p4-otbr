@@ -9,6 +9,8 @@ import { byteLength } from '../../lib/utf8';
 /** AUTH_PASSWORD_MIN and AUTH_PASSWORD_MAX of the board (auth.h): bytes. */
 const PASSWORD_MIN_BYTES = 8;
 const PASSWORD_MAX_BYTES = 64;
+/** AUTH_TOKEN_PREFIX of the board: what every API token starts with. */
+const TOKEN_PREFIX = 'otbr_';
 
 export const PASSWORDS_DIFFER = 'The two passwords are not the same.';
 
@@ -18,6 +20,8 @@ export function passwordProblem(password: string): string {
   if (bytes < PASSWORD_MIN_BYTES) return 'Too short: use at least 8 characters.';
   if (bytes > PASSWORD_MAX_BYTES)
     return 'Too long: use at most 64 characters. A letter such as ä counts as 2, an emoji as 4 or more.';
+  if (password.startsWith(TOKEN_PREFIX))
+    return `A password cannot start with ${TOKEN_PREFIX}: that is how API tokens start.`;
   return '';
 }
 
@@ -60,11 +64,14 @@ export function lastUseText(token: ApiToken, now: number, noClock = false): stri
   return ago < 1 ? 'used just now' : `used ${durationText(ago)} ago`;
 }
 
-/** Before the login is turned on: whose access goes on. '' without tokens. */
+/** Before the login is turned on: whose access goes on, and what it is, full control first. '' without tokens. */
 export function keptTokensText(tokens: ApiToken[]): string {
   if (tokens.length === 0) return '';
   const one = tokens.length === 1;
-  const names = tokens.map((t) => t.name).join(', ');
+  const names = [...tokens]
+    .sort((a, b) => Number(b.scope === 'admin') - Number(a.scope === 'admin'))
+    .map((t) => `${t.name} (${scopeView(t.scope).text})`)
+    .join(', ');
   return `${one ? '1 token keeps' : `${tokens.length} tokens keep`} working after you turn on login: ${names}. Anyone on your network could have created ${one ? 'it: delete it below if you do not know it.' : 'them: delete below those you do not know.'}`;
 }
 
@@ -84,6 +91,11 @@ const STOPS: Record<TokenScope, string> = {
 export function deleteText(token: ApiToken, loginOn: boolean): string {
   if (loginOn) return STOPS[token.scope];
   return `While login is off, an open connection that uses it is interrupted once, and nothing else changes. Once login is on: ${STOPS[token.scope]}`;
+}
+
+/** The board deleted the token but could not store that: `detail` says what a restart does. */
+export function deletedNotStoredText(name: string, detail: string | null): string {
+  return `${name} is deleted, but the board could not store that. ${detail ? `It says: ${detail}.` : 'The token may work again after a restart.'}`;
 }
 
 /** Why the board refused a change of the login or a token. */

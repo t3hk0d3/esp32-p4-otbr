@@ -11,15 +11,9 @@ from pathlib import Path
 import pytest
 
 TOOLS = Path(__file__).resolve().parent.parent
-ROUTE_C = (
-    TOOLS.parent
-    / "p4"
-    / "components"
-    / "esp_ot_br_server"
-    / "src"
-    / "esp_br_web_route.c"
-)
-SCOPE_C = TOOLS.parent / "p4" / "components" / "auth" / "scope.c"
+COMPONENTS = TOOLS.parent / "p4" / "components"
+ROUTE_C = COMPONENTS / "esp_ot_br_server" / "src" / "esp_br_web_route.c"
+SCOPE_C = COMPONENTS / "auth" / "scope.c"
 INDEX = b"<!doctype html><title>new ui</title>"
 ASSET_CACHE = "public, max-age=31536000, immutable"
 
@@ -189,6 +183,36 @@ class TestNearMiss:
     )
     def test_answers_404(self, get, path):
         assert get(path)[0] == 404
+
+
+class TestBoardHeaders:
+    """docs_preview: the headers of the replies are the board's"""
+
+    def test_the_uis_files_cannot_be_framed(self, get, docs_preview):
+        for path in ("/ui/", "/ui/security", "/ui/a/3f9c2b1d.js"):
+            headers = get(path)[1]
+            assert headers["X-Frame-Options"] == "DENY"
+            assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+    def test_a_dynamic_reply_is_not_stored_and_the_uis_404_says_nothing(self, get):
+        assert get("/device/nothing")[1].get_all("Cache-Control") == ["no-store"]
+        assert get("/ui/missing.js")[1].get_all("Cache-Control") is None
+
+    def test_equal_those_in_the_c_source(self, docs_preview):
+        web = (COMPONENTS / "esp_ot_br_server" / "src" / "esp_br_web.c").read_text()
+        ui = web[web.index("static esp_err_t ui_get_handler") :]
+        ui = ui[: ui.index("\n}\n")]
+        sent = dict(re.findall(r'httpd_resp_set_hdr\(req, "([^"]+)", "([^"]+)"\)', ui))
+        assert {
+            k: v for k, v in sent.items() if k != "Cache-Control"
+        } == docs_preview.UI_HEADERS
+        assert f'"Cache-Control", "{docs_preview.FAVICON_CACHE}"' in web
+        gate = (COMPONENTS / "auth" / "gate.c").read_text()
+        assert f'"Cache-Control", "{docs_preview.DYNAMIC_CACHE}"' in gate
+
+    def test_no_handler_behind_the_gate_sets_a_second_cache_control(self):
+        api = (COMPONENTS / "device_api").glob("*.c")
+        assert [p.name for p in api if '"Cache-Control"' in p.read_text()] == []
 
 
 class TestApiPath:

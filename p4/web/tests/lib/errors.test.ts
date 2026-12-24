@@ -38,6 +38,14 @@ describe('errors', () => {
       });
     });
 
+    describe('on a 403 bad_host', () => {
+      it('says to open the board by its IP address', () => {
+        expect(errorMessage(fail(403, 'bad_host', 'while the login is off'))).toContain(
+          'open the board by its IP address',
+        );
+      });
+    });
+
     describe('on a 403 bad_origin', () => {
       it('names the reverse proxy and what to do, not only another site', () => {
         expect(errorMessage(fail(403, 'bad_origin', 'the request comes from another site'))).toBe(

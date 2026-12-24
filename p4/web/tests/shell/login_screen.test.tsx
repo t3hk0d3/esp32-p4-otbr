@@ -22,6 +22,7 @@ const puts = () => fetchMock.mock.calls.filter((c) => (c[1] as RequestInit)?.met
 beforeEach(() => {
   stubDialog();
   viewport();
+  sessionStorage.clear();
   resetNames();
   resetEthernet();
   auth.value = null;
@@ -103,6 +104,13 @@ describe('LoginScreen', () => {
       expect((user as HTMLInputElement).hidden).toBe(true);
       expect(user?.hasAttribute('name')).toBe(false);
       expect(document.activeElement).toBe(password());
+    });
+
+    it('after a logout the board could not store: says that a restart undoes it', async () => {
+      sessionStorage.setItem('otbr.logout_not_stored', '1');
+      await open();
+      await setLocked(true);
+      expect(screen.getByText(/after a restart the old login is valid again/)).toBeTruthy();
     });
 
     it('stays when the browser closes the dialog (Escape twice)', async () => {

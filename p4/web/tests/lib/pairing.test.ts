@@ -67,8 +67,8 @@ describe('pairing', () => {
       });
     });
     describe('on a control character', () => {
-      it('is refused', () => {
-        expect(nameProblem('a\tb')).toContain('control characters');
+      it.each(['a\tb', 'a\u007f', 'a\u009b2J'])('%j is refused', (name) => {
+        expect(nameProblem(name)).toContain('control characters');
       });
     });
   });

@@ -26,6 +26,27 @@ export const pageHeld = signal(false);
 /** In localStorage, the time of this browser's last logout: other tabs get an event, a page from the cache compares. */
 const LOGOUT_KEY = 'otbr.logout';
 
+/** In sessionStorage: the board could not store this tab's last logout. The login screen says it after the reload. */
+const NOT_STORED_KEY = 'otbr.logout_not_stored';
+
+/** Whether the last logout from this tab holds only until the board restarts. */
+export function logoutNotStored(): boolean {
+  try {
+    return sessionStorage.getItem(NOT_STORED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function markNotStored(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(NOT_STORED_KEY, '1');
+    else sessionStorage.removeItem(NOT_STORED_KEY);
+  } catch {
+    // Then the login screen does not say it.
+  }
+}
+
 /** Grows with each login and logout: an answer to a question asked before one is dropped. */
 let epoch = 0;
 let asking: Promise<void> | null = null;
@@ -75,6 +96,7 @@ export function refreshAuth(): Promise<void> {
 export async function login(password: string): Promise<string> {
   const r = await postLogin(password);
   if (r.ok) {
+    markNotStored(false);
     supersede(LOGGED_IN);
     return '';
   }
@@ -116,6 +138,7 @@ export async function logout(): Promise<string> {
     if (!locked.peek())
       return `You ${r.status === 0 ? 'may still be' : 'are still'} logged in. ${errorMessage(r)}`;
   }
+  markNotStored(!r.ok && r.error === 'storage_failed');
   try {
     localStorage.setItem(LOGOUT_KEY, String(Date.now()));
   } catch {

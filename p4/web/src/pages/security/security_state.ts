@@ -5,7 +5,7 @@ import type { DeviceAuth } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { auth, refreshAuth } from '../../state/auth';
 import { locked } from '../../state/lock';
-import { changeErrorText } from './logic';
+import { changeErrorText, deletedNotStoredText } from './logic';
 
 // The Security page's state and actions. No password and no token text is ever in here.
 
@@ -114,13 +114,21 @@ export async function changePassword(current: string, next: string): Promise<Out
   );
 }
 
-/** Deletes a token. One the board does not know is as good as deleted. */
+/**
+ * Deletes a token. One the board does not know is as good as deleted. With `storage_failed` it is deleted too, but a
+ * restart undoes that: the board's detail says so.
+ */
 export async function removeToken(id: string, name: string): Promise<Outcome> {
   const r = await deleteToken(id);
   const gone: ApiResult<unknown> =
     !r.ok && r.status === 404 ? { ok: true, status: 404, data: null } : r;
+  const notStored = !gone.ok && gone.error === 'storage_failed';
   const { data } = securityState;
-  if (gone.ok && data.value)
+  if ((gone.ok || notStored) && data.value)
     data.value = { ...data.value, tokens: data.value.tokens.filter((t) => t.id !== id) };
+  if (notStored) {
+    await reread();
+    return { text: deletedNotStoredText(name, gone.detail), tone: 'error' };
+  }
   return settle(gone, `${name} is deleted.`);
 }

@@ -43,7 +43,8 @@ export function withToken(url: string, user: string, token: string): string {
 export function nameProblem(name: string): string {
   if (name.trim() === '') return 'Enter a name.';
   // biome-ignore lint/suspicious/noControlCharactersInRegex: these are what the board refuses
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'The name must not have control characters.';
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(name))
+    return 'The name must not have control characters.';
   if (byteLength(name.trim()) > NAME_MAX_BYTES)
     return 'Too long: use at most 32 characters. A letter such as ä counts as 2.';
   return '';

@@ -1,7 +1,15 @@
 import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
-import { auth, login, logout, pageHeld, refreshAuth, startAuth } from '../../src/state/auth';
+import {
+  auth,
+  login,
+  logout,
+  logoutNotStored,
+  pageHeld,
+  refreshAuth,
+  startAuth,
+} from '../../src/state/auth';
 import { status } from '../../src/state/board';
 import { locked } from '../../src/state/lock';
 
@@ -42,6 +50,7 @@ beforeEach(() => {
     atReload = document.body.innerHTML;
   });
   localStorage.clear();
+  sessionStorage.clear();
   auth.value = null;
   locked.value = false;
   pageHeld.value = false;
@@ -222,6 +231,19 @@ describe('auth', () => {
         vi.stubGlobal('localStorage', undefined);
         expect(await logout()).toBe('');
         expect(reload).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('on a logout that the board could not store', () => {
+      it('drops the page and remembers to say it, until the next login', async () => {
+        routes['/auth/logout'] = () => json({ error: 'storage_failed', detail: 'x' }, 500);
+        routes['/auth/state'] = () => json(NEEDED);
+        expect(await logout()).toBe('');
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(logoutNotStored()).toBe(true);
+        routes['/auth/login'] = () => json({ status: 'ok' });
+        await login('x');
+        expect(logoutNotStored()).toBe(false);
       });
     });
 

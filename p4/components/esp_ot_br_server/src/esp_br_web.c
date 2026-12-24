@@ -1467,6 +1467,9 @@ static esp_err_t ui_get_handler(httpd_req_t *req)
     snprintf(path, sizeof(path), "%s%s", base_path, route.file);
     ESP_RETURN_ON_ERROR(httpd_resp_set_type(req, route.content_type), WEB_TAG, "Failed to set http respond type");
     httpd_resp_set_hdr(req, "Cache-Control", route.cache_control);
+    /* Patch 62: no page may show the UI in a frame and have its buttons clicked unseen. */
+    httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+    httpd_resp_set_hdr(req, "Content-Security-Policy", "frame-ancestors 'none'");
     ESP_RETURN_ON_ERROR(httpd_resp_send_spiffs_file(req, path), WEB_TAG, "Failed to send %s", route.file);
     ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(req, NULL), WEB_TAG, "Failed to send http string chunk");
     return ESP_OK;

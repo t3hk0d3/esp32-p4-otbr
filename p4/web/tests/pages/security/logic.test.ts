@@ -4,6 +4,7 @@ import {
   changeErrorText,
   clockNotSet,
   createdText,
+  deletedNotStoredText,
   deleteText,
   keptTokensText,
   lastUseText,
@@ -26,6 +27,12 @@ describe('security.logic', () => {
     describe('on fewer than 8 bytes', () => {
       it.each(['', '1234567', 'äää'])('%j is too short', (p) => {
         expect(passwordProblem(p)).toBe('Too short: use at least 8 characters.');
+      });
+    });
+    describe('on the start of an API token', () => {
+      it('says that a password cannot start like that', () => {
+        expect(passwordProblem('otbr_my password')).toContain('cannot start with otbr_');
+        expect(passwordProblem('my otbr_password')).toBe('');
       });
     });
     describe('on more than 64 bytes', () => {
@@ -112,14 +119,22 @@ describe('security.logic', () => {
     describe('on one token', () => {
       it('names it and says that anyone could have created it', () => {
         const text = keptTokensText([token()]);
-        expect(text).toContain('1 token keeps working after you turn on login: Home Assistant.');
+        expect(text).toContain(
+          '1 token keeps working after you turn on login: Home Assistant (Thread).',
+        );
         expect(text).toContain('Anyone on your network could have created it');
       });
     });
     describe('on several', () => {
-      it('names each', () => {
-        expect(keptTokensText([token(), token({ name: 'ZHA' })])).toContain(
-          '2 tokens keep working after you turn on login: Home Assistant, ZHA.',
+      it('names each with its access, full control first', () => {
+        const tokens = [
+          token(),
+          token({ name: 'ZHA', scope: 'zigbee' }),
+          token({ name: 'Backup', scope: 'admin' }),
+          token({ name: 'Grafana', scope: 'read' }),
+        ];
+        expect(keptTokensText(tokens)).toContain(
+          '4 tokens keep working after you turn on login: Backup (Full control), Home Assistant (Thread), ZHA (Zigbee), Grafana (Read only).',
         );
       });
     });
@@ -153,6 +168,15 @@ describe('security.logic', () => {
         expect(text).toContain('loses its connection until it gets a new token');
         expect(text).not.toContain('nothing stops working');
       });
+    });
+  });
+
+  describe('deletedNotStoredText', () => {
+    it("gives the board's detail, or says what a restart may do", () => {
+      expect(deletedNotStoredText('ZHA', 'deleted, but not stored')).toBe(
+        'ZHA is deleted, but the board could not store that. It says: deleted, but not stored.',
+      );
+      expect(deletedNotStoredText('ZHA', null)).toContain('may work again after a restart');
     });
   });
 

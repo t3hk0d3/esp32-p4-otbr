@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { login, pageHeld } from '../state/auth';
+import { login, logoutNotStored, pageHeld } from '../state/auth';
 import { locked } from '../state/lock';
 import { BrandMark } from '../ui/brand_mark';
 import { Button } from '../ui/button';
@@ -53,6 +53,12 @@ function LoginForm() {
           ? 'This board needs a login.'
           : 'Log in to go on. Changes you did not save are still on the page.'}
       </p>
+      {logoutNotStored() && (
+        <p class={styles.text}>
+          You are logged out, but the board could not store that: after a restart the old login is
+          valid again. Change the password to end it for good.
+        </p>
+      )}
       {/* Password managers save and find a login by its user name; the board has only this one. */}
       <input type="text" autocomplete="username" value="admin" readOnly hidden />
       <Field label="Admin password" error={error || undefined}>

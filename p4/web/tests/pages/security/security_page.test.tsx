@@ -119,7 +119,9 @@ describe('SecurityPage', () => {
       const name = '<img src=x>';
       const { container } = await open({ ...OFF, tokens: [token(), token({ id: '2', name })] });
       expect(
-        region('Login').getByText(/2 tokens keep working .*: Home Assistant, <img src=x>\./),
+        region('Login').getByText(
+          /2 tokens keep working .*: Home Assistant \(Thread\), <img src=x> \(Thread\)\./,
+        ),
       ).toBeTruthy();
       expect(container.querySelector('img')).toBeNull();
     });
@@ -462,13 +464,26 @@ describe('SecurityPage', () => {
       },
     );
 
+    it('a board that cannot store it: the token is gone, and the line says what a restart does', async () => {
+      await open(ON);
+      routes['DELETE /device/auth/tokens/2'] = () => {
+        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
+        return json({ error: 'storage_failed', detail: 'valid again after a restart' }, 500);
+      };
+      await click(button('Delete ZHA'));
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
+      expect(region('API tokens').getByText(/valid again after a restart/)).toBeTruthy();
+    });
+
     it('a failure keeps it and shows why', async () => {
       await open(ON);
-      routes['DELETE /device/auth/tokens/2'] = () => json({ error: 'storage_failed' }, 500);
+      routes['DELETE /device/auth/tokens/2'] = () =>
+        json({ error: 'busy', detail: 'try later' }, 503);
       await click(button('Delete ZHA'));
       await click(dialog().getByRole('button', { name: 'Delete' }));
       expect(button('Delete ZHA')).toBeTruthy();
-      expect(region('API tokens').getByText(/could not store the change/)).toBeTruthy();
+      expect(region('API tokens').getByText(/try later/)).toBeTruthy();
     });
   });
 

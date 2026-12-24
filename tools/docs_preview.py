@@ -77,6 +77,16 @@ REDIRECTS = {
 }
 
 
+# The headers of the board's replies: a change there must be made here, so that the browser tests see what a browser gets
+# from a board (tests compare them with the C source). Every dynamic reply and every refusal has DYNAMIC_CACHE, from
+# auth_gate() in p4/components/auth/gate.c; the files of /ui have UI_HEADERS, from ui_get_handler() in esp_br_web.c.
+DYNAMIC_CACHE = "no-store"
+UI_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+}
+FAVICON_CACHE = "public, max-age=3600"
+
 # The board's /ui/ rules (p4/components/esp_ot_br_server/src/esp_br_web_route.c). The preview serves the unpacked Vite
 # output, so where the board also looks for <file>.gz, the preview only looks for the file.
 UI_PATH_MAX = 64  # ESP_BR_WEB_ROUTE_PATH_MAX, counting the terminating NUL
@@ -213,11 +223,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, status, content_type, body, cache="no-store"):
+    def send(self, status, content_type, body, cache=DYNAMIC_CACHE, headers=None):
+        """`cache` None: without a Cache-Control, as the board's 404 for a path of the UI."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
+        if cache is not None:
+            self.send_header("Cache-Control", cache)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -228,15 +242,15 @@ class Handler(BaseHTTPRequestHandler):
     def send_ui(self):
         route = ui_route(self.path, lambda p: self.ui_file(p).is_file())
         if route is None:
-            self.send(404, "text/plain", b"Not found")
+            self.send(404, "text/plain", b"Not found", None)
             return
         file, ctype, cache = route
         try:
             body = self.ui_file(file).read_bytes()
         except OSError:
-            self.send(404, "text/plain", b"Not found (run make web-build)")
+            self.send(404, "text/plain", b"Not found (run make web-build)", None)
             return
-        self.send(200, ctype, body, cache)
+        self.send(200, ctype, body, cache, UI_HEADERS)
 
     def redirect_target(self):
         """The new route of an old page name, as the board matches it: the path of the request line as sent (the
@@ -302,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
                 b'{"error":"not_found","detail":"not in the recording"}',
             )
         else:
-            self.send(*hit)
+            self.send(*hit, FAVICON_CACHE if path == "/favicon.ico" else DYNAMIC_CACHE)
 
     def answer_other(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
