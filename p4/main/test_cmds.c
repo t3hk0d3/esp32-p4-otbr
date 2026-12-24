@@ -10,6 +10,8 @@
 #include "esp_check.h"
 #include "esp_br_http_ota.h"
 #include "esp_console.h"
+#include "esp_eth.h"
+#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -769,6 +771,30 @@ static int cmd_net_lookup(int argc, char **argv)
     return 0;
 }
 
+static esp_eth_handle_t s_eth; // from an Ethernet event; every link-up posts one
+
+static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    s_eth = *(esp_eth_handle_t *)data;
+}
+
+// eth_link <down|up>: post the driver's link event, as when the cable is pulled or put back. The driver and the switch port
+// keep running, so what the board sends at once after "up" does reach the network.
+static int cmd_eth_link(int argc, char **argv)
+{
+    const bool up = argc == 2 && strcmp(argv[1], "up") == 0;
+
+    if (!up && !(argc == 2 && strcmp(argv[1], "down") == 0)) {
+        printf("usage: eth_link <down|up>\n");
+        return 1;
+    }
+    const esp_err_t err = s_eth ? esp_event_post(ETH_EVENT, up ? ETHERNET_EVENT_CONNECTED : ETHERNET_EVENT_DISCONNECTED, &s_eth,
+                                                 sizeof(s_eth), pdMS_TO_TICKS(1000)) : ESP_ERR_INVALID_STATE;
+
+    printf("eth_link %s: %s\n", argv[1], esp_err_to_name(err));
+    return err == ESP_OK ? 0 : 1;
+}
+
 static esp_err_t register_command(const char *name, const char *help, esp_console_cmd_func_t func)
 {
     const esp_console_cmd_t command = {.command = name, .help = help, .func = func};
@@ -820,6 +846,9 @@ esp_err_t test_cmds_register(void)
     ESP_RETURN_ON_ERROR(register_command("usb_stall", "usb_stall <ms> [core]: mask a core's interrupts (forces an overrun)", cmd_usb_stall), TAG, "usb_stall");
     ESP_RETURN_ON_ERROR(register_command("net_lookup", "net_lookup <name>: look a name up through the board's DNS servers (20 s at most)",
                                          cmd_net_lookup), TAG, "net_lookup");
+    ESP_RETURN_ON_ERROR(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL), TAG, "ETH event handler");
+    ESP_RETURN_ON_ERROR(register_command("eth_link", "eth_link <down|up>: act as if the Ethernet cable was pulled or put back",
+                                         cmd_eth_link), TAG, "eth_link");
     return ot_console_usb_command_register();
 }
 

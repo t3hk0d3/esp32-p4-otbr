@@ -397,9 +397,9 @@ def http_from(side, host, method, path, body="", setup=""):
     return reply["status"], reply["closed"], reply["body"]
 
 
-def tcp_outcome(side, host, port, payload_hex=""):
+def tcp_outcome(side, host, port, payload_hex="", setup=""):
     """What a TCP client on the segment `side` sees at host:port: "refused", "answered" or "open" (see TCP_SNIPPET)."""
-    result = docker_run(side, sh(TCP_SNIPPET, host, port, payload_hex))
+    result = docker_run(side, sh(TCP_SNIPPET, host, port, payload_hex), setup=setup)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])["outcome"]
 
@@ -2009,6 +2009,8 @@ OFF = {"mode": "off"}
 STATIC_ADDR = "2001:db8:20::2"  # in no prefix that the rig or its router advertises
 STATIC_HOST_ADDR = "2001:db8:20::10"
 STATIC = {"mode": "static", "addr": STATIC_ADDR}
+THREAD_LOOKUP_ADDR = "203.0.113.44"  # what the IPv4 server answers a Thread device
+PEER_LOOKUP_TIMEOUT_S = 25  # the peer asks three times, 7 s apart
 RA_PREFIX = {"mgmt": "fdee:8888:0:3::/64", "thread": "fdee:8888:0:4::/64"}
 LINK_LOCAL_SERVER = "fe80::53:1"
 ON_LINK_SERVER = "fdee:8888:0:4::53"  # in RA_PREFIX["thread"]
@@ -2190,6 +2192,19 @@ def advertise_dns(send, state, server, ipv4_servers):
         assert addresses_in(state, "thread_bb", prefix), state
 
 
+def eth_link(send, direction):
+    """Pull ("down") or put back ("up") the Ethernet cable as far as the board's software can tell; the switch port keeps
+    forwarding. Returns `net show` once every interface has the new link state."""
+    send(f"eth_link {direction}", rb"eth_link \w+: ESP_OK")
+
+    def is_there(state):
+        return all(i["link"] == (direction == "up") for i in state["interfaces"])
+
+    state = wait_net(send, is_there)
+    assert is_there(state), state
+    return state
+
+
 def net_lookup(dut, name):
     """What the board's `net_lookup` prints for `name`: the address, or `failed (<code>)`. Sent once: a repeated command
     would be answered from the resolver's cache."""
@@ -2235,7 +2250,8 @@ def board_url(send):
 @pytest.fixture
 def saved_network(dut, board_ip, send):
     """The board's stored network config, put back when the test's `net reset` (to_split_trial, which must be set up
-    after this fixture) left another one: the defaults are the usual stored config, then there is nothing to do."""
+    after this fixture) left another one: the defaults are the usual stored config, then there is nothing to do. A test
+    that also uses stored_dataset, which erases the settings, must name this fixture before it."""
     reply = requests.get(f"http://{board_ip}/device/network", timeout=10)
     assert reply.status_code == requests.codes.ok, reply.text
     saved = reply.json()["active"]
@@ -2255,12 +2271,30 @@ def saved_network(dut, board_ip, send):
     assert reply.status_code == requests.codes.ok, reply.text
 
 
-@pytest.fixture
-def ipv6_board(saved_network, to_split_trial, send, rig):
-    """ipv6_board(ipv6, b_ipv4=None): put ipv6_config into a trial and confirm it from A; returns the parsed `net show`."""
+def wait_http(board_ip):
+    """Wait until the board answers HTTP: stored_dataset reboots it after board_ip was read."""
+    deadline = time.monotonic() + BOOT_TIMEOUT_S
+    while True:
+        try:
+            requests.get(f"http://{board_ip}/device/network", timeout=5)
+            return
+        except requests.RequestException:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
 
-    def apply(ipv6, b_ipv4=None):
-        to_split_trial(ipv6_config(rig, ipv6, b_ipv4))
+
+@pytest.fixture
+def ipv6_board(saved_network, to_split_trial, send, rig, board_ip):
+    """ipv6_board(ipv6, b_ipv4=None, a_roles=None): put ipv6_config into a trial (`a_roles` in place of A's roles) and
+    confirm it from A; returns the parsed `net show`."""
+
+    def apply(ipv6, b_ipv4=None, a_roles=None):
+        config = ipv6_config(rig, ipv6, b_ipv4)
+        if a_roles:
+            config["vlans"][0]["roles"] = [r for r in ROLES if r in a_roles]
+        wait_http(board_ip)
+        to_split_trial(config)
         net_show_settled(send, ip6_off=("mgmt",) if ipv6 == OFF else ())
         status, _, body = admin_http_after_boot("POST", "/device/network/confirm")
         assert status == requests.codes.ok, body
@@ -2296,6 +2330,17 @@ def delegated_prefix():
     return json.loads(body)["pd"]["prefix"]
 
 
+def peer_resolve4(peer, name, server):
+    """What the Thread peer prints for an A lookup of `name` at the DNS server `server`; the address comes NAT64-mapped."""
+    peer.serial.reset_input_buffer()
+    peer.serial.write(f"ot dns resolve4 {name} {server}\n".encode())
+    deadline = time.monotonic() + PEER_LOOKUP_TIMEOUT_S
+    text = b""
+    while time.monotonic() < deadline and b"Done" not in text and b"Error" not in text:
+        text += peer.serial.read(2048)
+    return text.decode(errors="replace")
+
+
 def has_static_address(state):
     return any(same_addr(a, STATIC_ADDR) for a in interface_of(state, "mgmt")["ipv6"])
 
@@ -2328,7 +2373,7 @@ class TestIpv6Modes:
     """netcfg, IPv6 on a VLAN: slaac, static and off (stage 3)"""
 
     def test_openthread_uses_the_backbone_and_it_is_running(
-        self, dut, stored_dataset, ipv6_board
+        self, dut, saved_network, stored_dataset, ipv6_board
     ):
         # On boot with the stage 3 build options: OpenThread's infrastructure interface is the backbone VLAN's and running
         # (its router advertisements, asked for by the solicitation of a new container, are on B only).
@@ -2433,6 +2478,39 @@ class TestIpv6Modes:
         assert answer.startswith("failed"), answer
         assert not queries_for(name, lines), lines
 
+    @pytest.mark.parametrize("ipv4_server", [True, False], ids=["next_to", "without"])
+    def test_a_thread_device_uses_the_advertised_server_only_without_an_ipv4_one(
+        self,
+        dut,
+        saved_network,
+        thread_peer_address,  # noqa: F811
+        peer,
+        ipv6_board,
+        send,
+        ipv4_server,
+    ):
+        # On a lookup of a Thread device, forwarded by OpenThread, which asks all servers it is given at once: next to an
+        # IPv4 server the advertised one sees no query; without one it gives the answer. The addresses tell who answered.
+        name = "thread.vlan-ipv6.test"
+        dns = {"dns": B_DENIER_ADDR} if ipv4_server else {}
+        state = ipv6_board(SLAAC, {**B_IPV4, **dns})
+        wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
+        peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
+        ot(dut, "dns server upstream enable")
+        mesh_local = next(a for a in ot(dut, "ipaddr mleid") if ":" in a)
+        with (
+            dns_responder("thread", B_DENIER_ADDR, name, THREAD_LOOKUP_ADDR) as lines4,
+            dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines6,
+        ):
+            advertise_dns(send, state, LINK_LOCAL_SERVER, [dns.get("dns"), None])
+            answer = peer_resolve4(peer, name, mesh_local)
+            expect_servers(send, [dns.get("dns"), None, LINK_LOCAL_SERVER])
+        wanted, unused = (lines4, lines6) if ipv4_server else (lines6, lines4)
+        assert queries_for(name, wanted), answer
+        assert not queries_for(name, unused), unused
+        address = THREAD_LOOKUP_ADDR if ipv4_server else LOOKUP_ADDR
+        assert f"{int(ipaddress.ip_address(address)) & 0xFFFF:x} TTL" in answer, answer
+
     def test_lifetime_0_empties_the_last_slot_only(self, ipv6_board, send):
         # On an advertisement with lifetime 0 for the server in the last slot: it is empty, the IPv4 servers are unchanged.
         state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
@@ -2441,8 +2519,16 @@ class TestIpv6Modes:
         send_ra("thread", state, *RDNSS[LINK_LOCAL_SERVER], "--rdnss-lifetime", "0")
         expect_servers(send, [B_UNUSED_ADDR, None, None])
 
+    def test_a_link_drop_empties_the_last_slot_only(self, ipv6_board, send):
+        # On the backbone's link-down: the advertised server is gone, the IPv4 servers are unchanged.
+        state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
+        advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
+        eth_link(send, "down")
+        expect_servers(send, [B_UNUSED_ADDR, None, None])
+
     def test_prefix_delegation_works_next_to_rdnss(
-        self, dut, stored_dataset, ipv6_board, send
+        self, dut, saved_network, stored_dataset, ipv6_board, send
     ):
         # On prefix delegation on the backbone VLAN and RDNSS there: a prefix is delegated and the advertised server is in
         # the last slot. The delegating router is the one of test_pd.py, on VLAN B.
@@ -2455,8 +2541,9 @@ class TestIpv6Modes:
             wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
             deadline = time.monotonic() + PD_STATE_WAIT_S
             while "running" not in (pd_state := ot(dut, "br pd state")):
-                if time.monotonic() > deadline:
-                    pytest.skip(f"prefix delegation does not run: {pd_state}")
+                assert time.monotonic() < deadline, (
+                    f"prefix delegation does not run: {pd_state}"
+                )
                 time.sleep(2)
             deadline = time.monotonic() + DELEGATION_TIMEOUT_S
             while not (prefix := delegated_prefix()) and time.monotonic() < deadline:
@@ -2522,24 +2609,42 @@ class TestIpv6Modes:
         reply = http_from("mgmt", STATIC_ADDR, "GET", "/device/status", setup=setup)
         assert reply[0] == requests.codes.ok, reply
 
-    def test_a_static_address_that_a_host_already_holds_is_not_used(
+    def test_a_static_address_is_back_after_a_link_drop(self, ipv6_board, send):
+        # On mode static, the link drops and returns: the VLAN has no IPv6 address in between, then the same two again.
+        ipv6_board(STATIC)
+        wait_static_address(send)
+        assert interface_of(eth_link(send, "down"), "mgmt")["ipv6"] == []
+        eth_link(send, "up")
+        check_static_addresses(wait_static_address(send))
+
+    def test_a_static_address_taken_while_the_link_was_down_is_not_used(
         self, ipv6_board, send
     ):
-        # On mode static, a rig host already holds the address: the VLAN lists its link-local address only. This proves
-        # something only when test_static_has_the_link_local_and_the_configured_address passes in the same run: an address
-        # that is never added, for any reason, looks the same here. The board asks once, at link-up: on a switch port that
-        # does not forward yet by then the question never reaches the holder, and there is nothing to test.
-        mac = board_mac(net_show_settled(send))
+        # On mode static, a rig host takes the address while the board's link is down: after link-up the board asks for it,
+        # hears the holder and lists its link-local address only. The switch port forwards all along (eth_link).
+        state = ipv6_board(STATIC)
+        wait_static_address(send)
+        eth_link(send, "down")
         setup = f"ip addr add {STATIC_ADDR}/64 dev eth0 && sleep 3 && "
-        holder = running_container("mgmt", sh(FRAMES_SNIPPET, mac), setup)
-        with holder as frames:
-            state = ipv6_board(STATIC)
-            assert state["active"]["vlans"][0]["ipv6"] == STATIC
+        sniffer = sh(FRAMES_SNIPPET, board_mac(state))
+        with running_container("mgmt", sniffer, setup) as frames:
+            eth_link(send, "up")
             time.sleep(QUIET_S)
             addresses = interface_of(net_show(send), "mgmt")["ipv6"]
-        if not probes_for(STATIC_ADDR, frames):
-            pytest.skip("the switch port did not forward the board's duplicate check")
+        assert probes_for(STATIC_ADDR, frames), frames
         assert len(addresses) == 1 and is_link_local(addresses[0]), addresses
+
+    def test_usb_ip_accepts_a_host_in_the_static_prefix(self, http, ipv6_board, send):
+        # On mode static, usb-ip on A only: a client of the static /64 is judged by A's roles, not by the backbone's.
+        if not usbip_enabled(http):
+            pytest.skip("USB/IP is not enabled")
+        ipv6_board(STATIC, a_roles=("admin", "thread-mgmt", "usb-ip"))
+        wait_static_address(send)
+        setup = f"ip addr add {STATIC_HOST_ADDR}/64 dev eth0 && sleep 3 && "
+        outcome = tcp_outcome(
+            "mgmt", STATIC_ADDR, USBIP_PORT, OP_REQ_DEVLIST_HEX, setup
+        )
+        assert outcome == "answered"
 
     # mode off
 
@@ -2553,19 +2658,24 @@ class TestIpv6Modes:
         time.sleep(QUIET_S)
         assert interface_of(net_show(send), "mgmt")["ipv6"] == []
 
-    def test_off_answers_neither_ping_nor_http_over_ipv6(self, ipv6_board):
+    def test_off_answers_neither_ping_nor_http_over_ipv6(self, ipv6_board, send):
         # On mode off: an IPv6 ping or HTTP request to the board on that VLAN gets no answer. The neighbour entry makes the
-        # packets reach the board's MAC; HTTP over IPv4 shows that the board is there.
+        # packets reach the board's MAC, and the counter of `net show` shows that the board dropped them; HTTP over IPv4
+        # shows that the board is there.
         state = ipv6_board(OFF)
         setup = f"{neighbour_setup(state)}sleep 3 && "  # the container's own address
         target = link_local(state, "thread_bb")
-        ping = docker_run("mgmt", ["ping6", "-c", "5", "-W", "1", target], setup=setup)
+        dropped = net_show(send)["ip6_off"]["dropped"]
+        # More than a new container sends by itself, which the counter has too.
+        argv = ["ping6", "-c", "30", "-i", "0.2", "-W", "1", target]
+        ping = docker_run("mgmt", argv, setup=setup)
         assert re.search(
-            r"5 packets transmitted, 0 (packets )?received", ping.stdout
+            r"30 packets transmitted, 0 (packets )?received", ping.stdout
         ), (
             ping.stdout,
             ping.stderr,
         )
+        assert net_show(send)["ip6_off"]["dropped"] >= dropped + 30
         reply = http_from("mgmt", target, "GET", "/device/status", setup=setup)
         assert reply[0] is None, reply
         assert admin_http("GET", "/device/status")[0] == requests.codes.ok
@@ -2600,6 +2710,19 @@ class TestIpv6Modes:
                 admin_http_after_boot("GET", "/device/status")[0] == requests.codes.ok
             )
             time.sleep(SNIFF_SECONDS)
+        assert not [f for f in frames if f.startswith("ipv6")], frames
+        assert [f for f in frames if f.startswith("other")], "no frame of the board"
+
+    def test_off_stays_off_after_a_link_drop(self, ipv6_board, send):
+        # On mode off, the link drops and returns: no address, no IPv6 frame of the board on that VLAN, IPv4 works again.
+        state = ipv6_board(OFF)
+        sniffer = sh(FRAMES_SNIPPET, board_mac(state))
+        with running_container("mgmt", sniffer) as frames:
+            eth_link(send, "down")
+            eth_link(send, "up")
+            assert admin_http("GET", "/device/status")[0] == requests.codes.ok
+            time.sleep(SNIFF_SECONDS)
+            assert interface_of(net_show(send), "mgmt")["ipv6"] == []
         assert not [f for f in frames if f.startswith("ipv6")], frames
         assert [f for f in frames if f.startswith("other")], "no frame of the board"
 
