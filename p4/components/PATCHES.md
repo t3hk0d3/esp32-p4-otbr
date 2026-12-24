@@ -916,5 +916,7 @@ the sequence above.
 - Task 19 (netcfg, spec 5.13): `CONFIG_LWIP_IP_FORWARD=n` explicit; `CONFIG_MDNS_PREDEF_NETIF_{STA,AP,ETH}=n` and
   `CONFIG_MDNS_MAX_INTERFACES=2` (netcfg registers its Ethernet netifs with mDNS itself, `mdns_register_netif`; the predefined
   interfaces would use all slots). `-Wl,--wrap=lwip_hook_ip6_input` / `--wrap=lwip_hook_ip6_route` are INTERFACE link options of
-  the `netcfg` component. lwIP options that change `struct netif` stay untouched (`CONFIG_LWIP_PPP_SUPPORT=y`,
+  the `netcfg` component, and so is `-Wl,--wrap=esp_netif_get_dns_info` (VLAN roles stage 3: an advertised DNS server stays a
+  fallback for lookups of Thread devices, `netcfg/dns_glue.c`). lwIP options that change `struct netif` stay untouched
+  (`CONFIG_LWIP_PPP_SUPPORT=y`,
   `CONFIG_LWIP_NUM_NETIF_CLIENT_DATA=0`, no VLAN hook).

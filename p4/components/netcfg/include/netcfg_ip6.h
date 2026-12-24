@@ -34,6 +34,13 @@ netcfg_ip6_mode_t netcfg_ip6_other_mode(const netcfg_config_t *cfg);
  */
 int netcfg_dns_target_slot(bool is_ipv4, bool removal, int slot, bool from_backbone, bool last_slot_ipv4);
 
+/**
+ * Is the server in `slot` to be left out for a resolver that asks every server at once (OpenThread's for Thread devices)?
+ * True for the advertised (IPv6) server in the last slot while a slot before it has an IPv4 server (`ipv4_before`): it is a
+ * fallback, and asked together with the others its answer could win.
+ */
+bool netcfg_dns_hidden_fallback(int slot, bool is_ipv6, bool ipv4_before);
+
 #ifdef __cplusplus
 }
 #endif

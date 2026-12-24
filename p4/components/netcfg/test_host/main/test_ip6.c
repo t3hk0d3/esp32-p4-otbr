@@ -143,6 +143,23 @@ TEST_CASE("On netcfg_dns_target_slot with an IPv4 removal: dropped", "[netcfg]")
     }
 }
 
+/* ---- netcfg_dns_hidden_fallback ---- */
+
+TEST_CASE("On netcfg_dns_hidden_fallback of an IPv6 server in the last slot: hidden only next to an IPv4 one", "[netcfg]")
+{
+    TEST_ASSERT_TRUE(netcfg_dns_hidden_fallback(NETCFG_DNS_SLOTS - 1, true, true));
+    TEST_ASSERT_FALSE(netcfg_dns_hidden_fallback(NETCFG_DNS_SLOTS - 1, true, false));
+}
+
+TEST_CASE("On netcfg_dns_hidden_fallback of an IPv4 server or another slot: never hidden", "[netcfg]")
+{
+    TEST_ASSERT_FALSE(netcfg_dns_hidden_fallback(NETCFG_DNS_SLOTS - 1, false, true));
+    for (int slot = 0; slot < NETCFG_DNS_SLOTS - 1; slot++) {
+        TEST_ASSERT_FALSE(netcfg_dns_hidden_fallback(slot, true, true));
+        TEST_ASSERT_FALSE(netcfg_dns_hidden_fallback(slot, false, true));
+    }
+}
+
 /* ---- netcfg_dns_servers_cjson ---- */
 
 TEST_CASE("On netcfg_dns_servers_cjson with some empty texts: 3 entries, null for an empty one", "[netcfg]")

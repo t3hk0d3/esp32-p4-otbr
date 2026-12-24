@@ -45,3 +45,8 @@ int netcfg_dns_target_slot(bool is_ipv4, bool removal, int slot, bool from_backb
 
     return slot == wanted ? LAST_DNS_SLOT : -1;
 }
+
+bool netcfg_dns_hidden_fallback(int slot, bool is_ipv6, bool ipv4_before)
+{
+    return slot == LAST_DNS_SLOT && is_ipv6 && ipv4_before;
+}
