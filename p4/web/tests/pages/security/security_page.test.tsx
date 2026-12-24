@@ -46,6 +46,16 @@ const click = async (el: HTMLElement) => {
   fireEvent.click(el);
   await settle();
 };
+const pressEscape = async () => {
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  await settle();
+};
+/** An answer that comes only when the returned function is called. */
+function hold(key: string): (r: Response) => void {
+  let answer: (r: Response) => void = () => {};
+  routes[key] = () => new Promise((resolve) => (answer = resolve));
+  return (r) => answer(r);
+}
 const down = () => {
   throw new TypeError('down');
 };
@@ -265,6 +275,19 @@ describe('SecurityPage', () => {
       expect(auth.value?.enabled).toBe(false);
     });
 
+    it('while it runs, Cancel and Escape do not close the question', async () => {
+      await open(ON);
+      const answer = hold('PUT /device/auth');
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      await click(dialog().getByRole('button', { name: 'Cancel' }));
+      await pressEscape();
+      expect(screen.getByRole('dialog', { name: 'Turn off login' })).toBeTruthy();
+      answer(json({ status: 'ok' }));
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'Turn off login' })).toBeNull();
+    });
+
     it('a refusal shows its reason and the login stays on', async () => {
       await open(ON);
       routes['PUT /device/auth'] = () => json({ error: 'storage_failed' }, 500);
@@ -383,6 +406,26 @@ describe('SecurityPage', () => {
       expect(line).toContain('try the new one first');
     });
 
+    it('while it runs, Cancel and Escape do not close the dialog, which gets the answer', async () => {
+      const answer = hold('PUT /device/auth');
+      await change();
+      await click(dialog().getByRole('button', { name: 'Cancel' }));
+      await pressEscape();
+      answer(json({ error: 'wrong_password' }, 403));
+      await settle();
+      expect(dialog().getByRole('alert').textContent).toBe('This is not the current password.');
+    });
+
+    it('a click beside the dialog does not lose what was typed', async () => {
+      await open(ON);
+      await click(button('Change password'));
+      type(dialog().getByLabelText('Current password'), 'old password');
+      await click(screen.getByRole('dialog'));
+      expect((dialog().getByLabelText('Current password') as HTMLInputElement).value).toBe(
+        'old password',
+      );
+    });
+
     it('Cancel forgets what was typed', async () => {
       await open(ON);
       await click(button('Change password'));
@@ -439,6 +482,19 @@ describe('SecurityPage', () => {
       expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
       expect(region('API tokens').getByText('3 of 8')).toBeTruthy();
       expect(document.activeElement).toBe(button('New token'));
+    });
+
+    it('while it runs, Cancel and Escape do not close the question', async () => {
+      await open(ON);
+      const answer = hold('DELETE /device/auth/tokens/2');
+      await click(button('Delete ZHA'));
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      await click(dialog().getByRole('button', { name: 'Cancel' }));
+      await pressEscape();
+      expect(screen.getByRole('dialog', { name: 'Delete ZHA' })).toBeTruthy();
+      answer(new Response(null, { status: 204 }));
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'Delete ZHA' })).toBeNull();
     });
 
     it('a token that is already gone counts as deleted', async () => {

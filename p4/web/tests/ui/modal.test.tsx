@@ -31,6 +31,20 @@ describe('Modal', () => {
     });
   });
 
+  describe('on open while the UI is locked', () => {
+    it('does not go over the login screen, and opens after the login', async () => {
+      locked.value = true;
+      const { container } = render(<Modal open={true} title="Configure" onClose={() => {}} />);
+      await act(async () => {});
+      const dialog = container.querySelector('dialog') as HTMLDialogElement;
+      expect(dialog.hasAttribute('open')).toBe(false);
+      await act(async () => {
+        locked.value = false;
+      });
+      expect(dialog.hasAttribute('open')).toBe(true);
+    });
+  });
+
   describe('on Escape', () => {
     it('calls onClose', () => {
       const onClose = vi.fn();
