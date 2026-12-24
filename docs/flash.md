@@ -30,8 +30,8 @@ to the running board is refused with `wrong_board` (the running image names the 
 
 It writes the same images as the release's `full_<board_id>_<chip_id>.zip` for your chip (bootloader, partition table,
 OTA data, app, web UI) at the offsets of its `flash_args`. Tick **Erase the flash first** on a new board or one that ran
-other firmware. It starts off: on a board in service leave it off, since erasing also deletes the stored Thread dataset and network
-configuration.
+other firmware. It starts off: on a board in service leave it off, since erasing also deletes the stored Thread dataset,
+the network configuration, and the [login](security.md) with its tokens.
 
 ## The radio firmware
 

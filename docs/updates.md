@@ -61,6 +61,9 @@ power-cycle the board, which then starts the previous one.
     packs that build and uploads it. For a board that isn't the default target, pass `BOARD_ID=<board_id> CHIP_ID=<chip_id>`
     to both.
 
+    While the board's [login](security.md) is on, these commands need a token with full control: add
+    `-H 'Authorization: Bearer <token>'` to `curl`, `TOKEN=<token>` to `make`.
+
 ## Radio firmware
 
 In the **Radio Co-Processor** section, choose `c6_rcp.bin` (`c5_rcp.bin` on the NANO-WIFI6-DB; or give its download
@@ -82,7 +85,7 @@ address under **From a URL**) and press **Install radio firmware**.
     ```
 
     From a checkout: `make radio BOARD=<board>`. Download addresses follow redirects, so a GitHub release asset URL
-    works as it is.
+    works as it is. With the board's login on, add a token as above.
 
 ## Which radio file
 
@@ -102,11 +105,14 @@ lines of its own radio; a release that has no lines for it (a release from befor
 
 The radio firmware must match the board firmware's OpenThread version. If it doesn't, the Overview shows the radio fault
 **rcp incompatible**: install `c6_rcp.bin` (`c5_rcp.bin`) from the same release as the board firmware. The installed versions are on the
-Firmware page and in `GET /device/status` (`make status BOARD=<board>` from a checkout).
+Firmware page and in `GET /device/status` (`make status BOARD=<board>` from a checkout; with the board's login on, add
+`TOKEN=<token>`, here also one for Monitoring).
 
 ## Trust
 
 Releases are not signed. The board downloads them from GitHub over HTTPS, checked against the certificates built into
-its firmware. Anyone on your network can also upload firmware to the board, since it has no login.
+its firmware. While the board's [login](security.md) is off, which is the default, anyone on your network can also
+upload firmware to it. The login needs firmware that has it: after a downgrade to an older release the board is open
+again ([Limits](security.md#limits)).
 
 How the check compares versions and in which order it installs: [Internals](reference/internals.md#self-update).

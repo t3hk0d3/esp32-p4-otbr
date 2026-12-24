@@ -124,6 +124,8 @@ Then pick a mode on the Radios page, or:
 curl -X PUT -d '{"mode": "otbr"}' http://<board>/device/channels/uart-1
 ```
 
+While the board's [login](security.md) is on, these calls need a [token](security.md#use-a-token) with full control.
+
 `GET /device/pins` lists the header's pins with their GPIO, whether you may use them and who uses them
 ([HTTP API](api.md#radio-channels)).
 

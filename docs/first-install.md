@@ -175,8 +175,9 @@ on the NANO-WIFI6-DB, whose bootloader sits at 0x2000; its `flash_args` says so)
    `esptool --chip esp32p4 -p /dev/ttyACM0 erase-flash`. **This deletes the board's firmware and its stored Thread
    network and network settings.** On a board in service, save the network first:
    `curl -f -H 'Accept: text/plain' http://<board>/node/dataset/active > dataset.tlv`, and check that the file holds a
-   long hex string. While the radio is in fault the board can't answer (the command then fails); take the dataset
-   from Home Assistant or another border router of the network instead.
+   long hex string (a board whose [login](security.md) is on needs a [token](security.md#use-a-token) for this). Erasing
+   deletes the login and the tokens too. While the radio is in fault the board can't answer (the command then fails);
+   take the dataset from Home Assistant or another border router of the network instead.
 3. Unplug and replug the board: with IO9 grounded the C6 starts in its download mode (IO28 on the C5).
 4. Unpack `c6-updater-flash.zip` and run, inside it (`/dev/ttyUSB0` is your adapter):
 

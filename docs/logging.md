@@ -105,7 +105,8 @@ From a terminal, with `websocat`:
 websocat 'ws://<board>/device/logging/ws?level=debug'
 ```
 
-(`debug` on a test build; a release build refuses a level above `info`.)
+(`debug` on a test build; a release build refuses a level above `info`.) While the board's [login](security.md) is on,
+add `-H='Authorization: Bearer <token>'` with a token that has full control.
 
 ## Console command
 

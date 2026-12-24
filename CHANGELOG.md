@@ -9,6 +9,15 @@ release's `versions.txt`.
 
 ### Added
 
+- An optional login for the web UI and the HTTP API (authentication), off by default, on the new page System › Security.
+  With it on, a browser needs the admin password, and Home Assistant, ZHA, Prometheus and scripts need an API token. A
+  token opens the Thread REST API, the Zigbee connection, read-only status and metrics, or everything. **Connect Home
+  Assistant** on Thread › Network and on Zigbee › Coordinator gives the address with a token in it. Pair before you turn
+  the login on: tokens can be created while it is off. `auth reset` on the USB console turns the login off when the
+  password is forgotten. New routes: `/auth/state`, `/auth/login`, `/auth/logout`, `/device/auth` and
+  `/device/auth/tokens`. There is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
+  login, so a downgrade opens the board. See `docs/security.md`.
+- `make ota`, `radio`, `recover` and `status` take `TOKEN=<API token>` for a board with the login on.
 - mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and
   `_meshcop._udp`, so Home Assistant's Thread panel lists the board there; the board ignores mDNS answers received on
   it. A Thread backbone network without Thread management announces everything except `_meshcop._udp`. No change for a
@@ -43,8 +52,9 @@ release's `versions.txt`.
   page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
-- The Thread REST API (`/node` and the rest) no longer sends CORS headers, so other web sites cannot read it (before,
-  any page open in your browser could read the network key). A third-party tool that runs in a browser and calls the
+- The Thread REST API (`/node` and the rest) no longer sends CORS headers. Before, any page open in your browser could
+  simply read the network key from it. While the login is off, this does not stop every web site: one that uses DNS
+  rebinding can still read the board. The login stops those too. A third-party tool that runs in a browser and calls the
   board from its own address no longer works. Home Assistant, `curl` and scripts are not affected.
 
 ### Fixed

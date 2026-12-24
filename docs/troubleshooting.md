@@ -22,7 +22,7 @@ them:
 | **rom recovery failed** | The C6 didn't answer and the repair over the maintenance jumper failed. | Check the jumper wires, then **Recover radio** on the Firmware page. Without a jumper: [First install](first-install.md#c-usb-uart-adapter), way C. |
 | **resetting the RCP failed** | The radio stopped answering and the board's automatic recovery failed. It tries up to three times in 10 minutes, then waits. | Check the antenna. Reboot the board, or upload `c6_rcp.bin` again. |
 | **radio boot timed out**, **OpenThread main loop ended** | The radio didn't come up, or Thread stopped. The board does not retry these by itself. | Check the antenna, then reboot the board. If it comes back, upload `c6_rcp.bin` again. |
-| **storage unavailable** | The board's settings storage didn't start. The board runs without Thread rather than restart in a loop. | Update the firmware. If that doesn't help, erase the settings: `esptool --chip esp32p4 -p /dev/ttyACM0 erase-region 0x9000 0x10000` over USB-C, then reboot; the Thread network and network settings have to be set up again. |
+| **storage unavailable** | The board's settings storage didn't start. The board runs without Thread rather than restart in a loop. | The board can't read whether its [login](security.md) is on, so it stays locked: no password and no token works, and `auth reset` neither. Erase the settings over USB-C: `esptool --chip esp32p4 -p /dev/ttyACM0 erase-region 0x9000 0x10000`, then reboot. The Thread network, the network settings, the login and the tokens have to be set up again. If that doesn't help, install the firmware again with the [browser flasher](flash.md). |
 
 With a dongle running Thread, **No Thread radio** means it is unplugged: plug it back in, or move Thread to another radio
 ([Radios](radios.md#unplugging-the-thread-dongle)).
@@ -37,6 +37,14 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
   network over REST, USB/IP, Zigbee or the RCP proxy for those. Use the address of a network that carries it, or give
   the network the role on **Hardware › Ethernet** (see [Networking](networking.md#networks-and-roles)). Keeping a
   network trial is refused the same way: do it from a network with Admin.
+- **Forgot the admin password.** Run `auth reset` on the USB console. The board is then open to your network until you
+  turn the login on again: [Forgot the password](security.md#forgot-the-password).
+- **The login is refused with "try again in ... s".** There were too many wrong passwords, from you or from someone else
+  on your network. Wait that long. If it goes on, something on your network keeps trying passwords: find it, or use a
+  browser that is still logged in ([Limits](security.md#limits)).
+- **Home Assistant, Prometheus or a script gets 401 or 403 since the login is on.** 401: it sends no token, or one that
+  was deleted. 403 with `scope ... cannot ...`: the token is for something else. Create the right one on **System ›
+  Security** ([API tokens](security.md#api-tokens)).
 - **No IP address.** Check the cable and the switch port (and its VLANs with two networks). The console command `net show`
   prints the interfaces and their addresses.
 - **Dates show "clock not set".** The board has not reached a time server since it was powered up. On **Hardware ›
@@ -73,9 +81,11 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
 Problems caused outside this project (ESP-IDF, chips, other firmware) are on [Known issues](known-issues.md), for
 example the failed updates of firmware 0.6.0 and 0.7.0 on boards with a P4 of revision v3.1 and later.
 
-- **No login and no encryption.** Anyone on the network can reconfigure the board, read the Thread network key or update
-  its firmware. The [USB/IP server](usbip.md), when on, hands the USB device to whoever attaches first. Put the board
-  on a network you trust; with [two networks](networking.md#networks-and-roles) keep the one that carries Admin private.
+- **No login by default, and no encryption.** Until you turn the [login](security.md) on, anyone on the network can
+  reconfigure the board, read the Thread network key or update its firmware. With it on, passwords and tokens still
+  cross the network unencrypted, and the [USB/IP server](usbip.md) and the [RCP proxy](radios.md#rcp-proxy), when on,
+  serve whoever connects first. Put the board on a network you trust; with [two
+  networks](networking.md#networks-and-roles) keep the one that carries Admin private.
 - **Prefix delegation makes Thread devices reachable from the internet** unless your router's IPv6 firewall blocks it.
 - **Updates interrupt Thread.** A radio firmware update stops this border router for a few seconds, a board update
   reboots it. Other border routers keep the network up meanwhile.

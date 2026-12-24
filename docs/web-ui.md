@@ -3,7 +3,11 @@
 Open `http://<board>/` in a browser: the board's IP address, or `http://esp-otbr-<last six hex digits of the
 MAC>.local/` where your computer resolves `.local` names. The board sends you on to `/ui/`, where the web UI lives. In
 [two networks](networking.md#networks-and-roles) use the address of a network that carries Admin: the `.local` name
-points at the Thread backbone, which serves the web UI only when it carries Admin. There is no login.
+points at the Thread backbone, which serves the web UI only when it carries Admin.
+
+There is no login until you turn it on under **System › Security**: until then, anyone on your network can use the web
+UI. With it on, the board asks for the admin password, and **Log out** is at the top right. See [Login and API
+tokens](security.md).
 
 ## Menu
 
@@ -23,6 +27,7 @@ The menu has five groups:
 | | **Ethernet** | Networks (VLANs) and their roles, addresses, names, time server, Thread over Ethernet | [Networking](networking.md) |
 | | **USB/IP** | Export the device on the USB-A port to a PC over the network | [USB/IP server](usbip.md) |
 | **System** | **Firmware** | Updates from GitHub, uploads, radio recovery | [Updates](updates.md) |
+| | **Security** | The login of the web UI, and API tokens for Home Assistant, monitoring and scripts | [Login and API tokens](security.md) |
 | | **Logs** | Log levels per component, the syslog target, the live log | [Logging](logging.md) |
 | | **Packet capture** | Record 802.15.4 traffic for Wireshark | [Packet capture](sniffer.md) |
 | | **About** | Versions and licences | |

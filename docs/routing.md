@@ -122,6 +122,8 @@ The board, iBGP with a UDM Pro at `2001:db8:42::1`:
 curl -X PUT http://<board>/device/routing -d '{"method":"bgp","omr":{"mode":"custom","prefix":"2001:db8:42:100::/64"},"announce_ula":true,"bgp":{"local_asn":4200000001,"router_id":null,"hold_time":90,"peers":[{"address":"2001:db8:42::1","asn":4200000001}]}}'
 ```
 
+While the board's [login](security.md) is on, the call needs a [token](security.md#use-a-token) with full control.
+
 The router (FRR), with the board at `2001:db8:42::15`: accept only the board's /64s, at most 2 of them (more drops the
 session, which FRR brings back up after 5 minutes instead of waiting for an operator), and send it nothing.
 

@@ -205,9 +205,9 @@ The built-in radio speaks to the board over SPI, not a serial line; in proxy mod
 stream a serial RCP sends, and resets the radio when a new computer connects, so the host sees a fresh radio.
 
 !!! warning "No login"
-    The proxy has no password and no encryption: anyone who can reach the port can drive the radio. Serve it only on a
-    network you trust. The board refuses connections that start like a web request, so a web page in a browser can't
-    use it.
+    The proxy has no password and no encryption, also when the board's [login](security.md) is on: anyone who can reach
+    the port can drive the radio. Serve it only on a network you trust. The board refuses connections that start like a
+    web request, so a web page in a browser can't use it.
 
 If the board can't listen (the port is taken) or can't reach the host, the radio shows **Backoff** with the reason, and
 the board keeps retrying.

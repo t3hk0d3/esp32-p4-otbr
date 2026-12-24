@@ -2,9 +2,93 @@
 
 Reference for scripts and integrations. For using the board, start with the [Web UI tour](web-ui.md).
 
+Everything is on port 80, over plain HTTP. The login (authentication) is off by default, and then every request is
+served without a credential. With it on, a request needs a token with the right scope or the session cookie: see [Login
+and API tokens](#login-and-api-tokens), and [the guide](security.md) for turning it on.
 
-Everything is on port 80, no authentication. Errors on `/device/*` are JSON `{"error": "<code>", "detail": "<text>"}`. Besides the errors listed
-below, any of them can answer 500 `internal` or `no_memory`.
+Errors on `/device/*` and `/auth/*` are JSON `{"error": "<code>", "detail": "<text>"}`. Besides the errors listed below,
+any of them can answer 500 `internal` or `no_memory`, and with the login on 401, 403 and 429 as
+[listed there](#answers-when-refused).
+
+## Login and API tokens
+
+### Credentials
+
+| Credential | How it is sent | What it opens |
+| --- | --- | --- |
+| API token | `Authorization: Bearer <token>`, or `Authorization: Basic` with any user name and the token as the password (`curl -u x:<token>`, `http://x:<token>@<board>`) | what its scope allows |
+| Admin password | `Authorization: Basic` with any user name | everything (`admin`) |
+| Session cookie | `otbr_session`, set by `POST /auth/login`; `HttpOnly`, `SameSite=Strict`, never `Secure` | everything (`admin`) |
+
+- An `Authorization` header decides alone, also when it is wrong and a valid cookie is next to it.
+- A token is `otbr_` and 43 characters of `A-Z a-z 0-9 - _`.
+- A session ends after 12 hours without a request and 7 days after the login; it survives a restart. At most 8: a ninth
+  login ends the oldest.
+- With a session cookie, a request with a method other than `GET` or `HEAD`, and every WebSocket handshake, must come
+  from the board's own pages: an `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing
+  `Origin` is accepted. Tokens and the password are not checked for this.
+- WebSockets and packet captures remember the credential that opened them. They are closed when that token is deleted
+  or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the login on
+  closes those opened without a token that allows them; turning it off closes none.
+
+### Scope of each route
+
+| Scope | Routes |
+| --- | --- |
+| none (public) | `GET /`, `GET /ui`, `GET /ui/*`, `GET /favicon.ico`, the page addresses of earlier releases (`GET /network.html` and the others), `GET /auth/state`, `POST /auth/login`, `POST /auth/logout`, `OPTIONS` on any path |
+| `read` | `GET /metrics`; `GET` on `/device/status`, `/device/diag`, `/device/network`, `/device/names`, `/device/time`, `/device/thread`, `/device/thread/router_bans`, `/device/topology`, `/device/routing`, `/device/console`, `/device/logging`, `/device/channels`, `/device/zigbee`, `/device/usbip`, `/device/usb`, `/device/pins`, and `/device/update` without `check=true` |
+| `thread` | the [Thread REST API](#thread-rest-api), all methods: `/node`, `/node/*`, `/api/*`, `/.well-known/thread/br-rest`. It includes the network key |
+| `zigbee` | the WebSocket `/zigbee` |
+| `admin` | everything else: every other method on `/device/*`; `GET` on `/device/update?check=true`, `/device/sniffer.pcap`, `/device/radio/log` and `/device/auth`; the WebSockets `/device/console/ws` and `/device/logging/ws`; the [Thread web GUI endpoints](#thread-web-gui-endpoints-the-web-ui-uses); any path not named here |
+
+`admin` opens every route. The other scopes open only their own and the public ones: a `thread` or `zigbee` token cannot
+read `/device/status`.
+
+### Answers when refused
+
+With the login on, any route that needs a scope can answer these, `/node/*` and `/api/*` included. The board never sends
+`WWW-Authenticate` and never redirects to a login page.
+
+| Answer | When |
+| --- | --- |
+| 401 `unauthorized` | no credential, or one that is not valid (any more) |
+| 403 `forbidden` | a valid token with another scope; `detail` is `scope <have> cannot <need>`, e.g. `scope read cannot admin` |
+| 403 `bad_origin` | a session cookie in a request from another site |
+| 429 `too_many_attempts` | only with a password: too many wrong ones. `Retry-After` has the seconds to wait. Also, whatever the credential and with the login off too, for a WebSocket or capture while 16 of them are open |
+
+The network's [roles](#networks-and-roles) are checked first: a network without the needed role answers 403 `forbidden`
+with the detail `this service is not available on this interface`, whatever the credential. Logging in needs a network
+with Admin.
+
+Limits on passwords (login, `Authorization: Basic`, change of the password): after 5 wrong ones in a row from one
+address, that address waits 1 s, doubling with each further one up to 60 s. For 60 s after any wrong one, at most 10 are
+checked in 60 s from all addresses together. Tokens and sessions are never limited. A password in an `Authorization`
+header that was right is not checked again for 60 s.
+
+A refused upload may end in a closed connection before the client has read the answer. `GET /auth/state` with the same
+credential then tells whether the login is why.
+
+### Routes
+
+| Method and path | Purpose | Notable errors |
+| --- | --- | --- |
+| `GET /auth/state` | `{"enabled": bool, "authenticated": bool, "scope": "admin"\|"thread"\|"zigbee"\|"read"\|null}`: whether the login is on, and what the token or session cookie of this request may do. A password is not checked here: it reads as `authenticated: false` | |
+| `POST /auth/login` | body `{"password": "<text>"}`; 200 `{"status":"ok"}` with the session cookie | 400 `invalid_request`, `length_required`; 401 `unauthorized` (`wrong password`); 409 `auth_off`; 413 `payload_too_large`; 415 `unsupported_type`; 429 `too_many_attempts` with `Retry-After`; 500 `storage_failed` |
+| `POST /auth/logout` | no body; ends the session of the cookie and clears it; 204, also without a session | 403 `bad_origin`; 500 `storage_failed` |
+| `GET /device/auth` | `{"enabled": bool, "tokens": [...], "sessions": <number>}`; per token `id`, `name`, `scope`, `created` and `last_used` (epoch seconds; `null` while not known: the clock was not set, or not used since the restart), `connected` (a WebSocket or capture is open). Never the token itself | |
+| `PUT /device/auth` | `{"enabled": true, "password": "<new>"}` turns the login on; 200 with the session cookie, so the caller is logged in. `{"enabled": false}` turns it off, and forgets the password and the sessions; the tokens stay. `{"password": "<new>", "current_password": "<old>"}` changes the password and ends every session, the caller's too. 200 `{"status":"ok"}` | 400 `invalid_request` (`detail` names the field; a new password is 8 to 64 bytes), `length_required`; 403 `wrong_password` (`current_password`); 409 `already_on`, `auth_off` (a change while the login is off); 413 `payload_too_large`; 415 `unsupported_type`; 429 `too_many_attempts` with `Retry-After`; 500 `storage_failed` |
+| `POST /device/auth/tokens` | body `{"name": "<1 to 32 bytes>", "scope": "admin"\|"thread"\|"zigbee"\|"read"}`; 201 `{"id", "name", "scope", "created", "token"}`. The only answer that has the token | 400 `invalid_request` (`detail` names the field), `length_required`; 409 `too_many_tokens` (8 at most); 413 `payload_too_large`; 415 `unsupported_type`; 500 `storage_failed` |
+| `DELETE /device/auth/tokens/{id}` | deletes a token and closes its connections; 204 | 404 `not_found`; 500 `storage_failed` |
+
+- `/device/auth` and `/device/auth/tokens` need `admin`. While the login is off they are open, like the rest: tokens can
+  be created and deleted then.
+- The bodies must be sent as `Content-Type: application/json` (else 415), be at most 512 bytes (else 413) and arrive
+  within 2 seconds in total (else 400 `invalid_request`, `the body did not arrive in time`, and the connection closes).
+
+```
+curl -X POST -H 'Authorization: Bearer <admin token>' -H 'Content-Type: application/json' \
+  -d '{"name": "Monitoring", "scope": "read"}' http://<board>/device/auth/tokens
+```
 
 ## Device API
 
@@ -302,6 +386,8 @@ border router while it is used. It is off by default: turn it on with `PUT /devi
 ```
 websocat ws://<board>/device/console/ws
 ```
+
+With the login on, add `-H='Authorization: Bearer <admin token>'`, for the live log below too.
 
 ### Logging
 
@@ -668,7 +754,8 @@ Full-Speed device behind a hub (no transaction translator). `GET /device/usb` an
 ### Zigbee coordinator (experimental)
 
 A radio in `ziggurat` mode serves ZHA over a WebSocket at `ws://<board>/zigbee` (binary protocol of zigpy-ziggurat, one
-client, a second one takes over; 403 on a network without the Admin role); see
+client, a second one takes over; 403 on a network without the Zigbee role; with the login on it needs a `zigbee` or
+`admin` token); see
 [Zigbee coordinator](zigbee.md). `GET /device/zigbee` answers:
 
 ```
@@ -697,9 +784,10 @@ is accepted while Thread runs (ot-br-posix answers 409): the board stops Thread,
 it (the old network's pending dataset is deleted); the dataset it already has is accepted without a restart. A partial dataset (e.g. only `channel`) still answers 409
 while Thread runs: use `/node/dataset/pending` to change a running network. The mode, fault reason
 and version information are in `/device/status`, which works in every mode. Home Assistant's OpenThread Border Router integration
-connects to `http://<board>`: `tools/otbr_compat.py` checks the `python-otbr-api` calls it makes against the board
-(`delete_active_dataset`, its fallback for a router without factory reset, is not used here: the board supports
-`DELETE /node`); see [Home Assistant](home-assistant.md).
+connects to `http://<board>`, with the login on to `http://ha:<token>@<board>` with a `thread` token:
+`tools/otbr_compat.py` checks the `python-otbr-api` calls it makes against the board (`delete_active_dataset`, its
+fallback for a router without factory reset, is not used here: the board supports `DELETE /node`); see [Home
+Assistant](home-assistant.md).
 
 ### Commissioner (Thread REST)
 
@@ -748,5 +836,6 @@ Whether a join or a form worked shows in `GET /node/state` (and in `thread` of `
 
 The web UI is served under `/ui/`: a path there that is no file answers the UI's `index.html`, so every page
 address works on reload. `/` and the page addresses of earlier releases answer 302 to their page under `/ui/`; any
-other unknown path outside `/ui/` answers 404. The web pages are described in the [Web UI tour](web-ui.md). Creating a network, adding border routers and choosing the
-leader are in [Your Thread network](thread-network.md).
+other unknown path outside `/ui/` answers 404 (401 with the login on and no credential). The web pages are described in
+the [Web UI tour](web-ui.md). Creating a network, adding border routers and choosing the leader are in [Your Thread
+network](thread-network.md).

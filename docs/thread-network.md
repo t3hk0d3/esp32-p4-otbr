@@ -116,6 +116,9 @@ curl -X PUT -H 'Content-Type: application/json' -d '"enable"' http://<new-board>
 
 The last call is only needed when the new board had no network before (`GET /node/state` says `disabled`).
 
+A board whose [login](security.md) is on needs a [token](security.md#use-a-token) for Thread or with full control in
+each of its calls. `python-otbr-api` takes it inside the address: `http://ha:<token>@<board>`.
+
 Form a network from Python with `python-otbr-api` (`pip install python-otbr-api aiohttp`), as Home Assistant does. It
 works on a board without a network; a board that already runs one refuses this partial dataset (409) until Thread is
 disabled (`otbr.set_enabled(False)`), which takes it off its current network:

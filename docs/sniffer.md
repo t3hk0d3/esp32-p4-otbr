@@ -33,6 +33,9 @@ curl -N "http://<board>/device/sniffer.pcap?channel=15" | wireshark -k -i -
 `duration` (seconds, default 600, at most 3600) sets the length; `curl -X DELETE http://<board>/device/sniffer` stops
 it.
 
+While the board's [login](security.md) is on, both commands need a token with full control. The command on the page then
+has a place for it: `curl -N -H 'Authorization: Bearer <token>' ...`. The capture ends if you delete that token.
+
 ## Good to know
 
 - A capture needs a radio in Thread border router mode, running.

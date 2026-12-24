@@ -19,6 +19,7 @@ ROUTE_C = (
     / "src"
     / "esp_br_web_route.c"
 )
+SCOPE_C = TOOLS.parent / "p4" / "components" / "auth" / "scope.c"
 INDEX = b"<!doctype html><title>new ui</title>"
 ASSET_CACHE = "public, max-age=31536000, immutable"
 
@@ -142,6 +143,14 @@ class TestRedirectTable:
         )
         assert len(rows) == 17
         assert dict(rows) == docs_preview.REDIRECTS
+
+    def test_every_old_path_needs_no_login_in_scope_c(self, docs_preview):
+        public = re.findall(
+            r'^\s*GET_EXACT\("([^"]+)", AUTH_SCOPE_NONE\),$',
+            SCOPE_C.read_text(),
+            re.MULTILINE,
+        )
+        assert [old for old in docs_preview.REDIRECTS if old not in public] == []
 
 
 class TestRedirect:
