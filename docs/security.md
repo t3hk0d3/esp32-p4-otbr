@@ -127,7 +127,8 @@ afterwards.
 showed is left in them. Changes you had not saved are lost, and an upload that still runs in one of the tabs is cut off.
 The nicknames you gave devices on the Topology page stay in the browser.
 
-- A login ends after 12 hours without use, and after 7 days in any case. It survives a restart of the board.
+- A login ends after 12 hours without use, and after 7 days in any case. It survives a restart of the board, and the
+  12 hours then start again.
 - Up to 8 browsers can be logged in. A ninth logs out the one that logged in first.
 - A login counts for one address of the board. If you open the board by another address or name, log in there too, for
   example to [keep new network settings](networking.md#confirm-or-revert).
@@ -168,6 +169,10 @@ login is on and lists the tokens' names, not the tokens.
   is right; `auth reset` helps. If the board cannot open its settings storage at all, tokens and `auth reset` do not
   work either. Then the storage has to be erased over USB, with everything stored in it: see "storage unavailable" in
   [Troubleshooting](troubleshooting.md#radio-faults).
+- **A settings storage of a newer format is erased.** If the board starts and finds that a newer ESP-IDF wrote its
+  settings storage in a format it cannot read, it erases it, and with it the password, the tokens and all other
+  settings: the login is then off. That can only happen after a downgrade across such a change of the format; the
+  releases so far all use the same one.
 - **Older firmware has no login.** After a downgrade to a release before this feature, the board is open to your
   network, whatever you set. The password and the tokens stay stored, and count again once a firmware with the login
   runs. This follows from the code; it was not tried on a board.

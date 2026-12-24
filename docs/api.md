@@ -22,8 +22,8 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
 
 - An `Authorization` header decides alone, also when it is wrong and a valid cookie is next to it.
 - A token is `otbr_` and 43 characters of `A-Z a-z 0-9 - _`.
-- A session ends after 12 hours without a request and 7 days after the login; it survives a restart. At most 8: a ninth
-  login ends the oldest.
+- A session ends after 12 hours without a request and 7 days after the login. It survives a restart, from which the
+  12 hours count again. At most 8: a ninth login ends the oldest.
 - With a session cookie, a request with a method other than `GET` or `HEAD`, and every WebSocket handshake, must come
   from the board's own pages: an `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing
   `Origin` is accepted. Tokens and the password are not checked for this.

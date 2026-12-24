@@ -307,7 +307,7 @@ void auth_throttle_cache(const uint8_t header_hash[AUTH_HASH_LEN], uint64_t now_
 /** Forgets the remembered headers: the password changed. */
 void auth_throttle_cache_clear(void);
 
-/** Forgets everything: failures, counted checks and remembered headers. */
+/** For tests only: forgets everything, failures, counted checks and remembered headers. */
 void auth_throttle_reset(void);
 
 /* ---- state and decisions ---- */

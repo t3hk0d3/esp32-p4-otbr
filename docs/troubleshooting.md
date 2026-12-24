@@ -42,6 +42,10 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
 - **The login is refused with "try again in ... s".** There were too many wrong passwords, from you or from someone else
   on your network. Wait that long. If it goes on, something on your network keeps trying passwords: find it, or use a
   browser that is still logged in ([Limits](security.md#limits)).
+- **The login answers `storage_failed`** ("the change could not be stored"), although the password is right. The board
+  could not store the new login, most likely because its settings storage is full. Tokens go on
+  working, and so do the password in an `Authorization: Basic` header (`curl -u admin http://<board>/device/status`) and
+  `auth reset` on the USB console.
 - **With the login on, each change is refused with "the page was not opened by the board's own address"** (403
   `bad_origin`), although logging in works. You opened the board through a reverse proxy: with the login on, changes
   through one are refused. Open the board by its own address, `http://<board>/`

@@ -113,7 +113,8 @@ void app_main(void)
         ESP_LOGE(TAG, "metrics_start: %s, /metrics has no Thread series", esp_err_to_name(metrics_err));
     }
     // NVS that cannot be initialised (e.g. no free pages) must not boot-loop the board: the rollback target has the
-    // same NVS. The device boots degraded (see br_core_note_storage_init); NVS is never erased here.
+    // same NVS. The device boots degraded (see br_core_note_storage_init). storage_init() erases NVS in one case only: a
+    // newer IDF wrote it in a format this one cannot read. Everything stored is then gone, the login too, which is off.
     br_core_note_storage_init(storage_init());
     // Log levels from NVS (defaults when NVS is down). Not essential to boot: without it the levels stay ESP-IDF's.
     esp_err_t log_err = logging_init();
