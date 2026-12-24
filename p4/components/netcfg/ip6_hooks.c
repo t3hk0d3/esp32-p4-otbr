@@ -35,6 +35,16 @@ static struct netif *volatile s_other;
 static struct netif *volatile s_backbone;
 static volatile bool s_other_ip6_off; // `s_other` has no IPv6
 
+// What the off VLAN's drop and block took, for the on-board tests. Written on the lwIP thread only.
+static volatile uint32_t s_off_dropped;
+static volatile uint32_t s_off_blocked;
+
+void netcfg_ip6_off_counters(netcfg_ip6_off_counters_t *out)
+{
+    out->dropped = s_off_dropped;
+    out->blocked = s_off_blocked;
+}
+
 void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone, bool other_ip6_off)
 {
     s_other_ip6_off = other_ip6_off;
@@ -106,6 +116,7 @@ int __wrap_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp)
     struct netif *other = s_other;
 
     if (other && inp == other && s_other_ip6_off) {
+        s_off_dropped = s_off_dropped + 1;
         pbuf_free(p);
         return 1; // eaten
     }
@@ -135,7 +146,8 @@ static bool on_link_elsewhere(const ip6_addr_t *dest, const struct netif *other)
 
     NETIF_FOREACH(netif) {
         for (int i = 0; netif != other && netif_is_up(netif) && i < LWIP_IPV6_NUM_ADDRESSES; i++) {
-            if (netif_ip6_addr_isstatic(netif, i) && ip6_addr_netcmp_zoneless(dest, netif_ip6_addr(netif, i))) {
+            if (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) && netif_ip6_addr_isstatic(netif, i) &&
+                    ip6_addr_netcmp_zoneless(dest, netif_ip6_addr(netif, i))) {
                 return true;
             }
         }
@@ -167,10 +179,39 @@ struct netif *__wrap_lwip_hook_ip6_route(const ip6_addr_t *src, const ip6_addr_t
     }
 }
 
+// Does `netif` have a valid address, not a link-local one, in the /64 of `addr`?
+static bool has_prefix_of(const struct netif *netif, const ip6_addr_t *addr)
+{
+    for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+        if (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) && !ip6_addr_islinklocal(netif_ip6_addr(netif, i)) &&
+                ip6_addr_netcmp_zoneless(addr, netif_ip6_addr(netif, i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct netif *netcfg_ip6_hooks_other_if_only_there(const ip6_addr_t *addr)
+{
+    struct netif *other = s_other;
+    struct netif *netif;
+
+    if (!other || ip6_addr_islinklocal(addr) || !has_prefix_of(other, addr)) {
+        return NULL;
+    }
+    NETIF_FOREACH(netif) {
+        if (netif != other && has_prefix_of(netif, addr)) {
+            return NULL;
+        }
+    }
+    return other;
+}
+
 /* ---- IPv6 mode of an interface ---- */
 
 static err_t blocked_output(struct netif *netif, struct pbuf *p, const ip6_addr_t *dest)
 {
+    s_off_blocked = s_off_blocked + 1;
     return ERR_IF;
 }
 

@@ -748,7 +748,7 @@ static void accept_one(void)
     // Both access rules: the local address it came in on, and the route back to it (a Thread mesh node that dials an
     // infrastructure address passes the first and is refused by the second). Called here, never from tcpip.
     if (!netcfg_socket_allowed(fd, NETCFG_SVC_USBIP) ||
-            !netcfg_peer_allowed_as((const struct sockaddr *)&sa, NETCFG_SVC_USBIP, "a client")) {
+            !netcfg_client_allowed((const struct sockaddr *)&sa, NETCFG_SVC_USBIP)) {
         char peer[48];
 
         peer_str(&sa, peer, sizeof(peer));

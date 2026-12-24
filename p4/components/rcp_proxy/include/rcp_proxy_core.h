@@ -157,7 +157,7 @@ typedef enum {
 // sent bytes; a held client that has sent nothing yet (held_silent) gives way to a new connection, so an idle
 // connection (a browser's preconnect) never locks out the real host. A connection must also pass both netcfg access
 // rules: by the local address it came in on (local_allowed, netcfg_socket_allowed) and by the route back to the
-// client (peer_allowed, netcfg_peer_allowed: a client on the Thread mesh is refused even when it connected to an
+// client (peer_allowed, netcfg_client_allowed: a client on the Thread mesh is refused even when it connected to an
 // infrastructure address); a refused one never replaces the held client.
 rcp_proxy_accept_t rcp_proxy_accept(bool slot_taken, bool held_silent, bool local_allowed, bool peer_allowed);
 

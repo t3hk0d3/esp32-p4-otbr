@@ -285,8 +285,8 @@ static bool conn_verdict(const char *what, bool one_vlan, bool found, netcfg_rol
     return false;
 }
 
-// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address) or netcfg_peer_allowed
-// (peer_roles: by the route to a peer address).
+// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address), netcfg_peer_allowed
+// (peer_roles: by the route to a peer address) or netcfg_client_allowed (client_roles: that of a connected TCP client).
 typedef bool (*roles_lookup_fn)(const void *what, netcfg_roles_t *roles, bool *on_mesh);
 
 // The lookup under the netcfg lock (at most SOCKET_LOCK_WAIT_MS; refused when it cannot get it), then the verdict;
@@ -326,7 +326,12 @@ static bool socket_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 
 static bool peer_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_peer_roles(what, roles, on_mesh);
+    return netcfg_ifaces_peer_roles(what, false, roles, on_mesh);
+}
+
+static bool client_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
+{
+    return netcfg_ifaces_peer_roles(what, true, roles, on_mesh);
 }
 
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
@@ -337,6 +342,11 @@ bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
 bool netcfg_peer_allowed_as(const struct sockaddr *peer, netcfg_service_t svc, const char *noun)
 {
     return lookup_allowed(peer_roles, peer, noun, svc, NULL);
+}
+
+bool netcfg_client_allowed(const struct sockaddr *client, netcfg_service_t svc)
+{
+    return lookup_allowed(client_roles, client, "a client", svc, NULL);
 }
 
 bool netcfg_peer_check(const struct sockaddr *peer, netcfg_service_t svc, const char **why)

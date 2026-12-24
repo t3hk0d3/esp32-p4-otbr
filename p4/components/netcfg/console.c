@@ -11,8 +11,8 @@
 static const char *TAG = "netcfg_console";
 
 #ifdef OTBR_TEST_BUILD
-// The state with two more keys, the counters of the mDNS filters (mdns_tx_filter.c, mdns_filter.c). They are not part of the
-// API's state.
+// The state with three more keys: the counters of the mDNS filters (mdns_tx_filter.c, mdns_filter.c) and of the VLAN with
+// IPv6 off (ip6_hooks.c). They are not part of the API's state.
 static void print_state(const char *json)
 {
     netcfg_mdns_tx_counters_t tx;
@@ -20,12 +20,16 @@ static void print_state(const char *json)
 
     netcfg_mdns_tx_counters(&tx);
     netcfg_mdns_rx_counters(&rx);
+    netcfg_ip6_off_counters_t off;
+
+    netcfg_ip6_off_counters(&off);
     // the state is an object that is never empty: only its last } goes
     printf("net: %.*s,\"mdns_tx\":{\"passed\":%u,\"rewritten\":%u,\"emptied\":%u,\"malformed\":%u,\"left_out\":%u},"
-           "\"mdns_rx\":{\"dropped_responses\":%u,\"reflected_removed\":%u,\"malformed\":%u}}\n",
+           "\"mdns_rx\":{\"dropped_responses\":%u,\"reflected_removed\":%u,\"malformed\":%u},"
+           "\"ip6_off\":{\"dropped\":%u,\"blocked\":%u}}\n",
            (int)strlen(json) - 1, json, (unsigned)tx.passed, (unsigned)tx.rewritten, (unsigned)tx.emptied,
            (unsigned)tx.malformed, (unsigned)tx.left_out, (unsigned)rx.dropped_responses,
-           (unsigned)rx.reflected_removed, (unsigned)rx.malformed);
+           (unsigned)rx.reflected_removed, (unsigned)rx.malformed, (unsigned)off.dropped, (unsigned)off.blocked);
 }
 #else
 static void print_state(const char *json)

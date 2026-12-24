@@ -72,7 +72,7 @@ bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc);
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc);
 
 /**
- * The same decision for a peer address (the RCP proxy's UDP sources, TCP listen clients and connect targets): may
+ * The same decision for a peer address (the RCP proxy's UDP sources and connect targets): may
  * `peer` (sockaddr_in, or sockaddr_in6 with an IPv4-mapped address on a dual-stack socket) use `svc`? Its interface is
  * the one a reply to it leaves on (lwIP's route lookup, a short call into the tcpip task; a link-local address goes by
  * its zone). A peer routed to the OpenThread netif is refused in every config; otherwise as netcfg_socket_allowed
@@ -80,8 +80,15 @@ bool netcfg_socket_allowed(int fd, netcfg_service_t svc);
  */
 bool netcfg_peer_allowed(const struct sockaddr *peer, netcfg_service_t svc);
 
-/** netcfg_peer_allowed with `noun` naming the peer in the refusal log ("a client", "a target"; the plain one says "a source"). */
+/** netcfg_peer_allowed with `noun` naming the peer in the refusal log ("a target"; the plain one says "a source"). */
 bool netcfg_peer_allowed_as(const struct sockaddr *peer, netcfg_service_t svc, const char *noun);
+
+/**
+ * netcfg_peer_allowed for the client of an accepted TCP connection (RCP proxy, USB/IP), asked after netcfg_socket_allowed.
+ * One difference: a client in an IPv6 /64 of the VLAN without thread-backbone is judged by that VLAN's roles. Not for UDP
+ * sources, which can be forged, nor for targets: what the board sends there without a connection leaves by the backbone.
+ */
+bool netcfg_client_allowed(const struct sockaddr *client, netcfg_service_t svc);
 
 /**
  * netcfg_peer_allowed without its log: a refusal's reason ("on a mesh address", "its interface is unknown", ...; a

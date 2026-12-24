@@ -672,21 +672,30 @@ bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh)
 
 typedef struct {
     ip_addr_t dst;
-    int index; /* lwIP netif index of the route, 0 = none */
+    bool connected; /* the peer has a TCP connection to the board */
+    int index;      /* lwIP netif index of the route, 0 = none */
 } route_query_t;
 
 static esp_err_t route_lookup(void *ctx)
 {
     route_query_t *q = ctx;
-    struct netif *n = IP_IS_V6(&q->dst) ? ip6_route(IP6_ADDR_ANY6, ip_2_ip6(&q->dst)) : ip4_route(ip_2_ip4(&q->dst));
+    struct netif *n = NULL;
 
+    if (IP_IS_V6(&q->dst)) {
+        if (q->connected) {
+            n = netcfg_ip6_hooks_other_if_only_there(ip_2_ip6(&q->dst));
+        }
+        n = n ? n : ip6_route(IP6_ADDR_ANY6, ip_2_ip6(&q->dst));
+    } else {
+        n = ip4_route(ip_2_ip4(&q->dst));
+    }
     q->index = n ? netif_get_index(n) : 0;
     return ESP_OK;
 }
 
-bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh)
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, bool connected, netcfg_roles_t *roles, bool *on_mesh)
 {
-    route_query_t q = {.index = 0};
+    route_query_t q = {.connected = connected};
     esp_ip4_addr_t mapped;
 
     *on_mesh = false;
