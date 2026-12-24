@@ -552,6 +552,15 @@ describe('auth', () => {
         status.value = { mode: 'BR_RUNNING' } as typeof status.value;
       });
 
+      it('a password that got damaged, on a locked UI: known within 30 s', async () => {
+        routes['/auth/state'] = () => json(NEEDED);
+        await wait(30000);
+        routes['/auth/state'] = () => json({ ...NEEDED, problem: 'password' });
+        await wait(30000);
+        expect(auth.value?.problem).toBe('password');
+        expect(locked.value).toBe(true);
+      });
+
       it('the login turned off: known within 30 s', async () => {
         routes['/auth/state'] = () => json(OFF);
         await wait(29000);

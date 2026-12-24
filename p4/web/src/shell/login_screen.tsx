@@ -1,12 +1,40 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { login, logoutNotStored, pageHeld } from '../state/auth';
+import { auth, login, logoutNotStored, pageHeld } from '../state/auth';
 import { locked } from '../state/lock';
 import { BrandMark } from '../ui/brand_mark';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
+import { type LoginProblem, loginProblem } from './login_logic';
 import styles from './login_screen.module.css';
 
 const TITLE_ID = 'login-title';
+
+function Brand() {
+  return (
+    <p class={styles.brand}>
+      <BrandMark />
+      OTBR
+    </p>
+  );
+}
+
+/** In place of the form while no password can be right. */
+function NoPasswordWorks({ problem }: { problem: LoginProblem }) {
+  return (
+    <div class={styles.box}>
+      <Brand />
+      <h1 id={TITLE_ID} class={styles.title}>
+        No password works
+      </h1>
+      <p class={styles.text} role="alert">
+        {problem.reason}
+      </p>
+      <p class={styles.text}>
+        Run <code>auth reset</code> on the USB console. {problem.after}
+      </p>
+    </div>
+  );
+}
 
 /** The password stays in its field: it is read on submit and not kept anywhere else. */
 function LoginForm() {
@@ -14,6 +42,9 @@ function LoginForm() {
   const checking = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  // When it comes back in place of NoPasswordWorks; the first time the dialog is not open yet (show()).
+  useLayoutEffect(() => input.current?.focus(), []);
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -41,10 +72,7 @@ function LoginForm() {
 
   return (
     <form class={styles.box} onSubmit={submit}>
-      <p class={styles.brand}>
-        <BrandMark />
-        OTBR
-      </p>
+      <Brand />
       <h1 id={TITLE_ID} class={styles.title}>
         Log in
       </h1>
@@ -81,6 +109,7 @@ function LoginForm() {
  */
 export function LoginScreen() {
   const open = locked.value;
+  const problem = loginProblem(auth.value);
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   // Taken while rendering: before any effect moves the focus.
@@ -118,7 +147,7 @@ export function LoginScreen() {
         if (locked.peek()) show();
       }}
     >
-      {open && <LoginForm />}
+      {open && (problem ? <NoPasswordWorks problem={problem} /> : <LoginForm />)}
     </dialog>
   );
 }

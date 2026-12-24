@@ -752,7 +752,12 @@ export interface AuthState {
   /** This browser is logged in. */
   authenticated: boolean;
   scope: TokenScope | null;
+  /** Set only while a login is needed and no password can be right. Older firmware does not send it. */
+  problem?: AuthProblem | null;
 }
+
+/** `storage`: the settings did not load, so the board stays locked; `password`: the stored one is damaged. */
+export type AuthProblem = 'storage' | 'password';
 
 /** One entry of GET /device/auth `tokens`; the secret is never in it. */
 export interface ApiToken {

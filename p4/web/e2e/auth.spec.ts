@@ -5,6 +5,11 @@ import { requests } from './board';
 // right password, and again once `end()` is called. The rest is the preview's recording (login off).
 
 const PASSWORD = 'a test password';
+/** The board's answer without a login. */
+const REFUSED = {
+  status: 401,
+  json: { error: 'unauthorized', detail: 'log in or send a valid token' },
+};
 const WIDTHS = [
   { name: '1280 px', size: { width: 1280, height: 800 } },
   { name: '375 px', size: { width: 375, height: 812 } },
@@ -47,7 +52,7 @@ async function stubAuth(page: Page, opts: { loggedIn?: boolean } = {}): Promise<
           lose = false;
           await route.abort('connectionreset');
         } else if (session) await route.fallback();
-        else await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+        else await route.fulfill(REFUSED);
       }
     },
   );
@@ -155,6 +160,34 @@ test.describe('Login', () => {
     });
   });
 
+  test.describe('On a board whose stored password is damaged', () => {
+    test('says so instead of asking for a password, and opens after auth reset', async ({
+      page,
+    }) => {
+      let reset = false;
+      await page.route(
+        (url) => /^\/(device|node|auth)(\/|$)/.test(url.pathname),
+        async (route) => {
+          const { pathname } = new URL(route.request().url());
+          const state = { enabled: !reset, authenticated: false, scope: null };
+          if (pathname === '/auth/state')
+            await route.fulfill({ json: { ...state, problem: reset ? null : 'password' } });
+          else if (reset) await route.fallback();
+          else await route.fulfill(REFUSED);
+        },
+      );
+      await page.goto('/ui/ethernet');
+      const screen = page.getByRole('dialog', { name: 'No password works' });
+      await expect(screen).toContainText('The stored password is damaged.');
+      await expect(screen).toContainText('auth reset');
+      await expect(page.getByLabel('Admin password')).toHaveCount(0);
+
+      reset = true;
+      await expect(screen).toHaveCount(0, { timeout: 15000 });
+      await expect(page.locator('main #networks')).toContainText('Link up');
+    });
+  });
+
   test.describe('On Log out', () => {
     test('locks the UI; the password is in no address and no storage', async ({ page }) => {
       const seen = requests(page);
@@ -259,12 +292,12 @@ async function stubSecurity(page: Page) {
         session = true;
         await route.fulfill({ json: { status: 'ok' } });
       } else if (enabled && !session) {
-        await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+        await route.fulfill(REFUSED);
       } else if (path === '/device/status') {
         await route.fallback();
       } else if (path === '/device/auth/tokens') {
         const made = {
-          id: `${tokens.length}`,
+          id: `1a2b3c4${tokens.length}`,
           name: body?.name,
           scope: body?.scope,
           created: null,

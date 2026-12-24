@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Theme } from '../../src/lib/theme';
 import { resetNames } from '../../src/pages/ethernet/names_state';
@@ -118,6 +118,54 @@ describe('LoginScreen', () => {
       await setLocked(true);
       act(() => (dialog() as HTMLDialogElement).close());
       expect(dialog()?.hasAttribute('open')).toBe(true);
+    });
+  });
+
+  describe('On a board where no password can be right', () => {
+    const NEEDED = { enabled: true, authenticated: false, scope: null };
+    const locks = (problem: 'storage' | 'password' | null) =>
+      act(async () => {
+        auth.value = { ...NEEDED, problem };
+        locked.value = true;
+      });
+    const title = 'No password works';
+
+    it.each([
+      ['storage', /settings storage did not start/],
+      ['password', /stored password is damaged/],
+    ] as const)('%s: says why and names auth reset, without a form', async (problem, reason) => {
+      sessionStorage.setItem('otbr.logout_not_stored', '1');
+      const { container } = await open();
+      await locks(problem);
+      const box = within(screen.getByRole('dialog', { name: title }));
+      expect(box.getByRole('alert').textContent).toMatch(reason);
+      expect(box.getByText('auth reset').tagName).toBe('CODE');
+      expect(box.queryByText(/Forgot the password/)).toBeNull();
+      expect(box.queryByText(/Change the password/)).toBeNull();
+      expect(container.querySelector('dialog form')).toBeNull();
+    });
+
+    it('comes and goes with the state while the UI is locked; the field then has the focus', async () => {
+      await open();
+      await locks(null);
+      fireEvent.input(password(), { target: { value: 'typed' } });
+      await locks('password');
+      expect(screen.queryByLabelText('Admin password')).toBeNull();
+      expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
+      await locks(null);
+      expect(dialog()).not.toBeNull();
+      expect(password().value).toBe('');
+      expect(document.activeElement).toBe(password());
+    });
+
+    it('goes away when the login is turned off', async () => {
+      await open();
+      await locks('storage');
+      await act(async () => {
+        auth.value = { enabled: false, authenticated: false, scope: null, problem: null };
+        locked.value = false;
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
   });
 
