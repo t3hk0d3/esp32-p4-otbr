@@ -89,11 +89,11 @@ page shows the current client and the last one.
 ## The Coordinator page
 
 **Zigbee › Coordinator** shows the state (starting, running, no radio, incompatible) with the radio, since when it runs
-and its resets; the path for ZHA with a **Copy** button; the connected or last client; the network ZHA formed (Zigbee
+and its resets; the path for ZHA with a **Copy** button, and what to do when ZHA already uses this board; the connected or last client; the network ZHA formed (Zigbee
 channel, PAN ID, transmit power); radio traffic; the memory the stack uses; and the radio firmware. While a radio runs
 Zigbee, the Overview has a Zigbee panel with the state, the client and the path. API: `GET /device/zigbee`.
 
-<img src="images/dashboard-zigbee.png" width="640" alt="Zigbee › Coordinator page with Thread off: Coordinator running on channel 20 on the ESP32-C6 (built-in), ZHA connected; Connect Home Assistant with the ws:// path, Copy and the button Connect Home Assistant; the connected client; the network as ZHA set it; radio traffic; the memory the coordinator uses; the radio firmware">
+<img src="images/dashboard-zigbee.png" width="640" alt="Zigbee › Coordinator page with Thread off: Coordinator running on channel 20 on the ESP32-C6 (built-in), ZHA connected; Connect Home Assistant with the ws:// path, Copy, the warning not to add ZHA again when it already uses this board, and the button Connect Home Assistant; the connected client; the network as ZHA set it; radio traffic; the memory the coordinator uses; the radio firmware">
 
 ## Radio resets and loss
 

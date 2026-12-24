@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { ZHA_DO_NOT_ADD } from '../../lib/pairing';
 import { ADDRESS_NEEDS_TOKEN } from '../../lib/words';
 import { hrefFor } from '../../shell/nav';
 import { zigbeeState } from '../../shell/status_logic';
@@ -24,6 +25,9 @@ import {
   zhaAddress,
 } from './logic';
 import styles from './zigbee_page.module.css';
+
+const BUTTON_GIVES_STEPS =
+  'The button below creates one and shows the steps, also for a ZHA that is set up already.';
 
 function Rows({ rows }: { rows: LabelValue[] }) {
   return (
@@ -102,12 +106,21 @@ function Coordinator({
 
       <div class={styles.cards}>
         <Panel title="Connect Home Assistant">
-          <p class={styles.text}>
-            Add the ZHA integration, choose <strong>Ziggurat</strong> as the radio type and enter
-            this path:
-          </p>
           {zha.path ? (
-            <CopyField label="Path" value={zha.path} />
+            <>
+              <p class={styles.text}>
+                {login?.enabled ? (
+                  `ZHA needs a path with a token. ${BUTTON_GIVES_STEPS}`
+                ) : (
+                  <>
+                    If ZHA is not set up yet, add Zigbee Home Automation in Home Assistant, choose{' '}
+                    <strong>Ziggurat</strong> as the adapter type and enter this path:
+                  </>
+                )}
+              </p>
+              <CopyField label="Path" value={zha.path} />
+              <p class={styles.warn}>ZHA already uses this board? {ZHA_DO_NOT_ADD}</p>
+            </>
           ) : (
             <p class={styles.warn}>{zha.note ?? 'No address to give yet.'}</p>
           )}
@@ -117,6 +130,11 @@ function Coordinator({
               ? ADDRESS_NEEDS_TOKEN
               : 'No login: anyone on your network can reach it.'}
           </p>
+          {login && !login.enabled && zha.path && (
+            <p class={styles.hint}>
+              Before you turn the login on, give ZHA a path with a token. {BUTTON_GIVES_STEPS}
+            </p>
+          )}
           {login && (
             <p class={styles.hint}>
               <Button onClick={() => setPairing(true)}>Connect Home Assistant</Button>

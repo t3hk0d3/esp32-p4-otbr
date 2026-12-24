@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceZigbee } from '../../../src/api/types';
+import { ZHA_DO_NOT_ADD } from '../../../src/lib/pairing';
 import { ZigbeePage } from '../../../src/pages/zigbee/zigbee_page';
 import { auth } from '../../../src/state/auth';
 import { network, status, zigbee, zigbeeError } from '../../../src/state/board';
@@ -101,6 +102,59 @@ describe('ZigbeePage', () => {
       const connect = panel('Connect Home Assistant');
       expect(connect.queryByText(/No login/)).toBeNull();
       expect(connect.getByText(/The login is on: this address needs a token\./)).toBeTruthy();
+    });
+
+    // An existing ZHA that is added again resets this board's Zigbee network.
+    describe('the text on how to connect ZHA', () => {
+      const cardText = () =>
+        screen.getByRole('region', { name: 'Connect Home Assistant' }).textContent ?? '';
+      const button = () => screen.queryByRole('button', { name: 'Connect Home Assistant' });
+
+      it.each([
+        ['off', { enabled: false, authenticated: false, scope: null }],
+        ['on', { enabled: true, authenticated: true, scope: 'admin' as const }],
+        ['not known', null],
+      ])('login %s: tells who has ZHA already not to add it again', (_name, login) => {
+        auth.value = login;
+        render(<ZigbeePage />);
+        expect(cardText()).toContain(`ZHA already uses this board? ${ZHA_DO_NOT_ADD}`);
+        expect(cardText()).not.toMatch(/(^|[.:] ?|Assistant)Add /);
+      });
+
+      it('login off: the plain path is for a ZHA that is not set up yet; the button is for one with a token', () => {
+        auth.value = { enabled: false, authenticated: false, scope: null };
+        render(<ZigbeePage />);
+        expect(cardText()).toMatch(
+          /If ZHA is not set up yet, add Zigbee Home Automation .* and enter this path:/,
+        );
+        expect(cardText()).toContain('Before you turn the login on, give ZHA a path with a token');
+        expect(button()).not.toBeNull();
+      });
+
+      it('login on: does not send anybody to the plain path, but to the button', () => {
+        auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+        render(<ZigbeePage />);
+        expect(cardText()).not.toContain('enter this path');
+        expect(cardText()).toContain('ZHA needs a path with a token');
+        expect(button()).not.toBeNull();
+      });
+
+      it('login not known: names no button, for there is none', () => {
+        render(<ZigbeePage />);
+        expect(cardText()).toContain('enter this path:');
+        expect(cardText()).not.toContain('button');
+        expect(button()).toBeNull();
+      });
+
+      it('without an address to give: no steps', () => {
+        network.value = {
+          interfaces: [{ name: 'eth', vlan: 0, ipv4: '192.168.1.7', roles: ['admin'] }],
+        };
+        auth.value = { enabled: false, authenticated: false, scope: null };
+        render(<ZigbeePage />);
+        expect(cardText()).not.toContain('this path');
+        expect(cardText()).not.toContain('a path with a token');
+      });
     });
 
     it('Connect Home Assistant opens the token dialog for ZHA', async () => {

@@ -60,6 +60,9 @@ export type PairingResult = {
   guides?: PairingGuide[];
 };
 
+export const ZHA_DO_NOT_ADD =
+  'Do not add ZHA again: Home Assistant then resets the adapter it used before, which is this board.';
+
 /**
  * ZHA of Home Assistant 2026.12. It has no Reconfigure, and adding it a second time is its way to move to a new adapter:
  * that resets the adapter at the old path, here the same board. Its "Migrate automatically" restores a stored backup over
@@ -78,8 +81,7 @@ const ZHA_GUIDES: PairingGuide[] = [
   },
   {
     title: 'ZHA already uses this board',
-    warning:
-      'Do not add ZHA again: Home Assistant then resets the adapter it used before, which is this board.',
+    warning: ZHA_DO_NOT_ADD,
     steps: [
       'Open Zigbee Home Automation, choose Configure and submit.',
       'Choose "Change the current adapter\'s settings".',
