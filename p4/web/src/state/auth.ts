@@ -4,8 +4,9 @@ import { getAuthState, postLogin, postLogout } from '../api/auth';
 import { onLostWrite, onUnauthorized } from '../api/client';
 import type { AuthState } from '../api/types';
 import { errorMessage } from '../lib/errors';
-import { refreshStatus, status } from './board';
+import { reachable, refreshStatus, status } from './board';
 import { locked } from './lock';
+import { createPoller } from './poller';
 
 // The login of the web UI. The board says whether one is needed (GET /auth/state); while it is, the UI is locked: the
 // login screen covers the page, which stays mounted with its edits. The password is only passed on, never kept.
@@ -18,7 +19,14 @@ const LOGIN_OFF: AuthState = { enabled: false, authenticated: false, scope: null
 /** The board's last answer; null before the first one and on older firmware, which has no login. */
 export const auth = signal<AuthState | null>(null);
 /**
- * The page is not mounted yet: the first answer is still to come, or it said that a login is needed. Without this a page
+ * How often the board is asked again, for what no refusal tells: the login was turned off elsewhere, or no password is
+ * right any more. Without an answer it is asked sooner: after 4 s, then with a back-off up to this.
+ */
+const ASK_AGAIN_MS = 30000;
+const NO_ANSWER_MS = 2000;
+
+/**
+ * The page is not mounted: the first answer is still to come, or it said that a login is needed. Without this a page
  * would read the board once, get only 401s, and still show those errors after the login.
  */
 export const pageHeld = signal(false);
@@ -49,7 +57,7 @@ function markNotStored(on: boolean): void {
 
 /** Grows with each login and logout: an answer to a question asked before one is dropped. */
 let epoch = 0;
-let asking: Promise<void> | null = null;
+let asking: Promise<boolean> | null = null;
 
 function isAuthState(data: unknown): data is AuthState {
   const s = data as Partial<AuthState> | null;
@@ -62,8 +70,12 @@ function apply(state: AuthState | null): void {
   batch(() => {
     auth.value = state;
     locked.value = lock;
-    if (wasLocked && !lock) pageHeld.value = false;
+    if (!lock) pageHeld.value = false;
+    // Mounted because the board did not answer: it has read nothing yet but errors.
+    else if (status.peek() === null) pageHeld.value = true;
   });
+  // The logout it is about is not the last thing that happened any more.
+  if (!lock) markNotStored(false);
   // The status poller goes on while locked; the others wait (createHeldPoller) and read by themselves now.
   if (wasLocked && !lock) void refreshStatus();
 }
@@ -77,16 +89,20 @@ function supersede(state: AuthState): void {
 
 /**
  * Asks the board whether a login is needed, and locks or unlocks the UI. Calls that come while one asks share its
- * answer. Without an answer nothing changes; a 404 is older firmware, which has no login.
+ * answer. Without an answer nothing changes; a 404 is older firmware, which has no login. Resolves true when the board's
+ * state is known.
  */
-export function refreshAuth(): Promise<void> {
+export function refreshAuth(): Promise<boolean> {
   if (asking) return asking;
   const mine = epoch;
   const run = getAuthState().then((r) => {
-    if (mine !== epoch) return;
+    // A login or a logout has told it meanwhile.
+    if (mine !== epoch) return true;
     asking = null;
     if (r.ok && isAuthState(r.data)) apply(r.data);
     else if (!r.ok && r.status === 404) apply(null);
+    else return false;
+    return true;
   });
   asking = run;
   return run;
@@ -96,7 +112,6 @@ export function refreshAuth(): Promise<void> {
 export async function login(password: string): Promise<string> {
   const r = await postLogin(password);
   if (r.ok) {
-    markNotStored(false);
     supersede(LOGGED_IN);
     return '';
   }
@@ -160,8 +175,13 @@ export function startAuth(): () => void {
     await refreshAuth();
     return locked.peek();
   });
-  void refreshAuth().then(() => {
-    if (!locked.peek()) pageHeld.value = false;
+  // Pauses while the page is hidden, and asks at once when it is shown again.
+  const poller = createPoller(refreshAuth, NO_ANSWER_MS, { fastMs: () => ASK_AGAIN_MS });
+  poller.start();
+  // A lost answer does not keep the page away for good: a board that gives its status needs no login from us, and of
+  // one that counts as unreachable the page says so itself.
+  const stopRelease = effect(() => {
+    if (!locked.value && (status.value !== null || !reachable.value)) pageHeld.value = false;
   });
   const seen = lastLogout();
   const onStorage = (e: StorageEvent) => {
@@ -178,6 +198,8 @@ export function startAuth(): () => void {
     if (status.value !== null && locked.peek()) void refreshAuth();
   });
   return () => {
+    poller.stop();
+    stopRelease();
     stopWatch();
     removeEventListener('storage', onStorage);
     removeEventListener('pageshow', onShow);

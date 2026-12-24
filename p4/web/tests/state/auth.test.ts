@@ -10,7 +10,7 @@ import {
   refreshAuth,
   startAuth,
 } from '../../src/state/auth';
-import { status } from '../../src/state/board';
+import { reachable, status } from '../../src/state/board';
 import { locked } from '../../src/state/lock';
 
 const json = (body: unknown, code = 200, headers = {}) =>
@@ -55,10 +55,13 @@ beforeEach(() => {
   locked.value = false;
   pageHeld.value = false;
   status.value = null;
+  reachable.value = true;
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
 });
 afterEach(async () => {
   stop();
   stop = () => {};
+  vi.useRealTimers();
   await settle();
   onUnauthorized(() => {});
   onLostWrite(async () => false);
@@ -243,6 +246,43 @@ describe('auth', () => {
         expect(logoutNotStored()).toBe(true);
         routes['/auth/login'] = () => json({ status: 'ok' });
         await login('x');
+        expect(logoutNotStored()).toBe(false);
+      });
+    });
+
+    describe('on a login after such a logout that this tab did not make', () => {
+      beforeEach(async () => {
+        routes['/auth/logout'] = () => json({ error: 'storage_failed', detail: 'x' }, 500);
+        await logout();
+        expect(logoutNotStored()).toBe(true);
+      });
+
+      it.each<[string, () => Promise<unknown>]>([
+        [
+          'a login in another tab',
+          () => {
+            routes['/auth/state'] = () => json(LOGGED_IN);
+            return refreshAuth();
+          },
+        ],
+        [
+          'the login turned off',
+          () => {
+            routes['/auth/state'] = () => json(OFF);
+            return refreshAuth();
+          },
+        ],
+        [
+          'the login turned off, seen by the login form',
+          () => {
+            routes['/auth/login'] = () => json({ error: 'auth_off' }, 409);
+            routes['/auth/state'] = down;
+            return login('x');
+          },
+        ],
+      ])('%s: the old logout is not mentioned again', async (_name, unlock) => {
+        await unlock();
+        expect(locked.value).toBe(false);
         expect(logoutNotStored()).toBe(false);
       });
     });
@@ -440,12 +480,116 @@ describe('auth', () => {
       it.each<[string, Route]>([
         ['login off', () => json(OFF)],
         ['older firmware', () => json({ error: 'not_found' }, 404)],
-        ['no answer', down],
       ])('%s: lets the page go', async (_name, route) => {
         routes['/auth/state'] = route;
         stop = startAuth();
         await settle();
         expect(pageHeld.value).toBe(false);
+      });
+    });
+
+    describe('on a first question without an answer', () => {
+      const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+      beforeEach(async () => {
+        vi.useFakeTimers();
+        routes['/auth/state'] = down;
+        stop = startAuth();
+        await wait(0);
+      });
+
+      it('holds the page: a login may be needed', () => {
+        expect(pageHeld.value).toBe(true);
+        expect(locked.value).toBe(false);
+      });
+
+      it.each<[string, Route, boolean]>([
+        ['login off', () => json(OFF), false],
+        ['login needed', () => json(NEEDED), true],
+        ['older firmware', () => json({ error: 'not_found' }, 404), false],
+      ])('asks again until the board has answered: %s', async (_name, route, held) => {
+        await wait(5000);
+        expect(count('/auth/state')).toBe(2);
+        routes['/auth/state'] = route;
+        await wait(10000);
+        expect(count('/auth/state')).toBe(3);
+        expect(locked.value).toBe(held);
+        expect(pageHeld.value).toBe(held);
+      });
+
+      it('lets the page go once the board has given its status: no login keeps it from that', () => {
+        status.value = { mode: 'BR_RUNNING' } as typeof status.value;
+        expect(pageHeld.value).toBe(false);
+      });
+
+      it('lets the page go when the board counts as unreachable, which the page then says', () => {
+        reachable.value = false;
+        expect(pageHeld.value).toBe(false);
+      });
+
+      it('a board that comes back and needs a login: holds the page again, so that it reads anew', async () => {
+        reachable.value = false;
+        routes['/auth/state'] = () => json(NEEDED);
+        reachable.value = true;
+        await wait(5000);
+        expect(locked.value).toBe(true);
+        expect(pageHeld.value).toBe(true);
+        await login('right');
+        expect(pageHeld.value).toBe(false);
+      });
+    });
+
+    describe('on a change made elsewhere while nothing is refused', () => {
+      const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+      const hide = (hidden: boolean) => {
+        Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      beforeEach(async () => {
+        vi.useFakeTimers();
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        stop = startAuth();
+        await wait(0);
+        status.value = { mode: 'BR_RUNNING' } as typeof status.value;
+      });
+
+      it('the login turned off: known within 30 s', async () => {
+        routes['/auth/state'] = () => json(OFF);
+        await wait(29000);
+        expect(count('/auth/state')).toBe(1);
+        await wait(1000);
+        expect(auth.value).toEqual(OFF);
+      });
+
+      it('asks at once when the page is shown again, and not while it is hidden', async () => {
+        hide(true);
+        await wait(120000);
+        expect(count('/auth/state')).toBe(1);
+        hide(false);
+        await wait(0);
+        expect(count('/auth/state')).toBe(2);
+      });
+
+      it('does not ask with every status answer', async () => {
+        for (let i = 0; i < 5; i++) {
+          status.value = { mode: 'BR_RUNNING' } as typeof status.value;
+          await wait(5000);
+        }
+        expect(count('/auth/state')).toBe(1);
+      });
+
+      it('an ended login locks the UI and keeps the page', async () => {
+        routes['/auth/state'] = () => json(NEEDED);
+        await wait(30000);
+        expect(locked.value).toBe(true);
+        expect(pageHeld.value).toBe(false);
+      });
+
+      it('asks nothing after the stop', async () => {
+        stop();
+        await wait(120000);
+        hide(true);
+        hide(false);
+        expect(count('/auth/state')).toBe(1);
       });
     });
 

@@ -20,7 +20,10 @@ export interface PollerOptions {
    * that run ends when it took longer.
    */
   backoff?: boolean;
-  /** With backoff, the delay after an answered run when it returns a number (a faster rate while something settles). */
+  /**
+   * With backoff, the delay after an answered run when it returns a number: a faster rate while something settles, or a
+   * slower one than after a failure.
+   */
   fastMs?: () => number | null;
 }
 
