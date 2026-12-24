@@ -17,6 +17,13 @@ UNAUTHORIZED = b'{"error":"unauthorized","detail":"log in or send a valid token"
 FAKE_CURL = """#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$CURL_LOG"
 """
+# A board that closes the connection early: curl ends with $CURL_STATUS, and /auth/state says that the login is on.
+EARLY_CLOSE_CURL = """#!/usr/bin/env bash
+case "${!#}" in
+*/auth/state) printf '{"enabled":true,"authenticated":false,"scope":null}' ;;
+*) exit "$CURL_STATUS" ;;
+esac
+"""
 
 
 class Board(BaseHTTPRequestHandler):
@@ -159,6 +166,16 @@ class TestRefused:
         assert r.returncode == 22
         assert "does not know this TOKEN" in r.stderr
         assert other not in r.stderr
+
+    @pytest.mark.parametrize("status", [52, 55, 56])
+    def test_a_connection_that_ends_early_gets_the_remark_too(self, tmp_path, status):
+        fake = tmp_path / "curl"
+        fake.write_text(EARLY_CLOSE_CURL)
+        fake.chmod(0o755)
+        path = f"{tmp_path}:{os.environ['PATH']}"
+        r = curl("board", "/device/radio/firmware", PATH=path, CURL_STATUS=str(status))
+        assert r.returncode == status
+        assert "needs a login" in r.stderr
 
     def test_another_error_gets_no_remark(self, board):
         address, _ = board(login=True)

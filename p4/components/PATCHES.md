@@ -792,7 +792,7 @@ the sequence above.
    when it had no `/`: 42 or 43 characters without `/` wrote 1 or 2 bytes past the buffer.
    `network_formation_param_json_convert2_struct` called `strlen(temp->valuestring)` on `extPanId`, `prefix`,
    `networkKey` and `passphrase` after checking only that the item exists: a number, boolean, array or object there
-   has a NULL `valuestring`. The HTTP server has no login, so any LAN client could send either request.
+   has a NULL `valuestring`. The HTTP server's login is off by default, so any LAN client could send either request.
    - New files `src/esp_br_web_params.c` and `private_include/esp_br_web_params.h`. Moved into them, unchanged, so
      that the linux host build compiles them: `string_to_hex`, `network_formation_param_reset`,
      `network_formation_param_json_convert2_struct`, `network_join_param_reset` and

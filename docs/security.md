@@ -8,13 +8,16 @@ Everything is on **System › Security**. The page says **Open to your network**
 
 ## What it protects
 
-With the login on, these need a password or a token: every page of the web UI, the board's API (`/device/`), the Thread
-REST API that Home Assistant uses, the Zigbee connection for ZHA, and the [metrics](metrics.md).
+With the login on, these need a password or a token: everything the web UI shows and does, the board's API
+(`/device/`), the Thread REST API that Home Assistant uses, the Zigbee connection for ZHA, and the
+[metrics](metrics.md).
 
 These stay open:
 
-- **The RCP proxy** (TCP port 6638 unless you chose another) and the **USB/IP server** (TCP port 3240) have no login.
-  Both are off by default: see [RCP proxy](radios.md#rcp-proxy) and [USB/IP server](usbip.md).
+- **The [RCP proxy](radios.md#rcp-proxy)** has no login. It is off by default. It listens on port 6638 unless you chose
+  another, with TCP or UDP, or the board itself connects out to a host you set. A firewall rule for TCP port 6638 alone
+  does not cover all of that.
+- **The [USB/IP server](usbip.md)** (TCP port 3240) has no login. It is off by default.
 - **The console on the USB port.** Whoever can plug a cable into the board can turn the login off.
 - The files of the web UI itself. They are the same on every board and hold nothing of yours.
 
@@ -84,8 +87,9 @@ A token belongs to one board, so each board with a login needs a job of its own.
 
 ??? note "From a checkout"
     `make ota`, `make radio` and `make recover` need a token with full control, `make status` also takes a Monitoring
-    token. Give it as `TOKEN=<token>` on the command line or in the environment, for example
-    `make status BOARD=<board> TOKEN=<token>`. A token on the command line ends up in your shell's history.
+    token. Put it in the environment variable `TOKEN`, for example with `read -rs TOKEN && export TOKEN` in bash or zsh,
+    then run `make status BOARD=<board>`. `make status BOARD=<board> TOKEN=<token>` works too, but then the token is in
+    your shell's history, and other users of the computer can see it in the process list while `make` runs.
 
 ## Pair Home Assistant
 
@@ -155,9 +159,8 @@ login is on and lists the tokens' names, not the tokens.
   work either. Then the storage has to be erased over USB, with everything stored in it: see "storage unavailable" in
   [Troubleshooting](troubleshooting.md#radio-faults).
 - **Older firmware has no login.** After a downgrade to a release before this feature, the board is open to your
-  network, whatever you set. That also happens when an update to a newer version fails and the board goes back to such a
-  release. The password and the tokens stay stored, and count again once a firmware with the login runs. This follows
-  from the code; it was not tried on a board.
+  network, whatever you set. The password and the tokens stay stored, and count again once a firmware with the login
+  runs. This follows from the code; it was not tried on a board.
 - **While the login is off**, a web site that you open in your browser may reach the board too: it can send it commands,
   and with a trick called DNS rebinding also read its answers. With the login on, the board refuses such a site.
 - Erasing the flash, for example with **Erase the flash first** in the [browser flasher](flash.md), deletes the password

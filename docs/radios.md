@@ -132,7 +132,9 @@ the port, and a hub on it, run at 12 Mbit/s, which they can use.
     curl -X PUT -d '{"speed": "full"}' http://<board>/device/usb
     ```
 
-    `full` or `high`; the answer says whether a restart is needed ([HTTP API](api.md#usb-port-speed)).
+    `full` or `high`; the answer says whether a restart is needed ([HTTP API](api.md#usb-port-speed)). While the board's
+    [login](security.md) is on, both calls need a [token](security.md#use-a-token): the first one for Monitoring or with
+    full control, the second with full control.
 
 ## USB/IP
 

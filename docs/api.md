@@ -28,8 +28,8 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
   from the board's own pages: an `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing
   `Origin` is accepted. Tokens and the password are not checked for this.
 - WebSockets and packet captures remember the credential that opened them. They are closed when that token is deleted
-  or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the login on
-  closes those opened without a token that allows them; turning it off closes none.
+  or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the
+  login on closes those opened without a token that allows them; turning it off closes none.
 
 ### Scope of each route
 
