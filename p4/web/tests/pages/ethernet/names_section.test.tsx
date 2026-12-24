@@ -98,6 +98,20 @@ describe('NamesSection', () => {
     });
   });
 
+  describe('On a good read after a failed one (a login in between)', () => {
+    it('takes the read error away and keeps the edit', async () => {
+      await open();
+      type(mdns(), 'Hostname', 'garage');
+      board.names = null;
+      await settle(10000);
+      expect(mdns().getByText(/The names could not be read/)).toBeTruthy();
+      board.names = NAMES;
+      await settle(30000);
+      expect(mdns().queryByText(/The names could not be read/)).toBeNull();
+      expect(input(mdns(), 'Hostname').value).toBe('garage');
+    });
+  });
+
   describe('On two networks without the advert', () => {
     it('greys out the web UI advert and explains the hostname', async () => {
       board.names = { ...NAMES, mode: 'split', http_advert_available: false };

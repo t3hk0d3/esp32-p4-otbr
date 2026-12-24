@@ -21,6 +21,7 @@ const PATHS = {
   off: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M6 6l12 12',
   proxy: 'M4 8h13M14 5l3 3l-3 3M20 16H7M10 13l-3 3l3 3',
   unplugged: 'M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4M4 4l16 16',
+  logout: 'M13 4H5v16h8M10 12h10M16 8l4 4l-4 4',
   back: 'M15 5l-7 7l7 7',
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4 4',
 } as const;

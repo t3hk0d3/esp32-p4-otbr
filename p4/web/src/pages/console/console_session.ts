@@ -3,6 +3,7 @@ import { request } from '../../api/client';
 import type { DeviceConsole, NodeInfo } from '../../api/types';
 import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
+import { locked, refreshAuth } from '../../state/auth';
 import { status } from '../../state/board';
 import { threadGate } from '../../state/thread_gate';
 import {
@@ -29,6 +30,7 @@ const PUT_TIMEOUT_MS = 5000;
 const TAKEN_OVER = 4001;
 /** The board closed the session because the console was turned off. */
 const TURNED_OFF = 4003;
+const NEEDS_LOGIN = '# The board needs a login. The console connects again after you log in.';
 
 export type ConsoleRow = {
   id: number;
@@ -95,6 +97,10 @@ export function createConsoleSession(env: {
   let epoch = 0;
   let openedAt: number | null = null;
   let sockOpened = false;
+  /** NEEDS_LOGIN was said since the console last connected. */
+  let loginSaid = false;
+  /** The last read of the console setting was a 401. */
+  let loginWanted = false;
   /** The line sent last that has no Done or Error yet, and the one before it. */
   let waiting: string | null = null;
   let before: string | null = null;
@@ -137,8 +143,21 @@ export function createConsoleSession(env: {
 
   const radioDown = () => threadGate(status.value, 'radio') !== null;
 
+  /**
+   * Says once that a login is needed, if it is. The browser does not say with which status a handshake was refused, so
+   * the board is asked. The retries go on, so the console connects after the login.
+   */
+  const explainLogin = async (): Promise<void> => {
+    await refreshAuth();
+    if (!locked.peek() || closed || loginSaid) return;
+    loginSaid = true;
+    add('note', NEEDS_LOGIN);
+  };
+
   const readConsole = async (): Promise<DeviceConsole | null> => {
     const r = await request<DeviceConsole>('GET', '/device/console');
+    loginWanted = !r.ok && r.status === 401;
+    if (loginWanted) void explainLogin();
     return r.ok && r.data !== null && typeof r.data === 'object' ? r.data : null;
   };
 
@@ -174,7 +193,8 @@ export function createConsoleSession(env: {
     const c = await readConsole();
     if (mine !== epoch || closed) return;
     if (!c) {
-      if (radioDown()) waitForRadio();
+      if (loginWanted) retry();
+      else if (radioDown()) waitForRadio();
       else idle('disconnected');
       return;
     }
@@ -248,6 +268,7 @@ export function createConsoleSession(env: {
       toggle.value = 'connect';
       return;
     }
+    if (!sockOpened) void explainLogin();
     if (sockOpened || !radioDown()) retry();
     else waitForRadio();
   }
@@ -295,6 +316,7 @@ export function createConsoleSession(env: {
       if (sock !== ws) return;
       openedAt = monotonicMs();
       sockOpened = true;
+      loginSaid = false;
       online.value = true;
     };
     sock.onmessage = (ev) => {

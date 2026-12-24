@@ -12,8 +12,10 @@ import { LogsPage } from '../pages/logs/logs_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
+import { locked, pageHeld } from '../state/auth';
 import { reachable, status, update, zigbee } from '../state/board';
 import { CHUNK_LOAD_MAX_MS, loadLazyPages, withTimeLimit } from './lazy_pages';
+import { LoginScreen } from './login_screen';
 import { hrefFor, itemForPath, NAV, type NavItem } from './nav';
 import { NotFoundPage } from './not_found_page';
 import { OfflineBanner } from './offline_banner';
@@ -105,31 +107,37 @@ function Layout({ theme }: { theme: Theme }) {
 
   const pageTitle = !phone || item?.id === 'overview' ? null : (item?.label ?? 'No such page');
   return (
-    <div class={styles.shell}>
-      <OfflineBanner />
-      <TrialBanner />
-      <TopBar theme={theme} pageTitle={pageTitle} segments={segments} />
-      <div class={styles.body}>
-        {!phone && (
-          <Sidebar
-            path={path}
-            status={answering ? s : null}
-            zigbee={answering ? z : null}
-            updateAvailable={update.value?.available === true}
-          />
-        )}
-        <main class={styles.main}>
-          {!phone && <StatusStrip segments={segments} />}
-          <SlideIn.Provider value={slide.current}>
-            <Router>{ROUTES}</Router>
-          </SlideIn.Provider>
-        </main>
+    <>
+      <div class={styles.shell} inert={locked.value}>
+        <OfflineBanner />
+        <TrialBanner />
+        <TopBar theme={theme} pageTitle={pageTitle} segments={segments} />
+        <div class={styles.body}>
+          {!phone && (
+            <Sidebar
+              path={path}
+              status={answering ? s : null}
+              zigbee={answering ? z : null}
+              updateAvailable={update.value?.available === true}
+            />
+          )}
+          <main class={styles.main}>
+            {!phone && <StatusStrip segments={segments} />}
+            <SlideIn.Provider value={slide.current}>
+              {!pageHeld.value && <Router>{ROUTES}</Router>}
+            </SlideIn.Provider>
+          </main>
+        </div>
       </div>
-    </div>
+      <LoginScreen />
+    </>
   );
 }
 
-/** The whole UI: top bar, sidebar or phone view, status strip or tiny lights, trial banner and the page. */
+/**
+ * The whole UI: top bar, sidebar or phone view, status strip or tiny lights, trial banner and the page, with the login
+ * screen over all of it while a login is needed.
+ */
 export function Shell({ theme }: { theme: Theme }) {
   return (
     <LocationProvider scope={hrefFor('overview')}>

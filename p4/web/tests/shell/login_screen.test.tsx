@@ -1,0 +1,179 @@
+import { signal } from '@preact/signals';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Theme } from '../../src/lib/theme';
+import { resetNames } from '../../src/pages/ethernet/names_state';
+import { resetEthernet } from '../../src/pages/ethernet/network_state';
+import { Shell } from '../../src/shell/shell';
+import { auth, locked, pageHeld } from '../../src/state/auth';
+import { network, reachable, status } from '../../src/state/board';
+import { NAMES } from '../pages/ethernet/time_fixtures';
+import { stubDialog, viewport } from '../ui/dialog_stub';
+
+const theme: Theme = { choice: signal('system'), effective: signal('light'), cycle: () => {} };
+
+let answerLogin: () => Response | Promise<Response>;
+let fetchMock: ReturnType<typeof vi.fn>;
+const json = (body: unknown, code = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status: code, headers });
+const puts = () => fetchMock.mock.calls.filter((c) => (c[1] as RequestInit)?.method === 'PUT');
+
+beforeEach(() => {
+  stubDialog();
+  viewport();
+  resetNames();
+  resetEthernet();
+  auth.value = null;
+  locked.value = false;
+  pageHeld.value = false;
+  reachable.value = true;
+  status.value = null;
+  network.value = null;
+  answerLogin = () => json({ status: 'ok' });
+  fetchMock = vi.fn(async (path: string) => {
+    if (path === '/auth/login') return answerLogin();
+    if (path === '/device/names') return json(NAMES);
+    return json({ error: 'not_found' }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  act(() => cleanup());
+  locked.value = false;
+  pageHeld.value = false;
+  auth.value = null;
+  vi.unstubAllGlobals();
+});
+
+async function open(path = '/ui/ethernet') {
+  window.history.replaceState(null, '', path);
+  const view = render(<Shell theme={theme} />);
+  await settle();
+  return view;
+}
+/** Lets the stubbed answers and what they render settle. */
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+async function setLocked(on: boolean) {
+  await act(async () => {
+    locked.value = on;
+  });
+}
+const password = () => screen.getByLabelText('Admin password') as HTMLInputElement;
+async function submit(text: string) {
+  fireEvent.input(password(), { target: { value: text } });
+  await act(async () => {
+    fireEvent.submit(password().form as HTMLFormElement);
+  });
+  await settle();
+}
+const dialog = () => screen.queryByRole('dialog', { name: 'Log in' });
+
+describe('LoginScreen', () => {
+  describe('On a locked UI', () => {
+    it('covers the page, which stays mounted and inert', async () => {
+      const { container } = await open();
+      const page = container.querySelector('[data-page]') as HTMLElement;
+      await setLocked(true);
+      expect(dialog()?.hasAttribute('open')).toBe(true);
+      expect(container.querySelector('[data-page]')).toBe(page);
+      expect(page.closest('[inert]')).not.toBeNull();
+      expect(dialog()?.closest('[inert]')).toBeNull();
+    });
+
+    it('focuses the password field', async () => {
+      await open();
+      await setLocked(true);
+      expect(document.activeElement).toBe(password());
+    });
+
+    it('is a form password managers know', async () => {
+      await open();
+      await setLocked(true);
+      expect(password().type).toBe('password');
+      expect(password().getAttribute('autocomplete')).toBe('current-password');
+      expect(password().form?.querySelector('button[type="submit"]')).not.toBeNull();
+    });
+
+    it('stays when the browser closes the dialog (Escape twice)', async () => {
+      await open();
+      await setLocked(true);
+      act(() => (dialog() as HTMLDialogElement).close());
+      expect(dialog()?.hasAttribute('open')).toBe(true);
+    });
+  });
+
+  describe('On a refused password', () => {
+    it.each([
+      ['401', () => json({ error: 'unauthorized' }, 401), 'Wrong password.'],
+      [
+        '429',
+        () => json({ error: 'too_many_attempts' }, 429, { 'Retry-After': '4' }),
+        'Too many wrong passwords. Try again in 4 s.',
+      ],
+    ])('%s: says why as an alert and gives the focus back to the field', async (_n, a, text) => {
+      answerLogin = a;
+      await open();
+      await setLocked(true);
+      await submit('wrong');
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      expect(password().getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(password());
+      expect(locked.value).toBe(true);
+    });
+  });
+
+  describe('While the board checks the password', () => {
+    it('sends it once', async () => {
+      let answer: (r: Response) => void = () => {};
+      answerLogin = () => new Promise<Response>((r) => (answer = r));
+      await open();
+      await setLocked(true);
+      await submit('right');
+      await submit('right');
+      expect(fetchMock.mock.calls.filter((c) => c[0] === '/auth/login')).toHaveLength(1);
+      answer(json({ status: 'ok' }));
+      await settle();
+    });
+  });
+
+  // Review Focus 4: a login that expires while someone edits a form.
+  describe('On unlock', () => {
+    it("goes away; the page's edits are still there and are not sent by themselves", async () => {
+      await open();
+      const host = screen.getByLabelText('Hostname', { selector: 'input' }) as HTMLInputElement;
+      fireEvent.input(host, { target: { value: 'edited' } });
+      host.focus();
+      await setLocked(true);
+      const field = password();
+      await submit('right');
+      expect(locked.value).toBe(false);
+      expect(dialog()).toBeNull();
+      expect(field.value).toBe('');
+      expect(screen.getByLabelText('Hostname', { selector: 'input' })).toBe(host);
+      expect(host.value).toBe('edited');
+      expect(host.closest('[inert]')).toBeNull();
+      expect(puts()).toEqual([]);
+    });
+
+    it('gives the focus back to the element that had it', async () => {
+      await open();
+      const host = screen.getByLabelText('Hostname', { selector: 'input' }) as HTMLInputElement;
+      host.focus();
+      await setLocked(true);
+      expect(document.activeElement).not.toBe(host);
+      await submit('right');
+      expect(document.activeElement).toBe(host);
+    });
+  });
+
+  describe('On a held page (nothing of the board was read yet)', () => {
+    it('mounts the page only after the login', async () => {
+      pageHeld.value = true;
+      locked.value = true;
+      const { container } = await open();
+      expect(container.querySelector('[data-page]')).toBeNull();
+      await submit('right');
+      expect(container.querySelector('[data-page]')).not.toBeNull();
+    });
+  });
+});

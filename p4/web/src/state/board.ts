@@ -27,7 +27,7 @@ export const update = signal<DeviceUpdate | null>(null);
 export const reachable = signal(true);
 export const lastAnswerAt = signal<number | null>(null);
 
-/** Status polls in a row without an answer; any status answer (a poll or refreshStatus) resets it. */
+/** Status polls in a row without an answer; any answer to a status read (a poll or refreshStatus) resets it. */
 let missed = 0;
 
 /** Polls a GET endpoint into a signal; resolves true when the board answered with data. */
@@ -47,14 +47,24 @@ function fetchInto<T>(
 /** Reads /device/network now (after Keep new settings); resolves true when the board answered. */
 export const refreshNetwork: () => Promise<boolean> = fetchInto('/device/network', network);
 
-/** Reads /device/status now (after a reboot); resolves true when the board answered. */
-export async function refreshStatus(): Promise<boolean> {
-  const r = await request<DeviceStatus>('GET', '/device/status');
-  if (!r.ok || r.data === null || typeof r.data !== 'object') return false;
-  status.value = { ...r.data, thread: r.data.thread ?? null };
-  lastAnswerAt.value = monotonicMs();
+/** Reads the cached /device/update now (after a login); resolves true when the board answered. */
+export const refreshUpdate: () => Promise<boolean> = fetchInto('/device/update', update);
+
+/** The board answered a status read, if only with a 401. */
+function answered(): void {
   missed = 0;
   reachable.value = true;
+}
+
+/** Reads /device/status now (after a reboot); resolves true when the board answered with a status. */
+export async function refreshStatus(): Promise<boolean> {
+  const r = await request<DeviceStatus>('GET', '/device/status');
+  if (!r.ok && r.status === 401) answered();
+  if (!r.ok || r.data === null || typeof r.data !== 'object') return false;
+  // Older firmware sends no thread key.
+  status.value = { ...r.data, thread: r.data.thread ?? null };
+  lastAnswerAt.value = monotonicMs();
+  answered();
   return true;
 }
 
@@ -62,26 +72,11 @@ export async function refreshStatus(): Promise<boolean> {
 export function startBoardStore(): () => void {
   missed = 0;
   const statusTask = async (): Promise<boolean> => {
-    let answered = false;
-    try {
-      const r = await request<DeviceStatus>('GET', '/device/status');
-      if (r.ok && r.data !== null && typeof r.data === 'object') {
-        // Older firmware sends no thread key.
-        status.value = { ...r.data, thread: r.data.thread ?? null };
-        lastAnswerAt.value = monotonicMs();
-        answered = true;
-      }
-    } catch {
-      // counted as a miss below
-    }
-    if (answered) {
-      missed = 0;
-      reachable.value = true;
-    } else {
-      missed += 1;
-      if (missed >= UNREACHABLE_AFTER) reachable.value = false;
-    }
-    return answered;
+    missed += 1;
+    // An answer sets `missed` back, a 401 included: the board is there, and the last status stays.
+    const read = await refreshStatus();
+    if (missed >= UNREACHABLE_AFTER) reachable.value = false;
+    return read;
   };
 
   const pollers: Poller[] = [
@@ -89,7 +84,7 @@ export function startBoardStore(): () => void {
     createPoller(statusTask, STATUS_PERIOD_MS, { backoff: false }),
     createPoller(refreshNetwork, NETWORK_PERIOD_MS),
     // Never `?check=true`: the board has no internet, only the cached state is read.
-    createPoller(fetchInto('/device/update', update), UPDATE_PERIOD_MS),
+    createPoller(refreshUpdate, UPDATE_PERIOD_MS),
   ];
   for (const p of pollers) p.start();
 

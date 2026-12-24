@@ -62,10 +62,14 @@ export async function waitForBoard(signal: AbortSignal): Promise<'back' | 'gave_
       signal,
     });
     if (signal.aborted) return 'aborted';
+    // A login that ended while the board was away: the board is back all the same. Without an outage a 401 says nothing
+    // about a reboot; after the login the uptime does.
+    const refused = !r.ok && r.status === 401;
+    if (refused && state.outage) return 'back';
     const uptime = r.ok && r.data ? r.data.uptime_s : undefined;
     const sample: Probe =
       typeof uptime === 'number' ? { ok: true, uptime } : { ok: false, uptime: 0 };
-    if (bootObserved(state, sample)) return 'back';
+    if (!refused && bootObserved(state, sample)) return 'back';
     if (monotonicMs() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
     await sleep(REBOOT_WAIT_STEP_MS, signal);
     if (signal.aborted) return 'aborted';

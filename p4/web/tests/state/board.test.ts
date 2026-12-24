@@ -210,6 +210,30 @@ describe('board store', () => {
     });
   });
 
+  describe('on a 401 of the status poll', () => {
+    it('counts the board as reachable and keeps the last status', async () => {
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/status'] = () => json({ error: 'unauthorized' }, 401);
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(reachable.value).toBe(true);
+      expect(status.value?.mode).toBe('BR_RUNNING');
+    });
+
+    it('makes an unreachable board reachable again', async () => {
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/status'] = () => {
+        throw new TypeError('down');
+      };
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(reachable.value).toBe(false);
+      routes['/device/status'] = () => json({ error: 'unauthorized' }, 401);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reachable.value).toBe(true);
+    });
+  });
+
   describe('on the next answer after that', () => {
     it('sets reachable true again within one status period', async () => {
       stop = startBoardStore();

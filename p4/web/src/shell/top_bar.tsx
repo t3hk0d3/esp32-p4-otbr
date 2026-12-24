@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Theme } from '../lib/theme';
 import { STACK_NAMES } from '../lib/words';
+import { auth, locked, logout } from '../state/auth';
 import { BrandMark } from '../ui/brand_mark';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';
@@ -33,6 +34,8 @@ type TopBarProps = {
 
 export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
   const [searching, setSearching] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const loggedIn = auth.value?.enabled === true && auth.value.authenticated;
 
   // "/" opens the search outside text fields; Ctrl+K and Cmd+K open it anywhere.
   useEffect(() => {
@@ -42,6 +45,8 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
         e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTextTarget(e.target);
       if (!chord && !slash) return;
       e.preventDefault();
+      // Not over the login screen.
+      if (locked.peek()) return;
       setSearching(true);
     };
     document.addEventListener('keydown', onKey);
@@ -49,38 +54,59 @@ export function TopBar({ theme, pageTitle, segments }: TopBarProps) {
   }, []);
 
   return (
-    <header class={styles.bar}>
-      {pageTitle === null ? (
-        <a class={styles.brand} href={hrefFor('overview')}>
-          <BrandMark />
-          OTBR
-        </a>
-      ) : (
-        <>
-          <a class={styles.back} href={hrefFor('overview')} aria-label="Back to Overview">
-            <Icon name="back" />
+    <>
+      <header class={styles.bar}>
+        {pageTitle === null ? (
+          <a class={styles.brand} href={hrefFor('overview')}>
+            <BrandMark />
+            OTBR
           </a>
-          <h1 class={styles.title}>{pageTitle}</h1>
-          <span class={styles.lights}>
-            {segments.map((s) => (
-              <Led key={s.id} health={s.health} label={`${NAMES[s.id]}: ${s.title}`} onBar />
-            ))}
-          </span>
-        </>
+        ) : (
+          <>
+            <a class={styles.back} href={hrefFor('overview')} aria-label="Back to Overview">
+              <Icon name="back" />
+            </a>
+            <h1 class={styles.title}>{pageTitle}</h1>
+            <span class={styles.lights}>
+              {segments.map((s) => (
+                <Led key={s.id} health={s.health} label={`${NAMES[s.id]}: ${s.title}`} onBar />
+              ))}
+            </span>
+          </>
+        )}
+        <span class={styles.tools}>
+          <button
+            type="button"
+            class={styles.tool}
+            aria-label="Search pages"
+            title="Search pages (/ or Ctrl+K)"
+            onClick={() => setSearching(true)}
+          >
+            <Icon name="search" />
+          </button>
+          <ThemeButton theme={theme} />
+          {loggedIn && (
+            <button
+              type="button"
+              class={styles.tool}
+              aria-label="Log out"
+              title="Log out"
+              onClick={async () => {
+                setLogoutError('');
+                setLogoutError(await logout());
+              }}
+            >
+              <Icon name="logout" />
+            </button>
+          )}
+        </span>
+        <SearchBox open={searching} onClose={() => setSearching(false)} />
+      </header>
+      {loggedIn && logoutError && (
+        <p class={styles.problem} role="alert">
+          {logoutError}
+        </p>
       )}
-      <span class={styles.tools}>
-        <button
-          type="button"
-          class={styles.search}
-          aria-label="Search pages"
-          title="Search pages (/ or Ctrl+K)"
-          onClick={() => setSearching(true)}
-        >
-          <Icon name="search" />
-        </button>
-        <ThemeButton theme={theme} />
-      </span>
-      <SearchBox open={searching} onClose={() => setSearching(false)} />
-    </header>
+    </>
   );
 }

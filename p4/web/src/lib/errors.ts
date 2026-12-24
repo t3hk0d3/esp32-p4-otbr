@@ -13,6 +13,10 @@ export function errorMessage(r: Extract<ApiResult<unknown>, { ok: false }>): str
   if (r.error === 'bad_json') return 'The board sent an answer that could not be read.';
   if (r.status === 0)
     return 'No answer from the board (the connection was closed or it is rebooting).';
+  // The detail is for programs ("send a valid token").
+  if (r.status === 401) return 'The board needs a login. Log in, then try again.';
+  if (r.status === 429)
+    return `Too many wrong passwords. Try again ${r.retryAfterS ? `in ${r.retryAfterS} s` : 'later'}.`;
   const lead = STATUS_TEXT[r.status] ?? `Request failed (HTTP ${r.status})`;
   const rest = r.detail || r.error;
   return rest ? `${lead}: ${rest}` : lead;

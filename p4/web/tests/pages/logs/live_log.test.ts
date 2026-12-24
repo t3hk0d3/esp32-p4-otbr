@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLiveLog, type LiveLog } from '../../../src/pages/logs/live_log';
+import { locked } from '../../../src/state/auth';
 import { FakeSocket, settings } from './fixtures';
 
 let log: LiveLog;
@@ -100,6 +101,21 @@ describe('live_log', () => {
       expect(texts().at(-1)).toBe(
         '# Refused: this network interface does not serve the device API.',
       );
+    });
+    it('says that a login is needed when the board wants one', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (path: string) =>
+          path === '/auth/state'
+            ? json({ enabled: true, authenticated: false, scope: null })
+            : json({ error: 'unauthorized' }, 401),
+        ),
+      );
+      log.connect('info');
+      sock().drop(1006);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(texts()).toEqual(['# Refused: the board needs a login. Log in, then connect again.']);
+      locked.value = false;
     });
     it('says it could not connect otherwise', async () => {
       log.connect('info');

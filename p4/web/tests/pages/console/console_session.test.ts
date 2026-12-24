@@ -4,6 +4,7 @@ import {
   type ConsoleSession,
   createConsoleSession,
 } from '../../../src/pages/console/console_session';
+import { locked } from '../../../src/state/auth';
 import { status } from '../../../src/state/board';
 import { FakeSocket } from '../logs/fixtures';
 
@@ -449,6 +450,56 @@ describe('console_session', () => {
       expect(session.pill.value).toBe('reconnecting');
       await tick(1000);
       expect(FakeSocket.all).toHaveLength(2);
+    });
+  });
+
+  describe('On a board that wants a login', () => {
+    const NOTE = '# The board needs a login. The console connects again after you log in.';
+    const wanted = (path: string, init?: RequestInit) =>
+      path === '/auth/state'
+        ? json({ enabled: true, authenticated: false, scope: null })
+        : answer(path, init);
+    let answer: (path: string, init?: RequestInit) => Response | Promise<Response>;
+    beforeEach(() => {
+      answer = fetchMock.getMockImplementation() as typeof answer;
+      fetchMock.mockImplementation(async (path: string, init?: RequestInit) => wanted(path, init));
+    });
+    afterEach(() => {
+      locked.value = false;
+    });
+
+    it('a refused handshake says so once and goes on trying', async () => {
+      session.open();
+      await tick();
+      consoleReply = () => json({ error: 'unauthorized' }, 401);
+      sock().drop(1006);
+      await tick(20000);
+      expect(texts()).toEqual([NOTE]);
+      expect(session.pill.value).toBe('reconnecting');
+      expect(FakeSocket.all).toHaveLength(1);
+      consoleReply = () => json({ enabled: true, session: null });
+      await tick(5000);
+      expect(FakeSocket.all).toHaveLength(2);
+    });
+
+    it('a login that ends under an open console says so too', async () => {
+      await connected();
+      consoleReply = () => json({ error: 'unauthorized' }, 401);
+      sock().drop(1006);
+      await tick(20000);
+      expect(texts().filter((t) => t === NOTE)).toHaveLength(1);
+      expect(session.pill.value).toBe('reconnecting');
+    });
+
+    it('a console that opens before the login connects after it', async () => {
+      consoleReply = () => json({ error: 'unauthorized' }, 401);
+      session.open();
+      await tick();
+      expect(texts()).toEqual([NOTE]);
+      expect(FakeSocket.all).toHaveLength(0);
+      consoleReply = () => json({ enabled: true, session: null });
+      await tick(5000);
+      expect(FakeSocket.all).toHaveLength(1);
     });
   });
 

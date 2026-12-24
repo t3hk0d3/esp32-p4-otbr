@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { locked } from '../../src/state/auth';
 import { holdOperation } from '../../src/state/operation';
 import { usePagePoller } from '../../src/state/use_page_poller';
 
@@ -65,6 +66,24 @@ describe('usePagePoller', () => {
       await settle(10000);
       expect(task).toHaveBeenCalledTimes(1);
       act(() => hold?.release());
+      await settle();
+      expect(task).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('on a locked UI', () => {
+    it('skips ticks; runs once right after the login', async () => {
+      const task = vi.fn().mockResolvedValue(true);
+      render(<Probe task={task} period={3000} />);
+      await settle();
+      act(() => {
+        locked.value = true;
+      });
+      await settle(10000);
+      expect(task).toHaveBeenCalledTimes(1);
+      act(() => {
+        locked.value = false;
+      });
       await settle();
       expect(task).toHaveBeenCalledTimes(2);
     });

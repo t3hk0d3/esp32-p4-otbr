@@ -30,6 +30,27 @@ describe('errors', () => {
       });
     });
 
+    describe('on a 401', () => {
+      it('says that the board needs a login', () => {
+        expect(errorMessage(fail(401, 'unauthorized', 'log in or send a valid token'))).toBe(
+          'The board needs a login. Log in, then try again.',
+        );
+      });
+    });
+
+    describe('on a 429', () => {
+      it('says how many seconds to wait', () => {
+        expect(errorMessage({ ...fail(429, 'too_many_attempts', 'x'), retryAfterS: 8 })).toBe(
+          'Too many wrong passwords. Try again in 8 s.',
+        );
+      });
+      it('says to wait when the board names no seconds', () => {
+        expect(errorMessage(fail(429, 'too_many_attempts', null))).toBe(
+          'Too many wrong passwords. Try again later.',
+        );
+      });
+    });
+
     describe('on a reply without a JSON body', () => {
       it('still names the HTTP status', () => {
         expect(errorMessage(fail(500, 'http_500', null))).toContain('500');

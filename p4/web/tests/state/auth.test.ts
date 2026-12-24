@@ -1,0 +1,289 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
+import {
+  auth,
+  locked,
+  login,
+  logout,
+  pageHeld,
+  refreshAuth,
+  startAuth,
+} from '../../src/state/auth';
+import { status } from '../../src/state/board';
+
+const json = (body: unknown, code = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status: code, headers });
+const OFF = { enabled: false, authenticated: false, scope: null };
+const NEEDED = { enabled: true, authenticated: false, scope: null };
+const LOGGED_IN = { enabled: true, authenticated: true, scope: 'admin' as const };
+const down = () => {
+  throw new TypeError('down');
+};
+
+type Route = () => Response | Promise<Response>;
+let routes: Record<string, Route>;
+let fetchMock: ReturnType<typeof vi.fn>;
+let stop: () => void = () => {};
+
+const count = (path: string) => fetchMock.mock.calls.filter((c) => c[0] === path).length;
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+beforeEach(() => {
+  routes = {
+    '/auth/state': () => json(NEEDED),
+    '/auth/login': () => json({ status: 'ok' }),
+    '/auth/logout': () => new Response(null, { status: 204 }),
+    '/device/status': () => json({ mode: 'BR_RUNNING' }),
+  };
+  fetchMock = vi.fn(async (path: string) => {
+    const route = routes[path];
+    return route ? route() : json({ error: 'not_found' }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  auth.value = null;
+  locked.value = false;
+  pageHeld.value = false;
+  status.value = null;
+});
+afterEach(async () => {
+  stop();
+  stop = () => {};
+  await settle();
+  onUnauthorized(() => {});
+  onLostWrite(async () => false);
+  auth.value = null;
+  locked.value = false;
+  pageHeld.value = false;
+  status.value = null;
+  vi.unstubAllGlobals();
+});
+
+describe('auth', () => {
+  describe('refreshAuth', () => {
+    describe('on an answer of GET /auth/state', () => {
+      it.each([
+        [OFF, false],
+        [NEEDED, true],
+        [LOGGED_IN, false],
+      ])('auth holds %o; locked is %s', async (state, lock) => {
+        routes['/auth/state'] = () => json(state);
+        await refreshAuth();
+        expect(auth.value).toEqual(state);
+        expect(locked.value).toBe(lock);
+      });
+
+      it('unlocks a locked UI when the login was turned off', async () => {
+        locked.value = true;
+        routes['/auth/state'] = () => json(OFF);
+        await refreshAuth();
+        expect(locked.value).toBe(false);
+      });
+    });
+
+    describe('on a 404 (older firmware), no answer, or one that makes no sense', () => {
+      it.each<[string, Route]>([
+        ['404', () => json({ error: 'not_found' }, 404)],
+        ['no answer', down],
+        ['another body', () => json({ enabled: 'yes' })],
+      ])('%s: auth stays unknown and the UI is not locked', async (_name, route) => {
+        routes['/auth/state'] = route;
+        await refreshAuth();
+        expect(auth.value).toBeNull();
+        expect(locked.value).toBe(false);
+      });
+
+      it('no answer leaves a locked UI locked', async () => {
+        await refreshAuth();
+        routes['/auth/state'] = down;
+        await refreshAuth();
+        expect(locked.value).toBe(true);
+      });
+    });
+
+    describe('on an answer that is older than a login', () => {
+      it('does not lock again', async () => {
+        let answer: (r: Response) => void = () => {};
+        routes['/auth/state'] = () => new Promise<Response>((r) => (answer = r));
+        const early = refreshAuth();
+        await login('right');
+        answer(json(NEEDED));
+        await early;
+        expect(locked.value).toBe(false);
+        expect(auth.value).toEqual(LOGGED_IN);
+      });
+    });
+  });
+
+  describe('login', () => {
+    beforeEach(() => {
+      locked.value = true;
+    });
+
+    describe('on 200', () => {
+      it('unlocks and reads the status at once', async () => {
+        expect(await login('right')).toBe('');
+        expect(locked.value).toBe(false);
+        expect(auth.value).toEqual(LOGGED_IN);
+        await settle();
+        expect(count('/device/status')).toBe(1);
+        expect(status.value?.mode).toBe('BR_RUNNING');
+      });
+    });
+
+    describe('on 401, 429 or no answer', () => {
+      it.each<[string, Route, string]>([
+        ['401', () => json({ error: 'unauthorized' }, 401), 'Wrong password.'],
+        [
+          '429',
+          () => json({ error: 'too_many_attempts' }, 429, { 'Retry-After': '8' }),
+          'Too many wrong passwords. Try again in 8 s.',
+        ],
+        [
+          'no answer',
+          down,
+          'No answer from the board (the connection was closed or it is rebooting).',
+        ],
+      ])('%s: stays locked and says why', async (_name, route, text) => {
+        routes['/auth/login'] = route;
+        expect(await login('x')).toBe(text);
+        expect(locked.value).toBe(true);
+      });
+    });
+
+    describe('on 409 auth_off (the login was turned off meanwhile)', () => {
+      it('unlocks, shows no error and reads the state again', async () => {
+        routes['/auth/login'] = () => json({ error: 'auth_off' }, 409);
+        routes['/auth/state'] = () => json(OFF);
+        expect(await login('x')).toBe('');
+        expect(locked.value).toBe(false);
+        await settle();
+        expect(count('/auth/state')).toBe(1);
+        expect(auth.value).toEqual(OFF);
+      });
+    });
+  });
+
+  describe('logout', () => {
+    beforeEach(() => {
+      auth.value = LOGGED_IN;
+    });
+
+    describe('on success', () => {
+      it('locks the UI', async () => {
+        expect(await logout()).toBe('');
+        expect(locked.value).toBe(true);
+        expect(auth.value).toEqual(NEEDED);
+      });
+    });
+
+    describe('on a failure', () => {
+      it('does not lock, and says why', async () => {
+        routes['/auth/logout'] = () => json({ error: 'storage_failed', detail: 'no space' }, 500);
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        expect(await logout()).toBe('You are still logged in. Request failed (HTTP 500): no space');
+        await settle();
+        expect(locked.value).toBe(false);
+      });
+    });
+  });
+
+  describe('startAuth', () => {
+    describe('on several 401 at once', () => {
+      it('asks GET /auth/state once and locks', async () => {
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        stop = startAuth();
+        await settle();
+        expect(count('/auth/state')).toBe(1);
+        routes['/auth/state'] = () => json(NEEDED);
+        routes['/device/a'] = () => json({ error: 'unauthorized' }, 401);
+        await Promise.all([1, 2, 3].map(() => request('GET', '/device/a')));
+        await settle();
+        expect(count('/auth/state')).toBe(2);
+        expect(locked.value).toBe(true);
+      });
+    });
+
+    describe('on a 401 while the login is off', () => {
+      it('does not lock', async () => {
+        routes['/auth/state'] = () => json(OFF);
+        routes['/device/a'] = () => json({ error: 'unauthorized' }, 401);
+        stop = startAuth();
+        await settle();
+        await request('GET', '/device/a');
+        await settle();
+        expect(locked.value).toBe(false);
+      });
+    });
+
+    describe('on a 403 wrong_password', () => {
+      it('does not ask and does not lock', async () => {
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        routes['/device/auth'] = () => json({ error: 'wrong_password' }, 403);
+        stop = startAuth();
+        await settle();
+        await request('PUT', '/device/auth', { body: {} });
+        await settle();
+        expect(count('/auth/state')).toBe(1);
+        expect(locked.value).toBe(false);
+      });
+    });
+
+    describe('on an upload that ends in a network failure', () => {
+      beforeEach(async () => {
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        routes['/device/ota'] = down;
+        stop = startAuth();
+        await settle();
+      });
+
+      it('locks and answers 401 when the login has ended', async () => {
+        routes['/auth/state'] = () => json(NEEDED);
+        const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
+        expect(r).toMatchObject({ ok: false, status: 401 });
+        expect(locked.value).toBe(true);
+      });
+
+      it('answers the network failure when the board is gone', async () => {
+        routes['/auth/state'] = down;
+        const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
+        expect(r).toMatchObject({ ok: false, status: 0, error: 'network' });
+        expect(locked.value).toBe(false);
+      });
+    });
+
+    describe('on the first answer', () => {
+      it('holds the page until then, and until the login when one is needed', async () => {
+        stop = startAuth();
+        expect(pageHeld.value).toBe(true);
+        await settle();
+        expect(locked.value).toBe(true);
+        expect(pageHeld.value).toBe(true);
+        await login('right');
+        expect(pageHeld.value).toBe(false);
+      });
+
+      it.each<[string, Route]>([
+        ['login off', () => json(OFF)],
+        ['older firmware', () => json({ error: 'not_found' }, 404)],
+        ['no answer', down],
+      ])('%s: lets the page go', async (_name, route) => {
+        routes['/auth/state'] = route;
+        stop = startAuth();
+        await settle();
+        expect(pageHeld.value).toBe(false);
+      });
+    });
+
+    describe('on a status answer while locked (a login in another tab)', () => {
+      it('asks again and unlocks', async () => {
+        stop = startAuth();
+        await settle();
+        expect(locked.value).toBe(true);
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        status.value = { mode: 'BR_RUNNING' } as typeof status.value;
+        await settle();
+        expect(locked.value).toBe(false);
+      });
+    });
+  });
+});
