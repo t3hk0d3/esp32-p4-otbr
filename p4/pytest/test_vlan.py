@@ -565,11 +565,12 @@ def wait_mode(dut, mode, trial):
 
 @pytest.fixture
 def to_split_trial(dut, board_ip, rig, send):
-    """to_split_trial(config=None): PUT a split config on the single-mode board and wait for the trial boot."""
+    """to_split_trial(config=None, url=None): PUT a split config on the single-mode board (at `url`, or at board_ip)
+    and wait for the trial boot."""
 
-    def apply(config=None):
+    def apply(config=None, url=None):
         reply = requests.put(
-            f"http://{board_ip}/device/network",
+            f"{url or f'http://{board_ip}'}/device/network",
             json=config or split_config(rig),
             timeout=10,
         )
@@ -2272,12 +2273,12 @@ def saved_network(dut, board_ip, send):
     assert reply.status_code == requests.codes.ok, reply.text
 
 
-def wait_http(board_ip):
-    """Wait until the board answers HTTP: stored_dataset reboots it after board_ip was read."""
+def wait_http(url):
+    """Wait until the board answers HTTP at `url`."""
     deadline = time.monotonic() + BOOT_TIMEOUT_S
     while True:
         try:
-            requests.get(f"http://{board_ip}/device/network", timeout=5)
+            requests.get(f"{url}/device/network", timeout=5)
             return
         except requests.RequestException:
             if time.monotonic() > deadline:
@@ -2286,7 +2287,7 @@ def wait_http(board_ip):
 
 
 @pytest.fixture
-def ipv6_board(saved_network, to_split_trial, send, rig, board_ip):
+def ipv6_board(saved_network, to_split_trial, send, rig):
     """ipv6_board(ipv6, b_ipv4=None, a_roles=None): put ipv6_config into a trial (`a_roles` in place of A's roles) and
     confirm it from A; returns the parsed `net show`."""
 
@@ -2294,8 +2295,10 @@ def ipv6_board(saved_network, to_split_trial, send, rig, board_ip):
         config = ipv6_config(rig, ipv6, b_ipv4)
         if a_roles:
             config["vlans"][0]["roles"] = [r for r in ROLES if r in a_roles]
-        wait_http(board_ip)
-        to_split_trial(config)
+        # Not board_ip: stored_dataset erases the settings after it was read, so the board may have another address now.
+        url = board_url(send)
+        wait_http(url)
+        to_split_trial(config, url)
         net_show_settled(send, ip6_off=("mgmt",) if ipv6 == OFF else ())
         status, _, body = admin_http_after_boot("POST", "/device/network/confirm")
         assert status == requests.codes.ok, body
