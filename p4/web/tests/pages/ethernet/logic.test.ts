@@ -906,9 +906,33 @@ describe('ethernet.logic', () => {
         expect(w).toHaveLength(1);
         expect(w[0]).toContain('has on VLAN 20.');
       });
+      it('names a running network that was removed and added again', () => {
+        const d = splitDraft([{ ipv6: 'static', ipv6addr: 'fdaa:1::7' }, { key: 9 }]);
+        const w = reviewWarnings(splitDraft(), d, false, net).filter((t) => t.includes('/64'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('has on VLAN 20.');
+      });
+      it('its own live address when it was removed and added again: no such warning', () => {
+        const d = splitDraft([{ key: 9, ipv6: 'static', ipv6addr: 'fd00:10::7' }]);
+        const w = reviewWarnings(splitDraft(), d, false, net).filter((t) => t.includes('/64'));
+        expect(w).toEqual([]);
+      });
       it("in no /64 or the network's own: no such warning", () => {
         for (const addr of ['fdaa:2::7', 'fd00:10::7'])
           expect(warnings(addr).filter((w) => w.includes('/64'))).toEqual([]);
+      });
+    });
+    describe('a running network that was removed and added again', () => {
+      it('as Static: loses its automatic addresses', () => {
+        const d = splitDraft([{ key: 9, ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
+        expect(reviewWarnings(splitDraft(), d, false, null)).toContain(
+          'VLAN 10 loses its automatic IPv6 addresses: the board answers at fd00:20::5 and at its IPv4 address there.',
+        );
+      });
+      it('still Off: no IPv6 warning', () => {
+        const d = splitDraft([{ key: 9, ipv6: 'off' }]);
+        const w = reviewWarnings(splitDraft([{ ipv6: 'off' }]), d, false, null);
+        expect(w.filter((t) => t.includes('IPv6'))).toEqual([]);
       });
     });
     describe('a new network that is Static', () => {

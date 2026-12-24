@@ -529,11 +529,23 @@ export function reviewWarnings(
   return out;
 }
 
+/**
+ * The running network that `n` of the draft `d` is: the one with its key, else the one with its tag when that was
+ * removed from the draft and added again.
+ */
+function runningNetwork(cur: Draft, d: Draft, n: VlanDraft): VlanDraft | undefined {
+  const tag = tagOf(n);
+  return (
+    cur.vlans.find((c) => c.key === n.key) ??
+    cur.vlans.find((c) => tag !== null && tagOf(c) === tag && !d.vlans.some((v) => v.key === c.key))
+  );
+}
+
 /** The warnings about the IPv6 of one network of the draft `d`. */
 function ipv6Warnings(cur: Draft, d: Draft, n: VlanDraft, net: DeviceNetwork | null): string[] {
   const out: string[] = [];
   const name = vlanText(n);
-  const before = cur.vlans.find((c) => c.key === n.key);
+  const before = runningNetwork(cur, d, n);
   const was = before?.ipv6 === 'static' ? ipv6Shown(before) : null;
   if (n.ipv6 === 'off' && before?.ipv6 !== 'off') {
     const live = before && vlanText(before) === name ? liveInterface(net, before) : null;
@@ -566,8 +578,9 @@ function samePrefixElsewhere(
   const prefix = parseIpv6(cleanIpv6Input(n.ipv6addr))?.slice(0, 4).join();
   if (prefix === undefined) return null;
   // The running networks: a live address belongs to the VLAN ID it runs on, not to the one typed for it now.
+  const others = d.vlans.filter((v) => v !== n).map((v) => runningNetwork(cur, d, v));
   const other = cur.vlans.find((o) => {
-    if (o.key === n.key || !d.vlans.some((v) => v.key === o.key)) return false;
+    if (!others.includes(o)) return false;
     const live = liveInterface(net, o);
     return (live?.ipv6 ?? []).some((a) => parseIpv6(a)?.slice(0, 4).join() === prefix);
   });
