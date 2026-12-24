@@ -1,8 +1,10 @@
-import { act, cleanup, render, screen, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceZigbee } from '../../../src/api/types';
 import { ZigbeePage } from '../../../src/pages/zigbee/zigbee_page';
+import { auth } from '../../../src/state/auth';
 import { network, status, zigbee, zigbeeError } from '../../../src/state/board';
+import { stubDialog } from '../../ui/dialog_stub';
 import { RUNNING, STATUS, zb } from './fixtures';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -17,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => cleanup());
+  auth.value = null;
   vi.unstubAllGlobals();
 });
 
@@ -90,6 +93,30 @@ describe('ZigbeePage', () => {
           'One client at a time; a new connection takes over. No login: anyone on your network can reach it.',
         ),
       ).toBeTruthy();
+    });
+
+    it('with the login on, says that the address needs a token instead of "No login"', () => {
+      auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+      render(<ZigbeePage />);
+      const connect = panel('Connect Home Assistant');
+      expect(connect.queryByText(/No login/)).toBeNull();
+      expect(connect.getByText(/The login is on: this address needs a token\./)).toBeTruthy();
+    });
+
+    it('Connect Home Assistant opens the token dialog for ZHA', async () => {
+      stubDialog();
+      auth.value = { enabled: false, authenticated: false, scope: null };
+      render(<ZigbeePage />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Connect Home Assistant' }));
+      });
+      const zha = screen.getByRole('radio', { name: /^Home Assistant, Zigbee/ });
+      expect((zha as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('on older firmware there is no Connect button', () => {
+      render(<ZigbeePage />);
+      expect(screen.queryByRole('button', { name: 'Connect Home Assistant' })).toBeNull();
     });
 
     it('shows every card with its values', () => {

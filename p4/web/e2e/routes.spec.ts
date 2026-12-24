@@ -110,6 +110,7 @@ test.describe('routes', () => {
     'ethernet',
     'usbip',
     'firmware',
+    'security',
     'logs',
     'capture',
     'about',

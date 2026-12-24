@@ -10,13 +10,23 @@ type ModalProps = {
   footer?: ComponentChildren;
   /** Up to 49rem instead of 32rem (a dialog with two columns); never wider than the screen less its margins. */
   wide?: boolean;
+  /** A click beside it (or a text selection that ends there) does not close it: closing would lose something. */
+  keepOnBackdrop?: boolean;
 };
 
 /**
  * A modal on the native <dialog> (showModal). Escape and a click on the backdrop call onClose; focus goes back to the
  * element that had it when the modal opened.
  */
-export function Modal({ open, title, onClose, children, footer, wide = false }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  wide = false,
+  keepOnBackdrop,
+}: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -60,9 +70,13 @@ export function Modal({ open, title, onClose, children, footer, wide = false }: 
         e.preventDefault();
         onClose();
       }}
+      onClose={() => {
+        // A browser closes a dialog on the second Escape, whatever the cancel event says.
+        if (open && !ref.current?.hasAttribute('open')) ref.current?.showModal();
+      }}
       onClick={(e) => {
         // A click on the dialog element itself is on its backdrop: the content sits in the inner box.
-        if (e.target === e.currentTarget) onClose();
+        if (!keepOnBackdrop && e.target === e.currentTarget) onClose();
       }}
     >
       {open && (

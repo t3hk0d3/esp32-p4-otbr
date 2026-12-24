@@ -92,10 +92,15 @@ export type JoinStep = 'dataset' | 'state' | 'enable';
 
 /** Text for a dataset join that failed at `step` with HTTP `status` (0: no answer). */
 export function joinErrorMessage(step: JoinStep, status: number): string {
-  if (step === 'enable')
+  const needsLogin =
+    status === 401 ? errorMessage({ ok: false, status, error: 'unauthorized', detail: null }) : '';
+  if (step === 'enable') {
+    if (needsLogin) return `The dataset is stored, but Thread did not start. ${needsLogin}`;
+    if (status === 0)
+      return 'The dataset is stored, but the connection was lost while Thread was starting. Reload the page and check the board state.';
     return `The dataset is stored, but Thread could not start (HTTP ${status}). Retry, or reboot the board.`;
-  if (status === 401)
-    return errorMessage({ ok: false, status, error: 'unauthorized', detail: null });
+  }
+  if (needsLogin) return needsLogin;
   if (status === 403) return `Writes are refused here. ${NOT_THREAD_MGMT}`;
   if (status === 409) return 'The board is busy (sniffer running). Stop the capture and retry.';
   if (status === 503) return 'The radio is not available. See the Radios page.';

@@ -1,0 +1,27 @@
+import type { ApiToken, DeviceAuth } from '../../../src/api/types';
+
+export const json = (body: unknown, code = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status: code, headers });
+
+/** 24 Dec 2026, 12:00 local time, as Unix seconds. */
+export const NOW = new Date(2026, 11, 24, 12).getTime() / 1000;
+
+export const token = (change: Partial<ApiToken> = {}): ApiToken => ({
+  id: '1a2b3c4d',
+  name: 'Home Assistant',
+  scope: 'thread',
+  created: new Date(2026, 11, 23, 9).getTime() / 1000,
+  last_used: null,
+  connected: false,
+  ...change,
+});
+
+export const TOKENS: ApiToken[] = [
+  token({ last_used: NOW - 10 }),
+  token({ id: '2', name: 'ZHA', scope: 'zigbee', connected: true }),
+  token({ id: '3', name: 'Prometheus', scope: 'read', last_used: NOW - 60 }),
+  token({ id: '4', name: 'Update script', scope: 'admin' }),
+];
+
+export const OFF: DeviceAuth = { enabled: false, tokens: [token()], sessions: 0 };
+export const ON: DeviceAuth = { enabled: true, tokens: TOKENS, sessions: 2 };

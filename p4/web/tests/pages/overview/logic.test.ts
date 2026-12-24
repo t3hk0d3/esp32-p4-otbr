@@ -476,6 +476,32 @@ describe('overview', () => {
       });
     });
 
+    describe('on the login', () => {
+      const d = data({ status: st({ zigbee_channel: 'usb-10c4-ea60-1' }), zigbee: ZIGBEE });
+      const notes = (authOn: boolean, from = d) =>
+        overviewPanels(from, HOST, authOn).flatMap((p) => (p.note ? [[p.id, p.note.text]] : []));
+
+      it('on: the plain Home Assistant and ZHA addresses say that a token is needed', () => {
+        const text = 'The login is on: this address needs a token.';
+        expect(notes(true)).toEqual([
+          ['ha', text],
+          ['zigbee', text],
+        ]);
+      });
+      it('on, with no address shown: no note', () => {
+        expect(
+          notes(true, {
+            ...d,
+            network: { interfaces: [{ name: 'eth', vlan: 0, ipv4: '', roles: ['admin'] }] },
+            names: null,
+          }),
+        ).toEqual([]);
+      });
+      it('off: no note', () => {
+        expect(notes(false)).toEqual([]);
+      });
+    });
+
     describe('on Zigbee not running', () => {
       it('no Zigbee panel', () => {
         expect(panel(data(), 'zigbee')).toBeUndefined();

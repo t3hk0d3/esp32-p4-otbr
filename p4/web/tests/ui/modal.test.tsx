@@ -49,6 +49,32 @@ describe('Modal', () => {
     });
   });
 
+  describe('on a backdrop click with keepOnBackdrop', () => {
+    it('does not close; Escape does', () => {
+      const onClose = vi.fn();
+      render(<Modal open={true} keepOnBackdrop title="Configure" onClose={onClose} />);
+      fireEvent.click(screen.getByRole('dialog'));
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('on the browser closing it (a second Escape) while the page keeps it open', () => {
+    it('opens it again', () => {
+      render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+      dialog.close();
+      expect(dialog.hasAttribute('open')).toBe(true);
+    });
+
+    it('stays closed once the page closes it', async () => {
+      const { container, rerender } = render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      await act(async () => rerender(<Modal open={false} title="Busy" onClose={() => {}} />));
+      expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(false);
+    });
+  });
+
   describe('on a click inside', () => {
     it('does not close', () => {
       const onClose = vi.fn();

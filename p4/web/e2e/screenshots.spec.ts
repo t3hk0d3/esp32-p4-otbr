@@ -17,6 +17,7 @@ const PAGES = [
   ['ethernet', '/ui/ethernet', 'Ethernet'],
   ['usbip', '/ui/usbip', 'USB/IP'],
   ['firmware', '/ui/firmware', 'Firmware'],
+  ['security', '/ui/security', 'Security'],
   ['logs', '/ui/logs', 'Logs'],
   ['capture', '/ui/capture', 'Packet capture'],
   ['about', '/ui/about', 'About'],

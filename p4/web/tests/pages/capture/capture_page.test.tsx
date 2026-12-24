@@ -4,6 +4,7 @@ import type { DeviceStatus } from '../../../src/api/types';
 import { CapturePage } from '../../../src/pages/capture/capture_page';
 import { captureState } from '../../../src/pages/capture/capture_state';
 import { hrefFor } from '../../../src/shell/nav';
+import { auth } from '../../../src/state/auth';
 import { lastAnswerAt, status } from '../../../src/state/board';
 import { holdOperation } from '../../../src/state/operation';
 import { STATUS } from '../overview/fixtures';
@@ -79,6 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => cleanup());
   status.value = null;
+  auth.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -104,6 +106,16 @@ describe('CapturePage', () => {
       const text = `curl -N 'http://${location.host}/device/sniffer.pcap?duration=60' | wireshark -k -i -`;
       expect(screen.getAllByText(text)).toHaveLength(1);
       expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    });
+
+    it('with the login on, the command has the header and a line says which token', async () => {
+      auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+      await open();
+      expect(command().textContent).toContain("-H 'Authorization: Bearer <token>'");
+      expect(screen.getByText(/a token with full control/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Security' }).getAttribute('href')).toBe(
+        '/ui/security',
+      );
     });
 
     it('a length choice updates the link and the command', async () => {

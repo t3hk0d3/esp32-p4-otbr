@@ -22,8 +22,10 @@ export function captureUrl(channel: string, duration: number): string | null {
   return `/device/sniffer.pcap?channel=${c}&duration=${duration}`;
 }
 
-export function liveCommand(host: string, url: string): string {
-  return `curl -N 'http://${host}${url}' | wireshark -k -i -`;
+/** Streams the capture into Wireshark; with the login on, the user puts a token in place of `<token>`. */
+export function liveCommand(host: string, url: string, authOn = false): string {
+  const header = authOn ? "-H 'Authorization: Bearer <token>' " : '';
+  return `curl -N ${header}'http://${host}${url}' | wireshark -k -i -`;
 }
 
 export type ActiveView = {

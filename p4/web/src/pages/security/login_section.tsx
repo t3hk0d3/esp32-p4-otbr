@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { DeviceAuth } from '../../api/types';
+import { Button } from '../../ui/button';
+import { ConfirmDialog } from '../../ui/confirm_dialog';
+import { Field } from '../../ui/field';
+import { MessageLine } from '../../ui/message_line';
+import { Modal } from '../../ui/modal';
+import { Panel } from '../../ui/panel';
+import { keptTokensText, sessionsText } from './logic';
+import { NewPasswordFields, usePasswordForm } from './password_fields';
+import styles from './security_page.module.css';
+import {
+  changePassword,
+  NO_OUTCOME,
+  type Outcome,
+  securityState,
+  turnOff,
+  turnOn,
+} from './security_state';
+
+const OPEN_RISK = 'Anyone on your network can change, update or restart this board.';
+
+type Report = (outcome: Outcome) => void;
+
+/** The login: turn it on with a new password, or change the password and turn it off. */
+export function LoginSection({ data }: { data: DeviceAuth }) {
+  const [line, setLine] = useState(NO_OUTCOME);
+  /** Whether the login was on when the line came: it says nothing true about a state that changed since. */
+  const [lineFor, setLineFor] = useState(data.enabled);
+  const report = (outcome: Outcome) => {
+    setLine(outcome);
+    setLineFor(securityState.data.peek()?.enabled ?? data.enabled);
+  };
+  const now = lineFor === data.enabled ? line : NO_OUTCOME;
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useRef(data.enabled);
+
+  // Turning the login on or off replaces the button that had the focus.
+  useEffect(() => {
+    if (shown.current === data.enabled) return;
+    shown.current = data.enabled;
+    if (document.activeElement === document.body) box.current?.focus();
+  }, [data.enabled]);
+
+  return (
+    <Panel title="Login">
+      <div ref={box} tabIndex={-1}>
+        {data.enabled ? (
+          <LoginOn data={data} report={report} />
+        ) : (
+          <LoginOff data={data} report={report} />
+        )}
+      </div>
+      <MessageLine text={now.text} tone={now.tone} />
+    </Panel>
+  );
+}
+
+function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
+  const form = usePasswordForm();
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const kept = keptTokensText(data.tokens);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (running.current || !form.check()) return;
+    running.current = true;
+    setBusy(true);
+    report(NO_OUTCOME);
+    report(await turnOn(form.next.current?.value ?? ''));
+    running.current = false;
+    setBusy(false);
+  };
+
+  return (
+    <form class={styles.form} onSubmit={submit}>
+      <p class={styles.warn}>{OPEN_RISK}</p>
+      <NewPasswordFields form={form} />
+      {kept && <p class={styles.muted}>{kept}</p>}
+      <Button type="submit" variant="primary" aria-disabled={busy}>
+        {busy ? 'Turning on…' : 'Turn on login'}
+      </Button>
+    </form>
+  );
+}
+
+function LoginOn({ data, report }: { data: DeviceAuth; report: Report }) {
+  const [asking, setAsking] = useState<'password' | 'off' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => setAsking(null);
+
+  const confirmOff = async () => {
+    setBusy(true);
+    report(NO_OUTCOME);
+    const outcome = await turnOff();
+    setBusy(false);
+    close();
+    report(outcome);
+  };
+
+  return (
+    <>
+      <p class={styles.muted}>
+        {sessionsText(data.sessions)} Forgot the password? Run <code>auth reset</code> on the USB
+        console. That turns the login off: the board is open to your network until you turn it on
+        again.
+      </p>
+      <div class={styles.actions}>
+        <Button onClick={() => setAsking('password')}>Change password</Button>
+        <span class={styles.danger}>
+          <Button onClick={() => setAsking('off')}>Turn off login</Button>
+        </span>
+      </div>
+      {asking === 'password' && <PasswordDialog onClose={close} report={report} />}
+      <ConfirmDialog
+        open={asking === 'off'}
+        title="Turn off login"
+        confirmLabel="Turn off login"
+        busy={busy}
+        onConfirm={confirmOff}
+        onCancel={() => !busy && close()}
+      >
+        <p class={styles.text}>
+          Anyone on your network can then change, update or restart this board. The board forgets
+          the password, so you choose a new one when you turn the login on again. The tokens stay.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function PasswordDialog({ onClose, report }: { onClose: () => void; report: Report }) {
+  const form = usePasswordForm();
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const submit = async () => {
+    const current = form.current.current?.value ?? '';
+    if (running.current) return;
+    setProblem('');
+    if (!form.check(current === '' ? { current: 'Enter the current password.' } : {})) return;
+    running.current = true;
+    setBusy(true);
+    report(NO_OUTCOME);
+    const outcome = await changePassword(current, form.next.current?.value ?? '');
+    running.current = false;
+    setBusy(false);
+    if (outcome.wrongPassword) form.show({ current: outcome.text });
+    else if (outcome.refused) setProblem(outcome.text);
+    else {
+      onClose();
+      report(outcome);
+    }
+  };
+  const close = () => !running.current && onClose();
+
+  return (
+    <Modal
+      open
+      keepOnBackdrop
+      title="Change password"
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" aria-disabled={busy} onClick={submit}>
+            {busy ? 'Changing…' : 'Change password'}
+          </Button>
+        </>
+      }
+    >
+      <p class={styles.text}>
+        A new password logs out every browser, this one too: you then log in with the new password.
+        The tokens keep working.
+      </p>
+      <form
+        class={styles.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <Field label="Current password" error={form.errors.current}>
+          <input ref={form.current} type="password" autocomplete="current-password" />
+        </Field>
+        <NewPasswordFields form={form} />
+        {/* Enter sends a form with several fields only when it has a submit button. */}
+        <input type="submit" hidden />
+      </form>
+      <MessageLine text={problem} tone="error" />
+    </Modal>
+  );
+}

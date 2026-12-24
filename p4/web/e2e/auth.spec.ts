@@ -170,3 +170,112 @@ test.describe('Login', () => {
     });
   });
 });
+
+/** A board whose Security routes work: turning the login on logs this browser in, a new password logs it out. */
+async function stubSecurity(page: Page) {
+  const secret = `otbr_${'Xk3v-9fQ_7'.repeat(4)}abc`;
+  const tokens: Record<string, unknown>[] = [];
+  let enabled = false;
+  let session = false;
+  await page.route(
+    (url) => /^\/(device\/auth|auth)(\/|$)/.test(url.pathname),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const body = request.postDataJSON() as Record<string, unknown> | null;
+      if (path === '/auth/state') {
+        const scope = session ? 'admin' : null;
+        await route.fulfill({ json: { enabled, authenticated: session, scope } });
+      } else if (path === '/auth/login') {
+        session = true;
+        await route.fulfill({ json: { status: 'ok' } });
+      } else if (enabled && !session) {
+        await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+      } else if (path === '/device/auth/tokens') {
+        const made = {
+          id: `${tokens.length}`,
+          name: body?.name,
+          scope: body?.scope,
+          created: null,
+        };
+        tokens.push({ ...made, last_used: null, connected: false });
+        await route.fulfill({ status: 201, json: { ...made, token: secret } });
+      } else {
+        if (body) {
+          enabled = body.enabled !== false;
+          session = body.enabled === true;
+        }
+        await route.fulfill({
+          json: body ? { status: 'ok' } : { enabled, tokens, sessions: session ? 1 : 0 },
+        });
+      }
+    },
+  );
+  return { secret };
+}
+
+for (const { name, size } of WIDTHS) {
+  test.describe(`Security page at ${name}`, () => {
+    test.use({ viewport: size });
+
+    const main = (page: Page) => page.getByRole('main');
+    const login = (page: Page) => main(page).getByRole('region', { name: 'Login' });
+
+    test('turn the login on, create a token, see it once; a new password asks for a login', async ({
+      page,
+    }) => {
+      const { secret } = await stubSecurity(page);
+      // The board's http://<ip>/ is no secure context and has no navigator.clipboard.
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined });
+        document.addEventListener('copy', () => {
+          const field = document.activeElement as HTMLTextAreaElement;
+          Reflect.set(window, 'copied', field.value);
+        });
+      });
+      await page.goto('/ui/security');
+      await expect(main(page).getByText('Open to your network', { exact: true })).toBeVisible();
+      await login(page).getByLabel('New admin password').fill(PASSWORD);
+      await login(page).getByLabel('Repeat password').fill(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(main(page).getByText('Login on', { exact: true })).toBeVisible();
+      await expect(login(page)).toContainText('1 browser logged in.');
+      await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+
+      await main(page).getByRole('button', { name: 'New token' }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('radio', { name: 'Home Assistant, Thread' })).toBeFocused();
+      await dialog.getByLabel('Name').press('Enter');
+      const url = dialog.getByText(`:${secret}@`);
+      await expect(url).toHaveText(/^http:\/\/ha:otbr_/);
+      const inside = await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth);
+      expect(inside).toBe(true);
+
+      await expect(dialog.getByRole('button', { name: 'Copy' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByRole('status')).toHaveText('Copied');
+      expect(await page.evaluate(() => Reflect.get(window, 'copied'))).toBe(
+        await url.textContent(),
+      );
+
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(main(page).getByRole('button', { name: 'New token' })).toBeFocused();
+      const tokens = main(page).getByRole('region', { name: 'API tokens' });
+      await expect(tokens.getByRole('listitem')).toHaveCount(1);
+      expect(await page.content()).not.toContain(secret);
+      const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+      expect(stored).not.toContain(secret);
+
+      await login(page).getByRole('button', { name: 'Change password' }).click();
+      await page.getByRole('dialog').getByLabel('Current password').fill(PASSWORD);
+      await page.getByRole('dialog').getByLabel('New admin password').fill('another password');
+      await page.getByRole('dialog').getByLabel('Repeat password').fill('another password');
+      await page.keyboard.press('Enter');
+      await expect(loginScreen(page)).toBeVisible();
+      await logIn(page, 'another password');
+      await expect(loginScreen(page)).toHaveCount(0);
+      await expect(login(page)).toContainText('The password is changed.');
+    });
+  });
+}

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NetworkPage } from '../../../src/pages/network/network_page';
+import { auth } from '../../../src/state/auth';
 import { network, status } from '../../../src/state/board';
 import { gui, json, PROPS, SPLIT, STATUS } from './fixtures';
 import { board, calls, settle, setUp, tearDown } from './harness';
@@ -8,6 +9,7 @@ import { board, calls, settle, setUp, tearDown } from './harness';
 beforeEach(setUp);
 afterEach(() => {
   act(() => cleanup());
+  auth.value = null;
   tearDown();
 });
 
@@ -44,6 +46,29 @@ describe('NetworkPage', () => {
         'https://github.com/t3hk0d3/esp32-p4-otbr/blob/master/docs/home-assistant.md',
       );
       expect(ha.getByRole('link', { name: 'Names' }).getAttribute('href')).toBe('/ui/ethernet');
+    });
+
+    it('with the login on, says that the address needs a token', async () => {
+      auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+      await open();
+      expect(
+        section('Home Assistant').getByText(/The login is on: this address needs a token\./),
+      ).toBeTruthy();
+    });
+
+    it('Connect Home Assistant opens the token dialog for Thread', async () => {
+      auth.value = { enabled: false, authenticated: false, scope: null };
+      await open();
+      expect(section('Home Assistant').queryByText(/needs a token/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Connect Home Assistant' }));
+      await settle();
+      const thread = screen.getByRole('radio', { name: /^Home Assistant, Thread/ });
+      expect((thread as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('on older firmware there is no Connect button', async () => {
+      await open();
+      expect(screen.queryByRole('button', { name: 'Connect Home Assistant' })).toBeNull();
     });
 
     it('the URL field sits in the same panel as the facts under it', async () => {

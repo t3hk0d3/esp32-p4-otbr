@@ -16,7 +16,7 @@ import type {
 } from '../../api/types';
 import { pct } from '../../lib/format';
 import { threadMgmtCarrier } from '../../lib/network_roles';
-import { MODE_SHORT, NO_THREAD_MGMT } from '../../lib/words';
+import { ADDRESS_NEEDS_TOKEN, MODE_SHORT, NO_THREAD_MGMT } from '../../lib/words';
 import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
 import { zhaAddress } from '../zigbee/logic';
@@ -45,6 +45,8 @@ export type PanelView = {
   rows: PanelRow[];
   /** One line in place of the values, while the stack does not run. */
   off: { text: string; href: string; label: string } | null;
+  /** The same under a copied address that needs a token. */
+  note: { text: string; href: string; label: string } | null;
 };
 
 export type HaView = { url: string | null; shownAs: string | null; note: string | null };
@@ -217,18 +219,25 @@ function panel(
   id: PanelView['id'],
   title: string,
   rows: PanelRow[],
-  extra: Partial<Pick<PanelView, 'open' | 'copy' | 'off'>> = {},
+  extra: Partial<Pick<PanelView, 'open' | 'copy' | 'off' | 'note'>> = {},
 ): PanelView {
-  return { id, title, rows, open: null, copy: null, off: null, ...extra };
+  return { id, title, rows, open: null, copy: null, off: null, note: null, ...extra };
 }
 
-function haPanel(d: OverviewData): PanelView {
+/** What a panel with a plain address says while the login is on. */
+function tokenNote(authOn: boolean): PanelView['note'] {
+  if (!authOn) return null;
+  return { text: ADDRESS_NEEDS_TOKEN, href: hrefFor('security'), label: 'API tokens' };
+}
+
+function haPanel(d: OverviewData, authOn: boolean): PanelView {
   const v = haView(d);
   const shownAs = { label: 'Shown as', value: v.shownAs ?? DASH };
   if (!v.url)
     return panel('ha', 'Home Assistant', [{ label: 'URL to enter', value: DASH }, shownAs]);
   return panel('ha', 'Home Assistant', [shownAs], {
     copy: { label: 'URL to enter', value: v.url },
+    note: tokenNote(authOn),
   });
 }
 
@@ -274,7 +283,7 @@ function boardPanel(d: OverviewData): PanelView {
   );
 }
 
-function zigbeePanel(d: OverviewData, host: string): PanelView {
+function zigbeePanel(d: OverviewData, host: string, authOn: boolean): PanelView {
   const z = d.zigbee;
   const state = z ? stripSegments(d.status, z, true)[2].title : DASH;
   const client = z ? (text(z.client?.address) ?? 'Not connected') : DASH;
@@ -288,16 +297,17 @@ function zigbeePanel(d: OverviewData, host: string): PanelView {
   return panel('zigbee', 'Zigbee', rows, {
     open: { href: hrefFor('zigbee'), label: 'Open' },
     copy: zha.path ? { label: 'URL for ZHA', value: zha.path } : null,
+    note: zha.path ? tokenNote(authOn) : null,
   });
 }
 
 /**
  * The wide Overview's panels, in order: Home Assistant, Thread, Hardware, Board, and Zigbee while it runs. `host` is
- * the page's host, which the Zigbee URL for ZHA names.
+ * the page's host, which the Zigbee URL for ZHA names; `authOn`: the login is on, so the addresses need a token.
  */
-export function overviewPanels(d: OverviewData, host: string): PanelView[] {
-  const panels = [haPanel(d), threadPanel(d), hardwarePanel(d), boardPanel(d)];
-  if (zigbeeRuns(d.status)) panels.push(zigbeePanel(d, host));
+export function overviewPanels(d: OverviewData, host: string, authOn = false): PanelView[] {
+  const panels = [haPanel(d, authOn), threadPanel(d), hardwarePanel(d), boardPanel(d)];
+  if (zigbeeRuns(d.status)) panels.push(zigbeePanel(d, host, authOn));
   return panels;
 }
 

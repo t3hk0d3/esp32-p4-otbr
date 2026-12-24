@@ -1,12 +1,17 @@
+import { useState } from 'preact/hooks';
+import { ADDRESS_NEEDS_TOKEN } from '../../lib/words';
 import { hrefFor } from '../../shell/nav';
 import { zigbeeState } from '../../shell/status_logic';
+import { auth } from '../../state/auth';
 import { network, status, zigbee, zigbeeError } from '../../state/board';
+import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { CopyField } from '../../ui/copy_field';
 import { Led } from '../../ui/led';
 import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
+import { TokenDialog } from '../../ui/token_dialog';
 import {
   clientView,
   type LabelValue,
@@ -74,6 +79,8 @@ function Coordinator({
   const client = clientView(z);
   const memory = memoryView(z);
   const zha = zhaAddress(network.value, location.host);
+  const login = auth.value;
+  const [pairing, setPairing] = useState(false);
   return (
     <>
       <section class={styles.state} aria-label={state.title}>
@@ -105,9 +112,17 @@ function Coordinator({
             <p class={styles.warn}>{zha.note ?? 'No address to give yet.'}</p>
           )}
           <p class={styles.hint}>
-            One client at a time; a new connection takes over. No login: anyone on your network can
-            reach it.
+            One client at a time; a new connection takes over.{' '}
+            {login?.enabled
+              ? ADDRESS_NEEDS_TOKEN
+              : 'No login: anyone on your network can reach it.'}
           </p>
+          {login && (
+            <p class={styles.hint}>
+              <Button onClick={() => setPairing(true)}>Connect Home Assistant</Button>
+            </p>
+          )}
+          <TokenDialog open={pairing} purpose="zha" onClose={() => setPairing(false)} />
         </Panel>
 
         <section class={styles.card} aria-label="Client">

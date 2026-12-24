@@ -153,7 +153,12 @@ describe('dataset_logic', () => {
       [
         'enable',
         0,
-        'The dataset is stored, but Thread could not start (HTTP 0). Retry, or reboot the board.',
+        'The dataset is stored, but the connection was lost while Thread was starting. Reload the page and check the board state.',
+      ],
+      [
+        'enable',
+        401,
+        'The dataset is stored, but Thread did not start. The board needs a login. Log in, then try again.',
       ],
       [
         'dataset',

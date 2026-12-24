@@ -1,0 +1,95 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 48rem;
+}
+
+.top,
+.head,
+.actions,
+.token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.title {
+  font-size: var(--text-xl);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.cardTitle {
+  font-size: var(--text-md);
+}
+
+.head button {
+  margin-left: auto;
+}
+
+.text {
+  margin: 0;
+}
+
+.muted {
+  max-width: 70ch;
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.muted code {
+  white-space: nowrap;
+}
+
+.head .muted {
+  margin: 0;
+}
+
+.warn {
+  margin: var(--space-1) 0 var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+}
+
+.form input {
+  width: 18rem;
+}
+
+.text + .form {
+  margin-top: var(--space-3);
+}
+
+.tokens {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--rule);
+}
+
+.name {
+  flex: 1 1 13rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: block;
+  color: var(--muted);
+}
+
+.danger button {
+  color: var(--fault);
+}

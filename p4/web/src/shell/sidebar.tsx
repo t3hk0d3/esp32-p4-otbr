@@ -18,6 +18,7 @@ const ICONS: Record<string, IconName> = {
   ethernet: 'ethernet',
   usbip: 'usbip',
   firmware: 'firmware',
+  security: 'security',
   logs: 'logs',
   capture: 'capture',
   about: 'about',

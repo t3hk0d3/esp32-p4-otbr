@@ -201,7 +201,8 @@ async function storeDataset(hex: string): Promise<{ step: JoinStep; status: numb
     body: 'enable',
     timeoutMs: CHANGE_TIMEOUT_MS,
   });
-  return enabled.ok ? null : { step: 'enable', status: enabled.status };
+  if (enabled.ok) return null;
+  return { step: 'enable', status: outcomeUnknown(enabled) ? 0 : enabled.status };
 }
 
 /** Joins the network of a pasted active dataset (compact hex). */

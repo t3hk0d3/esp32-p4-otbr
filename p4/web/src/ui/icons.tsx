@@ -15,6 +15,7 @@ const PATHS = {
   ethernet: 'M5 4h14v11H5zM9 15v5h6v-5M9 8v3M12 8v3M15 8v3',
   usbip: 'M12 3v15M9 6l3-3l3 3M7 11v3l5 3M17 9v3l-5 3M12 18a2 2 0 1 0 0 4a2 2 0 1 0 0-4',
   firmware: 'M12 4v11M7 10l5 5l5-5M5 20h14',
+  security: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
   logs: 'M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4',
   capture: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v3M12 18v3M3 12h3M18 12h3',
   about: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v6M12 7.5v.5',

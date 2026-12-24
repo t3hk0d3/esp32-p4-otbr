@@ -1,0 +1,450 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceAuth } from '../../../src/api/types';
+import { SecurityPage } from '../../../src/pages/security/security_page';
+import { resetSecurity } from '../../../src/pages/security/security_state';
+import { auth } from '../../../src/state/auth';
+import { network } from '../../../src/state/board';
+import { locked } from '../../../src/state/lock';
+import { stubDialog } from '../../ui/dialog_stub';
+import { NETWORK } from '../overview/fixtures';
+import { json, NOW, OFF, ON, token } from './fixtures';
+
+type Answer = (init?: RequestInit) => Response | Promise<Response>;
+
+let board: DeviceAuth;
+let loggedIn: boolean;
+/** The answers by "METHOD path"; each test may replace one. */
+let routes: Record<string, Answer>;
+let fetchMock: ReturnType<typeof vi.fn>;
+
+const sent = (key: string) =>
+  fetchMock.mock.calls
+    .filter(([path, init]) => `${init?.method ?? 'GET'} ${path}` === key)
+    .map(([, init]) => (init?.body ? JSON.parse(String(init.body)) : null));
+
+async function settle(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+async function open(state: DeviceAuth = board) {
+  board = state;
+  loggedIn = state.enabled;
+  auth.value = { enabled: state.enabled, authenticated: loggedIn, scope: null };
+  const view = render(<SecurityPage />);
+  await settle();
+  return view;
+}
+
+const type = (el: HTMLElement, value: string) => fireEvent.input(el, { target: { value } });
+const region = (name: string) => within(screen.getByRole('region', { name }));
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const dialog = () => within(screen.getByRole('dialog'));
+const click = async (el: HTMLElement) => {
+  fireEvent.click(el);
+  await settle();
+};
+const down = () => {
+  throw new TypeError('down');
+};
+
+async function fillNew(first: string, second = first) {
+  type(screen.getByLabelText('New admin password'), first);
+  type(screen.getByLabelText('Repeat password'), second);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW * 1000 });
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+  stubDialog();
+  resetSecurity();
+  network.value = NETWORK;
+  routes = {
+    'GET /device/auth': () =>
+      board.enabled && !loggedIn ? json({ error: 'unauthorized' }, 401) : json(board),
+    'GET /auth/state': () =>
+      json({ enabled: board.enabled, authenticated: loggedIn, scope: loggedIn ? 'admin' : null }),
+    'PUT /device/auth': (init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.enabled === true) {
+        board = { ...board, enabled: true, sessions: 1 };
+        loggedIn = true;
+      } else if (body.enabled === false) {
+        board = { ...board, enabled: false, sessions: 0 };
+        loggedIn = false;
+      } else loggedIn = false;
+      return json({ status: 'ok' });
+    },
+  };
+  fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+    const id = /^\/device\/auth\/tokens\/(.+)$/.exec(path)?.[1];
+    const route = routes[`${init?.method ?? 'GET'} ${path}`];
+    if (route) return route(init);
+    if (id && init?.method === 'DELETE') {
+      board = { ...board, tokens: board.tokens.filter((t) => t.id !== id) };
+      return new Response(null, { status: 204 });
+    }
+    return json({ error: 'not_found' }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  act(() => cleanup());
+  auth.value = null;
+  locked.value = false;
+  network.value = null;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('SecurityPage', () => {
+  describe('On login off', () => {
+    it('shows "Open to your network", the warning and the turn-on form', async () => {
+      await open(OFF);
+      expect(screen.getByRole('heading', { level: 1, name: 'Security' })).toBeTruthy();
+      expect(screen.getByText('Open to your network').dataset.tone).toBe('warn');
+      const login = region('Login');
+      expect(
+        login.getByText('Anyone on your network can change, update or restart this board.'),
+      ).toBeTruthy();
+      expect(login.getByRole('button', { name: 'Turn on login' })).toBeTruthy();
+      expect(login.queryByRole('button', { name: 'Turn off login' })).toBeNull();
+    });
+
+    it('names the tokens that will keep working, as text', async () => {
+      const name = '<img src=x>';
+      const { container } = await open({ ...OFF, tokens: [token(), token({ id: '2', name })] });
+      expect(
+        region('Login').getByText(/2 tokens keep working .*: Home Assistant, <img src=x>\./),
+      ).toBeTruthy();
+      expect(container.querySelector('img')).toBeNull();
+    });
+
+    it.each([
+      ['1234567', '1234567', 'New admin password', /Too short/],
+      ['a'.repeat(65), 'a'.repeat(65), 'New admin password', /Too long/],
+      ['ä'.repeat(33), 'ä'.repeat(33), 'New admin password', /Too long/],
+      ['12345678', '12345679', 'Repeat password', /not the same/],
+    ])('refuses %j and %j at "%s" and sends nothing', async (first, second, label, problem) => {
+      await open(OFF);
+      await fillNew(first, second);
+      await click(button('Turn on login'));
+      expect(screen.getByRole('alert').textContent).toMatch(problem);
+      const field = screen.getByLabelText(label);
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(field);
+      expect(sent('PUT /device/auth')).toEqual([]);
+    });
+
+    it('the fields are for a new password', async () => {
+      await open(OFF);
+      for (const label of ['New admin password', 'Repeat password']) {
+        const field = screen.getByLabelText(label);
+        expect(field.getAttribute('type')).toBe('password');
+        expect(field.getAttribute('autocomplete')).toBe('new-password');
+        expect(field.hasAttribute('name')).toBe(false);
+      }
+    });
+  });
+
+  describe('On Turn on login', () => {
+    it('sends the password, shows "Login on" and stays logged in', async () => {
+      await open(OFF);
+      await fillNew('a new password');
+      button('Turn on login').focus();
+      await click(button('Turn on login'));
+      expect(sent('PUT /device/auth')).toEqual([{ enabled: true, password: 'a new password' }]);
+      expect(screen.getByText('Login on').dataset.tone).toBe('ok');
+      expect(auth.value).toMatchObject({ enabled: true, authenticated: true });
+      expect(locked.value).toBe(false);
+      expect(region('Login').getByRole('status').textContent).toBe(
+        'The login is on. This browser is logged in.',
+      );
+      // The button that had the focus is gone.
+      expect(screen.getByRole('region', { name: 'Login' }).contains(document.activeElement)).toBe(
+        true,
+      );
+    });
+
+    it('a second click while it runs sends nothing more', async () => {
+      await open(OFF);
+      await fillNew('a new password');
+      routes['PUT /device/auth'] = () => new Promise(() => {});
+      await click(button('Turn on login'));
+      await click(button('Turning on…'));
+      expect(sent('PUT /device/auth')).toHaveLength(1);
+    });
+
+    it('already on from another browser: the UI locks', async () => {
+      await open(OFF);
+      await fillNew('a new password');
+      routes['PUT /device/auth'] = () => {
+        board = { ...board, enabled: true };
+        return json({ error: 'already_on' }, 409);
+      };
+      await click(button('Turn on login'));
+      expect(locked.value).toBe(true);
+    });
+
+    it('a lost answer: asks for the state and does not say that nothing happened', async () => {
+      await open(OFF);
+      await fillNew('a new password');
+      routes['PUT /device/auth'] = () => {
+        board = { ...board, enabled: true };
+        return down();
+      };
+      await click(button('Turn on login'));
+      expect(locked.value).toBe(true);
+      expect(region('Login').getByRole('status').textContent).toContain('may have been made');
+    });
+  });
+
+  describe('On login on', () => {
+    it('shows "Login on", the logged-in browsers and both buttons', async () => {
+      await open(ON);
+      const login = region('Login');
+      expect(screen.getByText('Login on').dataset.tone).toBe('ok');
+      expect(login.getByText(/2 browsers logged in\./)).toBeTruthy();
+      expect(login.getByRole('button', { name: 'Change password' })).toBeTruthy();
+      expect(login.getByRole('button', { name: 'Turn off login' })).toBeTruthy();
+      expect(screen.queryByText('Open to your network')).toBeNull();
+    });
+
+    it('names auth reset, and that the board is then open until the login is on again', async () => {
+      await open(ON);
+      const login = region('Login');
+      expect(login.getByText('auth reset').tagName).toBe('CODE');
+      expect(login.getByText(/open to your network until you turn it on again/)).toBeTruthy();
+    });
+  });
+
+  describe('On Turn off login', () => {
+    it('asks first and says what changes; Cancel sends nothing', async () => {
+      await open(ON);
+      await click(button('Turn off login'));
+      expect(
+        dialog().getByText(/Anyone on your network can then change, update or restart this board/),
+      ).toBeTruthy();
+      await click(dialog().getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog', { name: 'Turn off login' })).toBeNull();
+      expect(sent('PUT /device/auth')).toEqual([]);
+    });
+
+    it('turns it off once confirmed', async () => {
+      await open(ON);
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      expect(sent('PUT /device/auth')).toEqual([{ enabled: false }]);
+      expect(screen.getByText('Open to your network')).toBeTruthy();
+      expect(auth.value?.enabled).toBe(false);
+    });
+
+    it('a refusal shows its reason and the login stays on', async () => {
+      await open(ON);
+      routes['PUT /device/auth'] = () => json({ error: 'storage_failed' }, 500);
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      expect(region('Login').getByText(/could not store the change/)).toBeTruthy();
+      expect(screen.getByText('Login on')).toBeTruthy();
+    });
+  });
+
+  describe('On Change password', () => {
+    const change = async (current = 'old password', next = 'a new password', repeat = next) => {
+      await open(ON);
+      await click(button('Change password'));
+      type(dialog().getByLabelText('Current password'), current);
+      await fillNew(next, repeat);
+      await click(dialog().getByRole('button', { name: 'Change password' }));
+    };
+
+    it('says before the change that every browser is logged out, this one too', async () => {
+      await open(ON);
+      await click(button('Change password'));
+      expect(dialog().getByText(/logs out every browser, this one too/)).toBeTruthy();
+      expect(dialog().getByLabelText('Current password').getAttribute('autocomplete')).toBe(
+        'current-password',
+      );
+    });
+
+    it('sends both passwords; the UI then asks for a login', async () => {
+      await change();
+      expect(sent('PUT /device/auth')).toEqual([
+        { password: 'a new password', current_password: 'old password' },
+      ]);
+      expect(locked.value).toBe(true);
+      expect(screen.queryByLabelText('Current password')).toBeNull();
+      expect(region('Login').getByText('The password is changed.')).toBeTruthy();
+    });
+
+    it('a wrong current password shows at its field, and the dialog stays', async () => {
+      routes['PUT /device/auth'] = () => json({ error: 'wrong_password' }, 403);
+      await change();
+      const field = dialog().getByLabelText('Current password');
+      expect(dialog().getByRole('alert').textContent).toBe('This is not the current password.');
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(field);
+      expect(locked.value).toBe(false);
+    });
+
+    it('too many attempts: says how long to wait', async () => {
+      routes['PUT /device/auth'] = () =>
+        json({ error: 'too_many_attempts' }, 429, { 'Retry-After': '8' });
+      await change();
+      expect(dialog().getByText('Too many wrong passwords. Try again in 8 s.')).toBeTruthy();
+    });
+
+    it.each([
+      ['', 'a new password', 'a new password', /Enter the current password/],
+      ['old password', 'short', 'short', /Too short/],
+      ['old password', 'a new password', 'another one', /not the same/],
+    ])('refuses %j, %j, %j and sends nothing', async (current, next, repeat, problem) => {
+      await change(current, next, repeat);
+      expect(dialog().getByRole('alert').textContent).toMatch(problem);
+      expect(sent('PUT /device/auth')).toEqual([]);
+    });
+
+    it('a lost answer: does not claim that nothing happened, and says which password counts', async () => {
+      routes['PUT /device/auth'] = () => {
+        loggedIn = false;
+        return down();
+      };
+      await change();
+      expect(locked.value).toBe(true);
+      const line = region('Login').getByRole('status').textContent;
+      expect(line).toContain('may have changed');
+      expect(line).toContain('try the new one first');
+    });
+
+    it('Cancel forgets what was typed', async () => {
+      await open(ON);
+      await click(button('Change password'));
+      type(dialog().getByLabelText('Current password'), 'old password');
+      await click(dialog().getByRole('button', { name: 'Cancel' }));
+      await click(button('Change password'));
+      expect((dialog().getByLabelText('Current password') as HTMLInputElement).value).toBe('');
+    });
+  });
+
+  describe('On tokens', () => {
+    it('lists name, access, created and last use, with Full control in amber', async () => {
+      await open(ON);
+      const rows = region('API tokens').getAllByRole('listitem');
+      expect(rows.map((r) => r.textContent)).toEqual([
+        'Home AssistantCreated 23 Dec 2026, used 10 s agoThreadDelete',
+        'ZHACreated 23 Dec 2026, connected nowZigbeeDelete',
+        'PrometheusCreated 23 Dec 2026, used 1 min agoRead onlyDelete',
+        'Update scriptCreated 23 Dec 2026, not used since restartFull controlDelete',
+      ]);
+      expect(screen.getByText('Full control').dataset.tone).toBe('warn');
+      expect(region('API tokens').getByText('4 of 8')).toBeTruthy();
+    });
+
+    it('without any says so', async () => {
+      await open({ ...OFF, tokens: [] });
+      expect(region('API tokens').getByText(/No tokens yet/)).toBeTruthy();
+      expect(region('API tokens').getByText('0 of 8')).toBeTruthy();
+    });
+  });
+
+  describe('On Delete', () => {
+    it('asks first, naming the token and what stops working', async () => {
+      await open(ON);
+      await click(button('Delete Home Assistant'));
+      expect(screen.getByRole('dialog', { name: 'Delete Home Assistant' })).toBeTruthy();
+      expect(dialog().getByText(/loses its connection until it gets a new token/)).toBeTruthy();
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    });
+
+    it('deletes it once confirmed and puts the focus on New token', async () => {
+      await open(ON);
+      await click(button('Delete ZHA'));
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      await settle();
+      expect(sent('DELETE /device/auth/tokens/2')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
+      expect(region('API tokens').getByText('3 of 8')).toBeTruthy();
+      expect(document.activeElement).toBe(button('New token'));
+    });
+
+    it('a token that is already gone counts as deleted', async () => {
+      await open(ON);
+      routes['DELETE /device/auth/tokens/2'] = () => {
+        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
+        return json({ error: 'not_found' }, 404);
+      };
+      await click(button('Delete ZHA'));
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
+      expect(region('API tokens').getByRole('status').textContent).toBe('ZHA is deleted.');
+    });
+
+    it('a failure keeps it and shows why', async () => {
+      await open(ON);
+      routes['DELETE /device/auth/tokens/2'] = () => json({ error: 'storage_failed' }, 500);
+      await click(button('Delete ZHA'));
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      expect(button('Delete ZHA')).toBeTruthy();
+      expect(region('API tokens').getByText(/could not store the change/)).toBeTruthy();
+    });
+  });
+
+  describe('On New token', () => {
+    it('opens the dialog, and the list is read again when it closes', async () => {
+      await open(ON);
+      await click(button('New token'));
+      const reads = sent('GET /device/auth').length;
+      await click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(sent('GET /device/auth').length).toBe(reads + 1);
+    });
+  });
+
+  describe('On older firmware (404)', () => {
+    it('says that this firmware has no login yet, and asks once', async () => {
+      routes['GET /device/auth'] = () => json({ error: 'not_found' }, 404);
+      await open(OFF);
+      expect(screen.getByText(/This firmware has no login yet/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Firmware' }).getAttribute('href')).toBe(
+        '/ui/firmware',
+      );
+      expect(screen.queryByRole('region', { name: 'Login' })).toBeNull();
+      await settle(60000);
+      expect(sent('GET /device/auth')).toHaveLength(1);
+    });
+  });
+
+  describe('On a failed read', () => {
+    it('shows why and keeps the last state', async () => {
+      await open(ON);
+      routes['GET /device/auth'] = down;
+      await settle(10000);
+      expect(screen.getByText(/could not be read/)).toBeTruthy();
+      expect(screen.getByText('Login on')).toBeTruthy();
+    });
+  });
+
+  describe('On a login turned off from another browser after a change here', () => {
+    it('the line of that change goes away', async () => {
+      await open(OFF);
+      await fillNew('a new password');
+      await click(button('Turn on login'));
+      expect(region('Login').getByText(/The login is on\./)).toBeTruthy();
+      board = { ...board, enabled: false };
+      await settle(10000);
+      expect(screen.getByText('Open to your network')).toBeTruthy();
+      expect(region('Login').queryByText(/The login is on\./)).toBeNull();
+    });
+  });
+
+  describe('On a login turned off from another browser', () => {
+    it('shows it within 10 s, and the rest of the UI learns it', async () => {
+      await open(ON);
+      board = { ...board, enabled: false };
+      await settle(10000);
+      expect(screen.getByText('Open to your network')).toBeTruthy();
+      expect(auth.value?.enabled).toBe(false);
+    });
+  });
+});

@@ -192,6 +192,7 @@ export const NAV: NavGroup[] = [
         'radio recovery',
         'flash',
       ]),
+      item('security', 'Security', '/ui/security', ['password', 'login', 'token', 'auth']),
       item('logs', 'Logs', '/ui/logs', ['log', 'live', 'level', 'tags', 'messages', 'debug']),
       item('capture', 'Packet capture', '/ui/capture', [
         'capture',
