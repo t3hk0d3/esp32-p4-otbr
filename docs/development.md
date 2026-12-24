@@ -512,7 +512,8 @@ Thread backbone only on the other:
 ### IPv6 per network
 
 Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Run on p4-otbr-a on
-2026-12-24; what is still open is listed below. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
+2026-12-24, all of the class (the leased-server lookup is skipped on that LAN), `test_multicast_ra.py`, `test_names.py`,
+`test_routing.py` and the checks by hand except the keyboard. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
 (`make test-target TEST=p4/pytest/test_vlan.py MARK=vlan_switch`, the VLAN rig; test advertisements go to the board's
 own address, never to all nodes). They cover:
 
