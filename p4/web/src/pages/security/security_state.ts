@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
-import { deleteToken, getAuth, putAuth } from '../../api/auth';
+import { deleteToken, getAuth } from '../../api/auth';
 import { type ApiResult, outcomeUnknown } from '../../api/client';
 import type { DeviceAuth } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
-import { auth, refreshAuth } from '../../state/auth';
+import { auth, changeLogin, refreshAuth } from '../../state/auth';
 import { locked } from '../../state/lock';
 import { changeErrorText, deletedText } from './logic';
 
@@ -16,13 +16,14 @@ const PASSWORD_UNKNOWN =
 
 /**
  * What an action's line says. `refused`: the board did not do it, for sure; `wrongPassword`: because of the current
- * password, so the text belongs to its field.
+ * password, so the text belongs to its field; `loginOn`: the login is on or off now, whatever the page has read last.
  */
 export type Outcome = {
   text: string;
   tone: 'plain' | 'error';
   refused?: true;
   wrongPassword?: true;
+  loginOn?: boolean;
 };
 export const NO_OUTCOME: Outcome = { text: '', tone: 'plain' };
 
@@ -95,20 +96,21 @@ async function settle(
 }
 
 export async function turnOn(password: string): Promise<Outcome> {
-  return settle(
-    await putAuth({ enabled: true, password }),
-    'The login is on. This browser is logged in.',
-  );
+  const r = await changeLogin({ enabled: true, password });
+  const outcome = await settle(r, 'The login is on. This browser is logged in.');
+  return r.ok ? { ...outcome, loginOn: true } : outcome;
 }
 
 export async function turnOff(): Promise<Outcome> {
-  return settle(await putAuth({ enabled: false }), 'The login is off.');
+  const r = await changeLogin({ enabled: false });
+  const outcome = await settle(r, 'The login is off.');
+  return r.ok ? { ...outcome, loginOn: false } : outcome;
 }
 
 /** Ends every session, this browser's too: the login screen comes up. */
 export async function changePassword(current: string, next: string): Promise<Outcome> {
   return settle(
-    await putAuth({ password: next, current_password: current }),
+    await changeLogin({ password: next, current_password: current }),
     'The password is changed.',
     PASSWORD_UNKNOWN,
   );

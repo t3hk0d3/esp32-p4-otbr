@@ -752,7 +752,10 @@ export interface AuthState {
   /** This browser is logged in. */
   authenticated: boolean;
   scope: TokenScope | null;
-  /** Set only while a login is needed and no password can be right. Older firmware does not send it. */
+  /**
+   * Why no password can be right although the login is on. With `password` a browser that is logged in already goes on
+   * (`authenticated` is true then). Older firmware does not send it.
+   */
   problem?: AuthProblem | null;
 }
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
 import {
   auth,
+  changeLogin,
   login,
   logout,
   logoutNotStored,
@@ -208,6 +209,54 @@ describe('auth', () => {
     });
   });
 
+  describe('changeLogin', () => {
+    describe('on a question from before the change (the poll), sent without the new cookie', () => {
+      let answerState: (r: Response) => void;
+      let answerPut: (r: Response) => void;
+      let changed: Promise<unknown>;
+      beforeEach(async () => {
+        routes['/auth/state'] = () => json(OFF);
+        await refreshAuth();
+        routes['/device/auth'] = () => new Promise<Response>((r) => (answerPut = r));
+        routes['/auth/state'] = () => new Promise<Response>((r) => (answerState = r));
+        changed = changeLogin({ enabled: true, password: 'a new password' });
+        void refreshAuth();
+        await settle();
+      });
+
+      it('its answer during the change does not lock', async () => {
+        answerState(json(NEEDED));
+        await settle();
+        expect(locked.value).toBe(false);
+        answerPut(json({ status: 'ok' }));
+        await changed;
+      });
+
+      it('its answer after the change does not lock, and the next question is a new one', async () => {
+        answerPut(json({ status: 'ok' }));
+        await changed;
+        const early = answerState;
+        routes['/auth/state'] = () => json(LOGGED_IN);
+        const asked = refreshAuth();
+        early(json(NEEDED));
+        await asked;
+        await settle();
+        expect(locked.value).toBe(false);
+        expect(auth.value).toEqual(LOGGED_IN);
+      });
+    });
+
+    describe('on a refusal', () => {
+      it('gives it back, and later questions count again', async () => {
+        routes['/device/auth'] = () => json({ error: 'already_on' }, 409);
+        const r = await changeLogin({ enabled: true, password: 'a new password' });
+        expect(r).toMatchObject({ ok: false, error: 'already_on' });
+        await refreshAuth();
+        expect(auth.value).toEqual(NEEDED);
+      });
+    });
+  });
+
   describe('logout', () => {
     beforeEach(() => {
       auth.value = LOGGED_IN;
@@ -244,6 +293,7 @@ describe('auth', () => {
         expect(await logout()).toBe('');
         expect(reload).toHaveBeenCalledTimes(1);
         expect(logoutNotStored()).toBe(true);
+        expect(count('/auth/state')).toBe(0);
         routes['/auth/login'] = () => json({ status: 'ok' });
         await login('x');
         expect(logoutNotStored()).toBe(false);
@@ -290,9 +340,11 @@ describe('auth', () => {
     describe('on a refusal', () => {
       it('does not lock, keeps the page and says why', async () => {
         mountPage();
-        routes['/auth/logout'] = () => json({ error: 'storage_failed', detail: 'no space' }, 500);
+        routes['/auth/logout'] = () => json({ error: 'no_memory', detail: 'out of memory' }, 500);
         routes['/auth/state'] = () => json(LOGGED_IN);
-        expect(await logout()).toBe('You are still logged in. Request failed (HTTP 500): no space');
+        expect(await logout()).toBe(
+          'You are still logged in. Request failed (HTTP 500): out of memory',
+        );
         expect(locked.value).toBe(false);
         expect(reload).not.toHaveBeenCalled();
         expect(document.body.innerHTML).toContain('shown secret');
@@ -439,6 +491,18 @@ describe('auth', () => {
         expect(locked.value).toBe(true);
       });
 
+      it('asks first when the state is not known yet', async () => {
+        stop();
+        auth.value = null;
+        routes['/auth/state'] = down;
+        stop = startAuth();
+        await settle();
+        routes['/auth/state'] = () => json(NEEDED);
+        const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
+        expect(r).toMatchObject({ ok: false, status: 401, lost: true });
+        expect(locked.value).toBe(true);
+      });
+
       it('a real 401 is not a lost one', async () => {
         routes['/device/ota'] = () => json({ error: 'unauthorized' }, 401);
         const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
@@ -524,6 +588,20 @@ describe('auth', () => {
       it('lets the page go when the board counts as unreachable, which the page then says', () => {
         reachable.value = false;
         expect(pageHeld.value).toBe(false);
+      });
+
+      it('does not let it go while a login is needed, also when the board goes away then', async () => {
+        routes['/auth/state'] = () => json(NEEDED);
+        await wait(5000);
+        reachable.value = false;
+        expect(locked.value).toBe(true);
+        expect(pageHeld.value).toBe(true);
+      });
+
+      it('after the stop nothing lets it go', () => {
+        stop();
+        status.value = { mode: 'BR_RUNNING' } as typeof status.value;
+        expect(pageHeld.value).toBe(true);
       });
 
       it('a board that comes back and needs a login: holds the page again, so that it reads anew', async () => {

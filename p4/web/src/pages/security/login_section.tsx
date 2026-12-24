@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ApiToken, DeviceAuth } from '../../api/types';
+import { auth } from '../../state/auth';
 import { status } from '../../state/board';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
@@ -27,11 +28,11 @@ type Report = (outcome: Outcome) => void;
 /** The login: turn it on with a new password, or change the password and turn it off. */
 export function LoginSection({ data }: { data: DeviceAuth }) {
   const [line, setLine] = useState(NO_OUTCOME);
-  /** Whether the login was on when the line came: it says nothing true about a state that changed since. */
+  /** The state the line is about, login on or off: it says nothing true about another one. */
   const [lineFor, setLineFor] = useState(data.enabled);
   const report = (outcome: Outcome) => {
     setLine(outcome);
-    setLineFor(securityState.data.peek()?.enabled ?? data.enabled);
+    setLineFor(outcome.loginOn ?? securityState.data.peek()?.enabled ?? data.enabled);
   };
   const now = lineFor === data.enabled ? line : NO_OUTCOME;
   const box = useRef<HTMLDivElement>(null);
@@ -118,6 +119,8 @@ function LoginOn({ data, report }: { data: DeviceAuth; report: Report }) {
   const [asking, setAsking] = useState<'password' | 'off' | null>(null);
   const [busy, setBusy] = useState(false);
   const close = () => setAsking(null);
+  // The sessions from before the damage go on.
+  const damaged = auth.value?.problem === 'password';
 
   const confirmOff = async () => {
     setBusy(true);
@@ -130,18 +133,25 @@ function LoginOn({ data, report }: { data: DeviceAuth; report: Report }) {
 
   return (
     <>
-      <p class={styles.muted}>
-        {sessionsText(data.sessions)} Forgot the password? Run <code>auth reset</code> on the USB
-        console. That turns the login off: the board is open to your network until you turn it on
-        again.
-      </p>
+      {damaged ? (
+        <p class={styles.warn} role="alert">
+          The stored password is damaged, so no password works. This browser is still logged in.
+          Turn the login off and on again here, with a new password. Do not log out before that.
+        </p>
+      ) : (
+        <p class={styles.muted}>
+          {sessionsText(data.sessions)} Forgot the password? Run <code>auth reset</code> on the USB
+          console. That turns the login off: the board is open to your network until you turn it on
+          again.
+        </p>
+      )}
       <div class={styles.actions}>
-        <Button onClick={() => setAsking('password')}>Change password</Button>
+        {!damaged && <Button onClick={() => setAsking('password')}>Change password</Button>}
         <span class={styles.danger}>
           <Button onClick={() => setAsking('off')}>Turn off login</Button>
         </span>
       </div>
-      {asking === 'password' && <PasswordDialog onClose={close} report={report} />}
+      {asking === 'password' && !damaged && <PasswordDialog onClose={close} report={report} />}
       <ConfirmDialog
         open={asking === 'off'}
         title="Turn off login"

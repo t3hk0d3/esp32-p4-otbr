@@ -1,8 +1,8 @@
 import { batch, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { getAuthState, postLogin, postLogout } from '../api/auth';
-import { onLostWrite, onUnauthorized } from '../api/client';
-import type { AuthState } from '../api/types';
+import { getAuthState, postLogin, postLogout, putAuth } from '../api/auth';
+import { type ApiResult, onLostWrite, onUnauthorized } from '../api/client';
+import type { AuthChange, AuthState } from '../api/types';
 import { errorMessage } from '../lib/errors';
 import { reachable, refreshStatus, status } from './board';
 import { locked } from './lock';
@@ -10,7 +10,9 @@ import { createPoller } from './poller';
 
 // The login of the web UI. The board says whether one is needed (GET /auth/state); while it is, the UI is locked: the
 // login screen covers the page, which stays mounted with its edits. The password is only passed on, never kept.
-// Log out is different: the page is dropped with everything it read and what was typed, in all tabs of this browser.
+// Two cases are different. A page that was mounted before the board gave any status has nothing but errors: it is
+// dropped with what was typed, and mounted anew after the login. Log out drops the page with everything it read and what
+// was typed, in all tabs of this browser.
 
 const LOGGED_IN: AuthState = { enabled: true, authenticated: true, scope: 'admin' };
 const LOGGED_OUT: AuthState = { enabled: true, authenticated: false, scope: null };
@@ -55,9 +57,13 @@ function markNotStored(on: boolean): void {
   }
 }
 
-/** Grows with each login and logout: an answer to a question asked before one is dropped. */
+/** Grows with each login, logout and change of the login: an answer to a question asked before one is dropped. */
 let epoch = 0;
 let asking: Promise<boolean> | null = null;
+/** Changes of the login at work: which cookie a question took along is not known, so its answer is dropped too. */
+let changing = 0;
+/** The board has told its state, if only that it has no login (`auth` is null then too). */
+let known = false;
 
 function isAuthState(data: unknown): data is AuthState {
   const s = data as Partial<AuthState> | null;
@@ -67,6 +73,7 @@ function isAuthState(data: unknown): data is AuthState {
 function apply(state: AuthState | null): void {
   const wasLocked = locked.peek();
   const lock = state?.enabled === true && !state.authenticated;
+  known = true;
   batch(() => {
     auth.value = state;
     locked.value = lock;
@@ -80,10 +87,15 @@ function apply(state: AuthState | null): void {
   if (wasLocked && !lock) void refreshStatus();
 }
 
-/** `state` holds from now on, whatever an earlier question still answers. */
-function supersede(state: AuthState): void {
+/** Drops the answer to a question that is still open: the next refreshAuth() asks anew. */
+function forgetQuestion(): void {
   epoch += 1;
   asking = null;
+}
+
+/** `state` holds from now on, whatever an earlier question still answers. */
+function supersede(state: AuthState): void {
+  forgetQuestion();
   apply(state);
 }
 
@@ -96,9 +108,10 @@ export function refreshAuth(): Promise<boolean> {
   if (asking) return asking;
   const mine = epoch;
   const run = getAuthState().then((r) => {
-    // A login or a logout has told it meanwhile.
+    // A login or a logout has told it meanwhile, or whoever changed the login asks again.
     if (mine !== epoch) return true;
     asking = null;
+    if (changing > 0) return true;
     if (r.ok && isAuthState(r.data)) apply(r.data);
     else if (!r.ok && r.status === 404) apply(null);
     else return false;
@@ -124,6 +137,18 @@ export async function login(password: string): Promise<string> {
   return r.status === 401 ? 'Wrong password.' : errorMessage(r);
 }
 
+/**
+ * Turns the login on or off, or changes the password: each sets or ends this browser's cookie. No question from before
+ * the end of it counts, so call refreshAuth() after it.
+ */
+export async function changeLogin(change: AuthChange): Promise<ApiResult<unknown>> {
+  changing += 1;
+  const r = await putAuth(change);
+  changing -= 1;
+  forgetQuestion();
+  return r;
+}
+
 /** The mark of the last logout; null without one, or when the browser refuses its storage. */
 function lastLogout(): string | null {
   try {
@@ -144,16 +169,17 @@ function dropPage(): void {
 /** Logs out and drops the page, here and in the other tabs: '', or why this browser is still logged in. */
 export async function logout(): Promise<string> {
   const r = await postLogout();
-  if (r.ok) supersede(LOGGED_OUT);
+  // Then it has ended too, until the board restarts.
+  const notStored = !r.ok && r.error === 'storage_failed';
+  if (r.ok || notStored) supersede(LOGGED_OUT);
   else {
     // The answer can get lost after the board did it. A question from before the logout does not tell.
-    epoch += 1;
-    asking = null;
+    forgetQuestion();
     await refreshAuth();
     if (!locked.peek())
       return `You ${r.status === 0 ? 'may still be' : 'are still'} logged in. ${errorMessage(r)}`;
   }
-  markNotStored(!r.ok && r.error === 'storage_failed');
+  markNotStored(notStored);
   try {
     localStorage.setItem(LOGOUT_KEY, String(Date.now()));
   } catch {
@@ -166,12 +192,13 @@ export async function logout(): Promise<string> {
 /** Asks for the login state and locks the UI from now on when the board wants a login. Returns the stop. */
 export function startAuth(): () => void {
   pageHeld.value = true;
+  known = false;
   onUnauthorized(() => {
     if (!locked.peek()) void refreshAuth();
   });
   onLostWrite(async () => {
     // Without a login on the board the 401 cannot be what was lost: the error is shown without a delay.
-    if (!auth.peek()?.enabled) return false;
+    if (known && !auth.peek()?.enabled) return false;
     await refreshAuth();
     return locked.peek();
   });

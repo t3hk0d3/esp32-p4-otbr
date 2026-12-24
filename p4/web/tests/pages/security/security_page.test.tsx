@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceAuth, DeviceZigbee } from '../../../src/api/types';
 import { SecurityPage } from '../../../src/pages/security/security_page';
 import { resetSecurity } from '../../../src/pages/security/security_state';
-import { auth } from '../../../src/state/auth';
+import { auth, refreshAuth } from '../../../src/state/auth';
 import { network, status, zigbee } from '../../../src/state/board';
 import { locked } from '../../../src/state/lock';
 import { stubDialog } from '../../ui/dialog_stub';
@@ -186,7 +186,45 @@ describe('SecurityPage', () => {
     });
   });
 
+  describe('On Turn on login while the login state is asked for (the poll)', () => {
+    it('does not lock this browser, and shows the new state', async () => {
+      await open(OFF);
+      const answerPut = hold('PUT /device/auth');
+      const answerState = hold('GET /auth/state');
+      await fillNew('a new password');
+      await click(button('Turn on login'));
+      void refreshAuth();
+      await settle();
+      routes['GET /auth/state'] = () =>
+        json({ enabled: true, authenticated: true, scope: 'admin' });
+      board = { ...board, enabled: true, sessions: 1 };
+      loggedIn = true;
+      answerPut(json({ status: 'ok' }));
+      answerState(json({ enabled: true, authenticated: false, scope: null }));
+      await settle();
+      expect(locked.value).toBe(false);
+      expect(screen.getByText('Login on')).toBeTruthy();
+      expect(region('Login').getByRole('status').textContent).toBe(
+        'The login is on. This browser is logged in.',
+      );
+    });
+  });
+
   describe('On Turn on login', () => {
+    it('whose new state cannot be read at once: says that it is on as soon as the page knows', async () => {
+      await open(OFF);
+      const read = routes['GET /device/auth'] as Answer;
+      routes['GET /device/auth'] = down;
+      await fillNew('a new password');
+      await click(button('Turn on login'));
+      routes['GET /device/auth'] = read;
+      await settle(20000);
+      expect(screen.getByText('Login on')).toBeTruthy();
+      expect(region('Login').getByRole('status').textContent).toBe(
+        'The login is on. This browser is logged in.',
+      );
+    });
+
     it('sends the password, shows "Login on" and stays logged in', async () => {
       await open(OFF);
       await fillNew('a new password');
@@ -208,10 +246,12 @@ describe('SecurityPage', () => {
     it('a second click while it runs sends nothing more', async () => {
       await open(OFF);
       await fillNew('a new password');
-      routes['PUT /device/auth'] = () => new Promise(() => {});
+      const answer = hold('PUT /device/auth');
       await click(button('Turn on login'));
       await click(button('Turning on…'));
       expect(sent('PUT /device/auth')).toHaveLength(1);
+      answer(json({ status: 'ok' }));
+      await settle();
     });
 
     it('already on from another browser: the UI locks', async () => {
@@ -235,6 +275,43 @@ describe('SecurityPage', () => {
       await click(button('Turn on login'));
       expect(locked.value).toBe(true);
       expect(region('Login').getByRole('status').textContent).toContain('may have been made');
+    });
+  });
+
+  describe('On a damaged password while this browser is still logged in', () => {
+    const openDamaged = async () => {
+      await open(ON);
+      await act(async () => {
+        auth.value = { enabled: true, authenticated: true, scope: 'admin', problem: 'password' };
+      });
+    };
+
+    it('says so and what to do here, and does not offer Change password', async () => {
+      await openDamaged();
+      const login = region('Login');
+      expect(login.getByRole('alert').textContent).toMatch(
+        /password is damaged.*Turn the login off and on again here.*Do not log out before that/,
+      );
+      expect(login.queryByRole('button', { name: 'Change password' })).toBeNull();
+      expect(login.queryByText(/Forgot the password/)).toBeNull();
+      expect(login.getByRole('button', { name: 'Turn off login' })).toBeTruthy();
+    });
+
+    it('takes an open Change password dialog away', async () => {
+      await open(ON);
+      await click(button('Change password'));
+      await act(async () => {
+        auth.value = { enabled: true, authenticated: true, scope: 'admin', problem: 'password' };
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('is over once the login was turned off', async () => {
+      await openDamaged();
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      expect(region('Login').queryByText(/damaged/)).toBeNull();
+      expect(button('Turn on login')).toBeTruthy();
     });
   });
 
@@ -548,6 +625,20 @@ describe('SecurityPage', () => {
       expect(region('API tokens').getByRole('status').textContent).toBe(
         `ZHA is deleted. The board says: ${detail}.`,
       );
+    });
+
+    it('storage_failed: the line comes with the list the board has now', async () => {
+      await open(ON);
+      routes['DELETE /device/auth/tokens/2b3c4d5e'] = () =>
+        json({ error: 'storage_failed', detail: 'x' }, 500);
+      await click(button('Delete ZHA'));
+      const answer = hold('GET /device/auth');
+      await click(dialog().getByRole('button', { name: 'Delete' }));
+      expect(region('API tokens').getByRole('status').textContent).toBe('');
+      answer(json({ ...ON, tokens: [token()] }));
+      await settle();
+      expect(region('API tokens').getByRole('status').textContent).toContain('ZHA is deleted.');
+      expect(region('API tokens').getByText('1 of 8')).toBeTruthy();
     });
 
     it('a failure keeps it and shows why', async () => {
