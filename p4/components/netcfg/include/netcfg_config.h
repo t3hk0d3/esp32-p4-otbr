@@ -83,7 +83,7 @@ void netcfg_defaults(netcfg_config_t *out);
  * unknown bit, or one VLAN without all six), "vlans[<i>].ipv4.addr" (also the second of two static addresses in one
  * subnet), "vlans[<i>].ipv4.mask" (not contiguous), "vlans[<i>].ipv4.gw", "vlans[<i>].ipv4.dns", "vlans[<i>].ipv6.mode"
  * (not one of the three, or static / off on the VLAN with thread-backbone), "vlans[<i>].ipv6.addr" (static: not in
- * 2000::/3 or fc00::/7, or an interface ID of zero). A VLAN's own fields are checked in that order, IPv4 and roles first.
+ * 2000::/3 or fc00::/7, or an interface ID of zero). A VLAN's own fields are checked in the order vlan, ipv4, roles, ipv6.
  */
 esp_err_t netcfg_validate(const netcfg_config_t *cfg, const char **bad_field);
 

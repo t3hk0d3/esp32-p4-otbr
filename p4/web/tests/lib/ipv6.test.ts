@@ -14,6 +14,7 @@ import {
 const VECTORS: {
   parse: { text: string; repeat?: number; ok: boolean; groups?: number[]; canonical?: string }[];
   write: { groups: number[]; canonical: string }[];
+  static: { text: string; ok: boolean }[];
 } = JSON.parse(
   readFileSync(resolve(process.cwd(), '../components/netcfg/test_host/ip6_vectors.json'), 'utf8'),
 );
@@ -27,6 +28,9 @@ const PLAIN = 'IPv6 address: enter one address in plain form, for example fd00:2
 const PREFIX_LENGTH = 'IPv6 address: only /64 is supported; leave the prefix length out.';
 const KIND =
   'IPv6 address: use a global or unique-local address of the board, for example 2001:db8:20::5 or fd00:20::5.';
+
+const PREFIX_ONLY =
+  "IPv6 address: this is a network prefix; add the board's own part, for example fd00:20::5.";
 
 describe('ipv6', () => {
   describe('parseIpv6', () => {
@@ -89,32 +93,24 @@ describe('ipv6', () => {
         expect(staticIpv6Problem(text)).toBe(PLAIN);
       });
     });
-    describe('an address outside 2000::/3 and fc00::/7, or with a zero interface ID', () => {
-      it.each([
-        '::',
-        '::1',
-        'fe80::1',
-        'fec0::1',
-        'ff02::1',
-        '100::1',
-        '::ffff:c0a8:1',
-        '4000::1',
-        'fd00:20::',
-        '2001:db8:20:1::',
-      ])('%s: the kinds that are accepted', (text) => {
+    describe('an address outside 2000::/3 and fc00::/7', () => {
+      it.each(['::', '::1', 'fe80::1', '4000::1'])('%s: the kinds that are accepted', (text) => {
         expect(staticIpv6Problem(text)).toBe(KIND);
       });
     });
-    describe('an accepted address', () => {
-      it.each([
-        '2001:db8:20::5',
-        'fd00:20::5',
-        'fc00::1',
-        '3fff::1',
-        '2002:c000:201::1',
-        'FD00:0020::0005',
-      ])('%s: no problem', (text) => {
-        expect(staticIpv6Problem(text)).toBeNull();
+    describe('a global or unique-local address with a zero interface ID', () => {
+      it.each(['fd00:20::', '2001:db8:20:1::'])('%s: it is a prefix', (text) => {
+        expect(staticIpv6Problem(text)).toBe(PREFIX_ONLY);
+      });
+    });
+    describe('every kind of address in the vector file', () => {
+      it.each(VECTORS.static)('$text: a problem or none, as the file says', ({ text, ok }) => {
+        expect(staticIpv6Problem(text) === null).toBe(ok);
+      });
+    });
+    describe('an accepted address in upper case with leading zeros', () => {
+      it('no problem', () => {
+        expect(staticIpv6Problem('FD00:0020::0005')).toBeNull();
       });
     });
   });

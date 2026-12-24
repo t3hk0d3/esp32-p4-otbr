@@ -330,43 +330,18 @@ static netcfg_config_t other_ip6_config(netcfg_ip6_cfg_t ip6)
     return cfg;
 }
 
-TEST_CASE("On a static global or unique-local address on the VLAN without thread-backbone: valid", "[netcfg]")
+TEST_CASE("On a static address of each kind (ip6_vectors.json): valid, or rejects naming that VLAN's ipv6.addr", "[netcfg]")
 {
-    static const char *const good[] = {"2001:db8::1", "3fff::1", "2000::1", "fc00::1", "fd00::1", "fdff:ffff::1"};
-
-    for (size_t i = 0; i < COUNT_OF(good); i++) {
-        const netcfg_config_t cfg = other_ip6_config(ip6_cfg(NETCFG_IP6_STATIC, good[i]));
-
-        TEST_ASSERT_EQUAL_MESSAGE(ESP_OK, netcfg_validate(&cfg, NULL), good[i]);
-    }
-}
-
-TEST_CASE("On a static address that is not global or unique-local unicast: rejects naming that VLAN's ipv6.addr", "[netcfg]")
-{
-    static const char *const bad[] = {"::",     "::1",    "fe80::1", "ff02::1", "::ffff:c0a8:101", "fec0::1", "100::1",
-                                      "1fff::1", "4000::1", "fbff::1", "fe00::1", "2::1",            "fc::1"
-                                     };
-
-    for (size_t i = 0; i < COUNT_OF(bad); i++) {
-        netcfg_config_t cfg = other_ip6_config((netcfg_ip6_cfg_t) {
-            .mode = NETCFG_IP6_STATIC
-        });
+    for (size_t i = 0; i < COUNT_OF(IP6_STATIC_VECTORS); i++) {
+        const ip6_static_vector_t *v = &IP6_STATIC_VECTORS[i];
+        const netcfg_config_t cfg = other_ip6_config(ip6_cfg(NETCFG_IP6_STATIC, v->text));
         const char *field = NULL;
 
-        // The IPv4-mapped form is written in groups: the parser takes no dotted tail.
-        TEST_ASSERT_TRUE_MESSAGE(netcfg_ip6_addr_parse(bad[i], &cfg.vlans[0].ip6.addr), bad[i]);
-        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, netcfg_validate(&cfg, &field), bad[i]);
-        TEST_ASSERT_EQUAL_STRING_MESSAGE("vlans[0].ipv6.addr", field, bad[i]);
+        TEST_ASSERT_EQUAL_MESSAGE(v->ok ? ESP_OK : ESP_ERR_INVALID_ARG, netcfg_validate(&cfg, &field), v->text);
+        if (!v->ok) {
+            TEST_ASSERT_EQUAL_STRING_MESSAGE("vlans[0].ipv6.addr", field, v->text);
+        }
     }
-}
-
-TEST_CASE("On a static address with an interface ID of zero: rejects naming that VLAN's ipv6.addr", "[netcfg]")
-{
-    netcfg_config_t cfg = other_ip6_config(ip6_cfg(NETCFG_IP6_STATIC, "2001:db8::"));
-
-    assert_invalid(&cfg, "vlans[0].ipv6.addr");
-    cfg = other_ip6_config(ip6_cfg(NETCFG_IP6_STATIC, "fd00:20::"));
-    assert_invalid(&cfg, "vlans[0].ipv6.addr");
 }
 
 TEST_CASE("On an IPv6 mode that is none of the three: rejects naming that VLAN's ipv6.mode", "[netcfg]")
@@ -411,6 +386,14 @@ TEST_CASE("On a bad IPv4 mask and a refused static IPv6 address in one VLAN: the
     cfg.vlans[0] = static_vlan(10, ip(10, 0, 0, 2), ip(255, 0, 255, 0), ROLES_SPLIT_MGMT);
     cfg.vlans[0].ip6 = ip6_cfg(NETCFG_IP6_STATIC, "fe80::1");
     assert_invalid(&cfg, "vlans[0].ipv4.mask");
+}
+
+TEST_CASE("On a VLAN without roles and a refused static IPv6 address in it: the roles are named", "[netcfg]")
+{
+    netcfg_config_t cfg = other_ip6_config(ip6_cfg(NETCFG_IP6_STATIC, "fe80::1"));
+
+    cfg.vlans[0].roles = 0;
+    assert_invalid(&cfg, "vlans[0].roles");
 }
 
 TEST_CASE("On slaac or off with any bytes in addr: valid", "[netcfg]")
@@ -795,6 +778,25 @@ TEST_CASE("On the longest valid config: the text is at most NETCFG_JSON_MAX char
     assert_round_trip(&cfg);
 }
 
+TEST_CASE("On \"ipv6\" next to \"vlans\" or \"mode\": rejects naming ipv6", "[netcfg]")
+{
+    static const char *const texts[] = {
+        "{\"mode\":\"single\",\"single\":{\"vlan\":0,\"ipv4\":{\"dhcp\":true}},\"ipv6\":{\"mode\":\"off\"}}",
+        "{\"vlans\":[{\"vlan\":0,\"ipv4\":{\"dhcp\":true},\"roles\":[\"admin\",\"thread-mgmt\",\"thread-backbone\",\"rcp-proxy\","
+        "\"usb-ip\",\"zigbee\"]}],\"ipv6\":{\"mode\":\"slaac\"}}"
+    };
+
+    for (size_t i = 0; i < COUNT_OF(texts); i++) {
+        netcfg_config_t cfg;
+        const char *field = NULL;
+
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_INVALID_ARG, netcfg_from_json(texts[i], &cfg, &field), texts[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("ipv6", field, texts[i]);
+    }
+}
+
+/* ---- netcfg_from_json (old shape) ---- */
+
 TEST_CASE("On JSON of the old shape, mode single: one VLAN with all six roles and the settings of single", "[netcfg]")
 {
     static const char json[] =
@@ -1020,10 +1022,12 @@ TEST_CASE("On the stored text of the split roles with the other VLAN static or o
     const netcfg_ip6_cfg_t modes[] = {ip6_cfg(NETCFG_IP6_STATIC, "fd00:20::5"), ip6_cfg(NETCFG_IP6_OFF, NULL)};
     static const char *const written[] = {"\"ipv6\":{\"mode\":\"static\",\"addr\":\"fd00:20::5\"}", "\"ipv6\":{\"mode\":\"off\"}"};
 
-    for (size_t i = 0; i < COUNT_OF(modes); i++) {
-        netcfg_config_t cfg = stored_split_config(false);
+    for (size_t n = 0; n < 2 * COUNT_OF(modes); n++) {
+        const size_t i = n / 2;
+        const bool backbone_first = n % 2 != 0;
+        netcfg_config_t cfg = stored_split_config(backbone_first);
 
-        cfg.vlans[0].ip6 = modes[i];
+        cfg.vlans[backbone_first ? 1 : 0].ip6 = modes[i];
         char *text = netcfg_to_stored_json(&cfg);
 
         TEST_ASSERT_NOT_NULL(text);
@@ -1048,6 +1052,8 @@ TEST_CASE("On the stored text of issue 83's roles, both slaac: the new shape wit
     assert_stored_reads_back(&cfg, text);
     free(text);
 }
+
+/* ---- netcfg_equal, netcfg_diff_only_trel ---- */
 
 TEST_CASE("On the same two VLANs in the other order: equal", "[netcfg]")
 {

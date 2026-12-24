@@ -805,7 +805,9 @@ esp_err_t netcfg_from_json_over(const char *json, const netcfg_config_t *base, n
     const bool old_shape = mode && !vlans;
     esp_err_t err;
 
-    if (old_shape) {
+    if (cJSON_GetObjectItemCaseSensitive(root, KEY_IPV6)) { /* one level too high: it would have no effect */
+        err = fail(bad_field, KEY_IPV6);
+    } else if (old_shape) {
         err = parse_old_shape(root, mode, out, bad_field);
     } else if (vlans && !mode) {
         err = parse_new_shape(vlans, out, bad_field);

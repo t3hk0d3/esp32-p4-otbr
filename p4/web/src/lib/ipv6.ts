@@ -102,7 +102,9 @@ export function staticIpv6Problem(cleaned: string): string | null {
   const first = groups[0] as number;
   const global = (first & 0xe000) === 0x2000; // 2000::/3
   const uniqueLocal = (first & 0xfe00) === 0xfc00; // fc00::/7
-  if ((!global && !uniqueLocal) || groups.slice(4).every((g) => g === 0))
+  if ((global || uniqueLocal) && groups.slice(4).every((g) => g === 0))
+    return `IPv6 address: this is a network prefix; add the board's own part, for example ${EXAMPLE}.`;
+  if (!global && !uniqueLocal)
     return `IPv6 address: use a global or unique-local address of the board, for example 2001:db8:20::5 or ${EXAMPLE}.`;
   return null;
 }

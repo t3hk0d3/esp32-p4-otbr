@@ -19,6 +19,11 @@ typedef struct {
     const char *canonical;
 } ip6_write_vector_t;
 
+typedef struct {
+    const char *text;
+    bool ok; /* taken as a static address */
+} ip6_static_vector_t;
+
 static const char IP6_LONG_TEXT_0[] =
     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -70,4 +75,34 @@ static const ip6_write_vector_t IP6_WRITE_VECTORS[] = {
     {{0x2001, 0x0000, 0x0000, 0x0001, 0x0000, 0x0000, 0x0000, 0x0001}, "2001:0:0:1::1"},
     {{0x2001, 0x0db8, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001}, "2001:db8:0:1:1:1:1:1"},
     {{0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff}, "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"},
+};
+
+static const ip6_static_vector_t IP6_STATIC_VECTORS[] = {
+    {"2001:db8::1", true},
+    {"2000::1", true},
+    {"3fff::1", true},
+    {"2001:db8:20::5", true},
+    {"fc00::1", true},
+    {"fd00::1", true},
+    {"fd00:20::5", true},
+    {"fdff:ffff::1", true},
+    {"fd00:20:0:0:1::", true},
+    {"fd00:20::1:0:0", true},
+    {"fd00:20::1:0", true},
+    {"::", false},
+    {"::1", false},
+    {"fe80::1", false},
+    {"ff02::1", false},
+    {"::ffff:c0a8:101", false},
+    {"fec0::1", false},
+    {"100::1", false},
+    {"1fff::1", false},
+    {"4000::1", false},
+    {"fbff::1", false},
+    {"fe00::1", false},
+    {"2::1", false},
+    {"fc::1", false},
+    {"2001:db8::", false},
+    {"fd00:20::", false},
+    {"2001:db8:20:1::", false},
 };

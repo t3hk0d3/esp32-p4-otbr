@@ -6,7 +6,8 @@ Usage: make ip6-vectors
 The JSON file is the one list of address vectors: the web UI's tests read it too. An entry
 of "parse" is a `text` with `ok`, and when accepted the eight 16-bit `groups` and the
 `canonical` (RFC 5952) text; `repeat` stands for `text` that many times over. An entry of
-"write" is `groups` and the `canonical` text the writer makes of them. Accepted vectors are
+"write" is `groups` and the `canonical` text the writer makes of them. An entry of
+"static" is an address `text` and whether the board takes it as a static address (`ok`). Accepted vectors are
 checked against Python's ipaddress, an independent implementation, before the header is
 written; the script fails on a mismatch.
 """
@@ -56,6 +57,11 @@ def write_row(vector):
     return f"    {{{c_groups(vector['groups'])}, {json.dumps(vector['canonical'])}}},"
 
 
+def static_row(vector):
+    ipaddress.IPv6Address(vector["text"])  # every one parses: the kind alone decides
+    return f"    {{{json.dumps(vector['text'])}, {json.dumps(vector['ok'])}}},"
+
+
 def render(vectors):
     constants = []
     rows = [parse_row(v, constants) for v in vectors["parse"]]
@@ -81,6 +87,11 @@ def render(vectors):
         "    const char *canonical;",
         "} ip6_write_vector_t;",
         "",
+        "typedef struct {",
+        "    const char *text;",
+        "    bool ok; /* taken as a static address */",
+        "} ip6_static_vector_t;",
+        "",
         *[line for constant in constants for line in (constant, "")],
         "static const ip6_parse_vector_t IP6_PARSE_VECTORS[] = {",
         *rows,
@@ -88,6 +99,10 @@ def render(vectors):
         "",
         "static const ip6_write_vector_t IP6_WRITE_VECTORS[] = {",
         *[write_row(v) for v in vectors["write"]],
+        "};",
+        "",
+        "static const ip6_static_vector_t IP6_STATIC_VECTORS[] = {",
+        *[static_row(v) for v in vectors["static"]],
         "};",
     ]
     return "\n".join(lines) + "\n"
