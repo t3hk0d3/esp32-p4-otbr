@@ -74,6 +74,10 @@
 :   A mode in which the board hands a radio's serial line to another computer over the network. See
     [Radios](radios.md#rcp-proxy).
 
+**RDNSS**
+:   Recursive DNS Server option: the part of a router's IPv6 advertisement that names a DNS server. See
+    [IPv6 on a network](networking.md#ipv6-on-a-network).
+
 **Role**
 :   A service the board offers on a network: Admin, Thread management, Thread backbone, RCP proxy, USB/IP or Zigbee.
     A network answers a request only for the roles it carries. See [Networking](networking.md#networks-and-roles).
@@ -81,6 +85,10 @@
 **Router ID**
 :   A number from 0 to 62 that the Thread leader gives to a device when it becomes a router. A device with no router ID
     stays a child of a router.
+
+**SLAAC**
+:   Stateless address autoconfiguration: how a device makes its own IPv6 address from the prefix a router advertises,
+    without a DHCP server.
 
 **Spinel**
 :   The protocol between an OpenThread host and its RCP. A dongle that answers spinel runs OpenThread RCP firmware.

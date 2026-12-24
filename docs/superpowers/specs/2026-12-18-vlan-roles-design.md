@@ -104,15 +104,18 @@ The fixed table cannot say that. This design replaces the two modes with a list 
   removed (lwIP looks the address up and clears the slot that holds it); any other lifetime is ignored, so a server
   stays until it is overwritten or removed.
 - lwIP's resolver asks the first non-empty slot and moves on to the next non-empty slot when a server does not
-  answer (`dns.c`), so a server in a later slot is a fallback.
+  answer (`dns.c`), so a server in a later slot is a fallback. It also moves on after an error reply, but then only
+  when the very next slot is filled: with `[IPv4, IPv4, advertised]` a name the IPv4 servers deny is asked of the
+  advertised server, with `[IPv4, empty, advertised]` it is not (2026-12-23, stage 3 plan review).
 - With `CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF=y` every DNS write from lwIP's own modules (DHCPv4 lease, RDNSS) goes
   through one callback that also gets the interface and the slot (`dns_setserver_callback`, one registration only).
   The callback replaces the write (`dns_setserver_with_netif`), so it may drop it or put the server into another
   slot. esp_netif
   registers one only with `CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF` (off here). A static DNS server set through
   `esp_netif_set_dns_info` (`ifaces.c`) does not pass it.
-- An lwIP interface address has no prefix length of its own; a static address is on-link only for what router
-  advertisements say.
+- lwIP treats the /64 of an address without a lifetime (a static one) as on-link for the next hop. But `netcfg`'s
+  IPv6 route hook runs first and sends every packet whose source is not an address of the other VLAN out by the
+  backbone (2026-12-23, stage 3 plan review).
 - OpenThread's DHCPv6 prefix delegation client (a routing feature, `otBorderRoutingDhcp6PdSetEnabled`) holds UDP
   port 546 on the backbone while it is enabled; `ot br pd disable` frees the port.
 - `CONFIG_LWIP_IPV6_DHCP6=y` adds a slot to `client_data[]` in `struct netif`, so every later field moves 4 bytes.
@@ -252,8 +255,8 @@ for the only VLAN. Every place that shows a name today keeps its value. (Author'
   REST_WRITE, ...), and one word for both would mislead. (Author's call.)
 - The order of `vlans` is kept and has no meaning. `roles` is a set: order is ignored, a repeated or unknown role is
   refused.
-- `ipv6` is optional. Without it the VLAN is `slaac`: today's addresses, plus router-advertised DNS servers as a
-  fallback after the IPv4 ones (section 6.5). A static address has no prefix length (Author's call: lwIP has none per address, so a field for
+- `ipv6` is optional. Without it the VLAN is `slaac`: today's addresses, plus, on the VLAN with `thread-backbone`, a
+  router-advertised DNS server as a fallback after the IPv4 ones (section 6.5; 2026-12-23, stage 3 plan review). A static address has no prefix length (Author's call: lwIP has none per address, so a field for
   it would promise something the board does not do).
 - **Old shape as input.** A body or a stored text with `mode` and without `vlans` is read as today and mapped by the
   table in section 4, every VLAN with the default `ipv6`. A body with both `mode` and `vlans` is refused. API output is always the new shape.
@@ -283,11 +286,11 @@ for the only VLAN. Every place that shows a name today keeps its value. (Author'
 - `netcfg_vlan_cfg_t`: today's `netcfg_iface_cfg_t` plus `roles` and `ip6`.
 - `netcfg_ip6_mode_t`: `NETCFG_IP6_SLAAC`, `NETCFG_IP6_STATIC`, `NETCFG_IP6_OFF`. `netcfg_ip6_cfg_t`: `mode`,
   `addr`.
-- `int netcfg_dns_target_slot(bool is_ipv4, bool removal, int slot, bool vlan_slaac, bool last_slot_ipv4)`: the
+- `int netcfg_dns_target_slot(bool is_ipv4, bool removal, int slot, bool from_backbone, bool last_slot_ipv4)`: the
   pure decision of the DNS callback (section 6.5). Returns the slot to write, or -1 to drop the write. `slot` is
-  lwIP's slot (for RDNSS the server's position in the advertisement, for a removal the slot that holds it); an
-  interface that is no VLAN has `vlan_slaac` false; `last_slot_ipv4` says whether the last slot holds an IPv4
-  server now.
+  lwIP's slot (for RDNSS the server's position in the advertisement, for a removal the slot that holds it);
+  `from_backbone` says that the write comes from the interface of the VLAN with `thread-backbone`;
+  `last_slot_ipv4` says whether the last slot holds an IPv4 server now (2026-12-23, stage 3 plan review).
 - `netcfg_config_t`: `vlans[NETCFG_VLANS_MAX]`, `count`, `trel`. `netcfg_mode_t` and `netcfg_side_t` go away;
   `netcfg_running_mode()` is replaced by `netcfg_vlan_count()` and the lookups below.
 - `bool netcfg_policy_allows(netcfg_roles_t vlan_roles, netcfg_service_t svc)`.
@@ -383,14 +386,14 @@ own decision.
 
 | Mode | Addresses of the VLAN | Router advertisements | DNS servers from them |
 |---|---|---|---|
-| `slaac` (default) | link-local, and one per advertised prefix (as today) | processed | yes, after the IPv4 ones |
+| `slaac` (default) | link-local, and one per advertised prefix (as today) | processed | on the VLAN with `thread-backbone` only, after the IPv4 ones (2026-12-23, stage 3 plan review) |
 | `static` | link-local and the configured address; advertised prefixes give no address | processed | no |
 | `off` | none, not even link-local | ignored | no |
 
 - **`slaac` and `static`.** Routers and on-link prefixes are learned from router advertisements. A `static` VLAN
-  therefore still reaches other networks when a router advertises there, and its address reaches its own prefix
-  directly only when a router advertises that prefix as on-link. mDNS and neighbour discovery use the link-local
-  address, as today.
+  therefore still reaches other networks when a router advertises there. It answers hosts in its own /64 directly,
+  with or without a router; a connection the board opens itself leaves by the backbone, also to a host in that /64
+  (section 2). mDNS and neighbour discovery use the link-local address, as today (2026-12-23, stage 3 plan review).
 - **`off`.** The VLAN has no IPv6 address, every IPv6 packet received on it is dropped (router advertisements
   included, so it learns no router, prefix or DNS server), and no IPv6 packet leaves through it. IPv4 is unchanged.
   On a VLAN that runs mDNS (stage 2, `thread-mgmt`) mDNS is IPv4 only there. Only a VLAN without `thread-backbone`
@@ -399,14 +402,17 @@ own decision.
   handling on) and `CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF=y`. `netcfg` registers the one DNS callback at start,
   before the first interface comes up, and writes what `netcfg_dns_target_slot` says:
   - an IPv4 server (the DHCP lease) goes into its slot unchanged, as today;
-  - the first server of a router advertisement received on a `slaac` VLAN goes into the last slot (slot 2 of 3),
-    unless that slot holds an IPv4 server; further servers of the advertisement are dropped;
-  - a removal (lifetime 0) from a `slaac` VLAN clears the last slot only; a removal of any other slot is dropped;
-  - anything from a VLAN that is not `slaac`, or from an interface that is no VLAN, is dropped.
+  - the first server of a router advertisement received on the VLAN with `thread-backbone` goes into the last slot
+    (slot 2 of 3), unless that slot holds an IPv4 server; further servers of the advertisement are dropped;
+  - a removal (lifetime 0) from that VLAN clears the last slot only; a removal of any other slot is dropped;
+  - anything from another interface is dropped;
+  - the last slot is emptied when the backbone's link goes down and when the interfaces are destroyed, if it holds an
+    advertised server (2026-12-23, stage 3 plan review).
 
   The IPv4 servers therefore stay first, and the router-advertised server is a fallback that lwIP's resolver asks
-  when they do not answer or when there are none (section 2). With two `slaac` VLANs the last advertisement seen on
-  either one fills the slot. (Author's call: the slot layout. It keeps today's DNS behaviour for a board that keeps
+  when they do not answer or when there are none, and also after both of two IPv4 servers deny a name (section 2).
+  Any host on the backbone's network can set it, and it stays until the link drops or the board restarts. An
+  advertisement on the other VLAN never touches it (2026-12-23, stage 3 plan review). (Author's call: the slot layout. It keeps today's DNS behaviour for a board that keeps
   its stored config, apart from the added fallback, and avoids what spikes 1 and 4 saw, a second source pushing out
   the IPv4 lease's server.) The callback runs in lwIP's thread and looks up the VLAN by interface without a lock
   (Author's call: a per-interface flag set when the interface is created, which a change of `ipv6` does anyway
@@ -570,11 +576,11 @@ addition in stage 3: a router-advertised DNS server as a fallback after the IPv4
   dropped and the list stayed as it was; allowed, two servers went to slots 0 and 1; lifetime 0 removed one. With
   prefix delegation on VLAN 49 and RDNSS advertisements at the same time, a /56 was delegated and published as the
   OMR prefix, and the server was written. During the run the callback saw no write from the mesh or NAT64 interfaces.
-- **RDNSS limits** (lwIP): advertised lifetimes are ignored, so a router that stops advertising leaves its server
-  in place until a reboot, another advertisement or a lease overwrites it; only one advertised server is kept (the
-  last slot); with two `slaac` VLANs the last advertisement seen wins (section 6.5); an IPv4 lease with three
-  servers takes the last slot too, and then no advertised server is kept. A VLAN whose router does not advertise
-  RDNSS gets no IPv6 DNS server at all. Accepted for stage 3; a real choice is part of the DNS and NTP question
+- **RDNSS limits** (lwIP): advertised lifetimes are ignored except 0, so a router that stops advertising leaves its
+  server in place until the link drops, the board restarts or another advertisement overwrites it; only one advertised
+  server is kept (the last slot), and only one advertised on the backbone's network is taken; any on-link host there
+  can set it. There is no case of a lease with three IPv4 servers: lwIP's DHCPv4 client never writes the last slot.
+  A backbone router that does not advertise RDNSS gives no IPv6 DNS server at all (2026-12-23, stage 3 plan review). Accepted for stage 3; a real choice is part of the DNS and NTP question
   below. Not checked on a board: the slot layout of section 6.5 (spike 2 checked the filter, not the slot
   remapping), lookups when only the advertised server is set, and `off` (nothing like it has run on a board).
 - **DHCPv6 later.** If wanted, it fits as a fourth mode (stateless, on a VLAN while prefix delegation is off) with
@@ -583,8 +589,10 @@ addition in stage 3: a router-advertised DNS server as a fallback after the IPv4
 - **Rig note for the tests:** the first advertisement a fresh macvlan container sends can be lost while its own
   link-local address is still tentative; send several. Send them to the board's link-local address, never to all
   nodes: spike 1 once answered another host on the LAN with a test DNS server.
-- **A static address without an advertised on-link prefix** is reachable only through a router. No static gateway
-  exists to make up for a VLAN with no router advertisements at all (non-goal).
+- **A static address** answers hosts in its /64 directly, with or without a router; other networks reach it only
+  through a router that advertises on that VLAN. No static gateway exists to make up for a VLAN with no router
+  advertisements at all (non-goal). The /64 must not be one used on another network: the check at link-up does not see
+  the backbone's advertised prefix yet (2026-12-23, stage 3 plan review).
 - **Before `NETCFG_VLANS_MAX` goes to 3:** a naming rule for further VLANs; which lease gives DNS and NTP servers;
   the mDNS interface cap and the sizes in `mdns_filter.c`; the identical link-local address on three netifs seen on
   a board; the Docker VLAN rig and `test_vlan.py`; internal RAM per netif measured.
@@ -640,24 +648,32 @@ netcfg_from_json
         - is rejected before it is parsed
     (stage 3) a VLAN without "ipv6", and every VLAN of the old shape
         - mode is slaac
+    (stage 3) an "ipv6" key inside a section of the old shape (2026-12-23, stage 3 plan review)
+        - returns ESP_ERR_INVALID_ARG, bad field the old row's ipv6 name
     (stage 3) "ipv6" with an unknown mode (also "auto", "link-local"), a text that is not an IPv6 address,
               "addr" with mode slaac or off, or an unknown key (also "rdnss")
         - returns ESP_ERR_INVALID_ARG, bad field names that VLAN's ipv6 field
 
-netcfg_dns_target_slot (stage 3)
-    an IPv4 server in slot n
-        - returns n, whatever the VLAN's mode
-    the first server of an advertisement (slot 0) from a slaac VLAN, last slot free or IPv6
-        - returns the last slot
-    the first server of an advertisement from a slaac VLAN, last slot holds an IPv4 server
+netcfg_dns_target_slot (stage 3) (2026-12-23, stage 3 plan review)
+    an IPv4 server in slot 0, 1 or 2, from the backbone or from any other interface
+        - returns the slot
+    the first server of an advertisement (slot 0) from the backbone, last slot free or IPv6
+        - returns 2
+    the same, last slot holds an IPv4 server
         - returns -1
-    a further server of an advertisement (slot 1 or more) from a slaac VLAN
+    a further server of an advertisement (slot 1 or 2) from the backbone
         - returns -1
-    a removal of the last slot from a slaac VLAN
-        - returns the last slot
-    a removal of any other slot
+    a removal of slot 2 from the backbone, last slot IPv6
+        - returns 2
+    a removal of slot 2 from the backbone, last slot holds an IPv4 server
         - returns -1
-    a server or a removal from a static or off VLAN, or from an interface that is no VLAN
+    a removal of slot 0 or 1
+        - returns -1
+    an IPv6 server or a removal from an interface that is not the backbone
+        - returns -1
+    a slot below 0 or above 2
+        - returns -1
+    is_ipv4 and removal both true (does not occur: a removal carries no server)
         - returns -1
 
 netcfg_to_json (API output)
@@ -848,10 +864,10 @@ mDNS on the wire (stage 2), VLAN A (admin, thread-mgmt) and VLAN B (thread-backb
     a browse started by the board
         - no question leaves through A
 
-IPv6 on a VLAN (stage 3, on a board)
+IPv6 on a VLAN (stage 3, on a board) (2026-12-23, stage 3 plan review)
     boot with the stage 3 build options, any config
         - OpenThread's infrastructure interface is the backbone VLAN's and running
-    mode slaac, an IPv4 lease with one DNS server, a router advertisement with RDNSS on the VLAN
+    mode slaac, an IPv4 lease with one DNS server, a router advertisement with RDNSS on the backbone VLAN
         - the VLAN has a link-local address and one per advertised prefix, as today
         - slot 0 is the lease's server, the last slot the advertised server
         - a name lookup uses the lease's server
@@ -863,13 +879,29 @@ IPv6 on a VLAN (stage 3, on a board)
         - the last slot is empty, the IPv4 servers are unchanged
     mode slaac on the backbone VLAN, prefix delegation enabled, RDNSS advertised
         - a prefix is delegated and the advertised server is in the last slot
+    mode slaac on the other VLAN, RDNSS advertised there (a link-local and a global server)
+        - dns_servers is unchanged
+    the backbone, RDNSS advertised with a link-local server / with a server in an on-link prefix
+        - dns_servers[2] is that server; net_lookup is answered through it when no IPv4 server is set
+    the backbone's server in slot 2, lifetime 0 for it sent on the other VLAN
+        - dns_servers[2] is unchanged
+    one IPv4 server that answers "no such name", an advertised server that would answer
+        - net_lookup fails and the advertised server sees no query
+    mode static, an address outside every advertised prefix
+        - a host in the address's /64 on that VLAN gets an answer from the board without a router
+    mode static, a rig host already holds the address
+        - interfaces[].ipv6 of that VLAN lists the link-local address only
+    mode off on the other VLAN, from link-up for 12 s
+        - no IPv6 frame with the board's MAC as source is seen on that VLAN
+    PUT with ipv6 static and a link-local address
+        - 400 invalid_config, detail "vlans[0].ipv6.addr", nothing stored
     mode static on the other VLAN
         - the VLAN has its link-local address and the configured address
         - an advertised prefix gives no further address
         - RDNSS advertised there leaves the board's DNS servers unchanged
         - the board answers on the configured address
     mode off on the other VLAN
-        - the VLAN has no IPv6 address, also after a router advertisement
+        - the VLAN has no IPv6 address, also after a router advertisement sent to the board's MAC there
         - an IPv6 ping or HTTP request to the board on that VLAN gets no answer
         - RDNSS advertised there leaves the board's DNS servers unchanged
         - IPv4 on that VLAN works as before (web UI, REST API)
