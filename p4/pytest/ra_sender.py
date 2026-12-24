@@ -62,6 +62,6 @@ s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
 s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_UNICAST_HOPS, 255)
 s.bind((link_local(IFACE), 0, 0, scope))
 s.sendto(ra + options, (dest, 0, 0, scope))
-print("sent RA", prefix, "to", dest)
+print("sent RA", "without a prefix" if args.no_prefix else prefix, "to", dest)
 if args.rdnss:
     print("with DNS server", args.rdnss, "lifetime", args.rdnss_lifetime)

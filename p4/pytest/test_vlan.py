@@ -26,6 +26,7 @@ import re
 import shlex
 import subprocess
 import textwrap
+import threading
 import time
 import uuid
 import warnings
@@ -1993,6 +1994,7 @@ STATIC = {"mode": "static", "addr": STATIC_ADDR}
 RA_PREFIX = {"mgmt": "fdee:8888:0:3::/64", "thread": "fdee:8888:0:4::/64"}
 LINK_LOCAL_SERVER = "fe80::53:1"
 ON_LINK_SERVER = "fdee:8888:0:4::53"  # in RA_PREFIX["thread"]
+MGMT_ON_LINK_SERVER = str(ipaddress.ip_network(RA_PREFIX["mgmt"])[0x53])
 # The options of ra_sender.py that advertise each kind of server; without --no-prefix the RA carries the prefix as on-link.
 RDNSS = {
     LINK_LOCAL_SERVER: ("--rdnss", LINK_LOCAL_SERVER, "--no-prefix"),
@@ -2003,6 +2005,7 @@ LOOKUP_WAIT_S = 25  # net_lookup itself gives up after 20 s
 NET_WAIT_S = 20
 QUIET_S = 5  # an address or a DNS server that must not appear would be there by then (DAD takes 1 to 2 s)
 LEASE_WAIT_S = 60
+CONTAINER_START_S = 60
 PD_STATE_WAIT_S = 30
 
 # Runs in a container: a permanent neighbour entry on eth0 (BusyBox's `ip neigh` cannot add one). Usage: address mac
@@ -2045,10 +2048,24 @@ def running_container(side, argv, setup=""):
     name = f"otbr-ipv6-{uuid.uuid4().hex[:12]}"
     process = docker_run(side, argv, setup=setup, wait=False, name=name)
     lines = []
+    # Killing the container ends its output, and with it a readline() that would otherwise wait for ever.
+    silent = threading.Event()
+
+    def give_up():
+        silent.set()
+        subprocess.run(["docker", "kill", name], capture_output=True, check=False)
+        process.kill()
+
+    watchdog = threading.Timer(CONTAINER_START_S, give_up)
+    watchdog.start()
     try:
-        assert process.stdout.readline().strip(), f"{argv} did not start"
+        first = process.stdout.readline().strip()
+        watchdog.cancel()
+        assert not silent.is_set(), f"{argv} printed nothing in {CONTAINER_START_S} s"
+        assert first, f"{argv} did not start"
         yield lines
     finally:
+        watchdog.cancel()
         subprocess.run(["docker", "kill", name], capture_output=True, check=False)
         # Not communicate(): with a timeout it skips what readline() has already buffered.
         lines += process.stdout.read().splitlines()
@@ -2114,8 +2131,8 @@ def expect_servers(send, expected):
 
 
 def neighbour_setup(state):
-    """Shell prefix for docker_run: the board's MAC as the permanent neighbour of its link-local address, which nobody
-    answers for on a VLAN without IPv6. Both VLANs share the MAC, so the address is the one of the backbone."""
+    """Shell prefix for docker_run: the board's MAC as the permanent neighbour of its link-local address, so that packets
+    also reach it on a VLAN without IPv6, where nobody answers for that address. Both VLANs share the MAC, so the address is the one of the backbone."""
     address = link_local(state, "thread_bb").split("%")[0]
     code = shlex.quote(NEIGHBOUR_SNIPPET)
     return f"python -c {code} {address} {board_mac(state)} && "
@@ -2123,15 +2140,14 @@ def neighbour_setup(state):
 
 def send_ra(side, state, *options):
     """Send the test router advertisement (RA_PREFIX[side], `options` of ra_sender.py) three times, 1 s apart, from one
-    container on `side` to the board's link-local address; without IPv6 on that VLAN, to its would-be one."""
-    name = {"mgmt": "mgmt", "thread": "thread_bb"}[side]
-    setup = "" if interface_of(state, name)["ipv6"] else neighbour_setup(state)
+    container on `side` to the board's link-local address, or the one it would have there without IPv6. Always through
+    neighbour_setup: the tests in which the board takes the RA then prove the delivery that the `off` tests rely on."""
     board = link_local(state, "thread_bb").split("%")[0]
     script = (
         'for i in 1 2 3; do python -I /t/ra_sender.py "$@" || exit 1; sleep 1; done'
     )
     argv = ["sh", "-c", script, "sh", board, RA_PREFIX[side], *options]
-    result = docker_run(side, argv, setup=setup)
+    result = docker_run(side, argv, setup=neighbour_setup(state))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -2169,8 +2185,12 @@ def ipv6_config(rig, ipv6, b_ipv4=None):
 
 def board_url(send):
     """`http://<IPv4 address>` of the board in single mode, once it has an address."""
-    state = wait_net(send, lambda s: s["interfaces"][0]["ipv4"], LEASE_WAIT_S)
-    assert state["interfaces"][0]["ipv4"], state
+
+    def has_address(state):
+        return state["interfaces"] and state["interfaces"][0]["ipv4"]
+
+    state = wait_net(send, has_address, LEASE_WAIT_S)
+    assert has_address(state), state
     return f"http://{state['interfaces'][0]['ipv4']}"
 
 
@@ -2214,7 +2234,7 @@ def ipv6_board(saved_network, to_split_trial, send, rig):
 def check_rdnss_on_a_is_ignored(send, state):
     """Advertise a link-local and a global DNS server on VLAN A: the board's DNS servers stay as they are."""
     before = net_show(send)["dns_servers"]
-    for server in (LINK_LOCAL_SERVER, "fdee:8888:0:3::53"):
+    for server in (LINK_LOCAL_SERVER, MGMT_ON_LINK_SERVER):
         send_ra("mgmt", state, "--rdnss", server)
         time.sleep(QUIET_S)
         after = net_show(send)["dns_servers"]
@@ -2269,7 +2289,8 @@ class TestIpv6Modes:
         infrastructure = ot(dut, "br infraif")
         assert any("is-running:yes" in line for line in infrastructure), infrastructure
         mac = board_mac(state)
-        assert ra_seen("thread", mac=mac)
+        # Longer than usual: the first ones can take a while right after the board became the leader.
+        assert ra_seen("thread", seconds=30, mac=mac)
         assert not ra_seen("mgmt", mac=mac)
 
     # mode slaac, on the backbone
@@ -2450,7 +2471,9 @@ class TestIpv6Modes:
     def test_a_static_address_that_a_host_already_holds_is_not_used(
         self, ipv6_board, send
     ):
-        # On mode static, a rig host already holds the address: the VLAN lists its link-local address only.
+        # On mode static, a rig host already holds the address: the VLAN lists its link-local address only. This proves
+        # something only when test_static_has_the_link_local_and_the_configured_address passes in the same run: an address
+        # that is never added, for any reason, looks the same here.
         setup = f"ip addr add {STATIC_ADDR}/64 dev eth0 && sleep 3 && echo ready && "
         with running_container("mgmt", ["sleep", "900"], setup):
             state = ipv6_board(STATIC)
