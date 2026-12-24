@@ -390,6 +390,64 @@ TEST_CASE("On stored sessions that cannot be read: none is valid, and the passwo
     login();
 }
 
+TEST_CASE("On a session that expired: it is ended after a restart too, with one write", "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+    const browser_t other = login();
+
+    fake_advance_s(6 * HOUR);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, other.cookie));
+    fake_advance_s(6 * HOUR);
+    const int saves = fake.saves;
+
+    for (int i = 0; i < 3; i++) {
+        TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    }
+    TEST_ASSERT_EQUAL(saves + 1, fake.saves);
+    reboot();
+    TEST_ASSERT_EQUAL(1, state().sessions);
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, other.cookie));
+}
+
+TEST_CASE("On an expiry that cannot be stored: the session has ended, one warning, and no write per request", "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+
+    fake_advance_s(12 * HOUR);
+    fake.save_err = ESP_ERR_NO_MEM;
+    const int saves = fake.saves;
+
+    log_start();
+    for (int i = 0; i < 3; i++) {
+        TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    }
+    log_stop();
+    TEST_ASSERT_EQUAL(saves + 1, fake.saves);
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "restart"));
+}
+
+TEST_CASE("On a clock set after the login: its time is stored once, and the 7 days hold over restarts", "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+    const int saves = fake.saves;
+
+    fake_advance_s(HOUR);
+    fake.wall_s = WALL;
+    for (int i = 0; i < 3; i++) {
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    }
+    TEST_ASSERT_EQUAL(saves + 1, fake.saves);
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    fake.wall_s = WALL - HOUR + 7 * 24 * HOUR;
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+}
+
 /* ---- auth_enable ---- */
 
 TEST_CASE("On auth off and a valid password: stores the record, returns a session, keeps the tokens", "[auth]")
@@ -491,6 +549,51 @@ TEST_CASE("On a password of 7 or 65 characters: ESP_ERR_INVALID_SIZE, and auth s
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, auth_enable(longer, id));
     TEST_ASSERT_FALSE(state().enabled);
     TEST_ASSERT_EQUAL(0, fake.saves);
+}
+
+TEST_CASE("On a password that starts like a token: ESP_ERR_INVALID_SIZE, to turn it on and to change it", "[auth]")
+{
+    char id[33];
+    uint32_t retry;
+
+    start();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, auth_enable("otbr_my password", id));
+    TEST_ASSERT_FALSE(state().enabled);
+    enable();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, auth_set_password(PASSWORD, "otbr_my password", s_ip, &retry));
+    login();
+}
+
+TEST_CASE("On no random bytes: no password, session or token is made, and what exists goes on working", "[auth]")
+{
+    char id[33], text[49];
+    auth_token_info_t info;
+    uint32_t retry;
+
+    start();
+    fake.random_err = ESP_ERR_INVALID_STATE;
+    log_start();
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_enable(PASSWORD, id));
+    log_stop();
+    TEST_ASSERT_FALSE(state().enabled);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_token_create("a", AUTH_SCOPE_READ, &info, text));
+    TEST_ASSERT_EQUAL_STRING("", text);
+    TEST_ASSERT_EQUAL(0, fake.saves);
+
+    fake.random_err = ESP_OK;
+    const token_t token = make_token("HA", AUTH_SCOPE_THREAD);
+    const browser_t owner = enable();
+
+    remember_nvs();
+    fake.random_err = ESP_ERR_INVALID_STATE;
+    log_start();
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, try_login(PASSWORD, id));
+    TEST_ASSERT_EQUAL_STRING("", id);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_set_password(PASSWORD, OTHER_PASSWORD, s_ip, &retry));
+    log_stop();
+    expect_nvs_unchanged();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
 }
 
 static void enable_with_other_password(void)
@@ -632,6 +735,36 @@ TEST_CASE("On 5 wrong passwords: ESP_ERR_TIMEOUT with the seconds left, for the 
     login();
 }
 
+TEST_CASE("On passwords no board can have, any number of times: wrong without a check, and the right one is not refused",
+          "[auth]")
+{
+    char longer[66];
+    char id[33];
+    char header[160];
+    uint32_t retry;
+
+    memset(longer, 'a', 65);
+    longer[65] = '\0';
+    start();
+    enable();
+    const char *const passwords[] = {"", "1234567", longer, "otbr_mistyped"};
+
+    for (int i = 0; i < 40; i++) {
+        TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, auth_login(passwords[i % 4], s_ip, id, &retry));
+        TEST_ASSERT_EQUAL_UINT32(0, retry);
+    }
+    basic("x", "short", header);
+    for (int i = 0; i < 20; i++) {
+        TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/node", header, NULL));
+    }
+    basic("x", "otbr_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh", header); // one character short
+    for (int i = 0; i < 20; i++) {
+        TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/node", header, NULL));
+    }
+    TEST_ASSERT_EQUAL(0, s_verifies);
+    login();
+}
+
 TEST_CASE("On auth off: a login is ESP_ERR_INVALID_STATE", "[auth]")
 {
     char id[33];
@@ -682,6 +815,21 @@ TEST_CASE("On a logout: the session and its connections end, others stay", "[aut
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, second.cookie));
     expect_ended(10, 0);
     TEST_ASSERT_TRUE(auth_conn_alive(11));
+}
+
+TEST_CASE("On a logout that cannot be stored: the error, but the session and its connections end until a restart",
+          "[auth]")
+{
+    start();
+    const browser_t owner = enable();
+
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, NULL, owner.cookie));
+    fake.save_err = ESP_ERR_NO_MEM;
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_logout(owner.id));
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
+    expect_ended(10, 0);
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, owner.cookie));
 }
 
 /* ---- auth_set_password ---- */
@@ -1010,6 +1158,7 @@ TEST_CASE("On 8 tokens, a bad name or a bad scope: ESP_ERR_NO_MEM, ESP_ERR_INVAL
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create(NULL, AUTH_SCOPE_READ, &info, text));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create(name, AUTH_SCOPE_READ, &info, text));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create("a\x1b[2J", AUTH_SCOPE_READ, &info, text));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create("a\xc2\x9b" "2J", AUTH_SCOPE_READ, &info, text));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create("a", AUTH_SCOPE_NONE, &info, text));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, auth_token_create("a", (auth_scope_t)(AUTH_SCOPE_ADMIN + 1), &info, text));
     TEST_ASSERT_EQUAL(0, fake.saves);
@@ -1059,6 +1208,98 @@ TEST_CASE("On an unknown id: ESP_ERR_NOT_FOUND", "[auth]")
     TEST_ASSERT_EQUAL(1, state().token_count);
 }
 
+TEST_CASE("On a delete that NVS has no room for: erases the old table and stores the smaller one", "[auth]")
+{
+    start();
+    const token_t keep = make_token("keep", AUTH_SCOPE_ADMIN);
+    const token_t gone = make_token("gone", AUTH_SCOPE_ADMIN);
+
+    fake.full_until_erased = true;
+    TEST_ASSERT_EQUAL(ESP_OK, auth_token_delete(gone.info.id));
+    TEST_ASSERT_EQUAL(1, fake.erases);
+    reboot();
+    enable();
+    TEST_ASSERT_EQUAL(1, state().token_count);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", keep.header, NULL));
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", gone.header, NULL));
+}
+
+TEST_CASE("On a delete that NVS neither stores nor erases: the error, but the token and its connections end until a "
+          "restart", "[auth]")
+{
+    start();
+    const token_t gone = make_token("gone", AUTH_SCOPE_ADMIN);
+    enable();
+
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, gone.header, NULL));
+    fake.save_err = ESP_ERR_NO_MEM;
+    fake.erase_err = ESP_FAIL;
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_delete(gone.info.id));
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", gone.header, NULL));
+    TEST_ASSERT_EQUAL(0, state().token_count);
+    expect_ended(10, 0);
+    fake.erase_err = ESP_OK;
+    reboot();
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", gone.header, NULL));
+}
+
+TEST_CASE("On a delete that is erased but not stored again: ESP_ERR_NOT_FINISHED, the others work until a restart; the "
+          "last token is just gone", "[auth]")
+{
+    start();
+    const token_t keep = make_token("keep", AUTH_SCOPE_ADMIN);
+    const token_t gone = make_token("gone", AUTH_SCOPE_ADMIN);
+    enable();
+
+    fake.save_err_of[AUTH_BLOB_TOKENS] = ESP_ERR_NO_MEM;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_token_delete(gone.info.id));
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", keep.header, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_token_delete(keep.info.id));
+    reboot();
+    TEST_ASSERT_EQUAL(0, state().token_count);
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", gone.header, NULL));
+}
+
+/* ---- auth_token_name_valid, auth_token_name_printable ---- */
+
+TEST_CASE("On a name in UTF-8 without control characters: valid; on C0, DEL, C1 or bad UTF-8: not", "[auth]")
+{
+    static const char *const good[] = {"a", "K\xc3\xbc" "che", "\xe2\x82\xac", "\xf0\x9f\x94\x91 key", "\xc2\xa0", "\xed\x9f\xbf",
+                                       "\xf4\x8f\xbf\xbf"
+                                      };
+    static const char *const bad[] = {
+        "a\n", "a\x1b[2J", "a\x7f", "a\xc2\x80", "a\xc2\x9b" "2J", "a\xc2\x9f", "a\x9b" "2J", "a\xff", "a\xc3", "\xc3(",
+        "\xc0\xaf", "\xe0\x80\xaf", "\xe0\x9f\xbf", "\xed\xa0\x80", "\xf0\x80\x80\xaf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80",
+        "\xe2\x82"
+    };
+
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        TEST_ASSERT_TRUE_MESSAGE(auth_token_name_valid(good[i]), good[i]);
+    }
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        TEST_ASSERT_FALSE_MESSAGE(auth_token_name_valid(bad[i]), bad[i]);
+    }
+}
+
+TEST_CASE("On a stored name that is not allowed any more: the token works, and the name is printed with '?'", "[auth]")
+{
+    static const char old_name[] = "K\xc3\xbc\xc2\x9b" "2J\xff";
+    char out[AUTH_TOKEN_NAME_MAX + 1];
+
+    start();
+    const token_t token = make_token("0123456", AUTH_SCOPE_THREAD);
+
+    enable();
+    memcpy(fake.blob[AUTH_BLOB_TOKENS].data + 2 + 8 + 1 + 8, old_name, strlen(old_name) + 1);
+    memset(fake.blob[AUTH_BLOB_TOKENS].data + 2 + 8 + 1 + 8 + strlen(old_name), 0, 8);
+    reboot();
+    TEST_ASSERT_EQUAL(1, state().token_count);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
+    auth_token_name_printable(state().tokens[0].name, out);
+    TEST_ASSERT_EQUAL_STRING("K\xc3\xbc??2J?", out);
+    TEST_ASSERT_TRUE(auth_token_name_valid(out));
+}
+
 /* ---- a write that NVS refuses ---- */
 
 TEST_CASE("On a failed save: returns the error and keeps the state from before", "[auth]")
@@ -1092,13 +1333,11 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
     fake.save_err = ESP_ERR_NO_MEM;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_token_create("a", AUTH_SCOPE_READ, &info, text)); // not "the table is full"
     TEST_ASSERT_EQUAL_STRING("", text);
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_delete(token.info.id));
     log_start();
     const esp_err_t login_err = try_login(PASSWORD, id);
     log_stop();
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, login_err);
     TEST_ASSERT_EQUAL_STRING("", id);
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_logout(owner.id));
     fake.save_err = ESP_OK;
     // The stored sessions are erased before the password is refused, and are stored again.
     fake.save_err_of[AUTH_BLOB_PASSWORD] = ESP_ERR_NO_MEM;
@@ -1173,6 +1412,93 @@ TEST_CASE("On auth off: ALLOW, whatever the credential", "[auth]")
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_PUT, "/device/network", header, NULL));
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(10, AUTH_CONN_WEBSOCKET, header, NULL));
     TEST_ASSERT_EQUAL(0, s_verifies);
+}
+
+TEST_CASE("On auth off, a change of the login or the tokens under a web site's name: BAD_HOST; with auth on it is allowed",
+          "[auth]")
+{
+    static const struct {
+        int method;
+        const char *uri;
+    } changes[] = {{HTTP_PUT, "/device/auth"}, {HTTP_POST, "/device/auth/tokens"},
+        {HTTP_DELETE, "/device/auth/tokens/0a1b2c3d"}
+    };
+
+    start();
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        auth_request_t rq = request(changes[i].method, changes[i].uri);
+
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+        rq.host = NULL;
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+        rq.host = "rebound.example";
+        TEST_ASSERT_EQUAL(AUTH_BAD_HOST, decide(&rq).verdict);
+        rq.method = HTTP_GET;
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+    }
+    const browser_t owner = enable();
+
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        auth_request_t rq = request(changes[i].method, changes[i].uri);
+
+        rq.host = "otbr.example.com";
+        rq.cookie = owner.cookie;
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+    }
+}
+
+TEST_CASE("On a WebSocket with a foreign Origin: BAD_ORIGIN with auth off, and with a token or a password, unchecked",
+          "[auth]")
+{
+    char header[160];
+
+    start();
+    const token_t token = make_token("script", AUTH_SCOPE_ADMIN);
+    auth_request_t rq = request(HTTP_GET, "/device/logging/ws");
+
+    rq.conn = AUTH_CONN_WEBSOCKET;
+    basic("x", PASSWORD, header);
+    for (int on = 0; on < 2; on++) {
+        const char *const credentials[] = {NULL, token.header, header};
+
+        for (size_t i = 0; i < 3; i++) {
+            rq.authorization = credentials[i];
+            rq.origin = "http://evil.example";
+            TEST_ASSERT_EQUAL(AUTH_BAD_ORIGIN, decide(&rq).verdict);
+            TEST_ASSERT_FALSE(auth_conn_alive(rq.fd));
+            rq.origin = "null";
+            TEST_ASSERT_EQUAL(AUTH_BAD_ORIGIN, decide(&rq).verdict);
+        }
+        TEST_ASSERT_EQUAL(0, s_verifies);
+        rq.authorization = token.header;
+        rq.origin = "http://" HOST;
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+        rq.origin = NULL;
+        TEST_ASSERT_EQUAL(AUTH_ALLOW, decide(&rq).verdict);
+        if (!on) {
+            enable();
+        }
+    }
+}
+
+TEST_CASE("On a stale or planted otbr_session before the valid one: the valid one counts, up to 8 of them", "[auth]")
+{
+#define PLANTED "otbr_session=ffffffffffffffffffffffffffffffff; "
+    char cookie[600];
+    char id[33];
+
+    start();
+    const browser_t owner = enable();
+
+    snprintf(cookie, sizeof(cookie), PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED "%s", owner.cookie);
+    TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/device/auth", NULL, cookie));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_find_session(cookie, id));
+    TEST_ASSERT_EQUAL_STRING(owner.id, id);
+    snprintf(cookie, sizeof(cookie), PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED PLANTED "%s", owner.cookie);
+    TEST_ASSERT_EQUAL(AUTH_UNAUTHORIZED, ask(HTTP_GET, "/device/auth", NULL, cookie));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_find_session(cookie, id));
+    TEST_ASSERT_EQUAL_STRING("", id);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_find_session(NULL, id));
 }
 
 TEST_CASE("On need NONE: ALLOW without a look at the credential", "[auth]")

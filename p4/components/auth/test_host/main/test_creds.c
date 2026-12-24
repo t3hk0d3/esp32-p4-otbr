@@ -295,13 +295,25 @@ TEST_CASE("On Basic with any other password: kind PASSWORD with the whole passwo
     expect_password(PASSWORD, parse_basic("ha:correct horse"));
     expect_password(PASSWORD, parse_basic(":correct horse"));
     expect_password("a:b:c", parse_basic("ha:a:b:c"));
-    expect_password("otbr_not a token", parse_basic("ha:otbr_not a token"));
-    expect_password(TOKEN "A", parse_basic("ha:" TOKEN "A"));
+    expect_password("otbr", parse_basic("ha:otbr"));
+    expect_password("OTBR_correct horse", parse_basic("ha:OTBR_correct horse"));
     expect_password("", parse_basic("ha:"));
     memset(userpass + 3, 'p', 64);
     expect_password(userpass + 3, parse_basic(userpass));
     // base64.b64encode(b"ha:correct horse")
     expect_password(PASSWORD, parse("Basic aGE6Y29ycmVjdCBob3JzZQ=="));
+}
+
+TEST_CASE("On Basic with a password that starts like a token but is none: kind INVALID, and the password is wiped", "[auth]")
+{
+    static const char *const passwords[] = {"ha:otbr_", "ha:otbr_not a token", "ha:" TOKEN "A", "ha:otbr_AAECAwQF"};
+
+    for (size_t i = 0; i < COUNT(passwords); i++) {
+        const auth_cred_t cred = parse_basic(passwords[i]);
+
+        TEST_ASSERT_EQUAL_MESSAGE(AUTH_CRED_INVALID, cred.kind, passwords[i]);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("", cred.password, passwords[i]);
+    }
 }
 
 TEST_CASE("On bad base64, no colon, an unknown scheme or a Bearer that is no token: kind INVALID", "[auth]")
@@ -360,7 +372,7 @@ TEST_CASE("On otbr_session among other cookies: finds the 32-hex id", "[auth]")
         char id[34];
 
         memset(id, 'x', sizeof(id));
-        TEST_ASSERT_EQUAL_MESSAGE(ESP_OK, auth_parse_session_cookie(headers[i], id), headers[i]);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_OK, auth_parse_session_cookie(headers[i], 0, id), headers[i]);
         TEST_ASSERT_EQUAL_STRING_MESSAGE(SESSION, id, headers[i]);
         TEST_ASSERT_EQUAL('x', id[33]);
     }
@@ -378,10 +390,22 @@ TEST_CASE("On a missing or malformed value, or a name only ending in otbr_sessio
     char id[33] = "untouched";
 
     for (size_t i = 0; i < COUNT(headers); i++) {
-        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_NOT_FOUND, auth_parse_session_cookie(headers[i], id), headers[i]);
+        TEST_ASSERT_EQUAL_MESSAGE(ESP_ERR_NOT_FOUND, auth_parse_session_cookie(headers[i], 0, id), headers[i]);
     }
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_parse_session_cookie(NULL, id));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_parse_session_cookie(NULL, 0, id));
     TEST_ASSERT_EQUAL_STRING("untouched", id);
+}
+
+TEST_CASE("On several otbr_session: gives each well-formed one by its number, then ESP_ERR_NOT_FOUND", "[auth]")
+{
+    static const char header[] = "otbr_session=ffffffffffffffffffffffffffffffff; otbr_session=bad; otbr_session=" SESSION;
+    char id[33];
+
+    TEST_ASSERT_EQUAL(ESP_OK, auth_parse_session_cookie(header, 0, id));
+    TEST_ASSERT_EQUAL_STRING("ffffffffffffffffffffffffffffffff", id);
+    TEST_ASSERT_EQUAL(ESP_OK, auth_parse_session_cookie(header, 1, id));
+    TEST_ASSERT_EQUAL_STRING(SESSION, id);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, auth_parse_session_cookie(header, 2, id));
 }
 
 /* ---- auth_origin_matches ---- */
@@ -413,5 +437,55 @@ TEST_CASE("On another host, another port or \"null\": false", "[auth]")
 
     for (size_t i = 0; i < COUNT(cases); i++) {
         TEST_ASSERT_FALSE_MESSAGE(auth_origin_matches(cases[i].origin, cases[i].host), cases[i].origin);
+    }
+}
+
+/* ---- auth_password_valid ---- */
+
+TEST_CASE("On a new password: 8 to 64 bytes are valid, but not NULL and not one that starts like a token", "[auth]")
+{
+    char text[66] = {0};
+
+    memset(text, 'a', 65);
+    TEST_ASSERT_FALSE(auth_password_valid(text));
+    text[64] = '\0';
+    TEST_ASSERT_TRUE(auth_password_valid(text));
+    TEST_ASSERT_TRUE(auth_password_valid("12345678"));
+    TEST_ASSERT_TRUE(auth_password_valid("my otbr_password"));
+    TEST_ASSERT_FALSE(auth_password_valid("1234567"));
+    TEST_ASSERT_FALSE(auth_password_valid(""));
+    TEST_ASSERT_FALSE(auth_password_valid(NULL));
+    TEST_ASSERT_FALSE(auth_password_valid("otbr_password"));
+    TEST_ASSERT_FALSE(auth_password_valid(TOKEN));
+}
+
+/* ---- auth_host_is_local ---- */
+
+TEST_CASE("On a Host that is an address, a single label or a local name, or none: true", "[auth]")
+{
+    static const char *const hosts[] = {
+        "192.0.2.5", "192.0.2.5:80", "10.0.0.1:8080", "[fd00::1]", "[fd00::1]:80", "[::ffff:192.0.2.5]", "otbr", "OTBR:80",
+        "otbr.", "localhost", "otbr.local", "OTBR.Local", "otbr.local.", "otbr.local:80", "otbr.local.:80", "my-otbr.lan",
+        "a.b.lan", "otbr.home.arpa", "otbr.internal", "my_otbr.internal:8080"
+    };
+
+    TEST_ASSERT_TRUE(auth_host_is_local(NULL));
+    for (size_t i = 0; i < COUNT(hosts); i++) {
+        TEST_ASSERT_TRUE_MESSAGE(auth_host_is_local(hosts[i]), hosts[i]);
+    }
+}
+
+TEST_CASE("On a Host that can be a web site's: false", "[auth]")
+{
+    static const char *const hosts[] = {
+        "", ".", ":80", "evil.example", "evil.example:80", "evil.example.", "otbr.example.com", "local.evil.example",
+        "evil.example.local.com", "notlocal.xlocal", ".local", "evil.xlan", "otbr.local..", "home.arpa", "192.0.2.5.evil.example",
+        "192.0.2.256", "192.0.2", "192.0.2.5.6", "0300.0.2.5", "evil.example/.local", "evil.example?.local",
+        "evil.example#.lan", "u@evil.local", "evil.local:80x", "otbr.local:80:80", "[fd00::1", "[]", "[evil.example]",
+        "[fd00::1].evil.example", "otbr.local evil", "evil.example,otbr.local"
+    };
+
+    for (size_t i = 0; i < COUNT(hosts); i++) {
+        TEST_ASSERT_FALSE_MESSAGE(auth_host_is_local(hosts[i]), hosts[i]);
     }
 }

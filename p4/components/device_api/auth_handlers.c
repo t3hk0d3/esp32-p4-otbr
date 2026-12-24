@@ -1,5 +1,5 @@
 // The login's routes. Passwords, tokens and session ids are wiped after use and never logged. The handlers run on the
-// server's task, so bodies are on the heap; a password check keeps that task for about 100 ms.
+// server's task, so bodies are on the heap; a password check keeps that task for about 65 ms.
 #include "auth_handlers.h"
 
 #include <inttypes.h>
@@ -40,7 +40,6 @@ static esp_err_t send_reply(const exchange_t *x, int status, const char *body)
 {
     httpd_resp_set_status(x->req, device_api_status_line(status));
     httpd_resp_set_type(x->req, "application/json");
-    httpd_resp_set_hdr(x->req, "Cache-Control", "no-store");
     if (x->unread) {
         auth_discard_body(x->req); // first, so that the close does not reset the connection
         httpd_resp_set_hdr(x->req, "Connection", "close");
@@ -90,9 +89,9 @@ static esp_err_t send_invalid(const exchange_t *x, const char *field)
     } reasons[] = {
         {"body", "a flat JSON object, no \\u0000"},
         {"enabled", "true or false, or left out to change the password"},
-        {"password", "a string, a new one of 8 to 64 bytes; none to turn the login off"},
+        {"password", "8 to 64 bytes, not starting with otbr_; none to turn the login off"},
         {"current_password", "a string, to change the password only"},
-        {"name", "1 to 32 bytes without control characters"},
+        {"name", "1 to 32 bytes of UTF-8 without control characters"},
         {"scope", "admin, thread, zigbee or read"},
     };
     char detail[96];
@@ -265,7 +264,8 @@ esp_err_t device_api_auth_logout_handler(httpd_req_t *req)
         httpd_resp_set_hdr(req, "Set-Cookie", DEVICE_API_AUTH_COOKIE_CLEAR);
         result = send_reply(&x, 204, NULL);
     } else {
-        // It would be valid again after a restart, so the browser keeps its cookie and can try again.
+        // It has ended here, but is valid again after a restart: at least this browser must not have it then.
+        httpd_resp_set_hdr(req, "Set-Cookie", DEVICE_API_AUTH_COOKIE_CLEAR);
         result = send_failure(&x, err, DEVICE_API_AUTH_CALL_LOGOUT, 0);
     }
     auth_close_ended();

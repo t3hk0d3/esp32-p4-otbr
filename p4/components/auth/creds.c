@@ -11,8 +11,7 @@
 #include "psa/crypto.h"
 #include "auth_priv.h"
 
-#define TOKEN_PREFIX "otbr_"
-#define TOKEN_PREFIX_LEN (sizeof(TOKEN_PREFIX) - 1)
+#define TOKEN_PREFIX_LEN (sizeof(AUTH_TOKEN_PREFIX) - 1)
 #define SESSION_COOKIE "otbr_session="
 #define SESSION_COOKIE_LEN (sizeof(SESSION_COOKIE) - 1)
 #define ORIGIN_SCHEME "http://"
@@ -128,6 +127,18 @@ esp_err_t auth_record_decode(const uint8_t *blob, size_t len, auth_password_reco
 
 /* ---- token secret ---- */
 
+static bool starts_like_token(const char *text)
+{
+    return strncmp(text, AUTH_TOKEN_PREFIX, TOKEN_PREFIX_LEN) == 0;
+}
+
+bool auth_password_valid(const char *password)
+{
+    const size_t len = password == NULL ? 0 : strnlen(password, AUTH_PASSWORD_MAX + 1);
+
+    return len >= AUTH_PASSWORD_MIN && len <= AUTH_PASSWORD_MAX && !starts_like_token(password);
+}
+
 static bool is_base64url(char c)
 {
     return isalnum((unsigned char)c) || c == '-' || c == '_';
@@ -136,7 +147,7 @@ static bool is_base64url(char c)
 esp_err_t auth_token_parse(const char *text, uint8_t hash[AUTH_HASH_LEN])
 {
     if (text == NULL || strnlen(text, AUTH_TOKEN_LEN + 1) != AUTH_TOKEN_LEN ||
-            memcmp(text, TOKEN_PREFIX, TOKEN_PREFIX_LEN) != 0) {
+            memcmp(text, AUTH_TOKEN_PREFIX, TOKEN_PREFIX_LEN) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
     for (size_t i = TOKEN_PREFIX_LEN; i < AUTH_TOKEN_LEN; i++) {
@@ -161,7 +172,7 @@ esp_err_t auth_token_make(const uint8_t random[AUTH_TOKEN_RANDOM_LEN], char text
         mbedtls_platform_zeroize(hash, AUTH_HASH_LEN);
         return ESP_FAIL;
     }
-    memcpy(text, TOKEN_PREFIX, TOKEN_PREFIX_LEN);
+    memcpy(text, AUTH_TOKEN_PREFIX, TOKEN_PREFIX_LEN);
     for (size_t i = 0; i < AUTH_TOKEN_LEN - TOKEN_PREFIX_LEN; i++) {
         const char c = (char)base64[i];
         text[TOKEN_PREFIX_LEN + i] = c == '+' ? '-' : c == '/' ? '_' : c;
@@ -243,11 +254,11 @@ static void parse_userpass(const uint8_t *decoded, size_t len, auth_cred_t *out)
     out->password[password_len] = '\0';
 
     const esp_err_t err = auth_token_parse(out->password, out->token_hash);
-    if (err == ESP_ERR_INVALID_ARG) {
+    if (err == ESP_ERR_INVALID_ARG && !starts_like_token(out->password)) {
         out->kind = AUTH_CRED_PASSWORD;
         return;
     }
-    // A token, or one that could not be hashed: no password to keep either way.
+    // A token, one that could not be hashed, or a mistyped one, which is no guess at the password: none to keep.
     mbedtls_platform_zeroize(out->password, sizeof(out->password));
     if (err == ESP_OK) {
         out->kind = AUTH_CRED_TOKEN;
@@ -288,7 +299,7 @@ void auth_parse_authorization(const char *header, auth_cred_t *out)
     }
 }
 
-/* ---- Cookie, Origin ---- */
+/* ---- Cookie, Origin, Host ---- */
 
 static bool is_session_id(const char *text, size_t len)
 {
@@ -303,9 +314,9 @@ static bool is_session_id(const char *text, size_t len)
     return true;
 }
 
-esp_err_t auth_parse_session_cookie(const char *header, char id[AUTH_SESSION_ID_LEN + 1])
+esp_err_t auth_parse_session_cookie(const char *header, size_t n, char id[AUTH_SESSION_ID_LEN + 1])
 {
-    // "name=value; name=value". The first well-formed value of the name wins.
+    // "name=value; name=value"
     while (header != NULL && *header != '\0') {
         while (*header == ';' || is_blank(*header)) {
             header++;
@@ -315,7 +326,7 @@ esp_err_t auth_parse_session_cookie(const char *header, char id[AUTH_SESSION_ID_
         if (len >= SESSION_COOKIE_LEN && memcmp(header, SESSION_COOKIE, SESSION_COOKIE_LEN) == 0) {
             const char *value = header + SESSION_COOKIE_LEN;
 
-            if (is_session_id(value, trimmed_len(value, len - SESSION_COOKIE_LEN))) {
+            if (is_session_id(value, trimmed_len(value, len - SESSION_COOKIE_LEN)) && n-- == 0) {
                 memcpy(id, value, AUTH_SESSION_ID_LEN);
                 id[AUTH_SESSION_ID_LEN] = '\0';
                 return ESP_OK;
@@ -334,4 +345,76 @@ bool auth_origin_matches(const char *origin, const char *host)
     // The board serves plain HTTP only, so an https origin is another site.
     return host != NULL && host[0] != '\0' && strncasecmp(origin, ORIGIN_SCHEME, ORIGIN_SCHEME_LEN) == 0 &&
            strcasecmp(origin + ORIGIN_SCHEME_LEN, host) == 0;
+}
+
+static bool is_ipv4(const char *text, size_t len)
+{
+    int parts = 0;
+
+    for (size_t i = 0; i < len; parts++) {
+        size_t digits = 0;
+        int value = 0;
+
+        while (i < len && isdigit((unsigned char)text[i]) && digits < 4) {
+            value = value * 10 + (text[i++] - '0');
+            digits++;
+        }
+        if (digits == 0 || digits > 3 || value > 255) {
+            return false;
+        }
+        if (i < len && (text[i++] != '.' || i == len)) {
+            return false;
+        }
+    }
+    return parts == 4;
+}
+
+/* Whether the name is a label, then `suffix` (with its dot). */
+static bool has_suffix(const char *name, size_t len, const char *suffix)
+{
+    const size_t n = strlen(suffix);
+
+    return len > n && strncasecmp(name + len - n, suffix, n) == 0;
+}
+
+/* ":80", or nothing. */
+static bool is_port(const char *text)
+{
+    return *text == '\0' || (*text == ':' && text[1 + strspn(text + 1, "0123456789")] == '\0');
+}
+
+bool auth_host_is_local(const char *host)
+{
+    static const char *const SUFFIXES[] = {".local", ".lan", ".home.arpa", ".internal"};
+
+    if (host == NULL) {
+        return true;
+    }
+    if (host[0] == '[') { // an IPv6 address, which no name can look like
+        const size_t len = strspn(host + 1, "0123456789abcdefABCDEF:.");
+
+        return len > 0 && host[1 + len] == ']' && is_port(host + 1 + len + 1);
+    }
+    size_t len = strcspn(host, ":");
+
+    if (!is_port(host + len)) {
+        return false;
+    }
+    if (len > 0 && host[len - 1] == '.') {
+        len--;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (!isalnum((unsigned char)host[i]) && host[i] != '-' && host[i] != '_' && host[i] != '.') {
+            return false;
+        }
+    }
+    if (len == 0 || is_ipv4(host, len) || memchr(host, '.', len) == NULL) {
+        return len > 0;
+    }
+    for (size_t i = 0; i < sizeof(SUFFIXES) / sizeof(SUFFIXES[0]); i++) {
+        if (has_suffix(host, len, SUFFIXES[i])) {
+            return true;
+        }
+    }
+    return false;
 }

@@ -1,5 +1,5 @@
 idf_component_register(SRCS "test_scope.c" "test_creds.c" "test_sessions.c" "test_throttle.c" "test_core.c"
-                            "test_store_nvs.c" "fake_ops.c"
+                            "test_store_nvs.c" "test_random.c" "fake_ops.c"
                        REQUIRES auth unity
                        PRIV_REQUIRES mbedtls nvs_flash esp_partition
                        WHOLE_ARCHIVE)

@@ -75,10 +75,15 @@ static void end_conns_without_token(auth_cred_id_t password_cred)
 static void expire_sessions(void)
 {
     auth_cred_id_t ended[AUTH_SESSIONS_MAX];
+    const bool dated = auth_session_date(now());
     const size_t n = auth_session_expire(now(), ended, AUTH_SESSIONS_MAX);
 
     for (size_t i = 0; i < n; i++) {
         auth_conns_end(ended[i]);
+    }
+    // Once, also when it fails: the next change of the table stores it whole.
+    if ((dated || n > 0) && auth_session_store(s_ops) != ESP_OK) {
+        ESP_LOGW(TAG, "cannot store the sessions: %u that ended are valid again after a restart", (unsigned)n);
     }
 }
 
@@ -139,7 +144,10 @@ static esp_err_t derive_record(const char *password, auth_password_record_t *out
 {
     uint8_t salt[AUTH_SALT_LEN];
 
-    s_ops->random(salt, sizeof(salt));
+    if (s_ops->random(salt, sizeof(salt)) != ESP_OK) {
+        ESP_LOGE(TAG, "no random bytes for a new password");
+        return ESP_ERR_NOT_FINISHED;
+    }
     const esp_err_t err = auth_password_derive(password, AUTH_PBKDF2_ITERATIONS, salt, out);
 
     if (err == ESP_OK || err == ESP_ERR_INVALID_SIZE) {
@@ -171,6 +179,9 @@ static esp_err_t check_password(const char *password, const uint8_t *header_hash
     }
     if (!s_auth.readable) {
         return ESP_ERR_INVALID_RESPONSE; // nothing to guess, so nothing to count
+    }
+    if (!auth_password_valid(password)) {
+        return ESP_ERR_INVALID_RESPONSE; // wrong without a check, so it takes nobody's place
     }
     if (header_hash != NULL && auth_throttle_cached(header_hash, s_ops->mono_ms())) {
         return ESP_OK;
@@ -339,7 +350,7 @@ esp_err_t auth_enable(const char *password, char session[AUTH_SESSION_ID_LEN + 1
     if (on) {
         return ESP_ERR_INVALID_STATE;
     }
-    esp_err_t err = derive_record(password, &record);
+    esp_err_t err = auth_password_valid(password) ? derive_record(password, &record) : ESP_ERR_INVALID_SIZE;
 
     if (err != ESP_OK) {
         return err;
@@ -423,14 +434,13 @@ static esp_err_t replace_record(const auth_password_record_t *record)
 esp_err_t auth_set_password(const char *current, const char *next, const uint8_t ip[16], uint32_t *retry_after_s)
 {
     auth_password_record_t record;
-    const size_t next_len = strnlen(next, AUTH_PASSWORD_MAX + 1);
 
     *retry_after_s = 0;
     take(s_check);
     take(s_lock);
     esp_err_t err = ESP_OK;
 
-    if (s_auth.on && (next_len < AUTH_PASSWORD_MIN || next_len > AUTH_PASSWORD_MAX)) {
+    if (s_auth.on && !auth_password_valid(next)) {
         err = ESP_ERR_INVALID_SIZE;
     } else {
         err = check_password(current, NULL, ip, retry_after_s);
@@ -487,6 +497,8 @@ esp_err_t auth_token_delete(const char *id)
 static bool find_caller(const auth_request_t *rq, const auth_cred_t *cred, bool use, caller_t *out)
 {
     char id[AUTH_SESSION_ID_LEN + 1];
+    auth_cred_id_t session;
+    bool found = false;
 
     memset(out, 0, sizeof(*out));
     if (cred->kind != AUTH_CRED_NONE) {
@@ -500,12 +512,10 @@ static bool find_caller(const auth_request_t *rq, const auth_cred_t *cred, bool 
         };
         return true;
     }
-    if (auth_parse_session_cookie(rq->cookie, id) != ESP_OK) {
-        return false;
+    // Another page of this host can add a cookie of the same name in front of the login's.
+    for (size_t n = 0; !found && n < AUTH_COOKIES_MAX && auth_parse_session_cookie(rq->cookie, n, id) == ESP_OK; n++) {
+        found = use ? auth_session_find(id, now(), &session) : auth_session_peek(id, now(), &session);
     }
-    auth_cred_id_t session;
-    const bool found = use ? auth_session_find(id, now(), &session) : auth_session_peek(id, now(), &session);
-
     mbedtls_platform_zeroize(id, sizeof(id));
     if (found) {
         *out = (caller_t) {
@@ -515,10 +525,24 @@ static bool find_caller(const auth_request_t *rq, const auth_cred_t *cred, bool 
     return found;
 }
 
-/* Whether a browser may have been made to send this by another site's page. */
-static bool needs_origin_check(const auth_request_t *rq)
+/* Whether a browser may have been made to send this write by another site's page. */
+static bool is_write(const auth_request_t *rq)
 {
-    return rq->conn == AUTH_CONN_WEBSOCKET || (rq->method != HTTP_GET && rq->method != HTTP_HEAD);
+    return rq->method != HTTP_GET && rq->method != HTTP_HEAD;
+}
+
+/* What is refused whoever asks, with the login on or off. */
+static auth_verdict_t judge_source(const auth_request_t *rq)
+{
+    // A browser lets any page open a WebSocket to any host and read it, and says only here which page it was.
+    if (rq->conn == AUTH_CONN_WEBSOCKET && !auth_origin_matches(rq->origin, rq->host)) {
+        return AUTH_BAD_ORIGIN;
+    }
+    // While it is off, a page that uses DNS rebinding could take the board over with a password or a token of its own.
+    if (!s_auth.on && auth_changes_access(rq->uri, rq->method) && !auth_host_is_local(rq->host)) {
+        return AUTH_BAD_HOST;
+    }
+    return AUTH_ALLOW;
 }
 
 /* The verdict with the login on, for a request that needs a scope. With s_check too when `cred` is a password. */
@@ -540,7 +564,7 @@ static auth_verdict_t judge(const auth_request_t *rq, const auth_cred_t *cred, c
         return AUTH_UNAUTHORIZED;
     }
     out->have = caller->scope;
-    if (caller->by_cookie && needs_origin_check(rq) && !auth_origin_matches(rq->origin, rq->host)) {
+    if (caller->by_cookie && is_write(rq) && !auth_origin_matches(rq->origin, rq->host)) {
         return AUTH_BAD_ORIGIN;
     }
     return auth_scope_allows(caller->scope, out->need) ? AUTH_ALLOW : AUTH_FORBIDDEN;
@@ -565,7 +589,10 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out)
     take(s_lock);
     expire_sessions();
     auth_conns_forget(rq->fd);
-    if (!public && s_auth.on) {
+    out->verdict = judge_source(rq);
+    if (out->verdict != AUTH_ALLOW) {
+        // Nothing more to look at.
+    } else if (!public && s_auth.on) {
         out->verdict = judge(rq, &cred, &caller, out);
     } else if (!public && rq->conn != AUTH_CONN_REQUEST && find_caller(rq, &cred, true, &caller)) {
         // Allowed anyway. Turning the login on keeps the connection only when it would allow the same request.
@@ -604,6 +631,23 @@ bool auth_identify(const auth_request_t *rq, auth_scope_t *scope)
     mbedtls_platform_zeroize(&cred, sizeof(cred));
     *scope = caller.scope;
     return found;
+}
+
+esp_err_t auth_find_session(const char *cookie, char id[AUTH_SESSION_ID_LEN + 1])
+{
+    auth_cred_id_t session;
+    bool found = false;
+
+    take(s_lock);
+    for (size_t n = 0; !found && n < AUTH_COOKIES_MAX && auth_parse_session_cookie(cookie, n, id) == ESP_OK; n++) {
+        found = auth_session_peek(id, now(), &session);
+    }
+    give(s_lock);
+    if (!found) {
+        mbedtls_platform_zeroize(id, AUTH_SESSION_ID_LEN + 1);
+        return ESP_ERR_NOT_FOUND;
+    }
+    return ESP_OK;
 }
 
 bool auth_conn_alive(int fd)

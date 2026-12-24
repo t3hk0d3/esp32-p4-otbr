@@ -14,6 +14,7 @@
 #include <string.h>
 #include <time.h>
 #include "board_cores.h"
+#include "bootloader_random.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -52,10 +53,29 @@ static int64_t wall_s(void)
     return timesync_clock_valid() ? (int64_t)time(NULL) : -1;
 }
 
+static esp_err_t random_bytes(void *buf, size_t len)
+{
+    return auth_random_fill(buf, len, esp_fill_random);
+}
+
+esp_err_t auth_seed_random(void)
+{
+    uint8_t seed[AUTH_SEED_LEN];
+
+    bootloader_random_enable();
+    esp_fill_random(seed, sizeof(seed)); // it waits between its reads, for the noise to add up
+    bootloader_random_disable();
+
+    const esp_err_t err = auth_random_seed(seed);
+
+    mbedtls_platform_zeroize(seed, sizeof(seed));
+    return err;
+}
+
 esp_err_t auth_init(void)
 {
     static const auth_ops_t ops = {
-        .random = esp_fill_random,
+        .random = random_bytes,
         .mono_ms = mono_ms,
         .wall_s = wall_s,
         .load = auth_nvs_load,
@@ -315,7 +335,7 @@ esp_err_t auth_check_origin(httpd_req_t *req)
 /* Never with WWW-Authenticate: a browser would ask for a password itself, and keep it. */
 static void send_refusal(httpd_req_t *req, const char *status, const char *code, const char *detail)
 {
-    char body[128];
+    char body[192];
 
     snprintf(body, sizeof(body), "{\"error\":\"%s\",\"detail\":\"%s\"}", code, detail);
     httpd_resp_set_status(req, status);
@@ -337,6 +357,10 @@ static void refuse(httpd_req_t *req, const auth_decision_t *d)
     case AUTH_BAD_ORIGIN:
         send_refusal(req, "403 Forbidden", "bad_origin", "the request comes from another site");
         break;
+    case AUTH_BAD_HOST:
+        send_refusal(req, "403 Forbidden", "bad_host",
+                     "while the login is off, open the board by its IP address to change the login or the tokens");
+        break;
     case AUTH_TOO_MANY:
         snprintf(text, sizeof(text), "try again in %" PRIu32 " s", d->retry_after_s);
         snprintf(seconds, sizeof(seconds), "%" PRIu32, d->retry_after_s);
@@ -357,6 +381,10 @@ esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
     auth_decision_t decision = {.verdict = AUTH_UNAUTHORIZED};
 
     atomic_store(&s_server_task, xTaskGetCurrentTaskHandle());
+    // Here, before every reply, so that no handler can forget it: after Log out the browser must hold none of them.
+    if (auth_reply_is_private(req->uri, req->method)) {
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    }
     if (s_ready) {
         headers_t headers;
 
@@ -405,7 +433,7 @@ esp_err_t auth_request_session(httpd_req_t *req, char id[33])
 
     id[0] = '\0';
     ESP_RETURN_ON_ERROR(read_header(req, "Cookie", &cookie), TAG, "cannot read the cookie");
-    const esp_err_t err = auth_parse_session_cookie(cookie, id);
+    const esp_err_t err = auth_find_session(cookie, id);
 
     free_secret(cookie);
     return err;

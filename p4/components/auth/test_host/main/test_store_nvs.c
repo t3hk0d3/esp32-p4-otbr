@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "esp_private/partition_linux.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "unity.h"
 #include "auth_priv.h"
@@ -218,6 +219,59 @@ TEST_CASE("On a password longer than the buffer, or NVS that is not initialised:
     TEST_ASSERT_NOT_EQUAL(ESP_ERR_NOT_FOUND, err);
     TEST_ASSERT_NOT_EQUAL(ESP_OK, save_new());
     TEST_ASSERT_NOT_EQUAL(ESP_OK, erase());
+}
+
+TEST_CASE("On a password without its mark: the load writes the mark, so that later damage locks", "[auth]")
+{
+    uint8_t got[AUTH_RECORD_BLOB_LEN];
+    uint8_t on = 0;
+    nvs_handle_t nvs;
+
+    prepare(OLD);
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_open("auth", NVS_READWRITE, &nvs));
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_erase_key(nvs, "on"));
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_commit(nvs));
+    nvs_close(nvs);
+    restart();
+    expect_password(OLD);
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_open("auth", NVS_READONLY, &nvs));
+    TEST_ASSERT_EQUAL(ESP_OK, nvs_get_u8(nvs, "on", &on));
+    nvs_close(nvs);
+    TEST_ASSERT_EQUAL(1, on);
+
+    damage(OLD, sizeof(OLD));
+    restart();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_CRC, load_password(got));
+}
+
+TEST_CASE("On a new password whose old one cannot be removed: ESP_OK, as a restart finds the new one", "[auth]")
+{
+    const esp_log_level_t level = esp_log_level_get("auth");
+    int failed_removals = 0;
+
+    esp_log_level_set("auth", ESP_LOG_NONE); // it warns about each
+    for (size_t written = 0; written < 60; written++) {
+        nvs_handle_t nvs;
+
+        // What NVS itself says at this point.
+        prepare(OLD);
+        TEST_ASSERT_EQUAL(ESP_OK, nvs_open("auth", NVS_READWRITE, &nvs));
+        esp_partition_fail_after(written, ESP_PARTITION_FAIL_AFTER_MODE_BOTH);
+        const esp_err_t err = nvs_set_blob(nvs, "pw", NEW, sizeof(NEW));
+
+        nvs_close(nvs);
+        if (err != ESP_ERR_NVS_REMOVE_FAILED) {
+            continue;
+        }
+        failed_removals++;
+        prepare(OLD);
+        esp_partition_fail_after(written, ESP_PARTITION_FAIL_AFTER_MODE_BOTH);
+        TEST_ASSERT_EQUAL(ESP_OK, save_new());
+        restart();
+        expect_password(NEW);
+    }
+    esp_log_level_set("auth", level);
+    TEST_ASSERT_GREATER_THAN(0, failed_removals);
 }
 
 TEST_CASE("On a power cut anywhere in a write of the password: the old state, the new one, or locked", "[auth]")

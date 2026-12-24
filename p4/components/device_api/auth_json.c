@@ -95,14 +95,6 @@ static const char *string_of(const cJSON *doc, const char *key)
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc, key));
 }
 
-// auth checks a new password's length too, but only here can the answer name the field.
-static bool password_fits(const char *password)
-{
-    const size_t len = strlen(password);
-
-    return len >= AUTH_PASSWORD_MIN && len <= AUTH_PASSWORD_MAX;
-}
-
 // The bad key of a PUT body, or NULL with `out` filled.
 static const char *put_fields(const cJSON *doc, device_api_auth_put_t *out)
 {
@@ -131,7 +123,8 @@ static const char *put_fields(const cJSON *doc, device_api_auth_put_t *out)
         out->op = DEVICE_API_AUTH_CHANGE;
     }
     out->password = string_of(doc, KEY_PASSWORD);
-    if (!out->password || !password_fits(out->password)) {
+    // auth checks a new password too, but only here can the answer name the field.
+    if (!auth_password_valid(out->password)) {
         return KEY_PASSWORD;
     }
     if (out->op == DEVICE_API_AUTH_CHANGE && !(out->current = string_of(doc, KEY_CURRENT))) {
@@ -343,7 +336,7 @@ device_api_error_t device_api_map_auth_error(esp_err_t err, device_api_auth_call
         };
     case ESP_ERR_INVALID_SIZE:
         return (device_api_error_t) {
-            400, "invalid_request", "password: 8 to 64 bytes"
+            400, "invalid_request", "password: 8 to 64 bytes, not starting with otbr_"
         };
     case ESP_ERR_INVALID_ARG:
         return (device_api_error_t) {
@@ -362,11 +355,33 @@ device_api_error_t device_api_map_auth_error(esp_err_t err, device_api_auth_call
         return (device_api_error_t) {
             500, "no_memory", "out of memory"
         };
-    case ESP_ERR_NOT_FINISHED: // the board could not compute: says nothing about the password
+    case ESP_ERR_NOT_FINISHED:
+        if (call == DEVICE_API_AUTH_CALL_TOKEN_CREATE) {
+            return (device_api_error_t) {
+                500, "internal", "the board has no random numbers for a token; restart it"
+            };
+        }
+        if (call == DEVICE_API_AUTH_CALL_TOKEN_DELETE) {
+            return (device_api_error_t) {
+                500, "storage_failed", "the token is deleted, but a restart loses the other tokens: the storage is full"
+            };
+        }
+        // The board could not compute, which says nothing about the password.
         return (device_api_error_t) {
             500, "internal", "the password could not be processed; try again"
         };
     default:
+        // What ends a credential has taken effect all the same (auth.h).
+        if (call == DEVICE_API_AUTH_CALL_LOGOUT) {
+            return (device_api_error_t) {
+                500, "storage_failed", "logged out, but not stored: the login is valid again after a restart"
+            };
+        }
+        if (call == DEVICE_API_AUTH_CALL_TOKEN_DELETE) {
+            return (device_api_error_t) {
+                500, "storage_failed", "deleted, but not stored: the token is valid again after a restart"
+            };
+        }
         return (device_api_error_t) {
             500, "storage_failed", "the change could not be stored"
         };

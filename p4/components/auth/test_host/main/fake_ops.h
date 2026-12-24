@@ -25,6 +25,8 @@ typedef struct {
     uint64_t mono_ms;
     int64_t wall_s;       /**< -1: not set */
     uint32_t randoms;     /**< calls; each gives other bytes */
+    bool full_until_erased; /**< saves fail until the next erase, as with no room for a second copy */
+    esp_err_t random_err; /**< not ESP_OK: there are no random bytes */
 } fake_t;
 
 extern fake_t fake;

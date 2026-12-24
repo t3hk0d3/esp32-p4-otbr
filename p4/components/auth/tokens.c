@@ -25,17 +25,85 @@ typedef struct {
 
 static table_t s_table;
 
+/*
+ * The bytes of the character at `text`, 0 when it is none that a name may have: bad UTF-8 (overlong, a surrogate, over
+ * U+10FFFF) or a control character. A name is shown on the serial console too, where those do things, the C1 ones
+ * (U+0080 to U+009F) as well. The NUL at the end stops it.
+ */
+static size_t char_len(const char *text)
+{
+    const uint8_t *p = (const uint8_t *)text;
+    size_t len = 0;
+
+    if (p[0] < 0x80) {
+        return p[0] < 0x20 || p[0] == 0x7f ? 0 : 1;
+    }
+    if (p[0] >= 0xc2 && p[0] < 0xe0) {
+        len = 2;
+    } else if (p[0] >= 0xe0 && p[0] < 0xf0) {
+        len = 3;
+    } else if (p[0] >= 0xf0 && p[0] < 0xf5) {
+        len = 4;
+    }
+    for (size_t i = 1; i < len; i++) {
+        if ((p[i] & 0xc0) != 0x80) {
+            return 0;
+        }
+    }
+    const bool c1 = p[0] == 0xc2 && p[1] < 0xa0;
+    const bool overlong = (p[0] == 0xe0 && p[1] < 0xa0) || (p[0] == 0xf0 && p[1] < 0x90);
+    const bool surrogate = p[0] == 0xed && p[1] >= 0xa0;
+    const bool too_high = p[0] == 0xf4 && p[1] >= 0x90;
+
+    return c1 || overlong || surrogate || too_high ? 0 : len;
+}
+
 bool auth_token_name_valid(const char *name)
 {
     const size_t len = name == NULL ? 0 : strnlen(name, AUTH_TOKEN_NAME_MAX + 1);
 
-    // A name is shown on the serial console too, where control characters do things.
-    for (size_t i = 0; i < len; i++) {
-        if ((unsigned char)name[i] < 0x20 || name[i] == 0x7f) {
+    if (len < 1 || len > AUTH_TOKEN_NAME_MAX) {
+        return false;
+    }
+    while (*name != '\0') {
+        const size_t n = char_len(name);
+
+        if (n == 0) {
+            return false;
+        }
+        name += n;
+    }
+    return true;
+}
+
+void auth_token_name_printable(const char *name, char out[AUTH_TOKEN_NAME_MAX + 1])
+{
+    size_t at = 0;
+
+    while (at < AUTH_TOKEN_NAME_MAX && name[at] != '\0') {
+        const size_t n = char_len(name + at);
+
+        if (n == 0 || at + n > AUTH_TOKEN_NAME_MAX) {
+            out[at++] = '?';
+        } else {
+            memcpy(out + at, name + at, n);
+            at += n;
+        }
+    }
+    out[at] = '\0';
+}
+
+/* What the first builds accepted: such a name must not cost the whole table. */
+static bool stored_name_valid(const char *name)
+{
+    size_t len = 0;
+
+    for (; name[len] != '\0'; len++) {
+        if ((unsigned char)name[len] < 0x20 || name[len] == 0x7f) {
             return false;
         }
     }
-    return len >= 1 && len <= AUTH_TOKEN_NAME_MAX;
+    return len >= 1;
 }
 
 static bool is_token_scope(int scope)
@@ -83,7 +151,7 @@ static bool decode_token(const uint8_t *p, auth_token_t *out)
     out->created_s = (int64_t)created;
     memcpy(out->name, p, AUTH_TOKEN_NAME_MAX);
     p += AUTH_TOKEN_NAME_MAX;
-    if (out->created_s < -1 || !auth_token_name_valid(out->name)) {
+    if (out->created_s < -1 || !stored_name_valid(out->name)) {
         return false;
     }
     for (size_t i = strlen(out->name); i < AUTH_TOKEN_NAME_MAX; i++) {
@@ -165,14 +233,18 @@ esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t 
 
     memset(t, 0, sizeof(*t));
     do {
-        ops->random(&id, sizeof(id));
+        if (ops->random(&id, sizeof(id)) != ESP_OK) {
+            return ESP_ERR_NOT_FINISHED;
+        }
         snprintf(t->id, sizeof(t->id), "%08" PRIx32, id);
     } while (index_of(t->id) < s_table.count);
     memcpy(t->name, name, strlen(name));
     t->scope = scope;
     t->created_s = ops->wall_s();
     t->cred = auth_cred_id_new();
-    ops->random(random, sizeof(random));
+    if (ops->random(random, sizeof(random)) != ESP_OK) {
+        return ESP_ERR_NOT_FINISHED;
+    }
     esp_err_t err = auth_token_make(random, text, t->hash);
     mbedtls_platform_zeroize(random, sizeof(random));
 
@@ -198,21 +270,24 @@ esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id
         return ESP_ERR_NOT_FOUND;
     }
     const size_t at = index_of(id);
-    table_t next = s_table;
 
-    if (at == next.count) {
+    if (at == s_table.count) {
         return ESP_ERR_NOT_FOUND;
     }
-    const auth_cred_id_t cred = next.entry[at].cred;
+    // Whatever NVS says: a token somebody deletes may be in the wrong hands.
+    *ended = s_table.entry[at].cred;
+    s_table.count--;
+    memmove(&s_table.entry[at], &s_table.entry[at + 1], (s_table.count - at) * sizeof(s_table.entry[0]));
+    const esp_err_t err = save(ops, &s_table);
 
-    next.count--;
-    memmove(&next.entry[at], &next.entry[at + 1], (next.count - at) * sizeof(next.entry[0]));
-    const esp_err_t err = save(ops, &next);
+    if (err == ESP_OK) {
+        return ESP_OK;
+    }
+    // A full NVS has no room for the new table next to the old one. Without the old one it has.
+    const esp_err_t erased = ops->erase(AUTH_BLOB_TOKENS);
 
-    if (err != ESP_OK) {
+    if (erased != ESP_OK && erased != ESP_ERR_NOT_FOUND) {
         return err;
     }
-    s_table = next;
-    *ended = cred;
-    return ESP_OK;
+    return s_table.count == 0 || save(ops, &s_table) == ESP_OK ? ESP_OK : ESP_ERR_NOT_FINISHED;
 }

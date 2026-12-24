@@ -3,7 +3,7 @@
 
 fake_t fake;
 
-static void fake_random(void *buf, size_t len)
+static esp_err_t fake_random(void *buf, size_t len)
 {
     uint8_t *out = buf;
     const uint32_t call = ++fake.randoms;
@@ -11,6 +11,7 @@ static void fake_random(void *buf, size_t len)
     for (size_t i = 0; i < len; i++) {
         out[i] = (uint8_t)(i < 4 ? call >> (8 * i) : i);
     }
+    return fake.random_err;
 }
 
 static uint64_t fake_mono_ms(void)
@@ -51,7 +52,7 @@ static esp_err_t fake_save(auth_blob_t which, const void *buf, size_t len)
     if (fake.save_err_of[which] != ESP_OK) {
         return fake.save_err_of[which];
     }
-    if (len > FAKE_BLOB_MAX) {
+    if (fake.full_until_erased || len > FAKE_BLOB_MAX) {
         return ESP_ERR_NO_MEM;
     }
     fake.blob[which].present = true;
@@ -69,6 +70,7 @@ static esp_err_t fake_erase(auth_blob_t which)
     if (fake.erase_err_of[which] != ESP_OK) {
         return fake.erase_err_of[which];
     }
+    fake.full_until_erased = false;
     memset(&fake.blob[which], 0, sizeof(fake.blob[which]));
     return ESP_OK;
 }

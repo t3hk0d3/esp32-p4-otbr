@@ -3,10 +3,14 @@
  *
  * NVS reports a blob that fails its CRC as not found, which for the password would mean that the login is off. So the
  * key "on" is kept next to it: written after the password and erased before it. With "on" but no password, the password
- * was damaged. A password without "on" is a power cut between the two writes, and counts.
+ * was damaged. A password without "on" is a power cut between the two writes, or a mark that could not be written: it
+ * counts, and the mark is written when it is loaded.
  */
+#include <stdlib.h>
+#include <string.h>
 #include "esp_check.h"
 #include "esp_log.h"
+#include "mbedtls/platform_util.h"
 #include "nvs.h"
 #include "auth_priv.h"
 
@@ -30,6 +34,52 @@ static esp_err_t missing_password(nvs_handle_t nvs)
     return err == ESP_OK ? ESP_ERR_INVALID_CRC : err;
 }
 
+static esp_err_t write_mark(nvs_handle_t nvs)
+{
+    const esp_err_t err = nvs_set_u8(nvs, KEY_ON, 1);
+
+    return err == ESP_OK ? nvs_commit(nvs) : err;
+}
+
+/* After a password was loaded. */
+static void repair_mark(void)
+{
+    nvs_handle_t nvs;
+    uint8_t on;
+
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) {
+        return;
+    }
+    if (nvs_get_u8(nvs, KEY_ON, &on) == ESP_ERR_NVS_NOT_FOUND) {
+        const esp_err_t err = write_mark(nvs);
+
+        ESP_LOGW(TAG, "the password was stored without its mark; writing it: %s", esp_err_to_name(err));
+    }
+    nvs_close(nvs);
+}
+
+/*
+ * After ESP_ERR_NVS_REMOVE_FAILED: the new value is written, the old one could not be removed. NVS promises that the new
+ * one counts from the next start on. Until then a read gives the new one, or nothing when the flash page was given up.
+ * Only a read that gives something else says that the write did not count.
+ */
+static bool stored_after_all(nvs_handle_t nvs, const char *key, const void *buf, size_t len)
+{
+    uint8_t *stored = malloc(len);
+    size_t stored_len = len;
+
+    if (stored == NULL) {
+        return false;
+    }
+    const esp_err_t err = nvs_get_blob(nvs, key, stored, &stored_len);
+    const bool other = err == ESP_ERR_NVS_INVALID_LENGTH ||
+                       (err == ESP_OK && (stored_len != len || memcmp(stored, buf, len) != 0));
+
+    mbedtls_platform_zeroize(stored, len);
+    free(stored);
+    return !other;
+}
+
 esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len)
 {
     nvs_handle_t nvs;
@@ -41,6 +91,9 @@ esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len)
             err = missing_password(nvs);
         }
         nvs_close(nvs);
+    }
+    if (err == ESP_OK && which == AUTH_BLOB_PASSWORD) {
+        repair_mark();
     }
     return err == ESP_ERR_NVS_NOT_FOUND ? ESP_ERR_NOT_FOUND : err;
 }
@@ -55,12 +108,13 @@ esp_err_t auth_nvs_save(auth_blob_t which, const void *buf, size_t len)
     if (err == ESP_OK) {
         err = nvs_commit(nvs);
     }
+    if (err == ESP_ERR_NVS_REMOVE_FAILED && stored_after_all(nvs, KEYS[which], buf, len)) {
+        ESP_LOGW(TAG, "%s: stored, but the old value could not be removed", KEYS[which]);
+        err = ESP_OK;
+    }
     if (err == ESP_OK && which == AUTH_BLOB_PASSWORD) {
-        esp_err_t on_err = nvs_set_u8(nvs, KEY_ON, 1);
+        const esp_err_t on_err = write_mark(nvs);
 
-        if (on_err == ESP_OK) {
-            on_err = nvs_commit(nvs);
-        }
         if (on_err != ESP_OK) {
             // No error for the caller: the password is stored, so the login is on after a restart too.
             ESP_LOGW(TAG, "the password is stored without its mark (%s): if it is damaged later, the login is off",

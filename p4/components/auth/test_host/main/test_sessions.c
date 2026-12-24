@@ -146,6 +146,18 @@ TEST_CASE("On a full table: drops the oldest and reports it as ended", "[auth]")
     TEST_ASSERT_TRUE(found(ninth.id));
 }
 
+TEST_CASE("On no random bytes: ESP_ERR_NOT_FINISHED, no session and no write", "[auth]")
+{
+    login_t out = {.id = "left over", .cred = 7, .ended = 7};
+
+    start();
+    fake.random_err = ESP_ERR_INVALID_STATE;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FINISHED, auth_session_create(&fake_ops, out.id, &out.cred, &out.ended));
+    TEST_ASSERT_EQUAL_STRING("", out.id);
+    TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, out.cred);
+    TEST_ASSERT_EQUAL(0, fake.saves);
+}
+
 TEST_CASE("On a save that fails: the error, no session, and the full table as before", "[auth]")
 {
     login_t sessions[AUTH_SESSIONS_MAX];
@@ -316,6 +328,26 @@ TEST_CASE("On a now before the last use: the session is live, and its last use d
     TEST_ASSERT_TRUE(found(session.id));
 }
 
+/* ---- auth_session_date ---- */
+
+TEST_CASE("On a clock set after the login: the login gets its time once, and the 7 days hold over a boot", "[auth]")
+{
+    start();
+    const login_t session = login();
+
+    fake_advance_s(HOUR);
+    TEST_ASSERT_FALSE(auth_session_date(fake_now()));
+    fake.wall_s = WALL;
+    TEST_ASSERT_TRUE(auth_session_date(fake_now()));
+    TEST_ASSERT_FALSE(auth_session_date(fake_now()));
+    TEST_ASSERT_EQUAL(ESP_OK, auth_session_store(&fake_ops));
+
+    reboot(WALL - HOUR + 7 * DAY - 1);
+    TEST_ASSERT_TRUE(found(session.id));
+    reboot(WALL - HOUR + 7 * DAY);
+    TEST_ASSERT_FALSE(found(session.id));
+}
+
 /* ---- auth_session_end, auth_session_end_all ---- */
 
 TEST_CASE("On a logout: ends that session only, and stores the rest", "[auth]")
@@ -346,7 +378,7 @@ TEST_CASE("On a logout of no session: ESP_ERR_NOT_FOUND and no write", "[auth]")
     TEST_ASSERT_EQUAL(1, fake.saves);
 }
 
-TEST_CASE("On a logout that cannot be saved: the error, and the session stays", "[auth]")
+TEST_CASE("On a logout that cannot be saved: the error, and the session has ended until the next boot", "[auth]")
 {
     start();
     const login_t session = login();
@@ -354,7 +386,9 @@ TEST_CASE("On a logout that cannot be saved: the error, and the session stays", 
 
     fake.save_err = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_FAIL, auth_session_end(&fake_ops, session.id, &ended));
-    TEST_ASSERT_EQUAL_UINT32(AUTH_CRED_ID_NONE, ended);
+    TEST_ASSERT_EQUAL_UINT32(session.cred, ended);
+    TEST_ASSERT_FALSE(found(session.id));
+    reboot(-1);
     TEST_ASSERT_TRUE(found(session.id));
 }
 

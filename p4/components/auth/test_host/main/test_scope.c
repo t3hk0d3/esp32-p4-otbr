@@ -4,7 +4,7 @@
 #include "unity.h"
 #include "unity_test_runner.h"
 #include "http_parser.h"
-#include "auth.h"
+#include "auth_priv.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -326,4 +326,37 @@ void app_main(void)
     unity_run_all_tests();
     int failures = (int)UNITY_END();
     exit(failures == 0 ? 0 : 1);
+}
+
+/* ---- auth_changes_access, auth_reply_is_private ---- */
+
+TEST_CASE("On a write to /device/auth or below: changes the access; a read or another path does not", "[auth]")
+{
+    TEST_ASSERT_TRUE(auth_changes_access("/device/auth", HTTP_PUT));
+    TEST_ASSERT_TRUE(auth_changes_access("/device/auth?x=1", HTTP_PUT));
+    TEST_ASSERT_TRUE(auth_changes_access("/device/auth/tokens", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_changes_access("/device/auth/tokens/0a1b2c3d", HTTP_DELETE));
+    TEST_ASSERT_FALSE(auth_changes_access("/device/auth", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_changes_access("/device/auth", HTTP_OPTIONS));
+    TEST_ASSERT_FALSE(auth_changes_access("/device/authority", HTTP_PUT));
+    TEST_ASSERT_FALSE(auth_changes_access("/device/network", HTTP_PUT));
+    TEST_ASSERT_FALSE(auth_changes_access("/auth/login", HTTP_POST));
+    TEST_ASSERT_FALSE(auth_changes_access(NULL, HTTP_PUT));
+}
+
+TEST_CASE("On any reply but the UI's files, redirects and OPTIONS: private", "[auth]")
+{
+    TEST_ASSERT_TRUE(auth_reply_is_private("/node/dataset/active", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/api/node", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/metrics", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/device/auth", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/auth/state", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/auth/login", HTTP_POST));
+    TEST_ASSERT_TRUE(auth_reply_is_private("/no/such/route", HTTP_GET));
+    TEST_ASSERT_TRUE(auth_reply_is_private(NULL, HTTP_GET));
+    TEST_ASSERT_FALSE(auth_reply_is_private("/ui/", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_reply_is_private("/ui/assets/index.js", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_reply_is_private("/favicon.ico", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_reply_is_private("/", HTTP_GET));
+    TEST_ASSERT_FALSE(auth_reply_is_private("/node", HTTP_OPTIONS));
 }

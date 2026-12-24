@@ -96,6 +96,12 @@ static void net_init_task(void *arg)
 
 void app_main(void)
 {
+    // First of all: it runs the noise source, the SAR ADC, whose hardware the temperature sensor (diag_start) shares.
+    const esp_err_t seed_err = auth_seed_random();
+
+    if (seed_err != ESP_OK) {
+        ESP_LOGE(TAG, "auth_seed_random: %s, no new tokens, logins or passwords", esp_err_to_name(seed_err));
+    }
     // Before anything can reboot (netcfg's trial check at its start, the console, HTTP): reboots other than an update's
     // or a radio push's own wait until those end.
     reboot_gate_set_busy(device_api_long_op_running);

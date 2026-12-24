@@ -18,7 +18,10 @@ static int cmd_show(void)
     for (size_t i = 0; i < s_state.token_count; i++) {
         const auth_token_info_t *t = &s_state.tokens[i];
 
-        printf("auth: token %s \"%s\" %s\n", t->id, t->name, auth_scope_name(t->scope));
+        char name[AUTH_TOKEN_NAME_MAX + 1];
+
+        auth_token_name_printable(t->name, name);
+        printf("auth: token %s \"%s\" %s\n", t->id, name, auth_scope_name(t->scope));
     }
     return 0;
 }

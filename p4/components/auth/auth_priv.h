@@ -69,6 +69,25 @@ esp_err_t auth_token_parse(const char *text, uint8_t hash[AUTH_HASH_LEN]);
 /** SHA-256 through PSA. ESP_FAIL when it fails. */
 esp_err_t auth_sha256(const void *data, size_t len, uint8_t out[AUTH_HASH_LEN]);
 
+/* ---- random bytes ---- */
+
+#define AUTH_SEED_LEN 64
+
+/**
+ * Takes the seed of auth_random_fill(). Call once, at boot, before other tasks use it. ESP_ERR_INVALID_ARG, and no seed,
+ * for one that repeats the same 4 bytes: the source did not run.
+ */
+esp_err_t auth_random_seed(const uint8_t seed[AUTH_SEED_LEN]);
+
+/**
+ * Random bytes: SHA-256 over the seed, a counter and new output of `fresh`. Any task may call it. ESP_ERR_INVALID_STATE
+ * without a seed, ESP_FAIL when the hashing fails; `buf` is then all zero and must not be used.
+ */
+esp_err_t auth_random_fill(void *buf, size_t len, void (*fresh)(void *buf, size_t len));
+
+/** For tests only: as at boot, without a seed. */
+void auth_random_reset(void);
+
 /* ---- request headers ---- */
 
 #define AUTH_SESSION_ID_LEN 32
@@ -77,7 +96,7 @@ typedef enum {
     AUTH_CRED_NONE,     /**< no header */
     AUTH_CRED_TOKEN,    /**< a well-formed token, not yet looked up */
     AUTH_CRED_PASSWORD, /**< a Basic password, not yet checked */
-    AUTH_CRED_INVALID,  /**< a header that can never be right */
+    AUTH_CRED_INVALID,  /**< a header that can never be right, a mistyped token included */
 } auth_cred_kind_t;
 
 typedef struct {
@@ -89,13 +108,30 @@ typedef struct {
 /** The credential of an Authorization header's value; NULL is no header. */
 void auth_parse_authorization(const char *header, auth_cred_t *out);
 
+/** Session ids of one Cookie header that are looked up; the others are ignored. */
+#define AUTH_COOKIES_MAX 8
+
 /**
- * The session id in a Cookie header's value. ESP_ERR_NOT_FOUND, `id` untouched, when there is none or `header` is NULL.
+ * The session id number `n` (from 0, badly formed ones not counted) in a Cookie header's value: a page of another port
+ * or path on the same host can add its own. ESP_ERR_NOT_FOUND, `id` untouched, when there are fewer or `header` is NULL.
  */
-esp_err_t auth_parse_session_cookie(const char *header, char id[AUTH_SESSION_ID_LEN + 1]);
+esp_err_t auth_parse_session_cookie(const char *header, size_t n, char id[AUTH_SESSION_ID_LEN + 1]);
 
 /** Whether a request with these Origin and Host values comes from the board's own pages; no Origin (NULL) does. */
 bool auth_origin_matches(const char *origin, const char *host);
+
+/**
+ * Whether a Host header names the board in a way that no web site's own name can: an IP address, a name without a dot,
+ * or one ending in .local, .lan, .home.arpa or .internal; any case, with or without a port and a final dot. A browser
+ * tricked by DNS rebinding sends the site's name. NULL is allowed: every browser sends a Host.
+ */
+bool auth_host_is_local(const char *host);
+
+/** Whether the request turns the login on or off, or creates or deletes a token. `uri` and `method` as auth_classify(). */
+bool auth_changes_access(const char *uri, int method);
+
+/** Whether a reply to the request must not be kept by a browser: all but those of the UI's files and of OPTIONS. */
+bool auth_reply_is_private(const char *uri, int method);
 
 /* ---- what the board provides ---- */
 
@@ -104,7 +140,7 @@ typedef enum { AUTH_BLOB_PASSWORD, AUTH_BLOB_TOKENS, AUTH_BLOB_SESSIONS } auth_b
 
 /** The seam to the board: NVS, the clocks and the random generator. */
 typedef struct {
-    void (*random)(void *buf, size_t len);
+    esp_err_t (*random)(void *buf, size_t len); /**< after an error `buf` must not be used */
     uint64_t (*mono_ms)(void); /**< time since boot */
     int64_t (*wall_s)(void);   /**< Unix time, -1 while the clock is not set */
     /**
@@ -113,11 +149,15 @@ typedef struct {
      * anything, a part of a damaged blob included: do not use it.
      */
     esp_err_t (*load)(auth_blob_t which, void *buf, size_t *len);
+    /** ESP_OK also when the blob is stored but the old one could not be removed. */
     esp_err_t (*save)(auth_blob_t which, const void *buf, size_t len);
     esp_err_t (*erase)(auth_blob_t which);
 } auth_ops_t;
 
-/** The three NVS operations of the board (store_nvs.c), as auth_ops_t wants them. Erasing what is not there is ESP_OK. */
+/**
+ * The three NVS operations of the board (store_nvs.c), as auth_ops_t wants them. Erasing what is not there is ESP_OK.
+ * Loading a password also writes its mark when that is missing.
+ */
 esp_err_t auth_nvs_load(auth_blob_t which, void *buf, size_t *len);
 esp_err_t auth_nvs_save(auth_blob_t which, const void *buf, size_t len);
 esp_err_t auth_nvs_erase(auth_blob_t which);
@@ -169,12 +209,21 @@ bool auth_session_peek(const char *id, auth_now_t now, auth_cred_id_t *cred);
 /** The sessions in the table, expired ones included until auth_session_expire(). */
 size_t auth_session_count(void);
 
-/** Drops up to `max` expired sessions, without a write to NVS. Returns how many ids went into `ended`. */
+/**
+ * Gives sessions from before the wall clock was set their login time by it, as soon as it is. True when one got it: the
+ * table is then to be stored.
+ */
+bool auth_session_date(auth_now_t now);
+
+/**
+ * Drops up to `max` expired sessions. Returns how many ids went into `ended`; the table is then to be stored, or they
+ * are live again after a restart.
+ */
 size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max);
 
 /**
- * Ends one session. ESP_ERR_NOT_FOUND when there is none, another error when that cannot be told or stored; on any
- * error nothing changes and `ended` is none.
+ * Ends one session. ESP_ERR_NOT_FOUND when there is none, and another error with `ended` none when that cannot be told.
+ * An error with `ended` set: it has ended, but NVS still has it, so it is live again after a restart.
  */
 esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
 
@@ -234,8 +283,8 @@ auth_token_t *auth_tokens_find(const uint8_t hash[AUTH_HASH_LEN]);
 esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t scope, char text[AUTH_TOKEN_LEN + 1]);
 
 /**
- * Deletes one token, whose credential id is then `ended`. ESP_ERR_NOT_FOUND when there is none with this id, NULL
- * included. On any error nothing changes and `ended` is none.
+ * Deletes one token, whose credential id is then `ended`. ESP_ERR_NOT_FOUND, with `ended` none, when there is none with
+ * this id, NULL included. After any other error it is deleted too, see auth_token_delete().
  */
 esp_err_t auth_tokens_remove(const auth_ops_t *ops, const char *id, auth_cred_id_t *ended);
 
@@ -332,7 +381,8 @@ typedef enum {
     AUTH_ALLOW,
     AUTH_UNAUTHORIZED, /**< no credential, or one that is not valid */
     AUTH_FORBIDDEN,    /**< a valid credential whose scope is not enough */
-    AUTH_BAD_ORIGIN,   /**< a session cookie sent from another site's page */
+    AUTH_BAD_ORIGIN,   /**< a WebSocket, or a write with a session cookie, from another site's page */
+    AUTH_BAD_HOST,     /**< login off: a change of the login or the tokens under a name that can be a web site's */
     AUTH_TOO_MANY,     /**< password checks are refused for now, or no room to remember a WebSocket or capture */
     AUTH_INTERNAL,     /**< the password could not be checked: an error of the board's */
 } auth_verdict_t;
@@ -354,6 +404,9 @@ void auth_decide(const auth_request_t *rq, auth_decision_t *out);
  * does not count as a use of the credential.
  */
 bool auth_identify(const auth_request_t *rq, auth_scope_t *scope);
+
+/** The first live session among the ids in a Cookie header. ESP_ERR_NOT_FOUND, and an empty `id`, when there is none. */
+esp_err_t auth_find_session(const char *cookie, char id[AUTH_SESSION_ID_LEN + 1]);
 
 /**
  * Up to `max` sockets of WebSockets whose credential ended, each given out once: the caller closes them, before their

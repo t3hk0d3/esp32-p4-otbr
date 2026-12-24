@@ -112,6 +112,12 @@ TEST_CASE("Auth PUT new password: 8 and 64 bytes pass, 7 and 65 name password", 
     }
 }
 
+TEST_CASE("Auth PUT new password that starts like a token: 400 naming it", "[device_api]")
+{
+    expect_bad_put("{\"enabled\":true,\"password\":\"otbr_my password\"}", "password");
+    expect_bad_put("{\"password\":\"otbr_my password\",\"current_password\":\"old\"}", "password");
+}
+
 TEST_CASE("Auth PUT new password: the limit counts bytes, not characters", "[device_api]")
 {
     device_api_auth_put_t put;
@@ -352,6 +358,8 @@ TEST_CASE("Auth token bad name: 400 naming it", "[device_api]")
     expect_bad_token("{\"name\":\"123456789012345678901234567890123\",\"scope\":\"read\"}", "name");
     expect_bad_token("{\"name\":\"a\\nb\",\"scope\":\"read\"}", "name");
     expect_bad_token("{\"name\":\"a\x7f\",\"scope\":\"read\"}", "name");
+    expect_bad_token("{\"name\":\"a\\u009b2J\",\"scope\":\"read\"}", "name"); // C1, decoded by cJSON
+    expect_bad_token("{\"name\":\"a\xff\",\"scope\":\"read\"}", "name");         // not UTF-8
 }
 
 TEST_CASE("Auth token bad scope or body: 400 naming it", "[device_api]")
@@ -518,6 +526,16 @@ TEST_CASE("Auth errors of the management calls: status and code", "[device_api]"
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_LOGOUT, 500, "storage_failed");
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_DISABLE, 500, "storage_failed");
     expect_error(ESP_FAIL, DEVICE_API_AUTH_CALL_TOKEN_DELETE, 500, "storage_failed");
+    expect_error(ESP_ERR_NOT_FINISHED, DEVICE_API_AUTH_CALL_TOKEN_DELETE, 500, "storage_failed");
+    expect_error(ESP_ERR_NOT_FINISHED, DEVICE_API_AUTH_CALL_TOKEN_CREATE, 500, "internal");
+}
+
+TEST_CASE("Auth logout or token delete that is not stored: the detail says that a restart brings it back", "[device_api]")
+{
+    TEST_ASSERT_NOT_NULL(strstr(device_api_map_auth_error(ESP_FAIL, DEVICE_API_AUTH_CALL_LOGOUT).detail,
+                                "valid again after a restart"));
+    TEST_ASSERT_NOT_NULL(strstr(device_api_map_auth_error(ESP_FAIL, DEVICE_API_AUTH_CALL_TOKEN_DELETE).detail,
+                                "valid again after a restart"));
 }
 
 TEST_CASE("Auth status lines of 401, 415 and 429", "[device_api]")

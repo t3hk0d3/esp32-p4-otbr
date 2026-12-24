@@ -1,7 +1,7 @@
 /*
  * The login sessions, and their stored form: a version byte, a count, then per session the SHA-256 of its id and its
  * login time by the wall clock (-1 while it was not set; 8 bytes little-endian), oldest login first. NVS is written
- * only for what a person does (login, logout) and never for use or expiry.
+ * for a login, a logout, once when a session expires and once when it gets its login time, and never for use.
  */
 #include <string.h>
 #include "mbedtls/constant_time.h"
@@ -106,18 +106,21 @@ static esp_err_t save(const auth_ops_t *ops, const table_t *table)
     return ops->save(AUTH_BLOB_SESSIONS, blob, (size_t)(p - blob));
 }
 
-static void make_id(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1])
+static esp_err_t make_id(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1])
 {
     static const char hex[] = "0123456789abcdef";
     uint8_t random[ID_RANDOM_LEN];
 
-    ops->random(random, sizeof(random));
+    if (ops->random(random, sizeof(random)) != ESP_OK) {
+        return ESP_ERR_NOT_FINISHED;
+    }
     for (size_t i = 0; i < sizeof(random); i++) {
         id[2 * i] = hex[random[i] >> 4];
         id[2 * i + 1] = hex[random[i] & 0xf];
     }
     id[AUTH_SESSION_ID_LEN] = '\0';
     mbedtls_platform_zeroize(random, sizeof(random));
+    return ESP_OK;
 }
 
 esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN + 1], auth_cred_id_t *cred,
@@ -134,9 +137,11 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
         dropped = next.entry[0].cred;
         remove_at(&next, 0);
     }
-    make_id(ops, id);
-    esp_err_t err = auth_sha256(id, AUTH_SESSION_ID_LEN, session.hash);
+    esp_err_t err = make_id(ops, id);
 
+    if (err == ESP_OK) {
+        err = auth_sha256(id, AUTH_SESSION_ID_LEN, session.hash);
+    }
     if (err == ESP_OK) {
         session.login_wall_s = ops->wall_s();
         session.login_mono_ms = ops->mono_ms();
@@ -190,6 +195,24 @@ size_t auth_session_count(void)
     return s_table.count;
 }
 
+bool auth_session_date(auth_now_t now)
+{
+    bool dated = false;
+
+    for (size_t i = 0; i < s_table.count && now.wall_s >= 0; i++) {
+        session_t *s = &s_table.entry[i];
+
+        if (s->login_wall_s < 0) {
+            // After a restart login_mono_ms is that of the boot: later than the login, but it stays so from now on.
+            const int64_t login = now.wall_s - (int64_t)(since_ms(s->login_mono_ms, now.mono_ms) / 1000);
+
+            s->login_wall_s = login > 0 ? login : 0;
+            dated = true;
+        }
+    }
+    return dated;
+}
+
 size_t auth_session_expire(auth_now_t now, auth_cred_id_t *ended, size_t max)
 {
     size_t n = 0;
@@ -210,22 +233,15 @@ esp_err_t auth_session_end(const auth_ops_t *ops, const char *id, auth_cred_id_t
     size_t at = 0;
 
     *ended = AUTH_CRED_ID_NONE;
-    esp_err_t err = index_of(id, &at);
+    const esp_err_t err = index_of(id, &at);
 
     if (err != ESP_OK) {
         return err;
     }
-    table_t next = s_table;
-
-    remove_at(&next, at);
-    err = save(ops, &next);
-
-    if (err != ESP_OK) {
-        return err;
-    }
+    // Whatever NVS says: who logs out must be out.
     *ended = s_table.entry[at].cred;
-    s_table = next;
-    return ESP_OK;
+    remove_at(&s_table, at);
+    return save(ops, &s_table);
 }
 
 esp_err_t auth_session_erase_stored(const auth_ops_t *ops)

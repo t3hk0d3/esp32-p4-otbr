@@ -4,6 +4,8 @@
 
 #define ANY_METHOD (-1)
 #define UPDATE_PATH "/device/update"
+#define ACCESS_PATH "/device/auth"
+#define LOGIN_PATH "/auth"
 
 typedef enum {
     EXACT,
@@ -138,6 +140,26 @@ auth_scope_t auth_classify(const char *uri, int method)
         return RULES[i].scope;
     }
     return AUTH_SCOPE_ADMIN;
+}
+
+/* Whether the uri's path is this one or under it. */
+static bool path_is_in(const char *uri, const char *path)
+{
+    const size_t n = strlen(path);
+
+    return strncmp(uri, path, n) == 0 && (uri[n] == '\0' || strchr("/?#", uri[n]) != NULL);
+}
+
+bool auth_changes_access(const char *uri, int method)
+{
+    return uri != NULL && method != HTTP_GET && method != HTTP_HEAD && method != HTTP_OPTIONS &&
+           path_is_in(uri, ACCESS_PATH);
+}
+
+bool auth_reply_is_private(const char *uri, int method)
+{
+    // What needs no scope is the UI's files, redirects to them, and the login's own routes.
+    return auth_classify(uri, method) != AUTH_SCOPE_NONE || (method != HTTP_OPTIONS && path_is_in(uri, LOGIN_PATH));
 }
 
 bool auth_scope_allows(auth_scope_t have, auth_scope_t need)
