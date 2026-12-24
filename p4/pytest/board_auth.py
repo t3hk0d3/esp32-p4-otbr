@@ -25,9 +25,9 @@ TOKENS_MAX = 8
 TOKENS_FOR_A_TEST = 2
 ANSWER_WAIT_S = 20  # for a board that may be restarting
 TURN_OFF_WAIT_S = 90  # the throttle refuses a password for 60 s at most
-# All of it: three looks at the state (30 s each), the password (100 s), the console (50 s), the tokens (40 s), and
-# before that conftest's test flags on the console (45 s).
-RESTORE_MAX_MIN = 6
+# All that runs while signals wait: conftest's test flags (45 s); three looks at the state (30 s each), the password
+# (100 s), the console (50 s), the tokens (40 s); test_zigbee.py's way back of a radio (260 s, twice with a dongle).
+RESTORE_MAX_MIN = 15
 HTTP_PORT = 80
 CLOSE_WAIT_S = 5  # for the end of a connection after its last answer
 SESSION_COOKIE = re.compile(r"otbr_session=([0-9a-f]{32});")
@@ -68,53 +68,57 @@ def secrets_hidden(what):
 
 
 class Interruptions:
-    """SIGINT and SIGTERM (`make test-target` ends a slow run with one) while a test has the login on.
+    """SIGINT and SIGTERM (`make test-target` ends a slow run with one) around a test that has the login on. The hooks
+    in conftest.py call it: a finalizer must not raise, pytest would drop the finalizers that come after it.
 
-    During the test the first one is a KeyboardInterrupt: pytest then runs the finalizers. Every other one waits until
-    the board is put back, and so does a first one that comes after hold(). A waiting one is raised at the end, so the
-    run still ends as interrupted. A signal that the process ignores stays ignored."""
+    During the test the first one is a KeyboardInterrupt: pytest then runs the finalizers at the end of the session.
+    Every other one waits until they have run, and so does a first one that comes after hold(). release() raises a
+    waiting one, so the run still ends as interrupted. A signal that the process ignores stays ignored."""
 
     SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
     def __init__(self, say):
         self._say = say
-        self._raised = False
+        self._raised = None  # the names of signals
+        self._waiting = None
         self._held = False
-        self._waiting = False
         self._previous = {}
 
-    def __enter__(self):
+    def install(self):
         for number in self.SIGNALS:
             if signal.getsignal(number) != signal.SIG_IGN:
                 self._previous[number] = signal.signal(number, self._arrived)
-        return self
 
     def _arrived(self, number, frame):
+        name = signal.Signals(number).name
         if self._held or self._raised:
-            self._waiting = True
+            self._waiting = name
             return
-        self._raised = True
-        raise KeyboardInterrupt(signal.Signals(number).name)
+        self._raised = name
+        raise KeyboardInterrupt(name)
 
-    def hold(self, after_the_test=False):
-        """From now on signals wait. `after_the_test`: the test ended by itself, so an interrupt that was raised in it
-        got lost on the way (in a destructor, say) and is due again."""
-        if after_the_test and self._raised:
-            self._raised, self._waiting = False, True
-        if not self._held:
-            self._held = True
+    def hold(self):
+        """From now on signals wait."""
+        if self._held:
+            return
+        self._held = True
+        # Nobody may be reading any more: Ctrl-C also ends the `tee` that the output goes to.
+        with contextlib.suppress(OSError, ValueError):
             self._say(
-                "putting the board back (login off, test tokens deleted): seconds as a rule, "
-                f"{RESTORE_MAX_MIN} minutes at most; Ctrl-C and SIGTERM wait for it"
+                "putting the board back (login off, test tokens deleted, radio in its old mode): a minute as a rule, "
+                f"{RESTORE_MAX_MIN} at most; Ctrl-C and SIGTERM wait for it"
             )
 
-    def __exit__(self, kind, error, traceback):
-        if error is not None and (self._waiting or self._raised):
-            self._say(str(error))  # pytest reports only the interruption then
+    def uninstall(self):
         for number, handler in self._previous.items():
             signal.signal(number, handler)
-        if self._waiting and not self._raised:
-            raise KeyboardInterrupt from None
+
+    def release(self):
+        """After a test that ended by itself, and all its finalizers: raise the signal that waits. One that was raised
+        in the test got lost on the way then (in a destructor, say), and is due again."""
+        self.uninstall()
+        if name := self._waiting or self._raised:
+            raise KeyboardInterrupt(name)
 
 
 class Credential(dict):
@@ -190,7 +194,6 @@ class BoardAuth:
     def __init__(self, address, reset_on_console, has_leftover_token):
         self.address = address
         self.password = Secret(secrets.token_urlsafe(24))
-        self.signals = None  # the fixture's Interruptions
         self._reset_on_console = reset_on_console
         self._has_leftover_token = has_leftover_token
         self._tag = f"{TOKEN_PREFIX}{secrets.token_hex(4)}-"
@@ -255,7 +258,7 @@ class BoardAuth:
         seen = (
             "the serial console did not say whether an earlier run of these tests left it on"
             if leftover is None
-            else f"no API token named {TOKEN_PREFIX}* is there, so it is not from these tests"
+            else f"no API token named {TOKEN_PREFIX}* is there, so it is probably not from these tests"
         )
         pytest.skip(
             f"NOT TESTED: the login of this board is on already ({seen}). Turn it off first (System > Security, or "

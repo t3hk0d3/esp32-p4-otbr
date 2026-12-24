@@ -70,12 +70,6 @@ def capture_stopped(base_url):
     stop_capture(base_url)
 
 
-@pytest.fixture
-def border_router(base_url):
-    """The board is a running border router; else a skip. Request it before the login is on."""
-    require_border_router(base_url)
-
-
 def open_live_log(address, token):
     """A live log WebSocket opened with a token; a skip when both of the board's places are taken."""
     probe = WebSocketProbe(address, LIVE_LOG, token.credential)
@@ -309,10 +303,11 @@ class TestTokenDelete:
         expect_answer(response, requests.codes.unauthorized, "unauthorized")
 
     def test_ends_the_log_and_the_capture_of_that_token_and_the_next_capture_starts(
-        self, capture_stopped, border_router, board_auth
+        self, base_url, capture_stopped, board_auth
     ):
         # On an open log WebSocket and a running capture opened with that token: the board ends both, and the next
         # capture starts.
+        require_border_router(base_url)
         token = board_auth.create_token("admin")
         session = board_auth.enable()
         with (

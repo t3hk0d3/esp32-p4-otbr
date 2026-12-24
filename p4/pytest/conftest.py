@@ -18,6 +18,8 @@ import serial
 from board_auth import LOGIN_OFF_ACK, OWN_TOKEN, BoardAuth, Interruptions
 from pytest_embedded_serial_esp.serial import EspSerial
 
+INTERRUPTIONS = pytest.StashKey[Interruptions]()  # of the test that uses board_auth
+
 SPIFFSGEN = Path(os.environ.get("IDF_PATH", "")) / "components/spiffs/spiffsgen.py"
 GOT_IP = re.compile(rb"eth: got ip (\d+\.\d+\.\d+\.\d+)")
 BOOT_TIMEOUT_S = 60
@@ -111,7 +113,7 @@ def has_leftover_token(dut):
 def board_auth(dut, board_ip, request):
     """The board's login (board_auth.BoardAuth), off at the start: the test turns it on. Afterwards it is off again and
     the test's tokens are gone, also after a failure, Ctrl-C or SIGTERM; the test fails when that did not work. Signals
-    that come while the board is put back wait until that is done.
+    that come while the test's fixtures are finalised wait until that is done (the hooks at the end of this file).
 
     Request it after a fixture that puts the board back without a credential (zigbee_mode, a capture), so that this one
     is finalised first."""
@@ -121,13 +123,11 @@ def board_auth(dut, board_ip, request):
         has_leftover_token=lambda: has_leftover_token(dut),
     )
     auth.start()
-    with Interruptions(
-        lambda line: print_past_capture(request.config, line)
-    ) as signals:
-        auth.signals = signals
-        yield auth
-        signals.hold()
-        auth.restore()
+    signals = Interruptions(lambda line: print_past_capture(request.config, line))
+    request.config.stash[INTERRUPTIONS] = signals
+    signals.install()
+    yield auth
+    auth.restore()
 
 
 ROM_BANNER = rb"ESP-ROM:esp32p4"  # first line of a boot
@@ -460,13 +460,36 @@ def pytest_runtest_teardown(item):
 
     A hook, not a fixture: it runs before any fixture is torn down, while the `dut` console still exists (an
     autouse fixture is finalised last, after `dut` is gone). The flags take effect from the next boot."""
-    funcargs = getattr(item, "funcargs", {})
-    if "board_auth" in funcargs:
-        # Here, before pytest takes the first finalizer off its list: an interruption between the two would lose it.
-        funcargs["board_auth"].signals.hold(after_the_test=True)
-    dut = funcargs.get("dut")
+    # First, before pytest takes a finalizer off its list: one that is interrupted is lost.
+    if signals := item.config.stash.get(INTERRUPTIONS, None):
+        signals.hold()
+    dut = getattr(item, "funcargs", {}).get("dut")
     if dut is None:
         return
     # The console may be gone (crash, reset): nothing to clean up then.
     with contextlib.suppress(Exception):
         _clear_test_flags(dut)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """After a test with board_auth: honour a signal that waited. Here all its finalizers have run, and a failure of
+    one is reported already."""
+    result = yield
+    if signals := item.config.stash.get(INTERRUPTIONS, None):
+        del item.config.stash[INTERRUPTIONS]
+        signals.release()
+    return result
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_sessionfinish(session):
+    """After an interrupted test with board_auth: pytest runs the finalizers in this hook, and signals wait for them."""
+    signals = session.config.stash.get(INTERRUPTIONS, None)
+    if signals is None:
+        return (yield)
+    signals.hold()
+    try:
+        return (yield)
+    finally:
+        signals.uninstall()
