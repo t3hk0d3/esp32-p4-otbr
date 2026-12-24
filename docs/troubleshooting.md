@@ -50,8 +50,8 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
   and then unplug the network cable and plug it back in.
 - **A static IPv6 address cannot be reached from another network.** The board has no IPv6 gateway setting: your router
   must send router advertisements on that network and route the /64 there, and its firewall must allow the traffic.
-  Also check that the /64 is one of its own: **the board does not catch a static address inside the prefix of the
-  Thread backbone's network**, and such an address does not work properly. See
+  Also check that no other network uses the /64: one prefix on two networks is a fault in the network, and **the board
+  does not detect a static address inside the prefix of the Thread backbone's network**. See
   [IPv6 on a network](networking.md#ipv6-on-a-network).
 - **The page does not open by IPv6 on one network.** IPv6 may be **Off** there (**Hardware › Ethernet**): the board then
   has no IPv6 address on it, not even link-local. Use its IPv4 address.

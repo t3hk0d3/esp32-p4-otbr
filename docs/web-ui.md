@@ -82,9 +82,10 @@ settings. See [Networking](networking.md#confirm-or-revert).
 
 With two networks, each network's editor on the Ethernet page has an **IPv6** choice: **Automatic (SLAAC + RDNSS)**,
 **Static** or **Off** ([SLAAC](glossary.md), [RDNSS](glossary.md)). On the Thread backbone's network only Automatic can
-be picked, and the page says why. The card of the Thread backbone's network also has a **DNS servers** row: the
-servers in the order the board asks them, the one from the router's advertisements marked as such. See
-[IPv6 on a network](networking.md#ipv6-on-a-network).
+be picked, and the page says why. The **IPv6** row of a network's card has one address per line, then the mode
+(automatic, static or off), then a static address the board does not use, marked "not in use". The card of the Thread
+backbone's network also has a **DNS servers** row: the servers in the order the board asks them, the one from the
+router's advertisements marked as such. See [IPv6 on a network](networking.md#ipv6-on-a-network).
 
 ## Rescue pages keep working
 

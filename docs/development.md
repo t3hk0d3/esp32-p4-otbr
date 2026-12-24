@@ -549,9 +549,10 @@ with IPv6 `off` has IPv4-only mDNS, and a tentative static address does not star
 
 - **DNS slots** (3, lwIP's global list): 0 and 1 are the IPv4 servers, 2 the advertised one. lwIP's one DNS callback
   (`netcfg/dns_glue.c`) applies `netcfg_dns_target_slot`: an IPv4 server goes into its slot; the first server of an
-  advertisement on the backbone's interface goes into slot 2 unless that holds an IPv4 server; everything else is
-  dropped. Slot 2 is emptied on the backbone's link-down and when the interfaces are destroyed. The DNS log line is
-  limited to one in 60 s for additions and removals together, so `dns_servers` is the reliable view.
+  advertisement on the backbone's interface goes into slot 2 unless that holds an IPv4 server; a removal (lifetime 0)
+  from the backbone empties slot 2 unless that holds an IPv4 server; everything else is dropped. Slot 2 is also emptied
+  on the backbone's link-down and when the interfaces are destroyed. The DNS log line is limited to one in 60 s for
+  additions and removals together, so `dns_servers` is the reliable view.
 - **A mode on an interface:** `static` and `off` are made without esp_netif's autoconfig flag. `static` gets
   link-local and then its address on every link-up (esp_netif clears all IPv6 addresses on link-down), added on the
   lwIP thread with `netif_add_ip6_address` so that duplicate address detection runs (`esp_netif_add_ip6_address` would

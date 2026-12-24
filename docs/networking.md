@@ -5,8 +5,8 @@ Everything on **Hardware › Ethernet**: how the board sits on your network, its
 ## Networks and roles
 
 The board has one Ethernet port and carries up to two **networks** on it. A network is untagged or has a VLAN ID, and
-has its own IPv4 and [IPv6](#ipv6-on-a-network) settings. Each network carries **roles**: the services the board offers on it. A request for a
-service on a network that does not carry its role is refused (403).
+has its own IPv4 and [IPv6](#ipv6-on-a-network) settings. Each network carries **roles**: the services the board offers
+on it. A request for a service on a network that does not carry its role is refused (403).
 
 | Role | What the network carries |
 | --- | --- |
@@ -47,11 +47,11 @@ leave untagged uses the port's untagged (native) VLAN.
 ![Management and Thread backbone on two VLANs: one tagged cable to a switch; the network with Admin, the RCP proxy, USB/IP and Zigbee for the browser and Prometheus, the network with Thread management, the Thread backbone and the RCP proxy for Home Assistant and other border routers](images/split-mode.svg)
 
 Change it in the **Networks** section of the Ethernet page. Each network has a card with its VLAN, DHCP or a static
-IPv4 address, its IPv6 mode, and a matrix of the roles it carries; **Add network** adds the second one (tagged, with no role yet), **Remove**
-takes it away and the first network then carries every role again. A network that carries every role says
-"Carries everything". Press **Review changes**: the review lists what changes, warns about services that lose their
-network (for example the Thread backbone moving, or Zigbee running with no network to carry it), and then **Apply and
-reboot**. The board reboots into the new settings on trial.
+IPv4 address, its IPv6 mode, and a matrix of the roles it carries; **Add network** adds the second one (tagged, with no
+role yet), **Remove** takes it away and the first network then carries every role again. A network that carries every
+role says "Carries everything". Press **Review changes**: the review lists what changes, warns about services that lose
+their network (for example the Thread backbone moving, or Zigbee running with no network to carry it), and then **Apply
+and reboot**. The board reboots into the new settings on trial.
 
 <table>
 <tr>
@@ -115,8 +115,8 @@ The DNS server from the router:
   until another advertisement replaces it, the link drops or the board restarts.
 
 A change of the IPv6 mode or address is applied like any other network change: on trial, with
-[Keep new settings](#confirm-or-revert). The card of each network shows its IPv6 addresses, and the card of the Thread
-backbone's network lists the board's DNS servers.
+[Keep new settings](#confirm-or-revert). The card of each network shows its IPv6 addresses, one per line, with the mode
+below them, and the card of the Thread backbone's network lists the board's DNS servers.
 
 API: the `ipv6` key of each network in `PUT /device/network` ([HTTP API](api.md#networks-and-roles)). Read the current
 setup and the DNS servers with `curl http://<board>/device/network`; in a PUT, a network without `ipv6` is set to

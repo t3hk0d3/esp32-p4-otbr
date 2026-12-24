@@ -256,8 +256,16 @@ for the only VLAN. Every place that shows a name today keeps its value. (Author'
 - The order of `vlans` is kept and has no meaning. `roles` is a set: order is ignored, a repeated or unknown role is
   refused.
 - `ipv6` is optional. Without it the VLAN is `slaac`: today's addresses, plus, on the VLAN with `thread-backbone`, a
-  router-advertised DNS server as a fallback after the IPv4 ones (section 6.5; 2026-12-23, stage 3 plan review). A static address has no prefix length (Author's call: lwIP has none per address, so a field for
-  it would promise something the board does not do).
+  router-advertised DNS server as a fallback after the IPv4 ones (section 6.5; 2026-12-23, stage 3 plan review). A
+  static address has no prefix length (Author's call: lwIP has none per address, so a field for it would promise
+  something the board does not do).
+- **Static address rule:** `2000::/3` or `fc00::/7`, with an interface ID (the low 64 bits) that is not zero. That also
+  refuses IPv4-mapped and site-local addresses, the discard prefix and the subnet-router anycast address. 6to4 and
+  Teredo addresses are inside `2000::/3` and are accepted (2026-12-24, stage 3 plan review).
+- **Address text:** hex groups with at most one `::`, which stands for one or more zero groups; no zone (`%`), prefix
+  length, brackets, dotted IPv4 tail or spaces. Output is the RFC 5952 form: lower case, the longest run of two or
+  more zero groups compressed, the first one on a tie. The page is more forgiving: it trims spaces and takes off a
+  trailing `/64` before it checks the text (2026-12-24, stage 3 plan review).
 - **Old shape as input.** A body or a stored text with `mode` and without `vlans` is read as today and mapped by the
   table in section 4, every VLAN with the default `ipv6`. A body with both `mode` and `vlans` is refused. API output is always the new shape.
 - **Stored text.** A config that today's shape can express (one VLAN; or two with exactly today's split roles; in
@@ -268,6 +276,9 @@ for the only VLAN. Every place that shows a name today keeps its value. (Author'
 - `GET /device/network`: `mode` stays, derived (`single` for one VLAN, `split` for more); `active` and `trial` are in
   the new shape (a reader of `active.mgmt` breaks: this is the one breaking change, to be named in the release
   notes); each entry of `interfaces` gains `roles`.
+- `GET /device/network` gains `dns_servers`: the board's DNS servers, 3 entries in the order they are asked, each an
+  address text or `null`. Slots 0 and 1 are the IPv4 servers (lease or static config), slot 2 the advertised one
+  (section 6.5) (2026-12-24, stage 3 plan review).
 - `PUT /device/network`: 400 `invalid_config` with `detail` naming the field, new values such as `vlans`,
   `vlans[1].roles`, `vlans[1].vlan`, `vlans[1].ipv6.addr`. A change of roles or of `ipv6` goes through the trial
   like any interface change. A body that
@@ -277,6 +288,9 @@ for the only VLAN. Every place that shows a name today keeps its value. (Author'
   `admin` (the only place the advert is published, section 6.3), which replaces "false in split mode" and gives the
   same answer for today's two configs.
 - Console: `net show` prints the list with roles; `net reset` is unchanged (one untagged VLAN, DHCP, all roles).
+- Console of the test build only: `net_lookup <name>` looks the name up through lwIP's resolver and prints
+  `net_lookup <name>: <address>` or `net_lookup <name>: failed (<lwIP error>)`. It gives up after 20 s. The on-board
+  tests use it (2026-12-24, stage 3 plan review).
 
 **C contract** (`netcfg_config.h`, `netcfg_policy.h`; names per `STYLEGUIDE.md`, prefix `netcfg_`):
 
@@ -394,6 +408,10 @@ own decision.
   therefore still reaches other networks when a router advertises there. It answers hosts in its own /64 directly,
   with or without a router; a connection the board opens itself leaves by the backbone, also to a host in that /64
   (section 2). mDNS and neighbour discovery use the link-local address, as today (2026-12-23, stage 3 plan review).
+- **`static`, duplicate address detection.** The address is added on every link-up and stays tentative until
+  detection passes. An address another host already has is not used and is then missing from `interfaces[].ipv6`. The
+  address is not added either, with an error in the log, when another interface of the board has an address in its /64
+  at that moment (2026-12-24, stage 3 plan review).
 - **`off`.** The VLAN has no IPv6 address, every IPv6 packet received on it is dropped (router advertisements
   included, so it learns no router, prefix or DNS server), and no IPv6 packet leaves through it. IPv4 is unchanged.
   On a VLAN that runs mDNS (stage 2, `thread-mgmt`) mDNS is IPv4 only there. Only a VLAN without `thread-backbone`
@@ -419,7 +437,8 @@ own decision.
   through the trial restart).
 - A change of `ipv6` restarts into a trial like any interface change (Author's call: the interface flag is set when
   the interface is created, and a static address or `off` that cuts off the admin's browser must be revertible).
-- `GET /device/network`: `interfaces[]` keeps listing the addresses the VLAN really has; the mode is in `active`.
+- `GET /device/network`: `interfaces[]` keeps listing the addresses the VLAN really has; the mode is in `active`, and
+  the DNS slots are in `dns_servers` (section 5) (2026-12-24, stage 3 plan review).
 
 ## 7. Web UI
 
@@ -447,8 +466,14 @@ there is one network, and is disabled with the reason at the cap.
 
 **Network editor.** Tagging (untagged or tagged with a VLAN ID) and IPv4 (DHCP, or static with address and prefix
 length, gateway, DNS), as today's editor. From stage 3 also IPv6: "Automatic (SLAAC + RDNSS)", Static (one address
-field) or Off. On the network with the Thread backbone only Automatic can be chosen, and the editor says why. The card shows the mode next to the IPv6 addresses. It says why a choice is not possible (the other network is untagged, the
-ID is taken). A new network starts with no roles.
+field) or Off. On the network with the Thread backbone only Automatic can be chosen, and the editor says why. It also
+says why a choice is not possible (the other network is untagged, the ID is taken). A new network starts with no roles.
+
+**Live rows of a card (stage 3).** The IPv6 row has one address per line, each selectable by itself, then the mode
+("automatic", "static" or "off") on its own line, and "none yet" in place of the addresses when there are none. A
+configured address that the board does not have follows on a line of its own, "(<address> not in use)". The card of the
+network with the Thread backbone also has a "DNS servers" row: the filled slots of `dns_servers` in order, the
+advertised one marked "(from the router's advertisements)", or "none" (2026-12-24, stage 3 plan review).
 
 **What each network carries.** One matrix under the cards: the six roles are rows, the networks are columns.
 
