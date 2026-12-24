@@ -68,7 +68,8 @@
   margin-top: var(--space-3);
 }
 
-.tokens {
+.tokens,
+.kept {
   margin: var(--space-2) 0 0;
   padding: 0;
   list-style: none;

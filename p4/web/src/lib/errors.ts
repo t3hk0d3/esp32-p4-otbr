@@ -19,10 +19,10 @@ export function errorMessage(r: Extract<ApiResult<unknown>, { ok: false }>): str
   if (r.status === 401) return 'The board needs a login. Log in, then try again.';
   // While the login is off, a name that a web site could also have is not enough to set the password.
   if (r.error === 'bad_host')
-    return 'The board refused this because of the name in the address bar. While the login is off, open the board by its IP address to turn the login on or to change tokens.';
+    return 'The board refused this because of the name in the address bar. While the login is off, open the board by its IP address to turn the login on, to change tokens or to install firmware.';
   // The page behind a reverse proxy has another address than the one the board is asked by.
   if (r.error === 'bad_origin')
-    return "The board refused this because the page was not opened by the board's own address. With the login on, changes through a reverse proxy are refused: open the board directly, by its http:// address.";
+    return "The board refused this because the page was not opened by the board's own address. Through a reverse proxy, new firmware is always refused, and every other change while the login is on: open the board directly, by its http:// address.";
   if (r.status === 429)
     return `Too many wrong passwords. Try again ${r.retryAfterS ? `in ${r.retryAfterS} s` : 'later'}.`;
   const lead = STATUS_TEXT[r.status] ?? `Request failed (HTTP ${r.status})`;

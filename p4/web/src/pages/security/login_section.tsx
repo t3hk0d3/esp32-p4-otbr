@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { DeviceAuth } from '../../api/types';
+import type { ApiToken, DeviceAuth } from '../../api/types';
 import { status } from '../../state/board';
 import { Button } from '../../ui/button';
+import { Chip } from '../../ui/chip';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { Field } from '../../ui/field';
 import { MessageLine } from '../../ui/message_line';
 import { Modal } from '../../ui/modal';
 import { Panel } from '../../ui/panel';
-import { keptTokensText, sessionsText } from './logic';
+import { keptTokens, keptTokensText, scopeView, sessionsText } from './logic';
 import { NewPasswordFields, usePasswordForm } from './password_fields';
 import styles from './security_page.module.css';
 import {
@@ -61,7 +62,6 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
   const form = usePasswordForm();
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
-  const kept = keptTokensText(data.tokens);
   const pairZha = !!status.value?.zigbee_channel && !data.tokens.some((t) => t.scope === 'zigbee');
 
   const submit = async (e: Event) => {
@@ -79,7 +79,7 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
     <form class={styles.form} onSubmit={submit}>
       <p class={styles.warn}>{OPEN_RISK}</p>
       <NewPasswordFields form={form} />
-      {kept && <p class={styles.muted}>{kept}</p>}
+      {data.tokens.length > 0 && <KeptTokens tokens={data.tokens} />}
       {pairZha && (
         <p class={styles.muted}>
           Pair ZHA before you turn on login: without a token it loses its connection.
@@ -89,6 +89,28 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
         {busy ? 'Turning on…' : 'Turn on login'}
       </Button>
     </form>
+  );
+}
+
+/** A row for each, and its access in an element of its own, so that no name can pass for one. */
+function KeptTokens({ tokens }: { tokens: ApiToken[] }) {
+  const { before, after } = keptTokensText(tokens.length);
+  return (
+    <>
+      <p class={styles.muted}>{before}</p>
+      <ul class={styles.kept} aria-label="Tokens that keep working">
+        {keptTokens(tokens).map((t) => {
+          const scope = scopeView(t.scope);
+          return (
+            <li key={t.id} class={styles.token}>
+              <Chip tone={scope.tone}>{scope.text}</Chip>
+              <bdi class={styles.name}>{t.name}</bdi>
+            </li>
+          );
+        })}
+      </ul>
+      <p class={styles.muted}>{after}</p>
+    </>
   );
 }
 

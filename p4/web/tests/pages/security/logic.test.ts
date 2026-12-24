@@ -6,6 +6,7 @@ import {
   createdText,
   deletedNotStoredText,
   deleteText,
+  keptTokens,
   keptTokensText,
   lastUseText,
   passwordProblem,
@@ -110,33 +111,34 @@ describe('security.logic', () => {
     });
   });
 
+  describe('keptTokens', () => {
+    it('puts full control first and leaves the rest as it is', () => {
+      const tokens = [
+        token(),
+        token({ name: 'ZHA', scope: 'zigbee' }),
+        token({ name: 'Backup', scope: 'admin' }),
+        token({ name: 'Grafana', scope: 'read' }),
+      ];
+      expect(keptTokens(tokens).map((t) => t.name)).toEqual([
+        'Backup',
+        'Home Assistant',
+        'ZHA',
+        'Grafana',
+      ]);
+      expect(tokens[0]?.name).toBe('Home Assistant');
+    });
+  });
+
   describe('keptTokensText', () => {
-    describe('on no token', () => {
-      it('is empty', () => {
-        expect(keptTokensText([])).toBe('');
-      });
+    it('on one token says that anyone could have created it', () => {
+      const { before, after } = keptTokensText(1);
+      expect(before).toBe('1 token keeps working after you turn on login:');
+      expect(after).toContain('Anyone on your network could have created it:');
     });
-    describe('on one token', () => {
-      it('names it and says that anyone could have created it', () => {
-        const text = keptTokensText([token()]);
-        expect(text).toContain(
-          '1 token keeps working after you turn on login: Home Assistant (Thread).',
-        );
-        expect(text).toContain('Anyone on your network could have created it');
-      });
-    });
-    describe('on several', () => {
-      it('names each with its access, full control first', () => {
-        const tokens = [
-          token(),
-          token({ name: 'ZHA', scope: 'zigbee' }),
-          token({ name: 'Backup', scope: 'admin' }),
-          token({ name: 'Grafana', scope: 'read' }),
-        ];
-        expect(keptTokensText(tokens)).toContain(
-          '4 tokens keep working after you turn on login: Backup (Full control), Home Assistant (Thread), ZHA (Zigbee), Grafana (Read only).',
-        );
-      });
+    it('on several says the same of them', () => {
+      const { before, after } = keptTokensText(4);
+      expect(before).toBe('4 tokens keep working after you turn on login:');
+      expect(after).toContain('could have created them:');
     });
   });
 

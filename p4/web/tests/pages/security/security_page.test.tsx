@@ -115,15 +115,24 @@ describe('SecurityPage', () => {
       expect(login.queryByRole('button', { name: 'Turn off login' })).toBeNull();
     });
 
-    it('names the tokens that will keep working, as text', async () => {
-      const name = '<img src=x>';
-      const { container } = await open({ ...OFF, tokens: [token(), token({ id: '2', name })] });
-      expect(
-        region('Login').getByText(
-          /2 tokens keep working .*: Home Assistant \(Thread\), <img src=x> \(Thread\)\./,
-        ),
-      ).toBeTruthy();
+    it('lists the tokens that will keep working: a row for each, its access in its own element', async () => {
+      const names = ['<img src=x>', 'HA (Read only), backup'];
+      const { container } = await open({
+        ...OFF,
+        tokens: [token({ name: names[0] }), token({ id: '2', name: names[1], scope: 'admin' })],
+      });
+      const list = region('Login').getByRole('list', { name: 'Tokens that keep working' });
+      const rows = within(list).getAllByRole('listitem');
+      expect(rows.map((row) => [...row.children].map((part) => part.textContent))).toEqual([
+        ['Full control', names[1]],
+        ['Thread', names[0]],
+      ]);
       expect(container.querySelector('img')).toBeNull();
+    });
+
+    it('lists no tokens when there are none', async () => {
+      await open({ ...OFF, tokens: [] });
+      expect(region('Login').queryByRole('list')).toBeNull();
     });
 
     it.each([

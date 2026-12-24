@@ -64,15 +64,18 @@ export function lastUseText(token: ApiToken, now: number, noClock = false): stri
   return ago < 1 ? 'used just now' : `used ${durationText(ago)} ago`;
 }
 
-/** Before the login is turned on: whose access goes on, and what it is, full control first. '' without tokens. */
-export function keptTokensText(tokens: ApiToken[]): string {
-  if (tokens.length === 0) return '';
-  const one = tokens.length === 1;
-  const names = [...tokens]
-    .sort((a, b) => Number(b.scope === 'admin') - Number(a.scope === 'admin'))
-    .map((t) => `${t.name} (${scopeView(t.scope).text})`)
-    .join(', ');
-  return `${one ? '1 token keeps' : `${tokens.length} tokens keep`} working after you turn on login: ${names}. Anyone on your network could have created ${one ? 'it: delete it below if you do not know it.' : 'them: delete below those you do not know.'}`;
+/** Before the login is turned on: the tokens whose access goes on, full control first. */
+export function keptTokens(tokens: ApiToken[]): ApiToken[] {
+  return [...tokens].sort((a, b) => Number(b.scope === 'admin') - Number(a.scope === 'admin'));
+}
+
+/** What stands before and after the list of keptTokens(). The names are not in it: anyone may have chosen them. */
+export function keptTokensText(count: number): { before: string; after: string } {
+  const one = count === 1;
+  return {
+    before: `${one ? '1 token keeps' : `${count} tokens keep`} working after you turn on login:`,
+    after: `Anyone on your network could have created ${one ? 'it: delete it below if you do not know it.' : 'them: delete below those you do not know.'}`,
+  };
 }
 
 export function sessionsText(sessions: number): string {
