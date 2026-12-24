@@ -53,7 +53,7 @@ With the login on, any route that needs a scope can answer these, `/node/*` and 
 | --- | --- |
 | 401 `unauthorized` | no credential, or one that is not valid (any more) |
 | 403 `forbidden` | a valid token with another scope; `detail` is `scope <have> cannot <need>`, e.g. `scope read cannot admin` |
-| 403 `bad_origin` | a session cookie in a request from another site |
+| 403 `bad_origin` | a session cookie in a request from another site, or through a reverse proxy that adds HTTPS or changes `Host` |
 | 429 `too_many_attempts` | only with a password: too many wrong ones. `Retry-After` has the seconds to wait. Also, whatever the credential and with the login off too, for a WebSocket or capture while 16 of them are open |
 
 The network's [roles](#networks-and-roles) are checked first: a network without the needed role answers 403 `forbidden`

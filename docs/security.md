@@ -156,6 +156,10 @@ login is on and lists the tokens' names, not the tokens.
 
 - **No HTTPS.** The board speaks plain HTTP. Someone who can listen on your network can read the password when you
   log in, the login cookie and the tokens, and then use them.
+- **No changes through a reverse proxy.** With the login on, the board accepts a change from a browser only when the page
+  was opened by the board's own address, as plain `http://`. Behind a proxy that adds HTTPS or changes the host name you
+  can log in and look at the pages, but each change is refused (403 `bad_origin`), **Log out** too, and the console and
+  the live log do not connect. Open the board by its own address for that. Programs that send a token are not affected.
 - **Guessing passwords locks others out too.** After 5 wrong passwords in a row, an address has to wait, 1 second at
   first and up to a minute. For a minute after any wrong password, the board also checks at most 10 passwords from all
   addresses together. While someone on your network keeps guessing, your own login can be refused for as long as that

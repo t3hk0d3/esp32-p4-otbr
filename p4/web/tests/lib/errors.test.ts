@@ -38,6 +38,20 @@ describe('errors', () => {
       });
     });
 
+    describe('on a 403 bad_origin', () => {
+      it('names the reverse proxy and what to do, not only another site', () => {
+        expect(errorMessage(fail(403, 'bad_origin', 'the request comes from another site'))).toBe(
+          "The board refused this because the page was not opened by the board's own address. With the login on, changes through a reverse proxy are refused: open the board directly, by its http:// address.",
+        );
+      });
+
+      it('another 403 keeps its detail', () => {
+        expect(errorMessage(fail(403, 'forbidden', 'scope read cannot admin'))).toBe(
+          'Request failed (HTTP 403): scope read cannot admin',
+        );
+      });
+    });
+
     describe('on a 429', () => {
       it('says how many seconds to wait', () => {
         expect(errorMessage({ ...fail(429, 'too_many_attempts', 'x'), retryAfterS: 8 })).toBe(

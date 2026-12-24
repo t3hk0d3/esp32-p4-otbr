@@ -42,6 +42,10 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
 - **The login is refused with "try again in ... s".** There were too many wrong passwords, from you or from someone else
   on your network. Wait that long. If it goes on, something on your network keeps trying passwords: find it, or use a
   browser that is still logged in ([Limits](security.md#limits)).
+- **With the login on, each change is refused with "the page was not opened by the board's own address"** (403
+  `bad_origin`), although logging in works. You opened the board through a reverse proxy: with the login on, changes
+  through one are refused. Open the board by its own address, `http://<board>/`
+  ([Limits](security.md#limits)).
 - **Home Assistant, Prometheus or a script gets 401 or 403 since the login is on.** 401: it sends no token, or one that
   was deleted. 403 with `scope ... cannot ...`: the token is for something else. Create the right one on **System ›
   Security** ([API tokens](security.md#api-tokens)).

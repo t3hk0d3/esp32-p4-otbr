@@ -137,7 +137,8 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
   Basic credentials. HA's `aiohttp` sends Basic up front without a challenge.
 - **Cross-site requests:** the `SameSite=Strict` cookie is not sent by other sites. In addition, a cookie-authenticated
   request with a method other than `GET`/`HEAD`, and every cookie-authenticated WebSocket handshake, is refused with
-  403 `bad_origin` when its `Origin` header does not match `Host`. A missing `Origin` is accepted.
+  403 `bad_origin` when its `Origin` header is not exactly `http://<Host>`. A missing `Origin` is accepted. So changes
+  through a reverse proxy that adds HTTPS or rewrites `Host` are refused; that is documented, not supported.
 - **DNS rebinding:** a rebound page has no board cookie and no token, so it gets 401. No `Host` allowlist needed.
 - **Auth and login requests with a body** must be `application/json` (415 `unsupported_type` otherwise). A page of
   another site then needs a CORS preflight, which the board refuses, also while auth is off.
