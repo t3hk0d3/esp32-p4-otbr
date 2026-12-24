@@ -31,7 +31,9 @@ def code(path):
 def firmware_sources():
     skipped = {"test_host", "tests", "managed_components", "build"}
     for root in (COMPONENTS, REPO / "p4" / "main"):
-        for path in sorted(root.rglob("*.c")):
+        for path in sorted(root.rglob("*")):
+            if path.suffix not in {".c", ".cc", ".cpp", ".h", ".hpp"}:
+                continue
             if not skipped & set(path.relative_to(root).parts):
                 yield path
 
@@ -45,6 +47,11 @@ def body(text, function):
     )
     assert match, f"{function} is not defined"
     return match.group(1)
+
+
+def flat(text):
+    """On one line, with one space between words: a check must stand there word for word, its result used."""
+    return " ".join(text.replace("\\\n", " ").split())
 
 
 def table(text, name):
@@ -65,9 +72,7 @@ def device_api_routes():
     ):
         routes.add((method, prefixes[macro] + uri if macro else uri))
     assert len(routes) == rows.count("{"), "a row this test cannot read"
-    for uri, method in re.findall(
-        r'\.uri = "([^"]+)",\s*\.method = HTTP_(\w+)', text
-    ):
+    for uri, method in re.findall(r'\.uri = "([^"]+)",\s*\.method = HTTP_(\w+)', text):
         routes.add((method, uri))
     return routes
 
@@ -78,26 +83,42 @@ class TestAccessChecks:
     def test_only_known_files_register_handlers(self):
         # On the firmware's sources: a file that starts to register handlers must be added here, with a check below.
         files = {
-            p for p in firmware_sources() if "httpd_register_uri_handler(" in code(p)
+            p for p in firmware_sources() if re.search(r"\bhttpd_register_", code(p))
         }
         assert files == {WEB, WIFI_CONFIG, DEVICE_API, ZIGBEE_WS}
 
     def test_the_wifi_setup_server_is_not_started(self):
         # On the vendored Wi-Fi setup pages: their handlers have no check, so nothing may start that server.
         for path in firmware_sources():
-            if path != WIFI_CONFIG:
+            if path.stem != WIFI_CONFIG.stem:  # itself and its header
                 assert "esp_br_wifi_config_start(" not in code(path), path.name
 
     def test_vendored_handlers_start_with_the_check(self):
         # On every handler of esp_br_web.c: its first statement is NETCFG_GATE, which calls auth_gate.
         text = code(WEB)
-        handlers = set(re.findall(r"\.handler = (\w+)", text)) - {"ot_session_handler"}
+        named = re.findall(r"\.handler = (\w+)\b", text)
+        assert len(named) == text.count(".handler"), "a handler this test cannot read"
+        for name in ("s_resource_handlers", "s_web_gui_handlers"):
+            rows = table(text, name)
+            assert rows.count("{") == rows.count(".handler = "), (
+                f"{name}: a row without"
+            )
+        objects = re.findall(
+            r"\bhttpd_uri_t \w+(?:\[\])? = (\{.*?\}|[^{;]*);", text, re.DOTALL
+        )
+        assert len(objects) == len(
+            re.findall(r"\bhttpd_uri_t \w+(?:\[\w*\])?\s*[=;]", text)
+        )
+        for fields in objects:
+            assert ".handler = " in fields or fields == "*uri", fields
+        handlers = set(named) - {"ot_session_handler"}
         assert len(handlers) >= 17
         for handler in sorted(handlers):
             assert re.match(r"\s*NETCFG_GATE\(req, ", body(text, handler)), handler
-        assert re.search(
-            r"#define NETCFG_GATE\((?:[^\n]*\\\n)*[^\n]*auth_gate\(\(req\)", text
-        )
+        assert (
+            "#define NETCFG_GATE(req, svc) do { if (!netcfg_request_allowed((req), (svc)) || "
+            "auth_gate((req), AUTH_CONN_REQUEST) != ESP_OK) { return ESP_FAIL; } } while (0)"
+        ) in flat(text)
 
     def test_the_session_wrapper_calls_the_checked_handler(self):
         # On esp_br_web.c's wrapper for OpenThread sessions: it is only set around a handler that was registered.
@@ -108,9 +129,17 @@ class TestAccessChecks:
     def test_device_api_routes_go_through_the_gated_handler(self):
         # On device_api.c: the table's routes all get gated_handler; a WebSocket is checked before its handshake.
         text = code(DEVICE_API)
-        assert "auth_gate(req, route->conn)" in body(text, "gated_handler")
-        assert "auth_gate(req, AUTH_CONN_WEBSOCKET)" in body(text, "ws_allowed")
-        registrations = re.findall(r"const httpd_uri_t \w+ = \{(.*?)\};", text, re.S)
+        assert flat(body(text, "gated_handler")).endswith(
+            "} if (auth_gate(req, route->conn) != ESP_OK) { return ESP_FAIL; } "
+            "return route->handler(req);"
+        )
+        assert flat(body(text, "ws_allowed")) == (
+            "return netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API) && "
+            "auth_gate(req, AUTH_CONN_WEBSOCKET) == ESP_OK;"
+        )
+        registrations = re.findall(
+            r"const httpd_uri_t \w+ = \{(.*?)\};", text, re.DOTALL
+        )
         assert len(registrations) == text.count("httpd_register_uri_handler(")
         for fields in registrations:
             if ".is_websocket = true" not in fields:
@@ -119,12 +148,23 @@ class TestAccessChecks:
             handshake = re.search(r"\.ws_pre_handshake_cb = (\w+)", fields).group(1)
             assert re.match(r"\s*if \(!ws_allowed\(req\)\)", body(text, handshake))
 
+    def test_a_capture_ends_with_its_token(self):
+        # On device_api.c's table: the capture, and nothing else, is registered as a connection that stays open.
+        rows = table(code(DEVICE_API), "route_t routes")
+        assert re.findall(r'\{"([^"]+)", HTTP_GET, \w+, AUTH_CONN_CAPTURE\}', rows) == [
+            "/device/sniffer.pcap"
+        ]
+        assert rows.count("AUTH_CONN_REQUEST}") == rows.count("{") - 1
+
     def test_the_zigbee_websocket_is_checked_before_its_handshake(self):
-        # On /zigbee: the handshake callback calls auth_gate.
+        # On /zigbee: the handshake callback calls auth_gate right after the check of the network's role.
         text = code(ZIGBEE_WS)
         assert text.count("httpd_register_uri_handler(") == 1
         handshake = re.search(r"\.ws_pre_handshake_cb = (\w+)", text).group(1)
-        assert "auth_gate(req, AUTH_CONN_WEBSOCKET)" in body(text, handshake)
+        assert flat(body(text, handshake)).startswith(
+            "if (!netcfg_request_allowed(req, NETCFG_SVC_ZIGBEE)) { return ESP_FAIL; } "
+            "if (auth_gate(req, AUTH_CONN_WEBSOCKET) != ESP_OK) { return ESP_FAIL; }"
+        )
 
 
 class TestLists:
@@ -144,7 +184,9 @@ class TestLists:
 
     def test_the_old_page_names_are_public(self):
         # On the redirects of esp_br_web_route.c: scope.c has the same names as public routes.
-        redirects = set(re.findall(r'\{"([^"]+)", ', table(code(WEB_ROUTE), "REDIRECTS")))
+        redirects = set(
+            re.findall(r'\{"([^"]+)", ', table(code(WEB_ROUTE), "REDIRECTS"))
+        )
         rules = table(code(SCOPE), "RULES")
         public = set(re.findall(r'GET_EXACT\("([^"]+)", AUTH_SCOPE_NONE\)', rules))
         assert len(redirects) >= 17
@@ -159,9 +201,10 @@ class TestLists:
                 table(code(WEB), "s_thread_rest_routes"),
             )
         }
-        rows = re.findall(
-            r'THREAD_API\("([^"]+)", (EXACT|WITHIN)\)', table(code(SCOPE), "RULES")
-        )
+        rules = table(code(SCOPE), "RULES")
+        assert "AUTH_SCOPE_THREAD" not in rules, "a row without THREAD_API"
+        rows = re.findall(r'THREAD_API\("([^"]+)", (EXACT|WITHIN)\)', rules)
+        assert len(rows) == rules.count("THREAD_API")
         assert len(served) >= 20
         for path, match in rows:
             family = {

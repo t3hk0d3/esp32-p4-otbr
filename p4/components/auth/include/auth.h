@@ -41,7 +41,8 @@ esp_err_t auth_scope_parse(const char *name, auth_scope_t *out);
 
 /*
  * Any task whose stack is in internal RAM may call these. What NVS refuses is returned as its error and leaves the state
- * as it was, but a logout, the deletion of a token and auth_reset() hold until a restart. A session id is text;
+ * as it was, but a logout, the deletion of a token and auth_reset() hold until a restart, and a login that cannot be
+ * stored may leave the other sessions valid only until then. A session id is text;
  * an IP address is 16 bytes, IPv4 as IPv4-mapped IPv6. A password must not be NULL.
  */
 
@@ -64,11 +65,11 @@ typedef struct {
     bool connected;      /**< it holds an open WebSocket or capture */
 } auth_token_info_t;
 
-/** Why no password is right although the login is on. Only auth_reset() helps. */
+/** Why no password is right although the login is on. auth_reset() helps. */
 typedef enum {
     AUTH_PROBLEM_NONE,
     AUTH_PROBLEM_STORAGE,  /**< NVS did not start, so nobody knows whether there is a password: the board stays locked */
-    AUTH_PROBLEM_PASSWORD, /**< the stored password is damaged; the tokens work */
+    AUTH_PROBLEM_PASSWORD, /**< the stored password is damaged; tokens and sessions work, and an ADMIN one can turn the login off */
 } auth_problem_t;
 
 typedef struct {

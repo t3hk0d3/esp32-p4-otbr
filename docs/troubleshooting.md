@@ -22,7 +22,7 @@ them:
 | **rom recovery failed** | The C6 didn't answer and the repair over the maintenance jumper failed. | Check the jumper wires, then **Recover radio** on the Firmware page. Without a jumper: [First install](first-install.md#c-usb-uart-adapter), way C. |
 | **resetting the RCP failed** | The radio stopped answering and the board's automatic recovery failed. It tries up to three times in 10 minutes, then waits. | Check the antenna. Reboot the board, or upload `c6_rcp.bin` again. |
 | **radio boot timed out**, **OpenThread main loop ended** | The radio didn't come up, or Thread stopped. The board does not retry these by itself. | Check the antenna, then reboot the board. If it comes back, upload `c6_rcp.bin` again. |
-| **storage unavailable** | The board's settings storage didn't start. The board runs without Thread rather than restart in a loop. | The board can't read whether it has a [login](security.md), so it is locked even if you never turned one on, and no password or token works. Type `auth reset` on the USB console: that opens the board until its next restart. Then update the firmware on the Firmware page, with the board opened by its IP address. Or install it over USB-C with the [browser flasher](flash.md), with **Erase the flash first** not ticked. Both keep the settings. Only if that doesn't help, erase the settings: `esptool --chip esp32p4 -p /dev/ttyACM0 erase-region 0x9000 0x10000`, then reboot. That deletes everything the board has stored: the Thread network, the network and radio settings, the login and the tokens have to be set up again. |
+| **storage unavailable** | The board's settings storage didn't start. The board runs without Thread rather than restart in a loop. | The board can't read whether it has a [login](security.md), so it is locked even if you never turned one on, and no password or token works. Type `auth reset` on the USB console: that opens the board until its next restart. It now has the default network settings, one untagged network with DHCP: `net show` on the console prints its address. Open the board by that address and update the firmware on the Firmware page. The update restarts the board: if it shows the login again, the new firmware did not help. Or install it over USB-C with the [browser flasher](flash.md), with **Erase the flash first** not ticked. Both keep the settings. Only if that doesn't help, erase the settings: `esptool --chip esp32p4 -p /dev/ttyACM0 erase-region 0x9000 0x10000`, then reboot. That deletes everything the board has stored: the Thread network, the network and radio settings, the login and the tokens have to be set up again. |
 
 With a dongle running Thread, **No Thread radio** means it is unplugged: plug it back in, or move Thread to another radio
 ([Radios](radios.md#unplugging-the-thread-dongle)).
@@ -43,12 +43,12 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
   on your network. Wait that long. If it goes on, something on your network keeps trying passwords: find it, or use a
   browser that is still logged in ([Limits](security.md#limits)).
 - **The login answers `storage_failed`** ("the change could not be stored"), although the password is right. The board
-  could not store the new login, most likely because its settings storage is full. Tokens go on
+  could not store the new login: its settings storage is broken, or has no room left at all. Tokens go on
   working, and so do the password in an `Authorization: Basic` header (`curl -u admin http://<board>/device/status`) and
   `auth reset` on the USB console.
 - **With the login on, each change is refused with "the page was not opened by the board's own address"** (403
-  `bad_origin`), although logging in works. You opened the board through a reverse proxy: with the login on, changes
-  through one are refused. Open the board by its own address, `http://<board>/`
+  `bad_origin`), although logging in works. You opened the board through a reverse proxy that adds HTTPS or changes the
+  host name: with the login on, changes through one are refused. Open the board by its own address, `http://<board>/`
   ([Limits](security.md#limits)).
 - **Home Assistant, Prometheus or a script gets 401 or 403 since the login is on.** 401: it sends no token, or one that
   was deleted. 403 with `scope ... cannot ...`: the token is for something else. Create the right one on **System ›

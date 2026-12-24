@@ -88,7 +88,7 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 | --- | --- |
 | `admin` | everything; the session cookie from the admin password is `admin` |
 | `zigbee` | the Ziggurat WebSocket `/zigbee`, what ZHA connects to |
-| `thread` | the Thread REST API: `/node`, `/node/*`, `/api/node`, `/api/actions`, `/api/devices`, `/api/diagnostics` and what is below them, all methods. What the HA OTBR integration calls |
+| `thread` | the Thread REST API: `/node`, `/node/*`, `/api/node`; `/api/actions`, `/api/devices`, `/api/diagnostics` and what is below these three; all methods. What the HA OTBR integration calls |
 | `read` | `GET /metrics` and the `GET` routes of `/device/*`, except `GET /device/auth`, `GET /device/sniffer.pcap`, `GET /device/radio/log`, the WebSockets and `GET /device/update?check=true`. No `/node/*`: the active dataset holds the network key |
 
 With auth off every route is open. With auth on, a route no rule names needs `admin`, so a new route is closed until
@@ -307,7 +307,8 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
 - `zigbee/ws.c`: the gate after the role check.
 - Web UI (`p4/web/`): a login screen over the page on any 401, so an expired login loses no unsaved edits; the Security
   page and its new token dialog, which the Thread and Zigbee pages open too; Log out, which empties the page and loads
-  it anew, in the browser's other tabs too, so that nobody reads the old data out of it.
+  it anew, in the browser's other tabs too, so that nobody reads the old data out of it. It asks `GET /auth/state`
+  every 30 s, and sooner while no answer came, so that a lost answer or a login turned on elsewhere does not go unseen.
 - `Makefile`: `TOKEN=<token>` for the targets that call a board (`ota`, `radio`, `recover`, `status`).
 - Docs: new `docs/security.md`; every page that says there is no authentication or shows a `curl` call.
 

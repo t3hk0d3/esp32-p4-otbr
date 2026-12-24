@@ -25,6 +25,11 @@ explain_refusal() {
     if [[ $state != *'"enabled":true'* || $state != *'"authenticated":false'* ]]; then
         return 0
     fi
+    if [[ $state == *'"problem":"storage"'* ]]; then
+        printf '\nThe board is locked, for a TOKEN too: its settings storage did not start. Type "auth reset" on its USB' >&2
+        echo ' console (docs/troubleshooting.md, "storage unavailable").' >&2
+        return 0
+    fi
     if [[ -n $TOKEN ]]; then
         printf '\nThe board does not know this TOKEN.' >&2
     else

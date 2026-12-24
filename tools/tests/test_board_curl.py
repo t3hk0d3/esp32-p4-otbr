@@ -47,7 +47,12 @@ class Board(BaseHTTPRequestHandler):
         self.seen.append((self.command, self.path, sent, body))
         known = sent == f"Bearer {TOKEN}"
         if self.path == "/auth/state":
-            state = {"enabled": self.login, "authenticated": known, "scope": None, "problem": None}
+            state = {
+                "enabled": self.login,
+                "authenticated": known,
+                "scope": None,
+                "problem": None,
+            }
             self.reply(200, json.dumps(state, separators=(",", ":")).encode())
         elif self.login and not known:
             self.reply(401, UNAUTHORIZED)
@@ -176,6 +181,22 @@ class TestRefused:
         r = curl("board", "/device/radio/firmware", PATH=path, CURL_STATUS=str(status))
         assert r.returncode == status
         assert "needs a login" in r.stderr
+
+    def test_a_board_without_its_storage_is_not_told_to_make_a_token(self, tmp_path):
+        # On "problem":"storage": no token works, so the way out is the console's.
+        fake = tmp_path / "curl"
+        fake.write_text(
+            EARLY_CLOSE_CURL.replace('"problem":null', '"problem":"storage"')
+        )
+        fake.chmod(0o755)
+        path = f"{tmp_path}:{os.environ['PATH']}"
+        for token in ("", TOKEN):
+            r = curl(
+                "board", "/device/status", TOKEN=token, CURL_STATUS="22", PATH=path
+            )
+            assert r.returncode == 22
+            assert "auth reset" in r.stderr
+            assert "Create one" not in r.stderr
 
     def test_another_error_gets_no_remark(self, board):
         address, _ = board(login=True)

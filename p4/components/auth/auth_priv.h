@@ -113,7 +113,6 @@ void auth_random_reset(void);
 
 /* ---- request headers ---- */
 
-
 typedef enum {
     AUTH_CRED_NONE,     /**< no header */
     AUTH_CRED_TOKEN,    /**< a well-formed token, not yet looked up */

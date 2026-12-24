@@ -2,8 +2,9 @@
 
 `GET http://<board>/metrics` serves device health and Thread network figures in the Prometheus text format 0.0.4. It
 answers in every mode. On a network without the Admin role it is refused, as `/device/*` is. While the board's
-[login](security.md) is on, it needs a token with the scope `read` (or `admin`). Without one it answers
-401, and 403 to a `thread` or `zigbee` token.
+[login](security.md) is on, it needs a token with the scope `read` (or `admin`). Without one it answers 401, and 403 to
+a `thread` or `zigbee` token. A board whose settings storage did not start answers 401 to everybody, until `auth reset`
+on its console: alert on the failed scrape (`up == 0`) too, not only on `br_storage_ok == 0`.
 
 ## Scrape config
 

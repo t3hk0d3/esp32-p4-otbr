@@ -181,6 +181,7 @@ reboot (and `c6_jumper_ignore 0` after an aborted `test_hosted_install.py`). A k
 `p4/pytest/.routing-restore.json`; put them back and delete the file (the next run refuses to start while it exists):
 `curl -X PUT http://<board>/device/routing -H 'Content-Type: application/json' -d @p4/pytest/.routing-restore.json && rm p4/pytest/.routing-restore.json`. A Thread peer that stops answering is fixed by an RTS reset. Test builds add console commands (`p4/main/test_cmds.c`)
 that the on-board tests use; never ship them.
+
 Test builds can log secrets: at the log level debug, ESP-IDF's web server writes the headers of requests to the log,
 passwords and tokens included. Do not use one with a real password; release builds have no such messages in them. That a
 downgrade to a release without the login opens the board, and that the login counts again after the next update, follows

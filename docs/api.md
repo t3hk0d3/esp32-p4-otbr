@@ -39,10 +39,11 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
   or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the
   login on closes those opened without a token that allows them; turning it off closes none.
 
-### Headers of every answer
+### Headers of the answers
 
-- `Cache-Control: no-store` on every answer but the web UI's files, the redirects to them, a 404 below `/ui/`, answers
-  to `OPTIONS`, and the 403 of a network without the needed [role](#networks-and-roles).
+- `Cache-Control: no-store` on every answer that has got past the check of the network's [role](#networks-and-roles),
+  but not on the web UI's files, the redirects to them, a 404 below `/ui/` and answers to `OPTIONS`. The web server's
+  own errors, such as 405, do not have it.
 - The web UI's files have `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`: no page can
   show them in a frame.
 

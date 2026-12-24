@@ -4,9 +4,12 @@
  * for a login, a logout, once when a session expires and once when it gets its login time, and never for use.
  */
 #include <string.h>
+#include "esp_log.h"
 #include "mbedtls/constant_time.h"
 #include "mbedtls/platform_util.h"
 #include "auth_priv.h"
+
+static const char *TAG = "auth";
 
 #define BLOB_VERSION 1
 #define BLOB_HEADER_LEN 2
@@ -166,7 +169,9 @@ esp_err_t auth_session_create(const auth_ops_t *ops, char id[AUTH_SESSION_ID_LEN
         next.entry[next.count++] = session;
         err = replace(ops, &next);
         if (err == ESP_ERR_NOT_FINISHED) {
-            save(ops, &s_table); // the others were erased for nothing; at worst they end with a restart
+            if (save(ops, &s_table) != ESP_OK) { // the others were erased for the second try
+                ESP_LOGW(TAG, "cannot store the other sessions: a restart logs everybody out");
+            }
             err = ESP_FAIL; // from this function the other code says that there are no random bytes
         }
     }

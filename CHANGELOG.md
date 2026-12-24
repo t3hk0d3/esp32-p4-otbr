@@ -56,9 +56,12 @@ release's `versions.txt`.
   simply read the network key from it. While the login is off, this does not stop every web site: one that uses DNS
   rebinding can still read the board. The login stops those too. A third-party tool that runs in a browser and calls the
   board from its own address no longer works. Home Assistant, `curl` and scripts are not affected.
-- These changes hold with the login off too, against web sites that use your browser:
-    - Firmware can be installed from the web UI only under the board's IP address or a local name (403 `bad_host` else),
-      and not through a reverse proxy that adds HTTPS or changes the host name (403 `bad_origin`).
+- Against web sites that use your browser, also for a board whose login stays off:
+    - While the login is off, firmware can be installed from the web UI, the login turned on, and tokens created or
+      deleted only under the board's IP address or a local name (403 `bad_host` else). With the login on, every name
+      works.
+    - Firmware cannot be installed from the web UI through a reverse proxy that adds HTTPS or changes the host name (403
+      `bad_origin`), with the login on or off.
     - A WebSocket (the console, the live log, `/zigbee`) opened by a page of another address is refused (403
       `bad_origin`).
     - The web UI no longer shows inside another page, such as a Webpage panel of Home Assistant.

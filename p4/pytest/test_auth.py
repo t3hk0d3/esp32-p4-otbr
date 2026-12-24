@@ -1,5 +1,6 @@
 """The optional login: password, sessions, API tokens, and what is refused without them (docs/security.md, docs/api.md
-"Login and API tokens"). Hardware-gated; last run on 2026-12-24 on p4-otbr-a (ESP32-P4 rev 1.3): 23 passed, 1 skipped.
+"Login and API tokens"). Hardware-gated; run on 2026-12-24 on p4-otbr-a (ESP32-P4 rev 1.3): 23 passed, 1 skipped. Not run since
+`problem` came into /auth/state.
 
 Rig: the board alone on the LAN, with its login OFF; it is skipped, and left as it is, when the login is on. The
 fixture `board_auth` turns the login off again after every test and deletes the test's tokens. If it reports that the
