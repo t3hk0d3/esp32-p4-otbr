@@ -761,7 +761,7 @@ export interface ApiToken {
   scope: TokenScope;
   /** Unix time; null when the clock was not set. */
   created: number | null;
-  /** Unix time; null when not used since the restart. */
+  /** Unix time; null when not used since the restart, and while the clock is not set. */
   last_used: number | null;
   /** Holds a connection open now. */
   connected: boolean;

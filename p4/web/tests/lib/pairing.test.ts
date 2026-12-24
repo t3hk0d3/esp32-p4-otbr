@@ -85,16 +85,51 @@ describe('pairing', () => {
         expect(r.steps).toContain('OpenThread Border Router');
         expect(r.steps).toContain('Reconfigure');
       });
+      it('says what to do before Home Assistant 2026.11, which has no Reconfigure', () => {
+        const { steps } = pairingResult('thread', TOKEN, 'http://192.0.2.5');
+        expect(steps).toContain('2026.11');
+        expect(steps).toContain('delete the entry and add it again');
+      });
     });
     describe('on ZHA', () => {
-      it('gives the path with the user zha and the steps', () => {
+      const guides = () => pairingResult('zha', TOKEN, 'ws://192.0.2.5/zigbee').guides ?? [];
+
+      it('gives the path with the user zha', () => {
         const r = pairingResult('zha', TOKEN, 'ws://192.0.2.5/zigbee');
         expect(r).toMatchObject({
           title: 'Connect Home Assistant',
           label: 'Path',
           value: `ws://zha:${TOKEN}@192.0.2.5/zigbee`,
         });
-        expect(r.steps).toContain('Ziggurat');
+      });
+
+      it('a new ZHA: serial port by hand first, then the adapter type Ziggurat, then the port settings', () => {
+        const [fresh] = guides();
+        const steps = fresh?.steps.join('\n') ?? '';
+        const at = [
+          'Add integration',
+          'Enter manually',
+          'Adapter type',
+          'Ziggurat',
+          'port settings',
+        ].map((words) => steps.indexOf(words));
+        expect(at).not.toContain(-1);
+        expect(at).toEqual([...at].sort((a, b) => Number(a) - Number(b)));
+        expect(fresh?.warning).toBeUndefined();
+      });
+
+      it("a ZHA that uses this board: Configure, then the current adapter's settings", () => {
+        const steps = guides()[1]?.steps.join('\n') ?? '';
+        expect(steps).toContain('Configure');
+        expect(steps).toContain("Change the current adapter's settings");
+        expect(steps.indexOf('Configure')).toBeLessThan(steps.indexOf('Change the current'));
+        expect(steps).not.toMatch(/Reconfigure|Add integration/);
+      });
+
+      it('a ZHA that uses this board: warns not to add it again, which resets this board', () => {
+        const warning = guides()[1]?.warning ?? '';
+        expect(warning).toContain('Do not add ZHA again');
+        expect(warning).toContain('resets');
       });
     });
     describe.each(['monitoring', 'script'] as const)('on %s', (purpose) => {

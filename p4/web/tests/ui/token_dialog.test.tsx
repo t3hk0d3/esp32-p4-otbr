@@ -180,6 +180,18 @@ describe('TokenDialog', () => {
       expect(dialog().getByText('Copy it now. It is not shown again.')).toBeTruthy();
     });
 
+    it('zha: lists the steps for a new ZHA and for one that uses this board, with its warning', async () => {
+      await open('zha');
+      await create();
+      expect(
+        dialog()
+          .getAllByRole('heading', { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual(['ZHA is not set up yet', 'ZHA already uses this board']);
+      expect(dialog().getAllByRole('list')).toHaveLength(2);
+      expect(dialog().getByText(/Do not add ZHA again/)).toBeTruthy();
+    });
+
     it('the secret is in no storage, no address and no console output', async () => {
       const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
         vi.spyOn(console, m),

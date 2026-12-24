@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceAuth } from '../../../src/api/types';
+import type { DeviceAuth, DeviceZigbee } from '../../../src/api/types';
 import { SecurityPage } from '../../../src/pages/security/security_page';
 import { resetSecurity } from '../../../src/pages/security/security_state';
 import { auth } from '../../../src/state/auth';
-import { network } from '../../../src/state/board';
+import { network, zigbee } from '../../../src/state/board';
 import { locked } from '../../../src/state/lock';
 import { stubDialog } from '../../ui/dialog_stub';
 import { NETWORK } from '../overview/fixtures';
@@ -95,6 +95,7 @@ afterEach(() => {
   auth.value = null;
   locked.value = false;
   network.value = null;
+  zigbee.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -251,6 +252,47 @@ describe('SecurityPage', () => {
     });
   });
 
+  describe('On a lost answer to Turn off login', () => {
+    it.each([
+      ['the board made the change', true, 'Open to your network'],
+      ['the board did not', false, 'Login on'],
+    ])('%s: shows what holds and does not say that nothing happened', async (_n, made, chip) => {
+      await open(ON);
+      routes['PUT /device/auth'] = () => {
+        if (made) board = { ...board, enabled: false, sessions: 0 };
+        return down();
+      };
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      expect(screen.getByText(chip)).toBeTruthy();
+      expect(auth.value?.enabled).toBe(!made);
+      expect(region('Login').getByRole('status').textContent).toContain('may have been made');
+      expect(screen.queryByRole('dialog', { name: 'Turn off login' })).toBeNull();
+    });
+  });
+
+  describe('On a poll still going when the login is changed', () => {
+    it('its answer from before the change is dropped', async () => {
+      await open(ON);
+      const before = board;
+      let answerPoll = (_r: Response) => {};
+      const current = routes['GET /device/auth'] as Answer;
+      routes['GET /device/auth'] = () =>
+        new Promise((resolve) => {
+          answerPoll = resolve;
+        });
+      await settle(10000);
+      routes['GET /device/auth'] = current;
+      await click(button('Turn off login'));
+      await click(dialog().getByRole('button', { name: 'Turn off login' }));
+      expect(screen.getByText('Open to your network')).toBeTruthy();
+      answerPoll(json(before));
+      await settle();
+      expect(screen.getByText('Open to your network')).toBeTruthy();
+      expect(region('Login').getByRole('status').textContent).toBe('The login is off.');
+    });
+  });
+
   describe('On Change password', () => {
     const change = async (current = 'old password', next = 'a new password', repeat = next) => {
       await open(ON);
@@ -342,6 +384,13 @@ describe('SecurityPage', () => {
       expect(region('API tokens').getByText('4 of 8')).toBeTruthy();
     });
 
+    it("while the board's clock is not set: the last use is not known", async () => {
+      zigbee.value = { started: 0 } as DeviceZigbee;
+      await open({ ...OFF, tokens: [token()] });
+      expect(region('API tokens').getByText(/last use not known/)).toBeTruthy();
+      expect(region('API tokens').queryByText(/not used since restart/)).toBeNull();
+    });
+
     it('without any says so', async () => {
       await open({ ...OFF, tokens: [] });
       expect(region('API tokens').getByText(/No tokens yet/)).toBeTruthy();
@@ -380,6 +429,26 @@ describe('SecurityPage', () => {
       expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
       expect(region('API tokens').getByRole('status').textContent).toBe('ZHA is deleted.');
     });
+
+    it.each([
+      ['the board deleted it', true],
+      ['the board did not', false],
+    ])(
+      'a lost answer, %s: lists what holds and does not say that nothing happened',
+      async (_n, made) => {
+        await open(ON);
+        routes['DELETE /device/auth/tokens/2'] = () => {
+          if (made) board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
+          return down();
+        };
+        await click(button('Delete ZHA'));
+        await click(dialog().getByRole('button', { name: 'Delete' }));
+        expect(screen.queryByRole('button', { name: 'Delete ZHA' }) === null).toBe(made);
+        expect(region('API tokens').getByRole('status').textContent).toContain(
+          'may have been made',
+        );
+      },
+    );
 
     it('a failure keeps it and shows why', async () => {
       await open(ON);

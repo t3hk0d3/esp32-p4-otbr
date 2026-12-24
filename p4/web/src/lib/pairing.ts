@@ -49,7 +49,43 @@ export function nameProblem(name: string): string {
   return '';
 }
 
-export type PairingResult = { title: string; label: string; value: string; steps: string };
+/** One way through Home Assistant's dialogs, for a user in the situation its title names. */
+export type PairingGuide = { title: string; warning?: string; steps: string[] };
+
+export type PairingResult = {
+  title: string;
+  label: string;
+  value: string;
+  steps: string;
+  guides?: PairingGuide[];
+};
+
+/**
+ * ZHA of Home Assistant 2026.12. It has no Reconfigure, and adding it a second time is its way to move to a new adapter:
+ * that resets the adapter at the old path, here the same board.
+ */
+const ZHA_GUIDES: PairingGuide[] = [
+  {
+    title: 'ZHA is not set up yet',
+    steps: [
+      'Choose Add integration, then Zigbee Home Automation.',
+      'At the serial port, choose Enter manually and paste the path.',
+      'Home Assistant does not detect the adapter by itself and asks for the Adapter type: choose Ziggurat.',
+      'It shows the path again with port settings: leave them as they are and submit.',
+    ],
+  },
+  {
+    title: 'ZHA already uses this board',
+    warning:
+      'Do not add ZHA again: Home Assistant then resets the adapter it used before, which is this board.',
+    steps: [
+      'Open Zigbee Home Automation, choose Configure and submit.',
+      "Choose Change the current adapter's settings.",
+      'Go on with steps 2 to 4 above, with the new path.',
+      'If it asks how to migrate, choose Migrate automatically. On this way it resets nothing.',
+    ],
+  },
+];
 
 /** What the dialog shows once for a new token; `address` is Home Assistant's, which the other purposes do not need. */
 export function pairingResult(
@@ -63,15 +99,15 @@ export function pairingResult(
       label: 'URL',
       value: withToken(address, 'ha', token),
       steps:
-        'In Home Assistant: Settings, Devices & services, Add integration, OpenThread Border Router. Already added? Choose Reconfigure.',
+        'In Home Assistant: Settings, Devices & services, Add integration, OpenThread Border Router. Already added? Choose Reconfigure. Before Home Assistant 2026.11 there is no Reconfigure: delete the entry and add it again.',
     };
   if (purpose === 'zha' && address)
     return {
       title: 'Connect Home Assistant',
       label: 'Path',
       value: withToken(address, 'zha', token),
-      steps:
-        'In Home Assistant: Settings, Devices & services, Add integration, Zigbee Home Automation. Choose Ziggurat as the radio type and enter this path. Already added? Enter it in place of the old path.',
+      steps: 'In Home Assistant, open Settings, Devices & services.',
+      guides: ZHA_GUIDES,
     };
   return {
     title: 'Token created',

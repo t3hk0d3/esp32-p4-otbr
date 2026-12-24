@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ApiToken, DeviceAuth } from '../../api/types';
 import { wallMs } from '../../lib/clock';
 import { TOKENS_MAX } from '../../lib/pairing';
+import { zigbee } from '../../state/board';
 import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { MessageLine } from '../../ui/message_line';
 import { TokenDialog } from '../../ui/token_dialog';
-import { createdText, deleteText, lastUseText, scopeView } from './logic';
+import { clockNotSet, createdText, deleteText, lastUseText, scopeView } from './logic';
 import styles from './security_page.module.css';
 import { loadSecurity, NO_OUTCOME, removeToken } from './security_state';
 
@@ -21,6 +22,7 @@ export function TokensSection({ data }: { data: DeviceAuth }) {
   /** The deleted row took the focus with it: New token gets it. */
   const refocus = useRef(false);
   const now = wallMs() / 1000;
+  const noClock = clockNotSet(data.tokens, zigbee.value);
 
   useEffect(() => {
     if (!refocus.current || asked) return;
@@ -66,7 +68,7 @@ export function TokensSection({ data }: { data: DeviceAuth }) {
                 <span class={styles.name}>
                   {t.name}
                   <span class={styles.meta}>
-                    {`${createdText(t.created, now)}, ${lastUseText(t, now)}`}
+                    {`${createdText(t.created, now)}, ${lastUseText(t, now, noClock)}`}
                   </span>
                 </span>
                 <Chip tone={scope.tone}>{scope.text}</Chip>

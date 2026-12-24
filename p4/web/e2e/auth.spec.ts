@@ -177,12 +177,14 @@ async function stubSecurity(page: Page) {
   const tokens: Record<string, unknown>[] = [];
   let enabled = false;
   let session = false;
+  let hold: Promise<void> | null = null;
   await page.route(
-    (url) => /^\/(device\/auth|auth)(\/|$)/.test(url.pathname),
+    (url) => /^\/(device\/auth|device\/status|auth)(\/|$)/.test(url.pathname),
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
       const body = request.postDataJSON() as Record<string, unknown> | null;
+      if (hold && path === '/device/auth/tokens') await hold;
       if (path === '/auth/state') {
         const scope = session ? 'admin' : null;
         await route.fulfill({ json: { enabled, authenticated: session, scope } });
@@ -191,6 +193,8 @@ async function stubSecurity(page: Page) {
         await route.fulfill({ json: { status: 'ok' } });
       } else if (enabled && !session) {
         await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+      } else if (path === '/device/status') {
+        await route.fallback();
       } else if (path === '/device/auth/tokens') {
         const made = {
           id: `${tokens.length}`,
@@ -211,8 +215,79 @@ async function stubSecurity(page: Page) {
       }
     },
   );
-  return { secret };
+  return {
+    secret,
+    /** The login is on, and this browser is logged in. */
+    logInAtStart() {
+      enabled = true;
+      session = true;
+    },
+    /** A request for a new token gets no answer until the returned function is called. */
+    holdCreate() {
+      let release = () => {};
+      hold = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+    end() {
+      session = false;
+    },
+  };
 }
+
+test.describe('Security page', () => {
+  test.describe('On Escape pressed again and again while a login is needed', () => {
+    // Chromium closes a dialog by force then, and one Escape can reach the page's dialog under the login screen too.
+    const escapeThenLogIn = async (page: Page) => {
+      await expect(password(page)).toBeFocused({ timeout: 15000 });
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press('Escape');
+        // The dialogs' close events come a moment later. Each key: two swaps of the dialogs look like none.
+        await page.waitForTimeout(50);
+        await expect(password(page)).toBeFocused({ timeout: 500 });
+      }
+      await password(page).fill(PASSWORD);
+      // Not possible on a screen that is covered.
+      await page.getByRole('button', { name: 'Log in' }).click({ timeout: 3000 });
+      await expect(loginScreen(page)).toHaveCount(0);
+    };
+
+    test('a dialog with something typed is under the login screen, and there after the login', async ({
+      page,
+    }) => {
+      const board = await stubSecurity(page);
+      board.logInAtStart();
+      await page.goto('/ui/security');
+      await page.getByRole('button', { name: 'New token' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New token' });
+      await dialog.getByLabel('Name').fill('Typed before');
+      board.end();
+      await escapeThenLogIn(page);
+      await expect(dialog.getByLabel('Name')).toHaveValue('Typed before');
+    });
+
+    test('a dialog whose request still runs is under the login screen, and there after the login', async ({
+      page,
+    }) => {
+      const board = await stubSecurity(page);
+      board.logInAtStart();
+      const release = board.holdCreate();
+      const polled = () => page.waitForResponse((r) => r.url().endsWith('/device/status'));
+      await page.goto('/ui/security');
+      await page.getByRole('button', { name: 'New token' }).click();
+      // The request gives up after 5 s. The status poll, every 5 s, finds the session gone about 2 s after the click.
+      await polled();
+      await page.waitForTimeout(3000);
+      board.end();
+      await page.getByRole('button', { name: 'Create token' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New token' });
+      await escapeThenLogIn(page);
+      await expect(dialog).toBeVisible();
+      release();
+    });
+  });
+});
 
 for (const { name, size } of WIDTHS) {
   test.describe(`Security page at ${name}`, () => {

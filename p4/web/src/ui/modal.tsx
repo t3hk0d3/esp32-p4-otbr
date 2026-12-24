@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
+import { locked } from '../state/lock';
 import styles from './modal.module.css';
 
 type ModalProps = {
@@ -30,6 +31,7 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const isLocked = locked.value;
   // The element that had focus when the modal opened, taken while rendering: before any effect moves focus.
   const wasOpen = useRef(false);
   if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
@@ -39,7 +41,8 @@ export function Modal({
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.hasAttribute('open')) {
-      dialog.showModal();
+      // Not over the login screen: a later showModal() goes on top. The end of the lock runs this again.
+      if (!isLocked) dialog.showModal();
     } else if (!open && dialog.hasAttribute('open')) {
       dialog.close();
     }
@@ -48,7 +51,7 @@ export function Modal({
       opener.current = null;
       if (target.isConnected) target.focus();
     }
-  }, [open]);
+  }, [open, isLocked]);
 
   // Shown only while asking: unmounting while open gives focus back too.
   useEffect(
@@ -68,11 +71,12 @@ export function Modal({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        // One Escape on the login screen can reach the dialog under it too.
+        if (!locked.peek()) onClose();
       }}
       onClose={() => {
         // A browser closes a dialog on the second Escape, whatever the cancel event says.
-        if (open && !ref.current?.hasAttribute('open')) ref.current?.showModal();
+        if (open && !locked.peek() && !ref.current?.hasAttribute('open')) ref.current?.showModal();
       }}
       onClick={(e) => {
         // A click on the dialog element itself is on its backdrop: the content sits in the inner box.

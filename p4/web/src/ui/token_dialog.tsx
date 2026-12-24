@@ -153,6 +153,17 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
             Copy it now. It is not shown again.
           </p>
           <p class={styles.hint}>{result.steps}</p>
+          {result.guides?.map((g) => (
+            <section key={g.title}>
+              <h3 class={styles.guide}>{g.title}</h3>
+              {g.warning && <p class={styles.warn}>{g.warning}</p>}
+              <ol class={styles.steps}>
+                {g.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </section>
+          ))}
         </div>
       </Modal>
     );

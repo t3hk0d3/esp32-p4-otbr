@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { DeviceZigbee } from '../../../src/api/types';
 import {
   changeErrorText,
+  clockNotSet,
   createdText,
   deleteText,
   keptTokensText,
@@ -59,6 +61,24 @@ describe('security.logic', () => {
       it('says "not used since restart"', () => {
         expect(lastUseText(token(), NOW)).toBe('not used since restart');
       });
+      it('says "last use not known" while the board\'s clock is not set', () => {
+        expect(lastUseText(token(), NOW, true)).toBe('last use not known');
+        expect(lastUseText(token({ connected: true }), NOW, true)).toBe('connected now');
+      });
+    });
+  });
+
+  describe('clockNotSet', () => {
+    const zigbee = (started: number | null) => ({ started }) as DeviceZigbee;
+    it.each([
+      ['a connected token without a last use', [token(), token({ connected: true })], null, true],
+      ['a last use on any token', [token({ last_used: NOW }), token()], zigbee(0), false],
+      ['a Zigbee start without a date', [token()], zigbee(0), true],
+      ['a Zigbee start with a date', [token()], zigbee(NOW), false],
+      ['Zigbee not started', [token()], zigbee(null), false],
+      ['nothing that tells', [token()], null, false],
+    ])('on %s', (_name, tokens, z, expected) => {
+      expect(clockNotSet(tokens, z)).toBe(expected);
     });
   });
 
@@ -127,8 +147,11 @@ describe('security.logic', () => {
       });
     });
     describe('on the login off', () => {
-      it('says that it matters once the login is on', () => {
-        expect(deleteText(token(), false)).toContain('While login is off, nothing stops working.');
+      it('says that an open connection is interrupted once, and what stops once the login is on', () => {
+        const text = deleteText(token(), false);
+        expect(text).toContain('an open connection that uses it is interrupted once');
+        expect(text).toContain('loses its connection until it gets a new token');
+        expect(text).not.toContain('nothing stops working');
       });
     });
   });
