@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { zhaAddress } from '../../lib/ha_addresses';
 import { ZHA_DO_NOT_ADD } from '../../lib/pairing';
 import { ADDRESS_NEEDS_TOKEN } from '../../lib/words';
 import { hrefFor } from '../../shell/nav';
@@ -22,7 +23,6 @@ import {
   sharedChannel,
   stateFacts,
   trafficRows,
-  zhaAddress,
 } from './logic';
 import styles from './zigbee_page.module.css';
 

@@ -3,6 +3,7 @@ import { createToken, getAuth } from '../api/auth';
 import { outcomeUnknown, request } from '../api/client';
 import type { DeviceNames } from '../api/types';
 import { errorMessage } from '../lib/errors';
+import { haView, zhaAddress } from '../lib/ha_addresses';
 import { threadMgmtCarrier } from '../lib/network_roles';
 import {
   nameProblem,
@@ -13,8 +14,6 @@ import {
   type TokenPurpose,
   tokenPurpose,
 } from '../lib/pairing';
-import { haView } from '../pages/overview/logic';
-import { zhaAddress } from '../pages/zigbee/logic';
 import { hrefFor } from '../shell/nav';
 import { network, status } from '../state/board';
 import { locked } from '../state/lock';

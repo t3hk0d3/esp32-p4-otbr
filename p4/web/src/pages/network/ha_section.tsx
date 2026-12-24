@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { DeviceNames } from '../../api/types';
+import { haView } from '../../lib/ha_addresses';
 import { ADDRESS_NEEDS_TOKEN } from '../../lib/words';
 import { hrefFor } from '../../shell/nav';
 import { auth } from '../../state/auth';
@@ -8,7 +9,6 @@ import { Button } from '../../ui/button';
 import { CopyField } from '../../ui/copy_field';
 import { Row } from '../../ui/row';
 import { TokenDialog } from '../../ui/token_dialog';
-import { haView } from '../overview/logic';
 import { haFacts } from './logic';
 import styles from './network_page.module.css';
 

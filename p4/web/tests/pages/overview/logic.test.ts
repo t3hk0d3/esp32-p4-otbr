@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { DeviceNetwork } from '../../../src/api/types';
 import {
   boardRow,
-  haView,
   liveGroups,
   type OverviewData,
   overviewPanels,
@@ -18,7 +17,6 @@ import {
   data,
   ISSUE83,
   type NAMES,
-  NETWORK,
   NOTHING,
   ROUTING,
   STATUS,
@@ -29,21 +27,6 @@ import {
 } from './fixtures';
 
 const HOST = 'board.lan';
-
-/** Today's split roles: management on VLAN 10, the Thread backbone (static) on VLAN 20. */
-const SPLIT: DeviceNetwork = {
-  mode: 'split',
-  active: {
-    vlans: [
-      { vlan: 10, ipv4: { dhcp: true }, roles: ['admin', 'rcp-proxy', 'usb-ip', 'zigbee'] },
-      { vlan: 20, ipv4: { dhcp: false }, roles: ['thread-mgmt', 'thread-backbone', 'rcp-proxy'] },
-    ],
-  },
-  interfaces: [
-    { name: 'mgmt', vlan: 10, link: true, ipv4: '10.0.0.5' },
-    { name: 'thread_bb', vlan: 20, link: true, ipv4: '10.0.20.7' },
-  ],
-};
 
 function panel(d: OverviewData, id: PanelView['id']): PanelView | undefined {
   return overviewPanels(d, HOST).find((p) => p.id === id);
@@ -65,135 +48,6 @@ function texts(p: PanelView): string[] {
 }
 
 describe('overview', () => {
-  describe('haView', () => {
-    describe('on single mode with the names read', () => {
-      const v = haView(data());
-
-      it('uses the Ethernet port address as the URL', () => {
-        expect(v.url).toBe('http://192.168.1.117');
-      });
-
-      it('shows the name Home Assistant gives the board', () => {
-        expect(v.shownAs).toBe('esp-otbr-d2cafc');
-      });
-
-      it('says mDNS finds the board and asks for a DHCP reservation', () => {
-        expect(v.note).toContain('mDNS');
-        expect(v.note).toContain('reservation');
-      });
-    });
-
-    describe('on split mode', () => {
-      const v = haView(data({ network: SPLIT, names: null }));
-
-      it('uses the Thread backbone address, not the management one', () => {
-        expect(v.url).toBe('http://10.0.20.7');
-      });
-
-      it('says Home Assistant must reach the Thread backbone, without a reservation note (static)', () => {
-        expect(v.note).toContain('Thread backbone');
-        expect(v.note).not.toContain('reservation');
-      });
-    });
-
-    describe('on issue 83 roles (Thread management on a DHCP network that is not the backbone)', () => {
-      const v = haView(data({ network: ISSUE83 }));
-
-      it('uses the address of the network with Thread management', () => {
-        expect(v.url).toBe('http://10.0.10.5');
-      });
-
-      it('names that network for Home Assistant and asks for a reservation (DHCP)', () => {
-        expect(v.note).toContain('Thread management');
-        expect(v.note).toContain('reservation');
-      });
-    });
-
-    describe('on a carrier with Admin, Thread management and the backbone in two networks', () => {
-      const net = {
-        ...ISSUE83,
-        interfaces: [
-          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['rcp-proxy'] },
-          {
-            name: 'thread_bb',
-            vlan: 20,
-            ipv4: '10.0.20.7',
-            roles: ['admin', 'thread-mgmt', 'thread-backbone'],
-          },
-        ],
-        active: {
-          vlans: [
-            { vlan: 10, ipv4: { dhcp: true }, roles: ['rcp-proxy'] },
-            { vlan: 20, ipv4: { dhcp: false }, roles: ['admin', 'thread-mgmt', 'thread-backbone'] },
-          ],
-        },
-      } as never;
-      const v = haView(data({ network: net }));
-
-      it('uses its address and the same generic note as the Network page wording', () => {
-        expect(v.url).toBe('http://10.0.20.7');
-        expect(v.note).toContain('the network with Thread management');
-        expect(v.note).not.toContain('Thread backbone address');
-      });
-    });
-
-    describe('on two networks, none with Thread management', () => {
-      const net = {
-        ...ISSUE83,
-        interfaces: [
-          { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: ['admin', 'rcp-proxy'] },
-          { name: 'thread_bb', vlan: 20, ipv4: '10.0.20.7', roles: ['thread-backbone'] },
-        ],
-      } as never;
-      const v = haView(data({ network: net }));
-
-      it('says no network carries Thread management and where to give the role', () => {
-        expect(v.note).toContain(
-          'No network carries Thread management: Home Assistant and Thread changes are refused on every address. Give a network that role on the Ethernet page.',
-        );
-      });
-      it('does not send Home Assistant to the backbone', () => {
-        expect(v.note).not.toContain('Thread backbone address');
-      });
-    });
-
-    describe('on the names missing', () => {
-      const v = haView(data({ names: null }));
-
-      it('still gives the URL from the network answer', () => {
-        expect(v.url).toBe('http://192.168.1.117');
-      });
-
-      it('has no Home Assistant name', () => {
-        expect(v.shownAs).toBeNull();
-      });
-    });
-
-    describe('on the network missing', () => {
-      it('gives the mDNS name as the URL rather than a status address that may be the wrong interface', () => {
-        expect(haView(data({ network: null })).url).toBe('http://esp-otbr-d2cafc.local');
-      });
-
-      it('gives no URL without the names either', () => {
-        expect(haView(data({ network: null, names: null })).url).toBeNull();
-      });
-    });
-
-    describe('on the border router not running', () => {
-      it('says Home Assistant can use the board once it runs', () => {
-        const v = haView(data({ status: st({ mode: 'RADIO_FAULT', thread: null }) }));
-        expect(v.note).toContain('once the border router runs');
-      });
-    });
-
-    describe('on nothing read yet', () => {
-      it('gives no URL and no name', () => {
-        const v = haView(NOTHING);
-        expect([v.url, v.shownAs]).toEqual([null, null]);
-      });
-    });
-  });
-
   describe('radiosView', () => {
     describe('on the C6 and a present USB channel', () => {
       it('gives the two slots with their mode words', () => {
@@ -826,7 +680,6 @@ describe('overview', () => {
       expect(rowValue('radios', odd)).toBeNull();
       expect(rowValue('routing', odd)).toBeNull();
       expect(rowValue('board', odd)).toBeNull();
-      expect(haView({ ...odd, network: NETWORK }).url).toBe('http://192.168.1.117');
     });
   });
 });
