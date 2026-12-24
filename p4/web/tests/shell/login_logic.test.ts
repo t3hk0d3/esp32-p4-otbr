@@ -21,6 +21,7 @@ describe('login_logic', () => {
       it('says why the board is locked, how long the reset holds and what to do then', () => {
         const p = loginProblem({ ...NEEDED, problem: 'storage' });
         expect(p?.reason).toContain('settings storage did not start');
+        expect(p?.reason).toContain('API tokens do not work either');
         expect(p?.after).toContain('until the next restart');
         expect(p?.after).toContain('open to your network');
         expect(p?.after).toContain('Update the firmware');
