@@ -4,7 +4,7 @@ import { outcomeUnknown, request } from '../api/client';
 import type { DeviceNames } from '../api/types';
 import { errorMessage } from '../lib/errors';
 import { haView, zhaAddress } from '../lib/ha_addresses';
-import { threadMgmtCarrier } from '../lib/network_roles';
+import { networkForRole, threadMgmtCarrier, withRole } from '../lib/network_roles';
 import {
   nameProblem,
   type PairingResult,
@@ -30,6 +30,10 @@ const CHOOSE = 'Choose what the token is for.';
 const LOST =
   'The connection was lost, so the token may have been created. If the Security page lists it, delete it there and create a new one.';
 
+/** The token was on screen when the login ended. */
+const hiddenByLogin = (name: string) =>
+  `The token "${name}" is on the board, but its text is not shown again. If you did not copy it, delete the token on the Security page and create a new one.`;
+
 type Address = { url: string | null; note: string };
 
 /** Where Home Assistant reaches the board, by the networks' roles; `note` says why there is no address. */
@@ -43,6 +47,19 @@ function addressFor(purpose: TokenPurpose, names: DeviceNames | null): Address {
   // The host name would stand in, but the board refuses Thread changes on every network.
   if (threadMgmtCarrier(net).wording === 'none') return { url: null, note: ha.note ?? NO_ADDRESS };
   return { url: ha.url, note: NO_ADDRESS };
+}
+
+/** The tag of the network whose address addressFor() gives; undefined while the networks are not known. */
+function networkOf(purpose: TokenPurpose): number | undefined {
+  const net = network.value;
+  if (purpose === 'zha') return networkForRole(net, 'zigbee', location.host)?.vlan;
+  return threadMgmtCarrier(net).iface?.vlan;
+}
+
+/** Whether the network still carries what the purpose needs. */
+function stillCarries(purpose: TokenPurpose, vlan: number | undefined): boolean {
+  const carriers = withRole(network.value, purpose === 'zha' ? 'zigbee' : 'thread-mgmt');
+  return carriers.some((i) => i.vlan === vlan);
 }
 
 type TokenDialogProps = {
@@ -71,19 +88,21 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
   const [nameError, setNameError] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<PairingResult | null>(null);
+  /** The name of the token in `result`. */
+  const created = useRef('');
   const creating = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  /** The last addresses given: they stand in while the board has none for a moment (a restart of its network). */
-  const kept = useRef<Partial<Record<TokenPurpose, string>>>({});
+  /** The last addresses given: each stands in while its network has none for a moment (a restart of the network). */
+  const kept = useRef<Partial<Record<TokenPurpose, { url: string; vlan: number | undefined }>>>({});
   const isLocked = locked.value;
 
   const isHa = (id: TokenPurpose) => id === 'thread' || id === 'zha';
   const addressOf = (id: TokenPurpose): Address => {
     const now = addressFor(id, names);
-    if (now.url !== null) kept.current[id] = now.url;
-    // Any other note says that no network has the role any more.
-    else if (now.note === NO_ADDRESS) return { ...now, url: kept.current[id] ?? null };
+    const last = kept.current[id];
+    if (now.url !== null) kept.current[id] = { url: now.url, vlan: networkOf(id) };
+    else if (last && stillCarries(id, last.vlan)) return { ...now, url: last.url };
     return now;
   };
   const available = (id: TokenPurpose) => !isHa(id) || addressOf(id).url !== null;
@@ -107,7 +126,9 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
   }, [result]);
 
   useEffect(() => {
-    if (isLocked && result) onClose();
+    if (!isLocked || !result) return;
+    setResult(null);
+    setError(hiddenByLogin(created.current));
   }, [isLocked]);
 
   const close = () => {
@@ -138,18 +159,19 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
     if (!r.ok) {
       if (r.error === 'too_many_tokens') setFull(true);
       else setError(outcomeUnknown(r) ? LOST : errorMessage(r));
-    } else if (typeof r.data?.token === 'string' && !locked.peek())
+    } else if (typeof r.data?.token === 'string' && !locked.peek()) {
+      created.current = name.trim();
       setResult(pairingResult(chosen, r.data.token, address));
-    else setError(LOST);
+    } else setError(LOST);
   };
 
   if (result && !isLocked)
     return (
       <Modal
         open
-        keepOnBackdrop
         title={result.title}
-        onClose={close}
+        // Only Done closes it: Escape or Android's Back by accident would lose the token.
+        onClose={() => {}}
         footer={
           <Button variant="primary" onClick={close}>
             Done

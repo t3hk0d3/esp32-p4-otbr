@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceNetwork, Role } from '../../src/api/types';
 import type { TokenPurpose } from '../../src/lib/pairing';
 import { network, status } from '../../src/state/board';
 import { locked } from '../../src/state/lock';
@@ -187,6 +188,70 @@ describe('TokenDialog', () => {
       });
       expect(radio(THREAD).disabled).toBe(true);
     });
+
+    describe('when the role has moved to a network without an address', () => {
+      const net = (carrier: 2 | 3): DeviceNetwork => {
+        const roles = (vlan: 2 | 3): Role[] => (vlan === carrier ? ['thread-mgmt', 'zigbee'] : []);
+        return {
+          mode: 'split',
+          interfaces: [
+            { name: 'a', vlan: 1, ipv4: '10.0.0.1', roles: ['admin'] },
+            { name: 'b', vlan: 2, ipv4: '10.0.0.2', roles: roles(2) },
+            { name: 'c', vlan: 3, ipv4: '', roles: roles(3) },
+          ],
+        };
+      };
+      beforeEach(() => {
+        routes['GET /device/names'] = () => json({}, 500);
+        network.value = net(2);
+      });
+      const move = () =>
+        act(() => {
+          network.value = net(3);
+        });
+
+      it.each([
+        ['thread', THREAD],
+        ['zha', ZHA],
+      ] as const)(
+        '%s: does not keep the old one, and says that there is none',
+        async (purpose, label) => {
+          await open(purpose);
+          expect(radio(label).checked).toBe(true);
+          move();
+          expect(radio(label).disabled).toBe(true);
+          expect(dialog().getAllByText('No address to give yet.')).toHaveLength(2);
+          await create();
+          expect(bodies()).toEqual([]);
+        },
+      );
+
+      it('a token that is on screen already stays', async () => {
+        await open('thread');
+        await create();
+        move();
+        expect(dialog().getByText(`http://ha:${SECRET}@10.0.0.2`)).toBeTruthy();
+      });
+    });
+
+    it('zha: keeps it while the same network has no address', async () => {
+      const net = (ipv4: string): DeviceNetwork => ({
+        mode: 'split',
+        interfaces: [
+          { name: 'a', vlan: 1, ipv4: '10.0.0.1', roles: ['admin'] },
+          { name: 'b', vlan: 2, ipv4, roles: ['zigbee'] },
+        ],
+      });
+      network.value = net('10.0.0.2');
+      await open('zha');
+      act(() => {
+        network.value = net('');
+      });
+      await create();
+      expect(
+        dialog().getByText(`ws://zha:${SECRET}@10.0.0.2:${location.port}/zigbee`),
+      ).toBeTruthy();
+    });
   });
 
   describe('On Create token', () => {
@@ -291,11 +356,19 @@ describe('TokenDialog', () => {
       expect(dialog().getByRole('button', { name: 'Create token' })).toBeTruthy();
     });
 
-    it('a click beside the dialog does not lose it; Escape closes', async () => {
+    it('a click beside the dialog and Escape do not lose it; Done closes', async () => {
       await open('thread');
       await create();
       fireEvent.click(screen.getByRole('dialog'));
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
       expect(onClose).not.toHaveBeenCalled();
+      expect(dialog().getByText(`http://ha:${SECRET}@192.168.1.117`)).toBeTruthy();
+      fireEvent.click(dialog().getByRole('button', { name: 'Done' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Escape closes it before there is a token', async () => {
+      await open('thread');
       fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
       expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -309,19 +382,22 @@ describe('TokenDialog', () => {
   });
 
   describe('On a login that ends', () => {
-    it('with the secret on screen: closes and forgets it', async () => {
+    it('with the secret on screen: forgets it, and names the token that is on the board', async () => {
       const { container } = await open('thread');
+      fireEvent.input(name(), { target: { value: ' Living room ' } });
       await create();
       act(() => {
         locked.value = true;
       });
       await settle();
       expect(container.innerHTML).not.toContain(SECRET);
-      expect(onClose).toHaveBeenCalledTimes(1);
       act(() => {
         locked.value = false;
       });
       expect(container.innerHTML).not.toContain(SECRET);
+      expect(dialog().getByRole('status').textContent).toBe(
+        'The token "Living room" is on the board, but its text is not shown again. If you did not copy it, delete the token on the Security page and create a new one.',
+      );
     });
 
     it('before the answer: never shows the secret', async () => {
