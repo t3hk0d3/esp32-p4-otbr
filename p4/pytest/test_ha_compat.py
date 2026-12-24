@@ -3,15 +3,20 @@
 The driver runs every python-otbr-api call of HA's `otbr` integration, ends with the destructive `factory_reset`
 and re-provisions the dataset it started with. Single network mode (REST writes allowed on the only address).
 Optional split-mode checks run when the environment names the addresses (see TestSplitModePolicy).
+With the login on, python-otbr-api only reads (TestPythonOtbrApiWithAToken): the board keeps its network.
 """
 
+import asyncio
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+import aiohttp
 import pytest
+import python_otbr_api
 import requests
+from board_auth import expect_answer, secrets_hidden
 from conftest import wait_ot_state
 
 REPO = Path(__file__).resolve().parents[2]
@@ -67,6 +72,57 @@ class TestEveryPythonOtbrApiCall:
         result = run_driver("http://127.0.0.1:1")
         assert result.returncode != 0
         assert "FAIL get_api_version" in result.stdout
+
+
+def read_everything(url):
+    """The result of every read call of HA's `otbr` integration, by name. `url` is a Secret."""
+
+    async def go():
+        async with aiohttp.ClientSession() as session:
+            otbr = python_otbr_api.OTBR(url.reveal(), session, timeout=20)
+            return {
+                call.__name__: await call()
+                for call in (
+                    otbr.get_api_version,
+                    otbr.get_active_dataset_tlvs,
+                    otbr.get_active_dataset,
+                    otbr.get_pending_dataset_tlvs,
+                    otbr.get_border_agent_id,
+                    otbr.get_extended_address,
+                    otbr.get_coprocessor_version,
+                    otbr.get_ephemeral_key_enabled,
+                )
+            }
+
+    with secrets_hidden("python-otbr-api"):
+        return asyncio.run(go())
+
+
+class TestPythonOtbrApiWithAToken:
+    """python-otbr-api with http://ha:<token>@<board>, the URL Home Assistant is paired with"""
+
+    def test_reads_the_same_after_the_login_goes_on(self, board_auth):
+        # On auth turned on after pairing: reads the active dataset, and everything else it read before.
+        token = board_auth.create_token("thread")
+        url = token.url("http", "ha", board_auth.address)
+        before = read_everything(url)
+        if before["get_active_dataset_tlvs"] is None:
+            pytest.skip(
+                "the board has no active dataset, and this test does not make one"
+            )
+        board_auth.enable()
+        after = read_everything(url)
+        # Names only: a dataset holds the network key.
+        changed = [name for name in before if before[name] != after[name]]
+        assert changed == []
+
+    def test_the_token_is_refused_on_the_device_api(self, board_auth):
+        # On GET /device/status with the same token: 403.
+        token = board_auth.create_token("thread")
+        board_auth.enable()
+        response = board_auth.request("GET", "/device/status", token.credential)
+        body = expect_answer(response, requests.codes.forbidden, "forbidden")
+        assert body["detail"] == "scope thread cannot read"
 
 
 @pytest.mark.skipif(

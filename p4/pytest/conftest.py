@@ -15,6 +15,7 @@ import pexpect
 import pytest
 import requests
 import serial
+from board_auth import LOGIN_OFF_ACK, BoardAuth, sigterm_as_interrupt
 from pytest_embedded_serial_esp.serial import EspSerial
 
 SPIFFSGEN = Path(os.environ.get("IDF_PATH", "")) / "components/spiffs/spiffsgen.py"
@@ -84,6 +85,20 @@ def http(board_ip):
     """requests session for `http://<board_ip>`; pass paths such as `/ui/`."""
     with BoardSession(f"http://{board_ip}") as session:
         yield session
+
+
+@pytest.fixture
+def board_auth(dut, board_ip):
+    """The board's login (board_auth.BoardAuth), off at the start: the test turns it on. Afterwards it is off again and
+    the test's tokens are gone, also after a failure, Ctrl-C or SIGTERM; the test fails when that did not work.
+
+    Request it after a fixture that puts the board back without a credential (zigbee_mode, a capture), so that this one
+    is finalised first."""
+    auth = BoardAuth(board_ip, lambda: send_until_ack(dut, "auth reset", LOGIN_OFF_ACK))
+    auth.start()
+    with sigterm_as_interrupt():
+        yield auth
+        auth.restore()
 
 
 ROM_BANNER = rb"ESP-ROM:esp32p4"  # first line of a boot

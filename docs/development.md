@@ -168,6 +168,10 @@ tools/trel_peer/down.sh; tools/trel_peer/flash_c6.sh cli     # back to the ot_cl
 `up.sh` for the variables. While the devkit is the RCP, run no other on-board tests: the `peer` fixture would write CLI
 commands into the RCP's UART.
 
+`test_auth.py`, and the tests of `test_ha_compat.py` and `test_zigbee.py` that use a token, turn the board's login on and
+off again after each test. They skip when it is on already. If a run was killed and other suites then get 401, use the
+console `auth reset` and delete the API tokens named `pytest-…` on **System › Security**.
+
 A test that kills the radio (`rcp_kill`, `c6_hold`) leaves a flag: after an aborted run use the console `c6_hold 0` and
 reboot (and `c6_jumper_ignore 0` after an aborted `test_hosted_install.py`). A killed `test_routing.py` or
 `test_routing_api.py` run (for example by the `timeout`) leaves the board's routing settings changed and the ones it found in
