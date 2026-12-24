@@ -187,9 +187,10 @@ the login on or off. Open the board by its own address for it.
   addresses together. While someone on your network keeps guessing, your own login can be refused for as long as that
   lasts. Browsers that are logged in, tokens and `auth reset` go on working.
 - **Damaged settings mostly keep the board locked.** If the stored password cannot be read, the login stays on and no
-  password is right; the login screen says so, and `auth reset` helps. But damage to the settings storage itself, for
-  example worn-out flash, can make the password look as if it had never been set. The login is then off after the next
-  restart.
+  password is right; the login screen says so, and `auth reset` helps. A browser that is still logged in can also turn
+  the login off and on again on the Security page, with a new password; do not log out before that. But damage to the
+  settings storage itself, for example worn-out flash, can make the password look as if it had never been set. The login
+  is then off after the next restart.
 - **If the settings storage does not start, the board is locked, even if you never turned the login on.** The board
   cannot know whether there is a password, so it lets nobody in: no password and no token works. The login screen says
   why. `auth reset` on the USB console opens the board until its next restart: see "storage unavailable" in
