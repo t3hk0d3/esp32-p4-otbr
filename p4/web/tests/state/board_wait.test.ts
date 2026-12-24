@@ -9,6 +9,7 @@ import {
   REBOOT_WAIT_STEP_MS,
   waitForBoard,
 } from '../../src/state/board_wait';
+import { locked } from '../../src/state/lock';
 
 describe('board_wait', () => {
   describe('constants', () => {
@@ -68,6 +69,7 @@ describe('board_wait', () => {
       );
     });
     afterEach(() => {
+      locked.value = false;
       status.value = null;
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -118,6 +120,23 @@ describe('board_wait', () => {
         expect(settled).toBe(false);
         stop.abort();
         await expect(done).resolves.toBe('aborted');
+      });
+    });
+
+    describe('on a login that ends before the reboot', () => {
+      it('the time while locked does not count towards giving up', async () => {
+        uptimes = ['login'];
+        status.value = { uptime_s: 500 } as typeof status.value;
+        const settled = vi.fn();
+        void waitForBoard(new AbortController().signal).then(settled);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(300000);
+        expect(settled).not.toHaveBeenCalled();
+        uptimes = [12];
+        calls = 0;
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(settled).toHaveBeenCalledWith('back');
       });
     });
 

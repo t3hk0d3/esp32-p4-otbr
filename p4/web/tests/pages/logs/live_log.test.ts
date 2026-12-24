@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLiveLog, type LiveLog } from '../../../src/pages/logs/live_log';
-import { locked } from '../../../src/state/auth';
+import { locked } from '../../../src/state/lock';
 import { FakeSocket, settings } from './fixtures';
 
 let log: LiveLog;

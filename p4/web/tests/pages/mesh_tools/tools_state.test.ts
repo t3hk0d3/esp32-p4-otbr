@@ -12,6 +12,7 @@ import {
   stopCommissioner,
   toolsState,
 } from '../../../src/pages/mesh_tools/tools_state';
+import { locked } from '../../../src/state/lock';
 
 type Route = (init?: RequestInit) => Response | Promise<Response>;
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code });
@@ -79,6 +80,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  locked.value = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -158,6 +160,25 @@ describe('tools_state', () => {
           tone: 'error',
         });
         expect(fetchMock).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('On a session that ends while the commissioner starts', () => {
+      it('the time while locked does not count', async () => {
+        let state = 'petitioning';
+        routes['/node/commissioner/state'] = (init) =>
+          init?.method === 'PUT' ? json(null) : json(state);
+        s.pskd.value = 'J01NME';
+        const done = startJoiner();
+        await vi.advanceTimersByTimeAsync(1000);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(s.commissionBusy.value).toBe(true);
+        state = 'active';
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(0);
+        await done;
+        expect(sent('/node/commissioner/joiner', 'POST')).toHaveLength(1);
       });
     });
 

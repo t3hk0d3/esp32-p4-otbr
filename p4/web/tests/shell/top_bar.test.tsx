@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Theme } from '../../src/lib/theme';
 import { TopBar } from '../../src/shell/top_bar';
-import { auth, locked } from '../../src/state/auth';
+import { auth } from '../../src/state/auth';
+import { locked } from '../../src/state/lock';
 import { stubDialog } from '../ui/dialog_stub';
 
 const theme: Theme = { choice: signal('system'), effective: signal('light'), cycle: () => {} };

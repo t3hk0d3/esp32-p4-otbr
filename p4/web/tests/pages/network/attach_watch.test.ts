@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitForRole } from '../../../src/pages/network/attach_watch';
+import { locked } from '../../../src/state/lock';
 
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code });
 let answer: () => Response | Promise<Response>;
@@ -12,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  locked.value = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -51,6 +53,40 @@ describe('attach_watch', () => {
         const reads = fetchMock.mock.calls.length;
         await vi.advanceTimersByTimeAsync(10000);
         expect(fetchMock).toHaveBeenCalledTimes(reads);
+      });
+    });
+
+    describe('On a session that ends during the wait', () => {
+      it('the time while locked does not count, and the role is read at once after the login', async () => {
+        const ticks: string[] = [];
+        const ended = vi.fn();
+        void waitForRole(6000, (role) => ticks.push(role), new AbortController().signal).then(
+          ended,
+        );
+        answer = () => json({ error: 'unauthorized' }, 401);
+        await vi.advanceTimersByTimeAsync(2000);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(ended).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(ticks).toEqual([]);
+        answer = () => json('router');
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ended).toHaveBeenCalledWith('router');
+      });
+
+      it('still times out with the time that was left', async () => {
+        const ended = vi.fn();
+        void waitForRole(6000, () => {}, new AbortController().signal).then(ended);
+        await vi.advanceTimersByTimeAsync(3000);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(60000);
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(2900);
+        expect(ended).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(ended).toHaveBeenCalledWith('timeout');
       });
     });
 

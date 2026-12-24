@@ -9,6 +9,8 @@ export type ApiResult<T> =
       field?: string;
       /** The seconds a 429 says to wait (Retry-After). */
       retryAfterS?: number;
+      /** The board's answer to a write was lost and a login is needed: a 401 that may not have come from the board. */
+      lost?: true;
     };
 
 export interface RequestOptions {
@@ -37,10 +39,16 @@ export function onUnauthorized(hook: () => void): void {
 
 /**
  * `hook` says whether a login is needed after a write ended in a network failure: the board refuses an upload without
- * reading it all, and the browser then loses the 401 with the connection. True makes the write's result that 401.
+ * reading it all, and the browser then loses the 401 with the connection. True makes the write's result a 401 marked
+ * `lost`.
  */
 export function onLostWrite(hook: () => Promise<boolean>): void {
   loginNeeded = hook;
+}
+
+/** No answer came, so the board may have done what a write asked; any other failure is its refusal. */
+export function outcomeUnknown(r: Extract<ApiResult<unknown>, { ok: false }>): boolean {
+  return r.status === 0 || r.lost === true;
 }
 
 function asText(value: unknown): string | null {
@@ -123,7 +131,7 @@ export async function request<T>(
   } catch {
     const lostWrite = method !== 'GET' && !isAuthPath && !controller.signal.aborted;
     if (lostWrite && (await loginNeeded()))
-      return { ok: false, status: 401, error: 'unauthorized', detail: null };
+      return { ok: false, status: 401, error: 'unauthorized', detail: null, lost: true };
     return { ok: false, status: 0, error: timedOut ? 'timeout' : 'network', detail: null };
   } finally {
     if (timer !== undefined) clearTimeout(timer);

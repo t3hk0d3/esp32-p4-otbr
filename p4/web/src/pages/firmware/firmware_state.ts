@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { type ApiResult, request } from '../../api/client';
+import { type ApiResult, outcomeUnknown, request } from '../../api/client';
 import type { DeviceUpdate } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { refreshStatus, status, update } from '../../state/board';
@@ -198,7 +198,7 @@ export async function installUpdate(): Promise<void> {
         prefix = `${installerDoneText(u.radio_chip)} `;
       } else if (!updateAfterWrongInstaller(u, r)) {
         line.value = {
-          text: installerFailureText(r.status === 0 ? null : r, errorMessage(r), u.radio_chip),
+          text: installerFailureText(outcomeUnknown(r) ? null : r, errorMessage(r), u.radio_chip),
           tone: 'error',
         };
         if (r.status !== 0) await refreshStatus();

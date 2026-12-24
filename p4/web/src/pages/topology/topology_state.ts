@@ -6,6 +6,7 @@ import { monotonicMs, wallMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { readNicknames } from '../../lib/nicknames';
 import { refreshStatus, status } from '../../state/board';
+import { whenUnlocked } from '../../state/lock';
 import { nextDelay } from '../../state/poller';
 import { threadGate } from '../../state/thread_gate';
 import {
@@ -270,6 +271,9 @@ async function poll(): Promise<void> {
   const mine = visit;
   const unseen = rejoined;
   rejoined = false;
+  // A login is needed: the scan goes on without the page, which asks again at once after the login.
+  await whenUnlocked();
+  if (mine !== visit || !scanning) return;
   const r = await getState();
   if (mine !== visit || !scanning) return;
   s.elapsed.value = elapsedText(startedMs, monotonicMs());
@@ -279,7 +283,8 @@ async function poll(): Promise<void> {
     followState(state, false, unseen);
     return;
   }
-  failures += 1;
+  // A 401 is an answer: the login ended, and the lock follows.
+  if (r.ok || r.status !== 401) failures += 1;
   if (failures >= POLL_GIVE_UP) toStart(GAVE_UP_TEXT);
   else schedule(nextDelay(POLL_MS, failures));
 }
@@ -391,7 +396,7 @@ export async function load(): Promise<void> {
     return;
   }
   toStart(
-    r.status === 0 || r.error === 'bad_json'
+    r.status === 0 || r.status === 401 || r.error === 'bad_json'
       ? errorMessage(r)
       : conflictText(r.status, r.detail, r.error),
   );

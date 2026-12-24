@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { locked, login, pageHeld } from '../state/auth';
+import { login, pageHeld } from '../state/auth';
+import { locked } from '../state/lock';
 import { BrandMark } from '../ui/brand_mark';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
@@ -52,6 +53,8 @@ function LoginForm() {
           ? 'This board needs a login.'
           : 'Log in to go on. Changes you did not save are still on the page.'}
       </p>
+      {/* Password managers save and find a login by its user name; the board has only this one. */}
+      <input type="text" autocomplete="username" value="admin" readOnly hidden />
       <Field label="Admin password" error={error || undefined}>
         {/* No name: a form sent without the script must not put the password in the address. */}
         <input ref={input} type="password" autocomplete="current-password" />
@@ -83,7 +86,7 @@ export function LoginScreen() {
     const dialog = ref.current;
     if (!dialog || dialog.hasAttribute('open')) return;
     dialog.showModal();
-    dialog.querySelector('input')?.focus();
+    dialog.querySelector<HTMLInputElement>('input[type="password"]')?.focus();
   };
 
   // Before the next paint, so the page is not seen uncovered.

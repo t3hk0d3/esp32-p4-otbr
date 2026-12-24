@@ -259,6 +259,7 @@ describe('client', () => {
           status: 401,
           error: 'unauthorized',
           detail: null,
+          lost: true,
         });
       });
 

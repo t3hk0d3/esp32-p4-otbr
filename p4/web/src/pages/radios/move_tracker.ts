@@ -12,6 +12,7 @@ export type Tracker = {
   /** Another mode on the radio that runs Thread: Thread stops. */
   stop: boolean;
   mode: string;
+  /** When it was accepted, on the clock of `settle` (unlockedMs: the time while a login is needed does not count). */
   atMs: number;
   /** The target was seen starting or in fault. */
   seen: boolean;

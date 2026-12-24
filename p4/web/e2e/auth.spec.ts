@@ -120,7 +120,9 @@ test.describe('Login', () => {
       await logIn(page);
       await expect(loginScreen(page)).toHaveCount(0);
       await expect(hostname(page)).toHaveValue('edited');
-      await expect(mdns(page)).toContainText('The board needs a login. Log in, then try again.');
+      await expect(mdns(page)).toContainText(
+        'The connection was lost, and the board needs a login.',
+      );
       expect(board.writes).toEqual(['/device/names']);
     });
 

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { request } from '../../api/client';
+import { outcomeUnknown, request } from '../../api/client';
 import type { ChannelInfo, DevicePins, JumperReply, PinRole } from '../../api/types';
 import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
@@ -77,7 +77,7 @@ export async function addWired(draft: WiringDraft): Promise<Refusal | null> {
         text: `Added ${name}. The board is checking its firmware (about 3 s).`,
         tone: 'plain',
       };
-    } else if (r.status === 0) {
+    } else if (outcomeUnknown(r)) {
       refusal = { text: errorMessage(r), role: null };
       lists = pins = false;
     } else if (r.error === 'mux_busy') {
@@ -112,7 +112,7 @@ export async function deleteWired(ch: ChannelInfo): Promise<string | null> {
       timeoutMs: DELETE_TIMEOUT_MS,
     });
     if (r.ok) radios.line.value = { text: `Deleted ${ch.label}.`, tone: 'plain' };
-    else if (r.status === 0) {
+    else if (outcomeUnknown(r)) {
       error = errorMessage(r);
       reload = false;
     } else if (r.error === 'in_use') error = 'Set its mode to Off first.';
@@ -167,7 +167,7 @@ export async function setJumper(enabled: boolean): Promise<string | null> {
       timeoutMs: JUMPER_TIMEOUT_MS,
     });
     if (!r.ok)
-      return r.status === 0
+      return outcomeUnknown(r)
         ? errorMessage(r)
         : errorText(r.status, { error: r.error, detail: r.detail });
     wired.jumperLine.value = {

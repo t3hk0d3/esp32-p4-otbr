@@ -1,7 +1,8 @@
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import { request } from '../../api/client';
 import type { DeviceLogging } from '../../api/types';
-import { locked, refreshAuth } from '../../state/auth';
+import { refreshAuth } from '../../state/auth';
+import { locked } from '../../state/lock';
 import {
   classify,
   FILTER_MS,

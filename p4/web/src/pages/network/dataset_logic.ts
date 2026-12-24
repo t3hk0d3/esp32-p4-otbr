@@ -1,6 +1,7 @@
 // An active operational dataset as hex TLVs, pasted to join a network. Ported from DatasetJoin
 // (static/dataset_join.js) with today's texts.
 
+import { errorMessage } from '../../lib/errors';
 import { NOT_THREAD_MGMT } from '../../lib/words';
 
 /** OT_OPERATIONAL_DATASET_MAX_LENGTH. */
@@ -93,6 +94,8 @@ export type JoinStep = 'dataset' | 'state' | 'enable';
 export function joinErrorMessage(step: JoinStep, status: number): string {
   if (step === 'enable')
     return `The dataset is stored, but Thread could not start (HTTP ${status}). Retry, or reboot the board.`;
+  if (status === 401)
+    return errorMessage({ ok: false, status, error: 'unauthorized', detail: null });
   if (status === 403) return `Writes are refused here. ${NOT_THREAD_MGMT}`;
   if (status === 409) return 'The board is busy (sniffer running). Stop the capture and retry.';
   if (status === 503) return 'The radio is not available. See the Radios page.';

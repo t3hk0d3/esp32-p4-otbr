@@ -173,6 +173,7 @@ describe('dataset_logic', () => {
         0,
         'Connection lost at step "dataset". Reload the page and check the board state.',
       ],
+      ['dataset', 401, 'The board needs a login. Log in, then try again.'],
       ['state', 418, 'Join failed at step "state" (HTTP 418).'],
     ] as const)('for step %s and status %i', (step, status, expected) => {
       expect(joinErrorMessage(step, status)).toBe(expected);

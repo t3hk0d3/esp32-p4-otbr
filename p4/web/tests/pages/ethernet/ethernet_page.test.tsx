@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onLostWrite } from '../../../src/api/client';
 import type { NetworkConfig } from '../../../src/api/types';
 import { eth } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
@@ -10,6 +11,7 @@ import { board, calls, iface, inCard, netLine, open, puts, region, settle, setup
 
 beforeEach(setup);
 afterEach(() => {
+  onLostWrite(async () => false);
   act(() => cleanup());
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -400,6 +402,14 @@ describe('EthernetPage', () => {
       fireEvent.click(applyButton());
       await settle();
     }
+
+    it('an answer lost with the login: still says that the board may have saved', async () => {
+      onLostWrite(async () => true);
+      board.put = () => 'down';
+      await applyIssue83();
+      expect(netLine().textContent).toContain('the board needs a login');
+      expect(netLine().textContent).toContain('If the board saved the new settings');
+    });
 
     it('no answer to the PUT: once the trial runs, no change is left and VLAN 20 shows its live state', async () => {
       board.put = () => 'down';

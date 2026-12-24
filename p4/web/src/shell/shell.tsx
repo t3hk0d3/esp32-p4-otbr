@@ -12,8 +12,10 @@ import { LogsPage } from '../pages/logs/logs_page';
 import { OverviewPage } from '../pages/overview/overview_page';
 import { RadiosPage } from '../pages/radios/radios_page';
 import { UsbipPage } from '../pages/usbip/usbip_page';
-import { locked, pageHeld } from '../state/auth';
+import { pageHeld } from '../state/auth';
 import { reachable, status, update, zigbee } from '../state/board';
+import { locked } from '../state/lock';
+import { Connecting } from './connecting';
 import { CHUNK_LOAD_MAX_MS, loadLazyPages, withTimeLimit } from './lazy_pages';
 import { LoginScreen } from './login_screen';
 import { hrefFor, itemForPath, NAV, type NavItem } from './nav';
@@ -124,7 +126,7 @@ function Layout({ theme }: { theme: Theme }) {
           <main class={styles.main}>
             {!phone && <StatusStrip segments={segments} />}
             <SlideIn.Provider value={slide.current}>
-              {!pageHeld.value && <Router>{ROUTES}</Router>}
+              {pageHeld.value ? !locked.value && <Connecting /> : <Router>{ROUTES}</Router>}
             </SlideIn.Provider>
           </main>
         </div>

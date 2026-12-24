@@ -1,6 +1,6 @@
 import { act, cleanup, render } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { locked } from '../../src/state/auth';
+import { locked } from '../../src/state/lock';
 import { holdOperation } from '../../src/state/operation';
 import { usePagePoller } from '../../src/state/use_page_poller';
 

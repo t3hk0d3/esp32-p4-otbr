@@ -5,8 +5,9 @@ import type { Theme } from '../../src/lib/theme';
 import { resetNames } from '../../src/pages/ethernet/names_state';
 import { resetEthernet } from '../../src/pages/ethernet/network_state';
 import { Shell } from '../../src/shell/shell';
-import { auth, locked, pageHeld } from '../../src/state/auth';
+import { auth, pageHeld } from '../../src/state/auth';
 import { network, reachable, status } from '../../src/state/board';
+import { locked } from '../../src/state/lock';
 import { NAMES } from '../pages/ethernet/time_fixtures';
 import { stubDialog, viewport } from '../ui/dialog_stub';
 
@@ -94,6 +95,16 @@ describe('LoginScreen', () => {
       expect(password().form?.querySelector('button[type="submit"]')).not.toBeNull();
     });
 
+    it('names a user for password managers, out of reach of the keyboard and of screen readers', async () => {
+      await open();
+      await setLocked(true);
+      const user = password().form?.querySelector('input[autocomplete="username"]');
+      expect((user as HTMLInputElement).value).toBe('admin');
+      expect((user as HTMLInputElement).hidden).toBe(true);
+      expect(user?.hasAttribute('name')).toBe(false);
+      expect(document.activeElement).toBe(password());
+    });
+
     it('stays when the browser closes the dialog (Escape twice)', async () => {
       await open();
       await setLocked(true);
@@ -163,6 +174,32 @@ describe('LoginScreen', () => {
       expect(document.activeElement).not.toBe(host);
       await submit('right');
       expect(document.activeElement).toBe(host);
+    });
+  });
+
+  describe('On a board that does not answer the first question', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const note = () => screen.queryByText('Connecting to the board…');
+
+    it('says after 500 ms that it is connecting, in a live region that was there before', async () => {
+      window.history.replaceState(null, '', '/ui/ethernet');
+      pageHeld.value = true;
+      const { container } = render(<Shell theme={theme} />);
+      await wait(400);
+      const region = container.querySelector('main [role="status"]');
+      expect(region?.textContent).toBe('');
+      await wait(200);
+      expect(note()).toBe(region);
+      await act(async () => {
+        pageHeld.value = false;
+      });
+      expect(note()).toBeNull();
+      expect(container.querySelector('[data-page]')).not.toBeNull();
     });
   });
 

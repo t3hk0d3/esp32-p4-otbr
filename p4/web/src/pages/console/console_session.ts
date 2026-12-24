@@ -3,8 +3,9 @@ import { request } from '../../api/client';
 import type { DeviceConsole, NodeInfo } from '../../api/types';
 import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
-import { locked, refreshAuth } from '../../state/auth';
+import { refreshAuth } from '../../state/auth';
 import { status } from '../../state/board';
+import { locked } from '../../state/lock';
 import { threadGate } from '../../state/thread_gate';
 import {
   backoff,

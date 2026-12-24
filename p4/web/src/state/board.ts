@@ -3,6 +3,7 @@ import { request } from '../api/client';
 import type { DeviceNetwork, DeviceStatus, DeviceUpdate, DeviceZigbee } from '../api/types';
 import { monotonicMs } from '../lib/clock';
 import { errorMessage } from '../lib/errors';
+import { createHeldPoller } from './lock';
 import { createPoller, type Poller } from './poller';
 
 const STATUS_PERIOD_MS = 5000;
@@ -47,8 +48,7 @@ function fetchInto<T>(
 /** Reads /device/network now (after Keep new settings); resolves true when the board answered. */
 export const refreshNetwork: () => Promise<boolean> = fetchInto('/device/network', network);
 
-/** Reads the cached /device/update now (after a login); resolves true when the board answered. */
-export const refreshUpdate: () => Promise<boolean> = fetchInto('/device/update', update);
+const refreshUpdate: () => Promise<boolean> = fetchInto('/device/update', update);
 
 /** The board answered a status read, if only with a 401. */
 function answered(): void {
@@ -81,10 +81,11 @@ export function startBoardStore(): () => void {
 
   const pollers: Poller[] = [
     // No back-off: a board that stops answering shows as such after UNREACHABLE_AFTER periods, and recovers within one.
+    // It goes on while the UI is locked: its answer shows a login in another tab (state/auth.ts).
     createPoller(statusTask, STATUS_PERIOD_MS, { backoff: false }),
-    createPoller(refreshNetwork, NETWORK_PERIOD_MS),
+    createHeldPoller(refreshNetwork, NETWORK_PERIOD_MS),
     // Never `?check=true`: the board has no internet, only the cached state is read.
-    createPoller(refreshUpdate, UPDATE_PERIOD_MS),
+    createHeldPoller(refreshUpdate, UPDATE_PERIOD_MS),
   ];
   for (const p of pollers) p.start();
 
@@ -112,7 +113,7 @@ export function startBoardStore(): () => void {
   const stopZigbeeEffect = effect(() => {
     const active = status.value?.zigbee_channel != null;
     if (active && !zigbeePoller) {
-      zigbeePoller = createPoller(zigbeeTask, ZIGBEE_PERIOD_MS, {
+      zigbeePoller = createHeldPoller(zigbeeTask, ZIGBEE_PERIOD_MS, {
         fastMs: () => (zigbee.peek()?.state === 'starting' ? ZIGBEE_STARTING_MS : null),
       });
       zigbeePoller.start();

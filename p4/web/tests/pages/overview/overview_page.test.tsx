@@ -7,6 +7,7 @@ import { STALE_TEXT } from '../../../src/pages/overview/logic';
 import { NAV } from '../../../src/shell/nav';
 import { Shell } from '../../../src/shell/shell';
 import { network, reachable, status, update, zigbee } from '../../../src/state/board';
+import { locked } from '../../../src/state/lock';
 import { channels, DIAG, NAMES, NETWORK, ROUTING, STATUS, topology, UPDATE } from './fixtures';
 
 const EXTRA_PATHS = [
@@ -90,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  locked.value = false;
   // Preact runs unmount effect cleanups after paint: inside act they run now, so the Overview's poller stops
   // before fetch is unstubbed.
   act(() => cleanup());
@@ -261,6 +263,32 @@ describe('OverviewPage', () => {
       await settle(30000);
       const row = screen.getByRole('link', { name: /^Routing/ });
       expect(row.querySelector('[data-value]')).toBeNull();
+    });
+  });
+
+  describe('on a session that ends', () => {
+    it('keeps the last values, reads nothing while locked, and reads all at once after the login', async () => {
+      await open();
+      const good = routes;
+      routes = Object.fromEntries(
+        Object.keys(good).map((p) => [p, () => json({ error: 'unauthorized' }, 401)]),
+      );
+      const before = extras.value;
+      await settle(30000);
+      expect(extras.value).toEqual(before);
+      act(() => {
+        locked.value = true;
+      });
+      const n = calls().length;
+      await settle(120000);
+      expect(calls()).toHaveLength(n);
+      routes = { ...good, '/device/diag': () => json({ ...DIAG, uptime_s: 4242 }) };
+      act(() => {
+        locked.value = false;
+      });
+      await settle();
+      expect(calls().slice(n)).toEqual(EXTRA_PATHS);
+      expect(extras.value.diag?.uptime_s).toBe(4242);
     });
   });
 

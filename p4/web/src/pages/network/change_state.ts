@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { type ApiResult, request } from '../../api/client';
+import { type ApiResult, outcomeUnknown, request } from '../../api/client';
 import { guiRequest, threadErrorMessage } from '../../api/thread';
 import type { ScannedNetwork } from '../../api/types';
 import { refreshStatus, status } from '../../state/board';
@@ -192,7 +192,7 @@ async function storeDataset(hex: string): Promise<{ step: JoinStep; status: numb
     text: hex,
     timeoutMs: CHANGE_TIMEOUT_MS,
   });
-  if (!stored.ok) return { step: 'dataset', status: stored.status };
+  if (!stored.ok) return { step: 'dataset', status: outcomeUnknown(stored) ? 0 : stored.status };
   const state = await request<string>('GET', '/node/state');
   if (!state.ok) return { step: 'state', status: state.status };
   // Enabling a running Thread would start a fresh attach.

@@ -1,10 +1,10 @@
 import { signal } from '@preact/signals';
-import { request } from '../../api/client';
+import { outcomeUnknown, request } from '../../api/client';
 import type { ChannelInfo, DeviceChannels, DeviceUsb } from '../../api/types';
-import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { refreshStatus, status } from '../../state/board';
 import { afterBoardBack, GIVE_UP_TEXT, waitForBoard } from '../../state/board_wait';
+import { unlockedMs, whenUnlocked } from '../../state/lock';
 import { holdOperation, runOperation } from '../../state/operation';
 import { errorText, labelOf, type Reply, saveFailureText, USB_NAMES, usbValid } from './logic';
 import { MOVE_GIVE_UP_MS, settle, startMove, type Tracker } from './move_tracker';
@@ -52,8 +52,8 @@ export function resetRadios(): void {
 function settleMove(): void {
   const t = radios.tracker.value;
   if (!t) return;
-  if (!radios.snap.value && monotonicMs() - t.atMs <= MOVE_GIVE_UP_MS) return;
-  const r = settle(t, radios.snap.value, status.value, monotonicMs());
+  if (!radios.snap.value && unlockedMs() - t.atMs <= MOVE_GIVE_UP_MS) return;
+  const r = settle(t, radios.snap.value, status.value, unlockedMs());
   radios.tracker.value = r.tracker;
   if (r.outcome)
     radios.line.value = {
@@ -89,7 +89,7 @@ export async function loadRadios(): Promise<boolean> {
 
 function asReply(r: Awaited<ReturnType<typeof request<Record<string, unknown>>>>): Reply {
   if (r.ok) return { status: r.status, body: r.data };
-  if (r.status === 0) return { status: 0, body: null, message: errorMessage(r) };
+  if (outcomeUnknown(r)) return { status: 0, body: null, message: errorMessage(r) };
   return { status: r.status, body: { error: r.error, detail: r.detail } };
 }
 
@@ -122,10 +122,12 @@ async function putAll(
 
 /**
  * A move keeps the operation lock until its outcome: it reads the list every 2 s itself, so it settles whether or not
- * the page is open, and gives up after 90 s like the tracker.
+ * the page is open, and gives up after 90 s like the tracker. While a login is needed it waits, and that time does not
+ * count.
  */
 function followMove(hold: { release(): void }): void {
   const step = async () => {
+    await whenUnlocked();
     if (radios.tracker.value) await loadRadios();
     if (radios.tracker.value) setTimeout(() => void step(), MOVE_POLL_MS);
     else hold.release();
@@ -183,7 +185,7 @@ export async function saveChannel(
       const stop = mode !== 'otbr';
       const movedFrom = typeof last.body?.moved_from === 'string' ? last.body.moved_from : null;
       const from = stop ? ch.id : (movedFrom ?? fromId);
-      radios.tracker.value = startMove({ from, to: ch.id, stop, mode, atMs: monotonicMs() });
+      radios.tracker.value = startMove({ from, to: ch.id, stop, mode, atMs: unlockedMs() });
       save.release();
       hold = holdOperation('Thread move') ?? save;
       const snap = radios.snap.value;
@@ -232,7 +234,7 @@ export async function forgetChannel(ch: ChannelInfo): Promise<string | null> {
       radios.line.value = { text: `Forgot ${ch.label}.`, tone: 'plain' };
       return null;
     }
-    return r.status === 0
+    return outcomeUnknown(r)
       ? errorMessage(r)
       : errorText(r.status, { error: r.error, detail: r.detail });
   });

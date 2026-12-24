@@ -1,15 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
-import {
-  auth,
-  locked,
-  login,
-  logout,
-  pageHeld,
-  refreshAuth,
-  startAuth,
-} from '../../src/state/auth';
+import { auth, login, logout, pageHeld, refreshAuth, startAuth } from '../../src/state/auth';
 import { status } from '../../src/state/board';
+import { locked } from '../../src/state/lock';
 
 const json = (body: unknown, code = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status: code, headers });
@@ -110,6 +103,23 @@ describe('auth', () => {
         await early;
         expect(locked.value).toBe(false);
         expect(auth.value).toEqual(LOGGED_IN);
+      });
+    });
+
+    describe('on an answer that is older than a logout', () => {
+      it('does not unlock again', async () => {
+        const answers: ((r: Response) => void)[] = [];
+        routes['/auth/state'] = () => new Promise<Response>((r) => answers.push(r));
+        const early = refreshAuth();
+        await logout();
+        answers[0]?.(json(LOGGED_IN));
+        await early;
+        expect(locked.value).toBe(true);
+        expect(auth.value).toEqual(NEEDED);
+        // The question after the logout is another one; its answer counts.
+        expect(answers).toHaveLength(2);
+        answers[1]?.(json(NEEDED));
+        await settle();
       });
     });
   });
@@ -236,11 +246,30 @@ describe('auth', () => {
         await settle();
       });
 
-      it('locks and answers 401 when the login has ended', async () => {
+      it('locks and answers a lost 401 when the login has ended', async () => {
         routes['/auth/state'] = () => json(NEEDED);
         const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
-        expect(r).toMatchObject({ ok: false, status: 401 });
+        expect(r).toMatchObject({ ok: false, status: 401, lost: true });
         expect(locked.value).toBe(true);
+      });
+
+      it('a real 401 is not a lost one', async () => {
+        routes['/device/ota'] = () => json({ error: 'unauthorized' }, 401);
+        const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
+        expect(r).toMatchObject({ ok: false, status: 401 });
+        expect(r).not.toHaveProperty('lost');
+      });
+
+      it.each([
+        ['login off', () => json(OFF)],
+        ['older firmware', () => json({ error: 'not_found' }, 404)],
+      ])('%s: answers the network failure without asking', async (_name, route) => {
+        routes['/auth/state'] = route;
+        await refreshAuth();
+        const asked = count('/auth/state');
+        const r = await request('POST', '/device/ota', { raw: new Blob(['x']) });
+        expect(r).toMatchObject({ ok: false, status: 0, error: 'network' });
+        expect(count('/auth/state')).toBe(asked);
       });
 
       it('answers the network failure when the board is gone', async () => {

@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
 import { type ApiResult, request } from '../../api/client';
 import type { DeviceThread, NodeInfo } from '../../api/types';
-import { monotonicMs } from '../../lib/clock';
 import { errorMessage } from '../../lib/errors';
 import { status } from '../../state/board';
+import { unlockedMs, whenUnlocked } from '../../state/lock';
 import { holdOperation } from '../../state/operation';
 import { threadGate } from '../../state/thread_gate';
 import { leaderView } from './leader_logic';
@@ -77,8 +77,9 @@ export function setPending(value: number): void {
   leaderState.saveLine.value = NO_LINE;
 }
 
-/** The board's own words for a refusal (`weight not higher`, `mode SNIFFER`), else the usual text. */
-const errorText = (r: Extract<ApiResult<unknown>, { ok: false }>) => r.detail || errorMessage(r);
+/** The board's own words for a refusal (`weight not higher`), else the usual text. A 401's are for programs. */
+const errorText = (r: Extract<ApiResult<unknown>, { ok: false }>) =>
+  (r.status !== 401 && r.detail) || errorMessage(r);
 
 /** Saves the slider's value. No confirmation: the board applies it now or when Thread starts. */
 export async function saveWeight(): Promise<void> {
@@ -142,9 +143,10 @@ export async function becomeLeader(): Promise<void> {
     }
     s.watching.value = true;
     s.becomeLine.value = { text: 'Taking over: the mesh is reattaching ...', tone: 'plain' };
-    const startedAt = monotonicMs();
+    const startedAt = unlockedMs();
     for (;;) {
       await sleep(WATCH_EVERY_MS);
+      await whenUnlocked();
       // Thread stopped (a capture, a radio fault): there is no role to wait for, so the lock is not kept.
       if (!threadRuns()) {
         s.becomeLine.value = {
@@ -158,7 +160,7 @@ export async function becomeLeader(): Promise<void> {
         s.becomeLine.value = { text: 'This board is the leader now.', tone: 'plain' };
         return;
       }
-      if (monotonicMs() - startedAt >= WATCH_MAX_MS) {
+      if (unlockedMs() - startedAt >= WATCH_MAX_MS) {
         s.becomeLine.value = {
           text: 'This board is not the leader after 30 s. Check the role again in a moment.',
           tone: 'error',

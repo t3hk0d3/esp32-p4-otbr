@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onLostWrite } from '../../../src/api/client';
 import type { DeviceUsbip } from '../../../src/api/types';
 import { UsbipPage } from '../../../src/pages/usbip/usbip_page';
 import { usbipState } from '../../../src/pages/usbip/usbip_state';
@@ -397,6 +398,23 @@ describe('UsbipPage', () => {
       expect(line().textContent).toBe('The device is busy: an update runs');
       expect(screen.queryByTestId('usbip-refused')).toBeNull();
       expect(save()).toBeNull();
+    });
+  });
+
+  describe('On Save with an answer lost with the login', () => {
+    it('says the board may be rebooting', async () => {
+      onLostWrite(async () => true);
+      routes['/device/usbip'] = (init) => {
+        if (init?.method === 'PUT') throw new Error('down');
+        return json(current);
+      };
+      await open(OFF);
+      fireEvent.click(sw());
+      fireEvent.click(save() as HTMLButtonElement);
+      await settle();
+      onLostWrite(async () => false);
+      expect(line().textContent).toContain('the board needs a login');
+      expect(line().textContent).toContain('If the board accepted the change it is rebooting');
     });
   });
 

@@ -73,6 +73,14 @@ describe('errors', () => {
       });
     });
 
+    describe('on a write whose answer was lost with the login', () => {
+      it('does not say that nothing happened', () => {
+        expect(errorMessage({ ...fail(401, 'unauthorized', null), lost: true })).toBe(
+          'The connection was lost, and the board needs a login. Log in, then check the result before you try again.',
+        );
+      });
+    });
+
     describe('on a reply with an error code but no detail', () => {
       it('shows the code', () => {
         expect(errorMessage(fail(400, 'invalid_request', null))).toBe(

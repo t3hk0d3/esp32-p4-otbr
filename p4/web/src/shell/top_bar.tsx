@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Theme } from '../lib/theme';
 import { STACK_NAMES } from '../lib/words';
-import { auth, locked, logout } from '../state/auth';
+import { auth, logout } from '../state/auth';
+import { locked } from '../state/lock';
 import { BrandMark } from '../ui/brand_mark';
 import { Icon } from '../ui/icons';
 import { Led } from '../ui/led';

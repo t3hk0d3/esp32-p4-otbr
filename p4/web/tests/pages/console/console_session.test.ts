@@ -4,8 +4,8 @@ import {
   type ConsoleSession,
   createConsoleSession,
 } from '../../../src/pages/console/console_session';
-import { locked } from '../../../src/state/auth';
 import { status } from '../../../src/state/board';
+import { locked } from '../../../src/state/lock';
 import { FakeSocket } from '../logs/fixtures';
 
 const json = (body: unknown, code = 200) => new Response(JSON.stringify(body), { status: code });

@@ -3,7 +3,8 @@ import { getAuthState, postLogin, postLogout } from '../api/auth';
 import { onLostWrite, onUnauthorized } from '../api/client';
 import type { AuthState } from '../api/types';
 import { errorMessage } from '../lib/errors';
-import { refreshNetwork, refreshStatus, refreshUpdate, status } from './board';
+import { refreshStatus, status } from './board';
+import { locked } from './lock';
 
 // The login of the web UI. The board says whether one is needed (GET /auth/state); while it is, the UI is locked: the
 // login screen covers the page, which stays mounted with its edits. The password is only passed on, never kept.
@@ -14,8 +15,6 @@ const LOGIN_OFF: AuthState = { enabled: false, authenticated: false, scope: null
 
 /** The board's last answer; null before the first one and on older firmware, which has no login. */
 export const auth = signal<AuthState | null>(null);
-/** A login is needed: the login screen covers the page. */
-export const locked = signal(false);
 /**
  * The page is not mounted yet: the first answer is still to come, or it said that a login is needed. Without this a page
  * would read the board once, get only 401s, and still show those errors after the login.
@@ -39,10 +38,8 @@ function apply(state: AuthState | null): void {
     locked.value = lock;
     if (wasLocked && !lock) pageHeld.value = false;
   });
-  if (!wasLocked || lock) return;
-  void refreshStatus();
-  void refreshNetwork();
-  void refreshUpdate();
+  // The status poller goes on while locked; the others wait (createHeldPoller) and read by themselves now.
+  if (wasLocked && !lock) void refreshStatus();
 }
 
 /** `state` holds from now on, whatever an earlier question still answers. */
@@ -101,6 +98,8 @@ export function startAuth(): () => void {
     if (!locked.peek()) void refreshAuth();
   });
   onLostWrite(async () => {
+    // Without a login on the board the 401 cannot be what was lost: the error is shown without a delay.
+    if (!auth.peek()?.enabled) return false;
     await refreshAuth();
     return locked.peek();
   });

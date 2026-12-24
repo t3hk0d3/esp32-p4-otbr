@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hrefFor } from '../../../src/shell/nav';
+import { locked } from '../../../src/state/lock';
 import { holdOperation, operation } from '../../../src/state/operation';
 import {
   C6,
@@ -38,6 +39,7 @@ import {
 
 beforeEach(setup);
 afterEach(() => {
+  locked.value = false;
   act(() => cleanup());
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -484,6 +486,31 @@ describe('RadiosPage', () => {
       await settle(95000);
       expect(operation.value).toBeNull();
       expect(resultLine().textContent).toMatch(/^Thread did not start on OllyZig CC2652P/);
+    });
+  });
+
+  describe('On a session that ends during a move', () => {
+    it('does not count the time while locked, and settles at once after the login', async () => {
+      board.write = () => ({ status: 202, body: { moving: true, moved_from: 'builtin-c6' } });
+      await open();
+      fireEvent.click(rows()[1] as HTMLElement);
+      fireEvent.click(card(/^Thread border router/));
+      save('Move Thread here');
+      await settle();
+      locked.value = true;
+      const n = calls('/device/channels').length;
+      await settle(200000);
+      expect(calls('/device/channels').length).toBeLessThanOrEqual(n);
+      expect(operation.value).toEqual({ label: 'Thread move' });
+      board.snap = snap([
+        { ...C6, mode: 'off', stored_mode: 'off' },
+        { ...OLLY, mode: 'otbr', stored_mode: 'otbr' },
+      ]);
+      board.status = { ...RUNNING, otbr_channel: OLLY.id };
+      locked.value = false;
+      await settle();
+      expect(operation.value).toBeNull();
+      expect(resultLine().textContent).toMatch(/^Thread now runs on OllyZig CC2652P/);
     });
   });
 
