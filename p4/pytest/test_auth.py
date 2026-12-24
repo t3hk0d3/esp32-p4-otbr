@@ -307,6 +307,16 @@ class TestForeignOrigin:
                     requests.codes.service_unavailable,  # both live logs are taken
                 ), login_on
 
+    def test_firmware_is_refused_with_403_while_the_login_is_off(self, board_auth):
+        # On a page's blind post of firmware: 403 bad_origin; without an Origin the request reaches its handler. The
+        # bodies are empty, and the routes that would start without one are left out: nothing is ever installed.
+        for path in ("/device/ota", "/device/ota/url", "/device/radio/firmware"):
+            foreign = board_auth.request("POST", path, headers=FOREIGN_ORIGIN)
+            expect_answer(foreign, requests.codes.forbidden, "bad_origin")
+            script = board_auth.request("POST", path)
+            assert script.status_code != requests.codes.forbidden, path
+            assert not script.ok, path
+
 
 class TestNameOfAWebSite:
     """a Host header that could be a web site's, as after DNS rebinding"""

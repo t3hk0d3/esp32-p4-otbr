@@ -25,12 +25,16 @@ any of them can answer 500 `internal` or `no_memory`, and with the login on 401,
   `otbr_` is a mistyped token: 401, and not counted as a wrong password.
 - A session ends after 12 hours without a request and 7 days after the login. It survives a restart, from which the
   12 hours count again. At most 8: a ninth login ends the oldest.
-- With several `otbr_session` cookies in a request, the first valid one of the first 8 counts.
+- With several `otbr_session` cookies in a request, the first valid one counts.
 - With a session cookie, a request with a method other than `GET` or `HEAD` must come from the board's own pages: an
   `Origin` header that does not match `Host` is refused (403 `bad_origin`). A missing `Origin` is accepted. Tokens and the
   password are not checked for this.
 - Every WebSocket handshake with an `Origin` that does not match `Host` is refused in the same way, whatever the
   credential, and with the login off too.
+- With the login off, a request with an `Origin` that writes firmware (`POST` on `/device/ota`, `/device/ota/url`,
+  `/device/update`, `/device/radio/firmware` and `/device/radio/recover`) must come from the board's own pages too (403
+  `bad_origin`), under a name that is not refused with 403 `bad_host`. Without an `Origin`, as from `curl`, it is accepted
+  under any name.
 - WebSockets and packet captures remember the credential that opened them. They are closed when that token is deleted
   or that session ends; a password change ends all sessions, and closes those opened with the password. Turning the
   login on closes those opened without a token that allows them; turning it off closes none.
@@ -67,8 +71,8 @@ With the login on, any route that needs a scope can answer these, `/node/*` and 
 | --- | --- |
 | 401 `unauthorized` | no credential, or one that is not valid (any more) |
 | 403 `forbidden` | a valid token with another scope; `detail` is `scope <have> cannot <need>`, e.g. `scope read cannot admin` |
-| 403 `bad_origin` | a session cookie in a request from another site, or through a reverse proxy that adds HTTPS or changes `Host`; a WebSocket opened by such a page, whatever the credential and with the login off too |
-| 403 `bad_host` | only with the login off: `PUT /device/auth`, and creating or deleting a token, with a `Host` that is not an IP address, a name without a dot, or a name ending in `.local`, `.lan`, `.home.arpa` or `.internal`. Use the board's IP address. A request without `Host` is accepted |
+| 403 `bad_origin` | a session cookie in a request from another site, or through a reverse proxy that adds HTTPS or changes `Host`; a WebSocket opened by such a page, whatever the credential and with the login off too; with the login off, firmware sent by such a page |
+| 403 `bad_host` | only with the login off: `PUT /device/auth`, creating or deleting a token, and firmware sent with an `Origin`, with a `Host` that is not an IP address, a name without a dot, or a name ending in `.local`, `.lan`, `.home.arpa` or `.internal`. Use the board's IP address. A request without `Host` is accepted |
 | 429 `too_many_attempts` | only with a password: too many wrong ones. `Retry-After` has the seconds to wait. Also, whatever the credential and with the login off too, for a WebSocket or capture while 16 of them are open |
 | 500 `internal` | the board could not read the request's headers, or could not check the password (out of memory). Not counted as a wrong password: try again |
 

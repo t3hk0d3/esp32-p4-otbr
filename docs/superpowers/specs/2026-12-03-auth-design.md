@@ -109,7 +109,9 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
   own receive buffer is not: it holds the last request until the next one overwrites it. ESP-IDF's web server can log
   request headers at debug level, which only test builds contain. Changing the password writes a new salt and hash;
   turning auth off erases the blob. Auth is on exactly when the blob exists. A blob that cannot be read keeps auth on
-  (tokens work, no password does, the log names `auth reset`): damaged settings must not open the board.
+  (tokens work, no password does, the log names `auth reset`): a damaged record must not open the
+  board. Damage to the NVS structure around it (the namespace entry, a page header) can make both the record and its mark
+  disappear, and then the login is off; no second mark is kept elsewhere, that is documented instead.
 - **Tokens:** up to 8, each with an id, a name (1–32 chars), a scope, a creation time and a last-used time (RAM only,
   not written on every use). The secret is 32 random bytes ("Random bytes"), shown once as `otbr_<base64url>`;
   only its SHA-256 is stored. Tokens can be created and deleted while auth is off, so HA can be paired first and auth
@@ -122,7 +124,7 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 - **Accepted forms:** `Authorization: Bearer <token>`; `Authorization: Basic` with any user name and a token or the
   admin password as the password (the password gives `admin`); the session cookie. An `Authorization` header wins over
   a cookie. A Basic password that starts with `otbr_` but is no well-formed token is an invalid credential, not a guess
-  at the password. Of several `otbr_session` cookies the first valid one counts, up to 8.
+  at the password. Of several `otbr_session` cookies the first valid one counts; the length limit of a header (1024 bytes) bounds how many are tried.
 
 ### Sessions
 
@@ -156,6 +158,10 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
   take the board over for good with a password or a token of its own: `PUT /device/auth` and the token routes then need a
   `Host` that no web site can have (an IP address, a single label, `.local`, `.lan`, `.home.arpa`, `.internal`; or none),
   else 403 `bad_host`. With auth on every name works.
+- **Firmware with auth off:** any page can post firmware blindly, as a simple request without a preflight. So the routes
+  that write the P4's or the radio's firmware refuse an `Origin` that does not match, and a matching one under a name that
+  gives `bad_host`. Browsers send `Origin` with every `POST`; a request without one is a script's and passes. Other
+  changes stay open to any page with auth off, so that they keep working through a reverse proxy.
 - **Not covered:** a page of the same site (another port of the host) can start a `GET` with an effect: `sniffer.pcap` and
   `update?check=true`. `Sec-Fetch-Site` cannot be the fix: browsers do not send it to plain `http://` addresses. A rebound
   page can guess passwords from the owner's address and so use up that address's tries.
@@ -188,8 +194,9 @@ The gate runs when a request or a WebSocket handshake arrives. Long-lived connec
 - A WebSocket is closed with `httpd_sess_trigger_close`. A capture is not: its worker task still holds the request, so
   its loop checks whether the credential is still good and ends the stream itself.
 - What ends a credential takes effect in RAM and closes its connections also when NVS refuses the write. The answer is
-  then 500 `storage_failed` and says that it is valid again after a restart. With no room for the smaller token table next
-  to the old one, the old one is erased first.
+  then 500 `storage_failed` and says that it is valid again after a restart. With no room for the smaller token or session
+  table next to the old one, the old one is erased first; when the smaller one then still does not fit, a restart ends the
+  others too.
 - `DELETE /node` and a Zigbee client's hard reset restart the board, with a `thread` or `zigbee` token. While the running
   image is still pending verification the restart waits, or it would roll an update back. `POST /device/reboot` does not.
 - Ordinary requests are short and are not tracked. An upload or install already running goes on.
@@ -322,4 +329,5 @@ After an adversarial review of the implementation:
   and a password without its mark gets the mark at the next boot.
 - A mistyped token and a password of an impossible length use up no password tries.
 - Token names are UTF-8 without control characters, C1 included.
-- The password check runs on the SHA engine.
+- The password check runs on the SHA engine. Other users of the engine may wait for the whole check, about 65 ms.
+- With auth off, no web page can write firmware.

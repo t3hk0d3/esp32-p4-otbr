@@ -160,10 +160,14 @@ login is on and lists the tokens' names, not the tokens.
 
 ## If a page says to open the board by its IP address
 
-While the login is off, the board lets you turn it on, or create and delete tokens, only when the address bar shows its
-IP address, a name without a dot, or a name that ends in `.local`, `.lan`, `.home.arpa` or `.internal`. Any other name
-could belong to a web site that tries to take the board over. Open `http://<IP address>/` for that step. Once the login
-is on, every name works.
+While the login is off, the board lets you turn it on, create and delete tokens, or install firmware (its own or the
+radio's) from the web UI only when the address bar shows its IP address, a name without a dot, or a name that ends in
+`.local`, `.lan`, `.home.arpa` or `.internal`. Any other name could belong to a web site that tries to take the board
+over. Open `http://<IP address>/` for that step. Once the login is on, every name works. Scripts can use any name for
+firmware, with the login off too.
+
+Installing firmware from the web UI does not work through a reverse proxy that adds HTTPS or changes the host name, with
+the login on or off. Open the board by its own address for it.
 
 ## Limits
 
@@ -177,8 +181,9 @@ is on, every name works.
   first and up to a minute. For a minute after any wrong password, the board also checks at most 10 passwords from all
   addresses together. While someone on your network keeps guessing, your own login can be refused for as long as that
   lasts. Browsers that are logged in, tokens and `auth reset` go on working.
-- **Damaged settings keep the board locked.** If the stored password cannot be read, the login stays on and no password
-  is right; `auth reset` helps. If the board cannot open its settings storage at all, tokens and `auth reset` do not
+- **Damaged settings mostly keep the board locked.** If the stored password cannot be read, the login stays on and no
+  password is right; `auth reset` helps. But damage to the settings storage itself, for example worn-out flash, can make
+  the password look as if it had never been set. The login is then off after the next restart. If the board cannot open its settings storage at all, tokens and `auth reset` do not
   work either. Then the storage has to be erased over USB, with everything stored in it: see "storage unavailable" in
   [Troubleshooting](troubleshooting.md#radio-faults).
 - **A settings storage of a newer format is erased.** If the board starts and finds that a newer ESP-IDF wrote its
@@ -191,9 +196,11 @@ is on, every name works.
 - **While the login is off, anyone on your network can take the board over:** they can turn the login on with a password
   of their own, or create a token with full control that goes on working after you turn the login on. **Turn on login**
   therefore lists each token with its access. Someone who locked you out is removed with `auth reset`.
-- **While the login is off**, a web site that you open in your browser may reach the board too: it can send it commands,
-  and with a trick called DNS rebinding also read its answers and the live log. It cannot turn the login on or create a
-  token. With the login on, the board refuses such a site.
+- **While the login is off, a web site that you open in your browser can control the board too.** Any site can send it
+  some commands blindly, such as a restart. With a trick called DNS rebinding a site can do nearly everything the web UI
+  does: read the Thread network key and the live log, change the network settings, erase the Thread network, control the
+  Zigbee network. But a site cannot install firmware, turn the login on, or create or delete a token. With the login on,
+  the board refuses such a site.
 - **Another service at the same address or on the same site** as the board, such as another port of a reverse proxy, counts
   as the same site for a browser. While you are logged in, a page of it can start a packet capture or a check for updates.
   It cannot read the result or change a setting.
@@ -201,9 +208,10 @@ is on, every name works.
   they can make the board refuse your login for a while. A long password is what protects you.
 - **The web UI does not show inside another page**, for example in a Webpage panel of Home Assistant. Otherwise a page
   could make you click its buttons without your seeing it.
-- **If the settings storage is full or broken**, a deleted token or a logout works at once, but the board says that it could
-  not store it: the token or login is then valid again after a restart. For a login, change the password once the storage
-  works again. A token is in the list again after that restart: delete it then.
+- **If the settings storage is broken**, a deleted token or a logout works at once, but the board may say that it could not
+  store it: the token or login is then valid again after a restart. For a login, change the password once the storage
+  works again. A token is in the list again after that restart: delete it then. If the storage is only full, both stay
+  ended; at worst a restart then also ends the other logins or tokens.
 - **Test builds can log secrets.** Firmware built with `make build-test` can write the headers of requests to its log,
   passwords and tokens included, when somebody raises the log level to debug. Do not use one with a real password.
   Released firmware has no such messages in it.
