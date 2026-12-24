@@ -17,7 +17,7 @@ Three ways to give the board a network:
 The page has the sections Home Assistant, Thread network, Leader, Identifiers, Thread addresses, Join another network
 and Form a new network; the links at the top jump to each.
 
-<img src="images/network.png" width="640" alt="Thread › Network page: Home Assistant with the URL to enter and Copy; Thread network with name ha-thread-7c42, role router, channel 15 and PAN ID 0x7c42; Leader with this board 65 against the current leader 65 and the weight adjustment slider; Identifiers with PSKc hidden; Thread addresses; Join another network with Discover Thread networks, Scan and Join with dataset; Form a new network with name, key, PAN ID and channel">
+<img src="images/network.png" width="640" alt="Thread › Network page: Home Assistant with the URL to enter, Copy and the button Connect Home Assistant; Thread network with name ha-thread-7c42, role router, channel 15 and PAN ID 0x7c42; Leader with this board 65 against the current leader 65 and the weight adjustment slider; Identifiers with PSKc hidden; Thread addresses; Join another network with Discover Thread networks, Scan and Join with dataset; Form a new network with name, key, PAN ID and channel">
 
 Under **Join another network** and **Form a new network**:
 

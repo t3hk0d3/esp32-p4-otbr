@@ -6,6 +6,8 @@ browser needs the admin password, and Home Assistant, Prometheus and scripts nee
 
 Everything is on **System › Security**. The page says **Open to your network** or **Login on** next to its title.
 
+<img src="images/security.png" width="640" alt="System › Security page with the login on: the Login on chip, one browser logged in, Change password and Turn off login; three of 8 API tokens, Home Assistant with Thread access, Prometheus with Read only and a backup script with Full control, each with its creation date, last use and Delete">
+
 ## What it protects
 
 With the login on, these need a password or a token: everything the web UI shows and does, the board's API

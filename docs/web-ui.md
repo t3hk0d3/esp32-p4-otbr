@@ -49,7 +49,7 @@ with a live value on the right of the pages that have one (for example the mesh 
 load). The Board row at the top shows the board's state, uptime and CPU. Tap a row to open the page;
 the arrow at the top left goes back to the Overview.
 
-<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Logs, Packet capture and About, with a live value on the rows that have one">
+<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Security, Logs, Packet capture and About, with a live value on the rows that have one">
 
 A problem shows as a coloured row at the top of the Overview, with what is wrong and a link to the page that fixes it
 (see [Troubleshooting](troubleshooting.md)). An update on offer shows the same way, with **Update**.
@@ -77,7 +77,7 @@ The magnifier button at the top right, the `/` key or Ctrl+K opens page search. 
 for something on the page such as "dataset" or "vlan", then pick the page with the arrow keys and Enter, or click it.
 With nothing typed, the list shows every page with its group, so on a phone it is also a quick way to any page.
 
-<img src="images/menu-phone.png" width="300" alt="Page search on a phone, nothing typed: the list of all 15 pages, each with its group">
+<img src="images/menu-phone.png" width="300" alt="Page search on a phone, nothing typed: the list of all 16 pages, each with its group">
 
 ## Network settings on trial
 
