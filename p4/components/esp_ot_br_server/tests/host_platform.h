@@ -132,7 +132,7 @@ void esp_fill_random(void *buffer, size_t length);
 int64_t esp_timer_get_time(void);
 void esp_br_web_epskc_set_active_tap(const char *tap);
 void esp_restart(void);
-void reboot_gate_restart_when_confirmed(uint32_t delay_ms); /* patch 23 */
+void reboot_gate_restart_when_confirmed(uint32_t delay_ms); /* patch 62 */
 SemaphoreHandle_t xSemaphoreCreateBinary(void);
 int xSemaphoreTake(SemaphoreHandle_t semaphore, uint32_t timeout);
 int xSemaphoreGive(SemaphoreHandle_t semaphore);

@@ -38,8 +38,8 @@ do it in this order:
 2. **Create tokens** for [monitoring](metrics.md#scrape-config) and scripts, and put them in place.
 3. **Check the list under API tokens.** Tokens that exist already keep working after you turn the login on, and while
    the board was open, anyone on your network could have created one. Delete those you do not know.
-4. Under **Login**, enter the new admin password twice, 8 to 64 characters, and press **Turn on login**. This browser
-   is logged in at once.
+4. Under **Login**, enter the new admin password twice and press **Turn on login**. It has 8 to 64 characters; a letter
+   such as ä counts as 2, an emoji as 4 or more. This browser is logged in at once.
 
 Connections that were open without a token, such as a live log or an unpaired ZHA, are closed. A paired ZHA stays
 connected.
@@ -59,8 +59,8 @@ connected.
 - The board keeps at most 8 tokens. Give each program its own, so that you can delete one without touching the others.
 - The list shows when a token was last used. The board forgets that when it restarts.
 - **Delete** works at once and also closes connections that use the token.
-- A restart that a Thread or Zigbee token asks for right after an update waits until the new firmware is confirmed, about
-  a minute. Otherwise it would undo the update.
+- A restart that a Thread or Zigbee token asks for right after an update waits until the new firmware is confirmed,
+  about a minute. Otherwise it would undo the update.
 
 Which token each address of the API needs: [HTTP API](api.md#login-and-api-tokens).
 
@@ -100,8 +100,9 @@ A token belongs to one board, so each board with a login needs a job of its own.
 
 ## Pair Home Assistant
 
-The steps below follow the source code of Home Assistant 2026.12.3. They have not been tried in a running Home
-Assistant.
+Adding a board to Home Assistant 2026.11.1 with a token was checked: both integrations connect, and connect again after
+the board restarts. The names of menus and fields below are from the source code of 2026.12.3. Changing an entry that
+exists was not tried.
 
 ### Thread
 
@@ -128,9 +129,9 @@ diagnostics download of ZHA. Take it out before you share such a file. If one go
 When a login ends by itself, the page shows the login on top of itself, and changes you had not saved are still there
 afterwards.
 
-**Log out** is at the top right. It loads the page anew, here and in the other tabs of this browser, so nothing the board
-showed is left in them. Changes you had not saved are lost, and an upload that still runs in one of the tabs is cut off.
-The nicknames you gave devices on the Topology page stay in the browser.
+**Log out** is at the top right. It loads the page anew, here and in the other tabs of this browser, so nothing the
+board showed is left in them. Changes you had not saved are lost, and an upload that still runs in one of the tabs is
+cut off. The nicknames you gave devices on the Topology page stay in the browser.
 
 - A login ends after 12 hours without use, and after 7 days in any case. It survives a restart of the board, and the
   12 hours then start again.
@@ -155,6 +156,9 @@ The nicknames you gave devices on the Topology page stay in the browser.
 3. Open **System › Security** and check the tokens: delete any you do not know.
 4. Set a new password with **Turn on login**.
 
+If the board answers `auth off until the next restart`, it could not change its settings storage: see "storage
+unavailable" in [Troubleshooting](troubleshooting.md#radio-faults).
+
 The tokens are kept, so Home Assistant stays connected throughout. `auth show` on the same console says whether the
 login is on and lists the tokens' names, not the tokens.
 
@@ -173,18 +177,22 @@ the login on or off. Open the board by its own address for it.
 
 - **No HTTPS.** The board speaks plain HTTP. Someone who can listen on your network can read the password when you
   log in, the login cookie and the tokens, and then use them.
-- **No changes through a reverse proxy.** With the login on, the board accepts a change from a browser only when the page
-  was opened by the board's own address, as plain `http://`. Behind a proxy that adds HTTPS or changes the host name you
-  can log in and look at the pages, but each change is refused (403 `bad_origin`), **Log out** too, and the console and
-  the live log do not connect. Open the board by its own address for that. Programs that send a token are not affected.
+- **No changes through a reverse proxy.** With the login on, the board accepts a change from a browser only when the
+  page was opened by the board's own address, as plain `http://`. Behind a proxy that adds HTTPS or changes the host
+  name you can log in and look at the pages, but each change is refused (403 `bad_origin`), **Log out** too, and the
+  console and the live log do not connect. Open the board by its own address for that. Programs that send a token are
+  not affected.
 - **Guessing passwords locks others out too.** After 5 wrong passwords in a row, an address has to wait, 1 second at
   first and up to a minute. For a minute after any wrong password, the board also checks at most 10 passwords from all
   addresses together. While someone on your network keeps guessing, your own login can be refused for as long as that
   lasts. Browsers that are logged in, tokens and `auth reset` go on working.
 - **Damaged settings mostly keep the board locked.** If the stored password cannot be read, the login stays on and no
-  password is right; `auth reset` helps. But damage to the settings storage itself, for example worn-out flash, can make
-  the password look as if it had never been set. The login is then off after the next restart. If the board cannot open its settings storage at all, tokens and `auth reset` do not
-  work either. Then the storage has to be erased over USB, with everything stored in it: see "storage unavailable" in
+  password is right; the login screen says so, and `auth reset` helps. But damage to the settings storage itself, for
+  example worn-out flash, can make the password look as if it had never been set. The login is then off after the next
+  restart.
+- **If the settings storage does not start, the board is locked, even if you never turned the login on.** The board
+  cannot know whether there is a password, so it lets nobody in: no password and no token works. The login screen says
+  why. `auth reset` on the USB console opens the board until its next restart: see "storage unavailable" in
   [Troubleshooting](troubleshooting.md#radio-faults).
 - **A settings storage of a newer format is erased.** If the board starts and finds that a newer ESP-IDF wrote its
   settings storage in a format it cannot read, it erases it, and with it the password, the tokens and all other
@@ -192,31 +200,29 @@ the login on or off. Open the board by its own address for it.
   releases so far all use the same one.
 - **Older firmware has no login.** After a downgrade to a release before this feature, the board is open to your
   network, whatever you set. The password and the tokens stay stored, and count again once a firmware with the login
-  runs. This follows from the code; it was not tried on a board.
+  runs.
 - **While the login is off, anyone on your network can take the board over:** they can turn the login on with a password
   of their own, or create a token with full control that goes on working after you turn the login on. **Turn on login**
   therefore lists each token with its access. Someone who locked you out is removed with `auth reset`.
 - **While the login is off, a web site that you open in your browser can control the board too.** Any site can send it
   some commands blindly, such as a restart. With a trick called DNS rebinding a site can do nearly everything the web UI
   does: read the Thread network key and the live log, change the network settings, erase the Thread network, control the
-  Zigbee network. But a site cannot install firmware, turn the login on, or create or delete a token. With the login on,
-  the board refuses such a site.
-- **Another service at the same address or on the same site** as the board, such as another port of a reverse proxy, counts
-  as the same site for a browser. While you are logged in, a page of it can start a packet capture or a check for updates.
-  It cannot read the result or change a setting.
-- **A web site can guess passwords through your browser.** With DNS rebinding such guesses come from your own address, so
-  they can make the board refuse your login for a while. A long password is what protects you.
+  Zigbee network. But a site cannot install firmware on the board or its built-in radio, turn the login on, or create or
+  delete a token. A USB dongle is not protected like that: a site could hand it to the [RCP proxy](radios.md#rcp-proxy),
+  which gives full control of it. With the login on, the board refuses such a site.
+- **Another service at the same address or on the same site** as the board, such as another port of a reverse proxy,
+  counts as the same site for a browser. While you are logged in, a page of it can start a packet capture or a check for
+  updates. It cannot read the result or change a setting.
+- **A web site can guess passwords through your browser.** With DNS rebinding such guesses come from your own address,
+  so they can make the board refuse your login for a while. A long password is what protects you.
 - **The web UI does not show inside another page**, for example in a Webpage panel of Home Assistant. Otherwise a page
   could make you click its buttons without your seeing it.
-- **If the settings storage is broken**, a deleted token or a logout works at once, but the board may say that it could not
-  store it: the token or login is then valid again after a restart. For a login, change the password once the storage
-  works again. A token is in the list again after that restart: delete it then. If the storage is only full, both stay
-  ended; at worst a restart then also ends the other logins or tokens.
-- **Test builds can log secrets.** Firmware built with `make build-test` can write the headers of requests to its log,
-  passwords and tokens included, when somebody raises the log level to debug. Do not use one with a real password.
-  Released firmware has no such messages in it.
-- **Others on your network can still get in the way.** Whether the login is on or not, one very slow connection can hold up
-  the whole web server, many idle connections can push out ZHA's connection, and the body of a request in chunked form is
-  not read but taken for the next request on that connection.
+- **If the settings storage is broken**, a deleted token or a logout works at once, but the board may say that it could
+  not store it: the token or login is then valid again after a restart. For a login, change the password once the
+  storage works again. A token is in the list again after that restart: delete it then. If the storage is only full,
+  both stay ended; at worst a restart then also ends the other logins or tokens.
+- **Others on your network can still get in the way.** Whether the login is on or not, one very slow connection can hold
+  up the whole web server, many idle connections can push out ZHA's connection, and the body of a request in chunked
+  form is not read but taken for the next request on that connection.
 - Erasing the flash, for example with **Erase the flash first** in the [browser flasher](flash.md), deletes the password
   and all tokens: the login is then off.

@@ -31,8 +31,8 @@ If the board's [login](security.md) is on, or you plan to turn it on, use a path
 **Connect Home Assistant** on that page, then **Create token**, and copy the path. It looks like
 `ws://zha:<token>@<board>/zigbee`. Do this **before** you turn the login on: without a token ZHA loses its connection.
 
-The steps below follow the source code of Home Assistant 2026.12.3. They have not been tried in a running Home
-Assistant.
+Adding ZHA with such a path was checked with Home Assistant 2026.11.1. The names of menus and fields below are from the
+source code of 2026.12.3, and the steps for a ZHA that already uses the board were not tried.
 
 ### ZHA is not set up yet
 

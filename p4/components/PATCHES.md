@@ -906,10 +906,9 @@ the sequence above.
      of `/ui`: a page that shows the UI in a frame could otherwise make a logged-in owner click its buttons.
    - The reset of `DELETE /node` (patch 23) goes through `reboot_gate_restart_when_confirmed()`: a `thread` token could
      otherwise undo an update by a reset before the new image is marked valid.
-   - `Cache-Control: no-store` on every reply but the UI's files comes from `auth_gate()` (patch 61), not from a change
-     here.
-   The stub in `tests/host_platform.{h,c}` has the new name. The headers are checked on a board
-   (`p4/pytest/test_auth.py`).
+   - `Cache-Control: no-store` comes from `auth_gate()` (patch 61), not from a change here: on every reply that passes
+     it but the UI's files and redirects. The stub in `tests/host_platform.{h,c}` has the new name. The headers are
+     checked on a board (`p4/pytest/test_auth.py`).
 
 ## Known upstream behaviour (not patches)
 

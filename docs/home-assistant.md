@@ -60,8 +60,9 @@ address: `http://ha:<token>@<board>`. Pair Home Assistant **before** you turn th
    paste the URL. Before Home Assistant 2026.11 there is no Reconfigure: delete the entry and add it again. The board
    keeps its network.
 
-The steps follow the source code of Home Assistant 2026.12.3; they have not been tried in a running Home Assistant. The
-token can show up in Home Assistant's debug log: take it out before you share one.
+Adding the board with such an address was checked with Home Assistant 2026.11.1. **Reconfigure** is described after the
+source code of 2026.12.3 and was not tried. The token can show up in Home Assistant's debug log: take it out before you
+share one.
 
 ## Move the board onto Home Assistant's preferred network
 

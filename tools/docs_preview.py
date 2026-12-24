@@ -78,8 +78,9 @@ REDIRECTS = {
 
 
 # The headers of the board's replies: a change there must be made here, so that the browser tests see what a browser gets
-# from a board (tests compare them with the C source). Every dynamic reply and every refusal has DYNAMIC_CACHE, from
-# auth_gate() in p4/components/auth/gate.c; the files of /ui have UI_HEADERS, from ui_get_handler() in esp_br_web.c.
+# from a board (tests compare them with the C source). Every dynamic reply and every refusal of the login has
+# DYNAMIC_CACHE, from auth_gate() in p4/components/auth/gate.c; the files of /ui have UI_HEADERS, from
+# ui_get_handler() in esp_br_web.c.
 DYNAMIC_CACHE = "no-store"
 UI_HEADERS = {
     "X-Frame-Options": "DENY",

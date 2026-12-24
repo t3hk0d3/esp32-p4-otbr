@@ -15,9 +15,7 @@ release's `versions.txt`.
   Assistant** on Thread › Network and on Zigbee › Coordinator gives the address with a token in it. Pair before you turn
   the login on: tokens can be created while it is off. `auth reset` on the USB console turns the login off when the
   password is forgotten. New routes: `/auth/state`, `/auth/login`, `/auth/logout`, `/device/auth` and
-  `/device/auth/tokens`. While the login is off, it can be
-  turned on, tokens created or deleted, and firmware installed from the web UI only under the board's IP address or a
-  local name (403 `bad_host` else), and firmware not through a reverse proxy (403 `bad_origin`). There is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
+  `/device/auth/tokens`. There is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
   login, so a downgrade opens the board. See `docs/security.md`.
 - `make ota`, `radio`, `recover` and `status` take `TOKEN=<API token>` for a board with the login on.
 - mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and
@@ -58,6 +56,16 @@ release's `versions.txt`.
   simply read the network key from it. While the login is off, this does not stop every web site: one that uses DNS
   rebinding can still read the board. The login stops those too. A third-party tool that runs in a browser and calls the
   board from its own address no longer works. Home Assistant, `curl` and scripts are not affected.
+- These changes hold with the login off too, against web sites that use your browser:
+    - Firmware can be installed from the web UI only under the board's IP address or a local name (403 `bad_host` else),
+      and not through a reverse proxy that adds HTTPS or changes the host name (403 `bad_origin`).
+    - A WebSocket (the console, the live log, `/zigbee`) opened by a page of another address is refused (403
+      `bad_origin`).
+    - The web UI no longer shows inside another page, such as a Webpage panel of Home Assistant.
+- A reset of Thread (`DELETE /node`) and a hard reset by ZHA restart the board only once a fresh update is confirmed,
+  about a minute after it. Before, such a restart undid the update.
+- If the board's settings storage does not start, the board is locked, as it cannot know whether it has a login.
+  `auth reset` on the USB console opens it until the next restart. See `docs/troubleshooting.md`.
 
 ### Fixed
 

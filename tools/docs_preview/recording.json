@@ -1,6 +1,6 @@
 {
  "/auth/state": {
-  "body": "eyJlbmFibGVkIjpmYWxzZSwiYXV0aGVudGljYXRlZCI6ZmFsc2UsInNjb3BlIjpudWxsfQ==",
+  "body": "eyJlbmFibGVkIjpmYWxzZSwiYXV0aGVudGljYXRlZCI6ZmFsc2UsInNjb3BlIjpudWxsLCJwcm9ibGVtIjpudWxsfQ==",
   "status": 200,
   "type": "application/json"
  },

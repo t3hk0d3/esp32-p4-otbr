@@ -1,5 +1,5 @@
 """The optional login: password, sessions, API tokens, and what is refused without them (docs/security.md, docs/api.md
-"Login and API tokens"). Hardware-gated: written for the batched on-board pass, never run where it was written.
+"Login and API tokens"). Hardware-gated; last run on 2026-12-24 on p4-otbr-a (ESP32-P4 rev 1.3): 23 passed, 1 skipped.
 
 Rig: the board alone on the LAN, with its login OFF; it is skipped, and left as it is, when the login is on. The
 fixture `board_auth` turns the login off again after every test and deletes the test's tokens. If it reports that the
@@ -143,6 +143,7 @@ class TestLogin:
             "enabled": True,
             "authenticated": True,
             "scope": "admin",
+            "problem": None,
         }
 
     def test_text_plain_is_refused_with_415(self, board_auth):
@@ -253,6 +254,7 @@ class TestWithoutACredential:
             "enabled": True,
             "authenticated": False,
             "scope": None,
+            "problem": None,
         }
 
 

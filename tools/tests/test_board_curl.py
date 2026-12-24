@@ -20,7 +20,7 @@ printf '%s\\n' "$@" > "$CURL_LOG"
 # A board that closes the connection early: curl ends with $CURL_STATUS, and /auth/state says that the login is on.
 EARLY_CLOSE_CURL = """#!/usr/bin/env bash
 case "${!#}" in
-*/auth/state) printf '{"enabled":true,"authenticated":false,"scope":null}' ;;
+*/auth/state) printf '{"enabled":true,"authenticated":false,"scope":null,"problem":null}' ;;
 *) exit "$CURL_STATUS" ;;
 esac
 """
@@ -47,7 +47,7 @@ class Board(BaseHTTPRequestHandler):
         self.seen.append((self.command, self.path, sent, body))
         known = sent == f"Bearer {TOKEN}"
         if self.path == "/auth/state":
-            state = {"enabled": self.login, "authenticated": known, "scope": None}
+            state = {"enabled": self.login, "authenticated": known, "scope": None, "problem": None}
             self.reply(200, json.dumps(state, separators=(",", ":")).encode())
         elif self.login and not known:
             self.reply(401, UNAUTHORIZED)

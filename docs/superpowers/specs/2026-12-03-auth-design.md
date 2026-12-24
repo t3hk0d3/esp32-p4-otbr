@@ -39,12 +39,14 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 - Several user accounts, custom permission lists, OAuth, LDAP.
 - Raw TCP services: the RCP proxy (6638, ZHA `socket://`, Zigbee2MQTT) and USB/IP (3240) cannot carry credentials.
   An IP allowlist for them is a separate design.
-- A password reset without a serial console. `auth reset` is enough for now (owner, 2026-12-23). Looked at for later: the
-  BOOT button (GPIO 35 is also Ethernet TXD1, so it can be read only before Ethernet starts) and shorting header pins 7
-  and 9 (GPIO 23, which a wired radio may use, and ground).
+- A password reset without a serial console. `auth reset` is enough for now (owner, 2026-12-23). Looked at for later:
+  the BOOT button (GPIO 35 is also Ethernet TXD1, so it can be read only before Ethernet starts) and shorting header
+  pins 7 and 9 (GPIO 23, which a wired radio may use, and ground).
 - Per-network auth rules. The VLAN roles (`netcfg`) stay as they are and are checked first; a token never opens a
   service on a network without its role.
-- Moving the board's API under `/api`. That comes later; the access rules sit in one file, so the move changes one table.
+- Moving the board's API under `/api`. That comes later. The access rules sit in one table (`scope.c`), its rows for the
+  guards while auth is off included; a route that moves without its row needs `admin`, and the tests fail until it has
+  one.
 - Changes to Home Assistant or `python-otbr-api`.
 
 ## Anti-goals
@@ -86,11 +88,12 @@ user, and `aiohttp` turns `http://user:secret@host` into an `Authorization: Basi
 | --- | --- |
 | `admin` | everything; the session cookie from the admin password is `admin` |
 | `zigbee` | the Ziggurat WebSocket `/zigbee`, what ZHA connects to |
-| `thread` | the Thread REST API: `/node`, `/node/*`, `/api/*`, all methods. What the HA OTBR integration calls |
-| `read` | `GET /metrics` and the `GET` routes of `/device/*`, except `GET /device/sniffer.pcap`, `GET /device/radio/log`, the WebSockets and `GET /device/update?check=true`. No `/node/*`: the active dataset holds the network key |
+| `thread` | the Thread REST API: `/node`, `/node/*`, `/api/node`, `/api/actions`, `/api/devices`, `/api/diagnostics` and what is below them, all methods. What the HA OTBR integration calls |
+| `read` | `GET /metrics` and the `GET` routes of `/device/*`, except `GET /device/auth`, `GET /device/sniffer.pcap`, `GET /device/radio/log`, the WebSockets and `GET /device/update?check=true`. No `/node/*`: the active dataset holds the network key |
 
 With auth off every route is open. With auth on, a route no rule names needs `admin`, so a new route is closed until
-someone classifies it.
+someone classifies it. That holds only for a handler that calls the gate, so a test reads the sources: every registered
+handler calls it, and every route of `device_api` is listed with its scope and its guard.
 
 Any scope can be given to a token, `admin` included: scripts need it for OTA, `sniffer.pcap` and the console
 WebSocket, and should not send the admin password. The Thread web GUI's JSON endpoints (`/get_properties`,
@@ -102,17 +105,19 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 
 ### Credentials
 
-- **Admin password:** set when turning auth on; 8–64 bytes, not starting with `otbr_`. Only a hash is stored, in NVS namespace `auth`, as
-  one blob: format version, PBKDF2-HMAC-SHA256 (PSA) iteration count, a 16-byte random salt per password, and the
-  32-byte derived key. The iteration count is stored so a later build can raise it. The plain password is never
-  stored, returned by the API or logged by our code, and our copies of it are wiped after the check. The web server's
-  own receive buffer is not: it holds the last request until the next one overwrites it. ESP-IDF's web server can log
-  request headers at debug level, which only test builds contain. Changing the password writes a new salt and hash;
-  turning auth off erases the blob. Auth is on exactly when the blob exists. A blob that cannot be read keeps auth on
-  (tokens work, no password does, the log names `auth reset`): a damaged record must not open the
-  board. Damage to the NVS structure around it (the namespace entry, a page header) can make both the record and its mark
-  disappear, and then the login is off; no second mark is kept elsewhere, that is documented instead.
-- **Tokens:** up to 8, each with an id, a name (1–32 chars), a scope, a creation time and a last-used time (RAM only,
+- **Admin password:** set when turning auth on; 8–64 bytes, not starting with `otbr_`. Only a hash is stored, in NVS
+  namespace `auth`, as one blob: format version, PBKDF2-HMAC-SHA256 (PSA) iteration count, a 16-byte random salt per
+  password, and the 32-byte derived key. The iteration count is stored so a later build can raise it. The plain password
+  is never stored, returned by the API or logged by our code, and our copies of it are wiped after the check. The web
+  server's own receive buffer is not: it holds the last request until the next one overwrites it. ESP-IDF's web server
+  can log request headers at debug level, which only test builds contain. Changing the password writes a new salt and
+  hash; turning auth off erases the blob. Auth is on exactly when the blob exists. A blob that cannot be read keeps auth
+  on (tokens work, no password does, the log names `auth reset`): a damaged record must not open the board. An NVS that
+  does not start keeps the board locked too, for tokens as well, also when auth was never on: the board cannot know
+  that. `GET /auth/state` tells the two apart (`problem`), and the login screen says what to do. Damage to the NVS
+  structure around it (the namespace entry, a page header) can make both the record and its mark disappear, and then the
+  login is off; no second mark is kept elsewhere, that is documented instead.
+- **Tokens:** up to 8, each with an id, a name (1–32 bytes), a scope, a creation time and a last-used time (RAM only,
   not written on every use). The secret is 32 random bytes ("Random bytes"), shown once as `otbr_<base64url>`;
   only its SHA-256 is stored. Tokens can be created and deleted while auth is off, so HA can be paired first and auth
   turned on afterwards with no gap. Anyone on the network can create one while auth is off, so the turn-on form lists
@@ -124,7 +129,10 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 - **Accepted forms:** `Authorization: Bearer <token>`; `Authorization: Basic` with any user name and a token or the
   admin password as the password (the password gives `admin`); the session cookie. An `Authorization` header wins over
   a cookie. A Basic password that starts with `otbr_` but is no well-formed token is an invalid credential, not a guess
-  at the password. Of several `otbr_session` cookies the first valid one counts; the length limit of a header (1024 bytes) bounds how many are tried.
+  at the password. Of several `otbr_session` cookies the first valid one counts; the length limit of a header (1024
+  bytes) bounds how many are tried.
+- **A new format of a stored blob** goes under a new key, and the old key is still written for one release. A board that
+  goes back to an older release would otherwise find a damaged password and lock its owner out.
 
 ### Sessions
 
@@ -133,8 +141,8 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 - At most 8 sessions (the oldest is dropped), 12 h idle timeout, 7 days maximum.
 - Sessions survive a reboot: NVS holds the SHA-256 of each session id and its login time, written on login,
   logout and eviction, once when a session expires (so that a restart does not revive it), and once when a login from
-  before the wall clock was set gets its time. Without this, the page that waits for the board after an update gets 401 and reports that the
-  board did not come back.
+  before the wall clock was set gets its time. Without this, the page that waits for the board after an update gets 401
+  and reports that the board did not come back.
 - The idle time counts from the boot after a reboot. The 7 days count by the wall clock once it is set, else
   from the boot.
 - Changing the password or turning auth off ends all sessions.
@@ -149,22 +157,24 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
   request with a method other than `GET`/`HEAD`, is refused with
   403 `bad_origin` when its `Origin` header is not exactly `http://<Host>`. A missing `Origin` is accepted. So changes
   through a reverse proxy that adds HTTPS or rewrites `Host` are refused; that is documented, not supported.
-- **WebSockets:** a browser lets any page open one to any host and read it. So every handshake with an `Origin` that does
-  not match is refused, whatever the credential, and with auth off too. Clients that are no browser send no `Origin`.
+- **WebSockets:** a browser lets any page open one to any host and read it. So every handshake with an `Origin` that
+  does not match is refused, whatever the credential, and with auth off too. Clients that are no browser send no
+  `Origin`.
 - **Framing:** the UI's files carry `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
-- **Caching:** every reply but the UI's files carries `Cache-Control: no-store`, set by the gate, so that the browser's
-  cache holds nothing of the board after Log out.
-- **DNS rebinding:** with auth on, a rebound page has no board cookie and no token, so it gets 401. With auth off it could
-  take the board over for good with a password or a token of its own: `PUT /device/auth` and the token routes then need a
-  `Host` that no web site can have (an IP address, a single label, `.local`, `.lan`, `.home.arpa`, `.internal`; or none),
-  else 403 `bad_host`. With auth on every name works.
+- **Caching:** every reply that passes the gate, but the UI's files and redirects, carries `Cache-Control: no-store`, so
+  that the browser's cache holds nothing of the board after Log out. The 403 of the role check comes before the gate and
+  says nothing worth hiding.
+- **DNS rebinding:** with auth on, a rebound page has no board cookie and no token, so it gets 401. With auth off it
+  could take the board over for good with a password or a token of its own: `PUT /device/auth` and the token routes then
+  need a `Host` that no web site can have (an IP address, a single label, `.local`, `.lan`, `.home.arpa`, `.internal`;
+  or none), else 403 `bad_host`. With auth on every name works.
 - **Firmware with auth off:** any page can post firmware blindly, as a simple request without a preflight. So the routes
-  that write the P4's or the radio's firmware refuse an `Origin` that does not match, and a matching one under a name that
-  gives `bad_host`. Browsers send `Origin` with every `POST`; a request without one is a script's and passes. Other
+  that write the P4's or the radio's firmware refuse an `Origin` that does not match, and a matching one under a name
+  that gives `bad_host`. Browsers send `Origin` with every `POST`; a request without one is a script's and passes. Other
   changes stay open to any page with auth off, so that they keep working through a reverse proxy.
-- **Not covered:** a page of the same site (another port of the host) can start a `GET` with an effect: `sniffer.pcap` and
-  `update?check=true`. `Sec-Fetch-Site` cannot be the fix: browsers do not send it to plain `http://` addresses. A rebound
-  page can guess passwords from the owner's address and so use up that address's tries.
+- **Not covered:** a page of the same site (another port of the host) can start a `GET` with an effect: `sniffer.pcap`
+  and `update?check=true`. `Sec-Fetch-Site` cannot be the fix: browsers do not send it to plain `http://` addresses. A
+  rebound page can guess passwords from the owner's address and so use up that address's tries.
 - **Auth and login requests with a body** must be `application/json` (415 `unsupported_type` otherwise). A page of
   another site then needs a CORS preflight, which the board refuses, also while auth is off.
 - **The Thread REST API's CORS headers go**, with auth on or off. Home Assistant calls it from its server and does not
@@ -173,7 +183,7 @@ Public with auth on: everything under `/ui/`, `/`, the old page names (redirects
 
 ### Answers when refused
 
-- 401 `{"error":"unauthorized"}`: no credential, or one that is not valid.
+- 401 `{"error":"unauthorized","detail":"log in or send a valid token"}`: no credential, or one that is not valid.
 - 403 `{"error":"forbidden","detail":"scope <have> cannot <need>"}`: a valid credential with the wrong scope.
 - 403 `bad_origin`; 403 `bad_host`; 429 `too_many_attempts` with `Retry-After`.
 - 500 `internal`: the password could not be checked (PBKDF2 or memory failed). Refused, logged, and not counted as a
@@ -194,11 +204,12 @@ The gate runs when a request or a WebSocket handshake arrives. Long-lived connec
 - A WebSocket is closed with `httpd_sess_trigger_close`. A capture is not: its worker task still holds the request, so
   its loop checks whether the credential is still good and ends the stream itself.
 - What ends a credential takes effect in RAM and closes its connections also when NVS refuses the write. The answer is
-  then 500 `storage_failed` and says that it is valid again after a restart. With no room for the smaller token or session
-  table next to the old one, the old one is erased first; when the smaller one then still does not fit, a restart ends the
-  others too.
-- `DELETE /node` and a Zigbee client's hard reset restart the board, with a `thread` or `zigbee` token. While the running
-  image is still pending verification the restart waits, or it would roll an update back. `POST /device/reboot` does not.
+  then 500 `storage_failed` and says that it is valid again after a restart. With no room for the smaller token or
+  session table next to the old one, the old one is erased first; when the smaller one then still does not fit, a
+  restart ends the others too.
+- `DELETE /node` and a Zigbee client's hard reset restart the board, with a `thread` or `zigbee` token. While the
+  running image is still pending verification the restart waits, or it would roll an update back. `POST /device/reboot`
+  does not.
 - Ordinary requests are short and are not tracked. An upload or install already running goes on.
 
 ### Brute force
@@ -217,16 +228,17 @@ The gate runs when a request or a WebSocket handshake arrives. Long-lived connec
 ### Performance
 
 A token check is one SHA-256 of the presented secret and a compare against at most 8 hashes. A password check
-(PBKDF2-HMAC-SHA256, 10000 iterations) is slow on purpose, and the web server answers nobody else meanwhile, as it has one
-task. PSA needs about 890 ms for it on the P4, so the board drives the SHA engine itself and keeps the two HMAC states:
-about 65 ms, with the same result. At boot that function is compared with PSA, which is used when they differ. A successful one is remembered for 60 s by the SHA-256 of the presented header, so a script
-using Basic with the password does not pay it on every request.
+(PBKDF2-HMAC-SHA256, 10000 iterations) is slow on purpose, and the web server answers nobody else meanwhile, as it has
+one task. PSA needs 857 ms for it on the P4, so the board drives the SHA engine itself and keeps the two HMAC states: 70
+ms, with the same result. At boot that function is compared with PSA, which is used when they differ. A successful check
+is remembered for 60 s by the SHA-256 of the presented header, so a script using Basic with the password does not pay it
+on every request.
 
 ### API
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /auth/state` | public: `{"enabled": bool, "authenticated": bool, "scope": <scope>\|null}` |
+| `GET /auth/state` | public: `{"enabled": bool, "authenticated": bool, "scope": <scope>\|null, "problem": "storage"\|"password"\|null}` |
 | `POST /auth/login` / `POST /auth/logout` | sessions, above |
 | `GET /device/auth` | `admin`: `enabled`, `tokens` (id, name, scope, created, last_used, connected; never secrets), `sessions` count |
 | `PUT /device/auth` | `admin` (open while auth is off): `{"enabled": true, "password": ...}` turns on and sets the password (409 `already_on`); `{"enabled": false}` turns off; `{"password": ..., "current_password": ...}` changes it |
@@ -261,9 +273,9 @@ The mDNS discovery of the Thread integration (`_meshcop._udp`) does not use the 
 Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mockup.html`.
 
 - A chip by the title says **Open to your network** or **Login on**. The page says "login", never "authentication".
-- **Login** section. Off: the warning, the password twice, the tokens that will keep working, each with its access and full control first, **Turn on
-  login**. On: the number of logged-in browsers, how to reset a forgotten password, **Change password**, **Turn off
-  login**.
+- **Login** section. Off: the warning, the password twice, the tokens that will keep working, each with its access and
+  full control first, **Turn on login**. On: the number of logged-in browsers, how to reset a forgotten password,
+  **Change password**, **Turn off login**.
 - **API tokens** section, in both states: name, access, created, last use, **Delete**, and **New token**. `last_used` is
   RAM only, so a token without one says "not used since restart". A token with an open connection says "connected now".
 - **New token** asks what the token is for, and the purpose gives the scope and a suggested name:
@@ -281,8 +293,9 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
 ### Recovery
 
 - Serial console command `auth reset`: turns auth off, clears the password and all sessions; keeps tokens (so HA keeps
-  working once auth is turned back on). `auth show` prints the state and token names. Physical access to the USB port
-  is the proof of ownership.
+  working once auth is turned back on). It works whatever NVS says: when nothing can be erased, auth is off until the
+  next restart, which is enough to update the firmware. `auth show` prints the state and token names. Physical access to
+  the USB port is the proof of ownership.
 
 ### Where it lives
 
@@ -300,7 +313,8 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
 
 ## Left to the builder
 
-- PBKDF2 iteration count: 10000, 70 ms per check on the P4 (measured 2026-12-24 on the board; through PSA it took 857 ms).
+- PBKDF2 iteration count: 10000, 70 ms per check on the P4 (measured 2026-12-24 on the board; through PSA it took 857
+  ms).
 - The login screen's look; it follows the current UI.
 - Exact NVS key layout.
 
@@ -325,9 +339,19 @@ After an adversarial review of the implementation:
 - `X-Frame-Options`, `frame-ancestors` and `no-store`.
 - A restart asked for with a `thread` or `zigbee` token does not undo an update.
 - An expired session stays ended after a restart; a login from before the clock was set keeps to the 7 days.
-- Ending a credential no longer depends on NVS. A password that NVS stored without removing the old one counts as changed,
-  and a password without its mark gets the mark at the next boot.
+- Ending a credential no longer depends on NVS. A password that NVS stored without removing the old one counts as
+  changed, and a password without its mark gets the mark at the next boot.
 - A mistyped token and a password of an impossible length use up no password tries.
 - Token names are UTF-8 without control characters, C1 included.
-- The password check runs on the SHA engine. Other users of the engine may wait for the whole check, about 65 ms.
+- The password check runs on the SHA engine. Other users of the engine may wait for the whole check, 70 ms.
 - With auth off, no web page can write firmware.
+
+## Changes after the review of the pull request
+
+- The `thread` scope names the Thread API's own paths below `/api` instead of all of `/api`, so that another API there
+  does not open to Home Assistant's token.
+- `auth reset` works without NVS, until a restart, and `GET /auth/state` has `problem`.
+- With auth off, a request with a token counts as its use: the owner looks for it before turning auth on.
+- A login is stored on a full NVS as a logout is: the old table is erased first. A new token is not: that could cost the
+  tokens in use.
+- The guards while auth is off are part of the scope table, and tests read the sources for handlers without the gate.
