@@ -190,6 +190,7 @@ describe('TokenDialog', () => {
       ).toEqual(['ZHA is not set up yet', 'ZHA already uses this board']);
       expect(dialog().getAllByRole('list')).toHaveLength(2);
       expect(dialog().getByText(/Do not add ZHA again/)).toBeTruthy();
+      expect(dialog().getByText(/Do not choose "Erase network settings/)).toBeTruthy();
     });
 
     it('the secret is in no storage, no address and no console output', async () => {

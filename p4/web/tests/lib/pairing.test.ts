@@ -126,6 +126,25 @@ describe('pairing', () => {
         expect(steps).not.toMatch(/Reconfigure|Add integration/);
       });
 
+      it('a ZHA that uses this board: keeps the network, and restores no backup over it', () => {
+        const steps = guides()[1]?.steps.join('\n') ?? '';
+        const at = [
+          "Change the current adapter's settings",
+          'Migrate manually',
+          'Keep adapter network settings',
+        ].map((label) => steps.indexOf(label));
+        expect(at).not.toContain(-1);
+        expect(at).toEqual([...at].sort((a, b) => a - b));
+        expect(JSON.stringify(guides())).not.toMatch(/Migrate automatically|resets nothing/);
+      });
+
+      it('a ZHA that uses this board: warns of the option that erases the network', () => {
+        const caution = guides()[1]?.caution ?? '';
+        expect(caution).toContain(
+          'Do not choose "Erase network settings and create a new network"',
+        );
+      });
+
       it('a ZHA that uses this board: warns not to add it again, which resets this board', () => {
         const warning = guides()[1]?.warning ?? '';
         expect(warning).toContain('Do not add ZHA again');

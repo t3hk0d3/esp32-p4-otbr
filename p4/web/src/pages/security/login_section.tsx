@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { DeviceAuth } from '../../api/types';
+import { status } from '../../state/board';
 import { Button } from '../../ui/button';
 import { ConfirmDialog } from '../../ui/confirm_dialog';
 import { Field } from '../../ui/field';
@@ -61,6 +62,7 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const kept = keptTokensText(data.tokens);
+  const pairZha = !!status.value?.zigbee_channel && !data.tokens.some((t) => t.scope === 'zigbee');
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -78,6 +80,11 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
       <p class={styles.warn}>{OPEN_RISK}</p>
       <NewPasswordFields form={form} />
       {kept && <p class={styles.muted}>{kept}</p>}
+      {pairZha && (
+        <p class={styles.muted}>
+          Pair ZHA before you turn on login: without a token it loses its connection.
+        </p>
+      )}
       <Button type="submit" variant="primary" aria-disabled={busy}>
         {busy ? 'Turning on…' : 'Turn on login'}
       </Button>

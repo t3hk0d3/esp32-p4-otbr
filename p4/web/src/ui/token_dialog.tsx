@@ -162,6 +162,7 @@ function OpenDialog({ purpose, onClose }: { purpose: TokenPurpose; onClose: () =
                   <li key={step}>{step}</li>
                 ))}
               </ol>
+              {g.caution && <p class={styles.warn}>{g.caution}</p>}
             </section>
           ))}
         </div>

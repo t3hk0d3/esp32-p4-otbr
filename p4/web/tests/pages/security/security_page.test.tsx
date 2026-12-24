@@ -4,10 +4,10 @@ import type { DeviceAuth, DeviceZigbee } from '../../../src/api/types';
 import { SecurityPage } from '../../../src/pages/security/security_page';
 import { resetSecurity } from '../../../src/pages/security/security_state';
 import { auth } from '../../../src/state/auth';
-import { network, zigbee } from '../../../src/state/board';
+import { network, status, zigbee } from '../../../src/state/board';
 import { locked } from '../../../src/state/lock';
 import { stubDialog } from '../../ui/dialog_stub';
-import { NETWORK } from '../overview/fixtures';
+import { NETWORK, STATUS } from '../overview/fixtures';
 import { json, NOW, OFF, ON, token } from './fixtures';
 
 type Answer = (init?: RequestInit) => Response | Promise<Response>;
@@ -96,6 +96,7 @@ afterEach(() => {
   locked.value = false;
   network.value = null;
   zigbee.value = null;
+  status.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -137,6 +138,17 @@ describe('SecurityPage', () => {
       expect(field.getAttribute('aria-invalid')).toBe('true');
       expect(document.activeElement).toBe(field);
       expect(sent('PUT /device/auth')).toEqual([]);
+    });
+
+    it.each([
+      ['Zigbee runs and ZHA has no token', 'builtin-c6', [token()], true],
+      ['ZHA has a token', 'builtin-c6', [token({ scope: 'zigbee' })], false],
+      ['no radio runs Zigbee', null, [token()], false],
+    ])('%s: says whether to pair ZHA first', async (_name, channel, tokens, shown) => {
+      status.value = { ...STATUS, zigbee_channel: channel };
+      await open({ ...OFF, tokens });
+      const hint = region('Login').queryByText(/Pair ZHA before you turn on login/);
+      expect(hint !== null).toBe(shown);
     });
 
     it('the fields are for a new password', async () => {

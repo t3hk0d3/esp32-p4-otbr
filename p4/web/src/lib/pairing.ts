@@ -49,8 +49,8 @@ export function nameProblem(name: string): string {
   return '';
 }
 
-/** One way through Home Assistant's dialogs, for a user in the situation its title names. */
-export type PairingGuide = { title: string; warning?: string; steps: string[] };
+/** One way through Home Assistant's dialogs, for a user in the situation its title names; `caution` is about its last step. */
+export type PairingGuide = { title: string; warning?: string; steps: string[]; caution?: string };
 
 export type PairingResult = {
   title: string;
@@ -62,7 +62,9 @@ export type PairingResult = {
 
 /**
  * ZHA of Home Assistant 2026.12. It has no Reconfigure, and adding it a second time is its way to move to a new adapter:
- * that resets the adapter at the old path, here the same board.
+ * that resets the adapter at the old path, here the same board. Its "Migrate automatically" restores a stored backup over
+ * the network that runs on the board. An old one sets the frame counters back, and devices then ignore the coordinator:
+ * only "Keep adapter network settings" writes nothing.
  */
 const ZHA_GUIDES: PairingGuide[] = [
   {
@@ -70,8 +72,8 @@ const ZHA_GUIDES: PairingGuide[] = [
     steps: [
       'Choose Add integration, then Zigbee Home Automation.',
       'At the serial port, choose Enter manually and paste the path.',
-      'Home Assistant does not detect the adapter by itself and asks for the Adapter type: choose Ziggurat.',
-      'It shows the path again with port settings: leave them as they are and submit.',
+      'When it asks for the Adapter type, choose Ziggurat.',
+      'Leave the port settings as they are and submit.',
     ],
   },
   {
@@ -80,10 +82,12 @@ const ZHA_GUIDES: PairingGuide[] = [
       'Do not add ZHA again: Home Assistant then resets the adapter it used before, which is this board.',
     steps: [
       'Open Zigbee Home Automation, choose Configure and submit.',
-      "Choose Change the current adapter's settings.",
-      'Go on with steps 2 to 4 above, with the new path.',
-      'If it asks how to migrate, choose Migrate automatically. On this way it resets nothing.',
+      'Choose "Change the current adapter\'s settings".',
+      'Go on with steps 2 to 4 above.',
+      'If it asks how to migrate, choose "Migrate manually", then "Keep adapter network settings".',
     ],
+    caution:
+      'Do not choose "Erase network settings and create a new network": you would have to pair every Zigbee device again.',
   },
 ];
 
