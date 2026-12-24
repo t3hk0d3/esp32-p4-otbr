@@ -44,6 +44,8 @@ esp_err_t auth_scope_parse(const char *name, auth_scope_t *out);
  * 32 characters and the NUL; an IP address is 16 bytes, IPv4 as IPv4-mapped IPv6. A password must not be NULL.
  */
 
+#define AUTH_PASSWORD_MIN 8 /**< bytes, not characters */
+#define AUTH_PASSWORD_MAX 64
 #define AUTH_TOKENS_MAX 8
 #define AUTH_TOKEN_NAME_MAX 32
 
@@ -97,6 +99,9 @@ esp_err_t auth_set_password(const char *current, const char *next, const uint8_t
  * ESP_ERR_NO_MEM when there are AUTH_TOKENS_MAX already. On an error `text` is empty.
  */
 esp_err_t auth_token_create(const char *name, auth_scope_t scope, auth_token_info_t *info, char text[49]);
+
+/** Whether a token may have this name: 1 to AUTH_TOKEN_NAME_MAX bytes without control characters. NULL may not. */
+bool auth_token_name_valid(const char *name);
 
 /** Deletes a token and ends its connections. ESP_ERR_NOT_FOUND when there is none with this id. */
 esp_err_t auth_token_delete(const char *id);
@@ -154,6 +159,26 @@ bool auth_request_scope(httpd_req_t *req, auth_scope_t *scope);
 
 /** The session id in the request's cookie, valid or not. ESP_ERR_NOT_FOUND, and an empty `id`, without one. */
 esp_err_t auth_request_session(httpd_req_t *req, char id[33]);
+
+/**
+ * Reads `len` bytes of the request's body into `buf`, or drops them when `buf` is NULL, with one deadline for all of
+ * them however slowly they arrive: false when it passed or the connection failed. For the server's task, which nothing
+ * else may hold. It leaves the socket's receive timeout changed.
+ */
+bool auth_recv_body(httpd_req_t *req, char *buf, size_t len, uint32_t timeout_ms);
+
+/**
+ * For a reply to a request whose body nothing has read: reads and drops a body of at most 4 KB, within 500 ms, so that
+ * closing the connection does not reset it and lose the reply. The handler then returns ESP_FAIL, so that the server
+ * closes the connection instead of reading the rest itself.
+ */
+void auth_discard_body(httpd_req_t *req);
+
+/**
+ * ESP_OK for a request from the board's own pages or without an Origin header, ESP_ERR_NOT_ALLOWED for another site's.
+ * For a public route that changes state: auth_gate() checks the rest.
+ */
+esp_err_t auth_check_origin(httpd_req_t *req);
 
 /** Registers the console command `auth`: `auth show`, `auth reset`. */
 esp_err_t auth_console_register(void);

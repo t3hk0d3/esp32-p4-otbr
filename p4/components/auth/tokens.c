@@ -25,7 +25,7 @@ typedef struct {
 
 static table_t s_table;
 
-static bool is_token_name(const char *name)
+bool auth_token_name_valid(const char *name)
 {
     const size_t len = name == NULL ? 0 : strnlen(name, AUTH_TOKEN_NAME_MAX + 1);
 
@@ -83,7 +83,7 @@ static bool decode_token(const uint8_t *p, auth_token_t *out)
     out->created_s = (int64_t)created;
     memcpy(out->name, p, AUTH_TOKEN_NAME_MAX);
     p += AUTH_TOKEN_NAME_MAX;
-    if (out->created_s < -1 || !is_token_name(out->name)) {
+    if (out->created_s < -1 || !auth_token_name_valid(out->name)) {
         return false;
     }
     for (size_t i = strlen(out->name); i < AUTH_TOKEN_NAME_MAX; i++) {
@@ -155,7 +155,7 @@ esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t 
     table_t next = s_table;
 
     text[0] = '\0';
-    if (!is_token_name(name) || !is_token_scope(scope)) {
+    if (!auth_token_name_valid(name) || !is_token_scope(scope)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (next.count == AUTH_TOKENS_MAX) {
@@ -179,6 +179,9 @@ esp_err_t auth_tokens_add(const auth_ops_t *ops, const char *name, auth_scope_t 
     next.count++;
     if (err == ESP_OK) {
         err = save(ops, &next);
+        if (err == ESP_ERR_NO_MEM) {
+            err = ESP_FAIL; // from this function that code says the table is full
+        }
     }
     if (err != ESP_OK) {
         mbedtls_platform_zeroize(text, AUTH_TOKEN_LEN + 1);

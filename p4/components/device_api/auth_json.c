@@ -15,8 +15,6 @@
 #define KEY_SCOPE "scope"
 #define FIELD_BODY "body"
 #define DEPTH_MAX 4 // the bodies are flat; this leaves room for keys nobody reads
-#define PASSWORD_MIN 8 // bytes; auth checks them too, but only here can the answer name the field
-#define PASSWORD_MAX 64
 #define JSON_TYPE "application/json"
 
 /* ---- requests ---- */
@@ -67,16 +65,23 @@ void device_api_auth_free(cJSON *doc)
     cJSON_Delete(doc);
 }
 
+// Whether only JSON's white space follows. cJSON can check this itself, but then frees its copy of the body unwiped.
+static bool nothing_follows(const char *end)
+{
+    return end[strspn(end, " \t\r\n")] == '\0';
+}
+
 // The body as an object, or NULL with *field set.
 static cJSON *parse_object(const char *body, size_t len, const char **field)
 {
+    const char *end = NULL;
     cJSON *doc = NULL;
 
     *field = NULL;
     if (body && !memchr(body, '\0', len) && safe_to_parse(body)) {
-        doc = cJSON_ParseWithOpts(body, NULL, true);
+        doc = cJSON_ParseWithOpts(body, &end, false);
     }
-    if (!cJSON_IsObject(doc)) {
+    if (!cJSON_IsObject(doc) || !nothing_follows(end)) {
         device_api_auth_free(doc);
         *field = FIELD_BODY;
         return NULL;
@@ -90,19 +95,20 @@ static const char *string_of(const cJSON *doc, const char *key)
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(doc, key));
 }
 
+// auth checks a new password's length too, but only here can the answer name the field.
 static bool password_fits(const char *password)
 {
     const size_t len = strlen(password);
 
-    return len >= PASSWORD_MIN && len <= PASSWORD_MAX;
+    return len >= AUTH_PASSWORD_MIN && len <= AUTH_PASSWORD_MAX;
 }
 
 // The bad key of a PUT body, or NULL with `out` filled.
 static const char *put_fields(const cJSON *doc, device_api_auth_put_t *out)
 {
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(doc, KEY_ENABLED);
-    const bool has_password = cJSON_HasObjectItem(doc, KEY_PASSWORD);
-    const bool has_current = cJSON_HasObjectItem(doc, KEY_CURRENT);
+    const bool has_password = cJSON_GetObjectItemCaseSensitive(doc, KEY_PASSWORD) != NULL;
+    const bool has_current = cJSON_GetObjectItemCaseSensitive(doc, KEY_CURRENT) != NULL;
 
     if (enabled) {
         if (!cJSON_IsBool(enabled)) {
@@ -167,19 +173,6 @@ esp_err_t device_api_auth_parse_login(const char *body, size_t len, device_api_a
     return ESP_OK;
 }
 
-// 1 to AUTH_TOKEN_NAME_MAX bytes without control characters, as auth_token_create() wants.
-static bool name_fits(const char *name)
-{
-    size_t len = 0;
-
-    for (; name[len]; len++) {
-        if ((unsigned char)name[len] < 0x20 || name[len] == 0x7f) {
-            return false;
-        }
-    }
-    return len >= 1 && len <= AUTH_TOKEN_NAME_MAX;
-}
-
 esp_err_t device_api_auth_parse_token(const char *body, size_t len, device_api_auth_token_req_t *out,
                                       const char **field)
 {
@@ -190,7 +183,7 @@ esp_err_t device_api_auth_parse_token(const char *body, size_t len, device_api_a
         const char *name = string_of(doc, KEY_NAME);
         const char *scope = string_of(doc, KEY_SCOPE);
 
-        if (!name || !name_fits(name)) {
+        if (!auth_token_name_valid(name)) {
             *field = KEY_NAME;
         } else if (!scope || auth_scope_parse(scope, &out->scope) != ESP_OK) {
             *field = KEY_SCOPE;

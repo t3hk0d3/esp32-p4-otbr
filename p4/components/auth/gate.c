@@ -250,40 +250,67 @@ static auth_request_t describe(httpd_req_t *req, auth_conn_t conn, const headers
     return rq;
 }
 
-/* ---- the gate ---- */
+/* ---- a request's body ---- */
 
-/*
- * Closing a socket with unread data resets the connection, and the client loses the refusal. So a small body is read and
- * dropped first. This runs on the server's task: DISCARD_MS bounds the whole read, not each recv. Larger and chunked
- * bodies (content_len 0) are left unread.
- */
-static void discard_body(httpd_req_t *req)
+bool auth_recv_body(httpd_req_t *req, char *buf, size_t len, uint32_t timeout_ms)
 {
     const int fd = httpd_req_to_sockfd(req);
-    const int64_t end_us = esp_timer_get_time() + DISCARD_MS * 1000;
-    size_t left = req->content_len <= DISCARD_MAX ? req->content_len : 0;
+    const int64_t end_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     char scratch[128];
+    size_t got = 0;
 
-    while (left > 0) {
+    while (got < len) {
         const int64_t wait_us = end_us - esp_timer_get_time();
 
         if (wait_us < 1000) { // lwIP counts milliseconds, and 0 would wait forever
             break;
         }
-        const struct timeval wait = {.tv_usec = wait_us};
+        const struct timeval wait = {.tv_sec = wait_us / 1000000, .tv_usec = wait_us % 1000000};
 
         if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) != 0) {
             break;
         }
-        const int got = httpd_req_recv(req, scratch, left < sizeof(scratch) ? left : sizeof(scratch));
+        const size_t left = len - got;
+        const int n = buf != NULL ? httpd_req_recv(req, buf + got, left)
+                      : httpd_req_recv(req, scratch, left < sizeof(scratch) ? left : sizeof(scratch));
 
-        if (got <= 0) {
+        if (n <= 0) {
             break;
         }
-        left -= (size_t)got;
+        got += (size_t)n;
     }
-    mbedtls_platform_zeroize(scratch, sizeof(scratch)); // it can hold a password
+    if (buf == NULL) {
+        mbedtls_platform_zeroize(scratch, sizeof(scratch)); // it can hold a password
+    }
+    return got == len;
 }
+
+/* Larger and chunked bodies (content_len 0) are left unread. */
+void auth_discard_body(httpd_req_t *req)
+{
+    if (req->content_len <= DISCARD_MAX) {
+        // What a handler has read already is not there to read: that ends it at once.
+        auth_recv_body(req, NULL, req->content_len, DISCARD_MS);
+    }
+}
+
+esp_err_t auth_check_origin(httpd_req_t *req)
+{
+    char *origin, *host = NULL;
+    esp_err_t err = read_header(req, "Origin", &origin);
+
+    if (err == ESP_OK) {
+        err = read_header(req, "Host", &host);
+    }
+    if (err == ESP_OK && !auth_origin_matches(origin, host)) {
+        err = ESP_ERR_NOT_ALLOWED;
+    }
+    free(origin);
+    free(host);
+    return err;
+}
+
+/* ---- the gate ---- */
 
 /* Never with WWW-Authenticate: a browser would ask for a password itself, and keep it. */
 static void send_refusal(httpd_req_t *req, const char *status, const char *code, const char *detail)
@@ -332,7 +359,7 @@ esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
 
         if (read_headers(req, &headers) != ESP_OK) {
             if (conn != AUTH_CONN_WEBSOCKET) {
-                discard_body(req);
+                auth_discard_body(req);
             }
             send_refusal(req, "500 Internal Server Error", "internal", "cannot read the request's headers");
             return ESP_FAIL;
@@ -348,7 +375,7 @@ esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
         return ESP_OK;
     }
     if (conn != AUTH_CONN_WEBSOCKET) { // a handshake has no body
-        discard_body(req);
+        auth_discard_body(req);
     }
     refuse(req, &decision);
     return ESP_FAIL;

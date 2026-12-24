@@ -17,8 +17,6 @@ extern "C" {
 /** The most a stored record may ask for: one check at 0xFFFFFFFF would block the web server for hours. */
 #define AUTH_PBKDF2_MAX_ITERATIONS 1000000
 
-#define AUTH_PASSWORD_MIN 8
-#define AUTH_PASSWORD_MAX 64
 #define AUTH_SALT_LEN 16
 #define AUTH_KEY_LEN 32
 #define AUTH_RECORD_VERSION 1

@@ -1,4 +1,6 @@
+#include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "unity.h"
 #include "unity_test_runner.h"
@@ -157,6 +159,118 @@ TEST_CASE("Auth PUT password with an embedded NUL: refused, not truncated", "[de
     expect_bad_put("{\"enabled\":true,\"password\":\"correct horse\\u0000tail\"}", "body");
     TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, device_api_auth_parse_put(raw, sizeof(raw) - 1, &put, &field));
     TEST_ASSERT_EQUAL_STRING("body", field);
+}
+
+TEST_CASE("Auth PUT keys are case sensitive: another spelling is an unknown key", "[device_api]")
+{
+    device_api_auth_put_t put;
+    const char *field = NULL;
+
+    TEST_ASSERT_EQUAL_INT(ESP_OK, parse_put("{\"enabled\":false,\"Password\":\"x\",\"Current_Password\":\"y\"}", &put,
+                                            &field));
+    TEST_ASSERT_EQUAL_INT(DEVICE_API_AUTH_DISABLE, put.op);
+    device_api_auth_free(put.doc);
+    expect_bad_put("{\"PASSWORD\":\"correct horse\"}", "enabled");
+}
+
+/* ---- wiping ---- */
+
+#define SECRET "s3cret-passphrase"
+
+/* cJSON's allocator while a test watches what it frees: each block starts with its size. */
+typedef union {
+    size_t size;
+    max_align_t align;
+} block_t;
+
+static int s_frees;
+static int s_leaks; /* freed blocks that still held SECRET */
+
+static void *watched_malloc(size_t size)
+{
+    block_t *b = malloc(sizeof(*b) + size);
+
+    if (!b) {
+        return NULL;
+    }
+    b->size = size;
+    return b + 1;
+}
+
+static void watched_free(void *p)
+{
+    if (!p) {
+        return;
+    }
+    block_t *b = (block_t *)p - 1;
+
+    s_frees++;
+    for (size_t i = 0; i + strlen(SECRET) <= b->size; i++) {
+        if (memcmp((const char *)p + i, SECRET, strlen(SECRET)) == 0) {
+            s_leaks++;
+            break;
+        }
+    }
+    free(b);
+}
+
+static void watch_frees(void)
+{
+    cJSON_Hooks hooks = {.malloc_fn = watched_malloc, .free_fn = watched_free};
+
+    s_frees = 0;
+    s_leaks = 0;
+    cJSON_InitHooks(&hooks);
+}
+
+static void expect_wiped(const char *body)
+{
+    cJSON_InitHooks(NULL);
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(0, s_frees, body);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, s_leaks, body);
+}
+
+TEST_CASE("Auth free: no string of the body is left in what it frees", "[device_api]")
+{
+    const char *body = "{\"password\":\"" SECRET "\",\"more\":[{\"x\":\"" SECRET "\"}]}";
+    device_api_auth_login_t login;
+    const char *field = NULL;
+
+    watch_frees();
+    const esp_err_t err = device_api_auth_parse_login(body, strlen(body), &login, &field);
+
+    device_api_auth_free(login.doc);
+    expect_wiped(body);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, err);
+}
+
+TEST_CASE("Auth refused bodies are wiped too: a bad field, and text after the object", "[device_api]")
+{
+    static const char *const bodies[] = {
+        "{\"enabled\":false,\"password\":\"" SECRET "\"}",
+        "{\"password\":\"" SECRET "\"} x",
+        "[\"" SECRET "\"]",
+    };
+
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        device_api_auth_put_t put;
+        const char *field = NULL;
+
+        watch_frees();
+        const esp_err_t err = parse_put(bodies[i], &put, &field);
+
+        expect_wiped(bodies[i]);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(ESP_ERR_INVALID_ARG, err, bodies[i]);
+    }
+}
+
+TEST_CASE("Auth body with white space after the object: taken", "[device_api]")
+{
+    device_api_auth_put_t put;
+    const char *field = NULL;
+
+    TEST_ASSERT_EQUAL_INT(ESP_OK, parse_put("{\"enabled\":false} \r\n\t", &put, &field));
+    device_api_auth_free(put.doc);
 }
 
 /* ---- POST /auth/login ---- */

@@ -1021,7 +1021,7 @@ TEST_CASE("On a failed save: returns the error and keeps the state from before",
     TEST_ASSERT_EQUAL(AUTH_ALLOW, open_conn(11, AUTH_CONN_WEBSOCKET, NULL, owner.cookie));
     remember_nvs();
     fake.save_err = ESP_ERR_NO_MEM;
-    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_create("a", AUTH_SCOPE_READ, &info, text));
+    TEST_ASSERT_EQUAL(ESP_FAIL, auth_token_create("a", AUTH_SCOPE_READ, &info, text)); // not "the table is full"
     TEST_ASSERT_EQUAL_STRING("", text);
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, auth_token_delete(token.info.id));
     log_start();
