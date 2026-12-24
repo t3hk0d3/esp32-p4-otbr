@@ -238,7 +238,7 @@ describe('EthernetPage', () => {
       expect(inCard('Untagged').queryByRole('group', { name: 'IPv6' })).toBeNull();
       expect(address('Untagged')).toBeNull();
       expect(region('Untagged').textContent).toContain(
-        'IPv6 is automatic. Static or Off is possible on a second network that does not carry the Thread backbone.',
+        'With one network IPv6 is automatic. With two, the one without the Thread backbone can use Static or Off.',
       );
       expect(region('Untagged').textContent).not.toContain('there is nothing to set');
     });
@@ -281,7 +281,7 @@ describe('EthernetPage', () => {
       await open(NET_ISSUE83);
       click('VLAN 20', 'Edit');
       const reason =
-        "The Thread backbone's network always uses automatic IPv6: the border router needs router advertisements there.";
+        "The Thread backbone's network must use automatic IPv6: the border router needs router advertisements there.";
       for (const name of ['Static', 'Off']) {
         const b = choice('VLAN 20', 'IPv6', name);
         expect(b.getAttribute('aria-disabled')).toBe('true');

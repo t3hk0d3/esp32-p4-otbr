@@ -66,3 +66,31 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
+/* High contrast replaces the backgrounds that draw the lines between the options and mark the chosen one. */
+@media (forced-colors: active) {
+  .group {
+    background: CanvasText;
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .option {
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .option[aria-disabled="true"],
+  .option:disabled {
+    color: GrayText;
+  }
+
+  .option[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .option:focus-visible {
+    outline-color: currentColor;
+  }
+}

@@ -171,7 +171,7 @@ describe('network_state', () => {
       });
       it('warns of no backbone move', () => {
         const { cur, d } = undone();
-        expect(reviewWarnings(cur, d, false)).toEqual([]);
+        expect(reviewWarnings(cur, d, false, null)).toEqual([]);
       });
     });
 

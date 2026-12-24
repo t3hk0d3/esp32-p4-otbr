@@ -487,11 +487,16 @@ export function toggleRole(d: Draft, key: number, role: Role): Draft {
 
 /**
  * What the review warns about (it never blocks): the Thread backbone on another network (by tag, whatever the keys);
- * the last network with a service losing its role; a network losing IPv6 or its automatic addresses. Zigbee is
- * warned about while it runs (`zigbeeRuns`); for Home Assistant (Thread management), USB/IP and the RCP proxy the
+ * the last network with a service losing its role; a network losing IPv6, its automatic addresses or its static one; a
+ * static address in the /64 of another network's live address (`net`). Zigbee is warned about while it runs (`zigbeeRuns`); for Home Assistant (Thread management), USB/IP and the RCP proxy the
  * page cannot tell, so the text says "if you use".
  */
-export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): string[] {
+export function reviewWarnings(
+  cur: Draft,
+  d: Draft,
+  zigbeeRuns: boolean,
+  net: DeviceNetwork | null,
+): string[] {
   const out: string[] = [];
   const was = carrierTags(cur, 'thread-backbone')[0];
   const now = d.vlans.find((n) => n.roles.includes('thread-backbone'));
@@ -520,18 +525,53 @@ export function reviewWarnings(cur: Draft, d: Draft, zigbeeRuns: boolean): strin
     out.push(
       'If you use the RCP proxy, no network will carry it: its clients lose the connection.',
     );
-  for (const n of d.vlans) {
-    const before = cur.vlans.find((c) => c.key === n.key);
-    if (n.ipv6 === 'off' && before?.ipv6 !== 'off')
-      out.push(
-        `${vlanText(n)} will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.`,
-      );
-    else if (n.ipv6 === 'static' && before?.ipv6 === 'slaac')
-      out.push(
-        `${vlanText(n)} loses its automatic IPv6 addresses: the board answers at ${ipv6Shown(n)} and at its IPv4 address there.`,
-      );
-  }
+  for (const n of d.vlans) out.push(...ipv6Warnings(cur, d, n, net));
   return out;
+}
+
+/** The warnings about the IPv6 of one network of the draft `d`. */
+function ipv6Warnings(cur: Draft, d: Draft, n: VlanDraft, net: DeviceNetwork | null): string[] {
+  const out: string[] = [];
+  const name = vlanText(n);
+  const before = cur.vlans.find((c) => c.key === n.key);
+  const was = before?.ipv6 === 'static' ? ipv6Shown(before) : null;
+  if (n.ipv6 === 'off' && before?.ipv6 !== 'off') {
+    const live = before && vlanText(before) === name ? liveInterface(net, before) : null;
+    out.push(
+      n.dhcp && live && !live.ipv4
+        ? `${name} has no IPv4 address now: with IPv6 off the board cannot be reached there until it gets one.`
+        : `${name} will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.`,
+    );
+  } else if (n.ipv6 === 'static' && before?.ipv6 === 'slaac')
+    out.push(
+      `${name} loses its automatic IPv6 addresses: the board answers at ${ipv6Shown(n)} and at its IPv4 address there.`,
+    );
+  else if (was !== null && (n.ipv6 === 'slaac' || was !== ipv6Shown(n)))
+    out.push(`${name}: the board no longer answers at ${was}.`);
+  const other = n.ipv6 === 'static' ? samePrefixElsewhere(cur, d, n, net) : null;
+  if (other !== null)
+    out.push(
+      `${ipv6Shown(n)} is in the same /64 as an address the board has on ${other}. Use a /64 that no other network uses: the board does not check this.`,
+    );
+  return out;
+}
+
+/** The other running network with a live address, not a link-local one, in the /64 of the static address of `n`; else null. */
+function samePrefixElsewhere(
+  cur: Draft,
+  d: Draft,
+  n: VlanDraft,
+  net: DeviceNetwork | null,
+): string | null {
+  const prefix = parseIpv6(cleanIpv6Input(n.ipv6addr))?.slice(0, 4).join();
+  if (prefix === undefined) return null;
+  // The running networks: a live address belongs to the VLAN ID it runs on, not to the one typed for it now.
+  const other = cur.vlans.find((o) => {
+    if (o.key === n.key || !d.vlans.some((v) => v.key === o.key)) return false;
+    const live = liveInterface(net, o);
+    return (live?.ipv6 ?? []).some((a) => parseIpv6(a)?.slice(0, 4).join() === prefix);
+  });
+  return other ? vlanText(other) : null;
 }
 
 /* ---- the network cards and the role matrix ---- */
@@ -589,7 +629,7 @@ export function ipv6Choice(
       disabled: backbone && value !== 'slaac',
     })),
     reason: backbone
-      ? "The Thread backbone's network always uses automatic IPv6: the border router needs router advertisements there."
+      ? "The Thread backbone's network must use automatic IPv6: the border router needs router advertisements there."
       : '',
   };
 }
@@ -598,11 +638,11 @@ export function ipv6Choice(
 export function ipv6Hint(d: Draft, key: number): string {
   const n = d.vlans.find((x) => x.key === key);
   if (d.vlans.length < 2)
-    return 'IPv6 is automatic. Static or Off is possible on a second network that does not carry the Thread backbone.';
+    return 'With one network IPv6 is automatic. With two, the one without the Thread backbone can use Static or Off.';
   if (!n) return '';
   if (n.ipv6 === 'off') return 'No IPv6 on this network: the board is reached by IPv4 only here.';
   if (n.ipv6 === 'static')
-    return "The prefix length is always /64. The board answers devices in that /64 directly, and others through your router when it announces itself on this network. Connections the board starts itself leave by the Thread backbone's network. A gateway or DNS server cannot be set.";
+    return 'The prefix length is always /64. Use a /64 that no other network uses. Devices outside it reach the board only if your router sends router advertisements on this network.';
   return n.roles.includes('thread-backbone')
     ? "Addresses come from your router's advertisements, and so does a DNS server that is used when the IPv4 one does not answer."
     : "Addresses come from your router's advertisements. A DNS server advertised here is not used.";
@@ -649,7 +689,7 @@ export type Ipv6Fact = {
   /** The live addresses as the board prints them, or "none yet" alone; empty with IPv6 off. */
   addresses: string[];
   mode: 'automatic' | 'static' | 'off';
-  /** The configured address the board does not have, '' without one. */
+  /** The configured address the board does not have, '' without one and while the link is down. */
   note: string;
 };
 
@@ -658,7 +698,7 @@ export function ipv6Fact(live: NetworkInterface | null, running: VlanDraft): Ipv
   if (running.ipv6 === 'off') return { addresses: [], mode: 'off', note: '' };
   const list = Array.isArray(live?.ipv6) ? live.ipv6 : [];
   const want = running.ipv6 === 'static' ? parseIpv6(cleanIpv6Input(running.ipv6addr)) : null;
-  const missing = want && !list.some((a) => sameAddress(a, want));
+  const missing = want && live?.link !== false && !list.some((a) => sameAddress(a, want));
   return {
     addresses: list.length ? list : ['none yet'],
     mode: running.ipv6 === 'static' ? 'static' : 'automatic',
@@ -671,7 +711,10 @@ export function dnsServersText(net: DeviceNetwork | null): string | null {
   const slots = net?.dns_servers;
   if (!Array.isArray(slots)) return null;
   const list = slots.flatMap((server, slot) => {
-    const from = slot === ADVERTISED_SLOT ? " (from the router's advertisements)" : '';
+    const from =
+      slot === ADVERTISED_SLOT && server?.includes(':')
+        ? " (from the router's advertisements)"
+        : '';
     return server ? [`${server}${from}`] : [];
   });
   return list.length ? list.join(', then ') : 'none';

@@ -143,9 +143,7 @@ for (const { name, size } of WIDTHS) {
 
         for (const name of ['Static', 'Off']) {
           await expect(ipv6(vlan20, name)).toHaveAttribute('aria-disabled', 'true');
-          await expect(ipv6(vlan20, name)).toHaveAccessibleDescription(
-            /always uses automatic IPv6/,
-          );
+          await expect(ipv6(vlan20, name)).toHaveAccessibleDescription(/must use automatic IPv6/);
         }
         await ipv6(vlan20, 'Off').focus();
         await expect(ipv6(vlan20, 'Off')).toBeFocused();
@@ -222,7 +220,7 @@ for (const { name, size } of WIDTHS) {
 
         await vlan20.getByRole('button', { name: 'Remove' }).click();
         await untagged.getByRole('button', { name: 'Edit' }).click();
-        await expect(untagged).toContainText('IPv6 is automatic.');
+        await expect(untagged).toContainText('With one network IPv6 is automatic.');
         // Nothing is left to apply: the one network is automatic again.
         await expect(section.getByTestId('action-bar')).toHaveCount(0);
         expect(errors).toEqual([]);

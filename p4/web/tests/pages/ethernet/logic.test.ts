@@ -715,6 +715,13 @@ describe('ethernet.logic', () => {
           addr: 'fd00:20::5',
         });
       });
+      it.each([
+        ['static', { mode: 'static', addr: 'fd00:20::5' }],
+        ['off', { mode: 'off' }],
+      ] as const)('%s on a network with a static IPv4 address: sent too', (ipv6, body) => {
+        const over = { ipv6, ipv6addr: 'fd00:20::5', dhcp: false, cidr: '10.0.0.2/24' };
+        expect(first(over)?.ipv6).toEqual(body);
+      });
       it('off: the mode only', () => {
         expect(first({ ipv6: 'off', ipv6addr: 'fd00:20::5' })?.ipv6).toEqual({ mode: 'off' });
       });
@@ -822,42 +829,103 @@ describe('ethernet.logic', () => {
         'VLAN 10 will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.';
       it.each(['slaac', 'static'] as const)('from %s: the warning', (ipv6) => {
         const cur = splitDraft([{ ipv6, ipv6addr: 'fd00:20::5' }]);
-        expect(reviewWarnings(cur, splitDraft([{ ipv6: 'off' }]), false)).toEqual([off]);
+        expect(reviewWarnings(cur, splitDraft([{ ipv6: 'off' }]), false, null)).toEqual([off]);
       });
       it('a new network that is Off has it too', () => {
         const d = splitDraft([{ tagged: false }, { key: 9, ipv6: 'off' }]);
-        const w = reviewWarnings(draft(), d, false).filter((t) => t.includes('IPv6'));
+        const w = reviewWarnings(draft(), d, false, null).filter((t) => t.includes('IPv6'));
         expect(w).toEqual([off.replace('VLAN 10', 'VLAN 20')]);
       });
       it('a network that stays Off: none', () => {
         const d = splitDraft([{ ipv6: 'off' }]);
-        expect(reviewWarnings(d, d, false)).toEqual([]);
+        expect(reviewWarnings(d, d, false, null)).toEqual([]);
       });
     });
     describe('a running automatic network goes to Static', () => {
       it('names the address the board answers at', () => {
         const d = splitDraft([{ ipv6: 'static', ipv6addr: 'FD00:20::0005/64' }]);
-        expect(reviewWarnings(splitDraft(), d, false)).toEqual([
+        expect(reviewWarnings(splitDraft(), d, false, null)).toEqual([
           'VLAN 10 loses its automatic IPv6 addresses: the board answers at fd00:20::5 and at its IPv4 address there.',
         ]);
       });
     });
-    describe('a new network that is Static, or Static to Static', () => {
+    describe('a static address goes away', () => {
+      const fixed = { ipv6: 'static', ipv6addr: 'fd00:20::5' } as const;
+      const gone = 'VLAN 10: the board no longer answers at fd00:20::5.';
+      it('to another static address: names the old one', () => {
+        const d = splitDraft([{ ...fixed, ipv6addr: 'fd00:20::6' }]);
+        expect(reviewWarnings(splitDraft([fixed]), d, false, null)).toEqual([gone]);
+      });
+      it('to Automatic: names the old one', () => {
+        expect(reviewWarnings(splitDraft([fixed]), splitDraft(), false, null)).toEqual([gone]);
+      });
+      it('the same address typed another way: none', () => {
+        const d = splitDraft([{ ...fixed, ipv6addr: 'FD00:20:0::5/64' }]);
+        expect(reviewWarnings(splitDraft([fixed]), d, false, null)).toEqual([]);
+      });
+    });
+    describe('Off on a running network', () => {
+      const d = splitDraft([{ ipv6: 'off' }]);
+      const live = (ipv4: string | null) => ({
+        ...NETWORK,
+        interfaces: [{ name: 'mgmt', vlan: 10, link: true, ipv4, ipv6: ['fe80::1'] }],
+      });
+      it('without an IPv4 address now: cannot be reached there', () => {
+        expect(reviewWarnings(splitDraft(), d, false, live(null))).toEqual([
+          'VLAN 10 has no IPv4 address now: with IPv6 off the board cannot be reached there until it gets one.',
+        ]);
+      });
+      it('with one: by IPv4 only', () => {
+        expect(reviewWarnings(splitDraft(), d, false, live('10.0.0.2'))[0]).toContain('IPv4 only');
+      });
+    });
+    describe("a static address in the /64 of the other network's live address", () => {
+      const net = {
+        ...NETWORK,
+        interfaces: [
+          { name: 'mgmt', vlan: 10, link: true, ipv4: '10.0.0.2', ipv6: ['fe80::1', 'fd00:10::1'] },
+          {
+            name: 'thread_bb',
+            vlan: 20,
+            link: true,
+            ipv4: null,
+            ipv6: ['fe80::1', 'FDAA:0001:0:0:0:0:0:1'],
+          },
+        ],
+      };
+      const warnings = (ipv6addr: string) =>
+        reviewWarnings(splitDraft(), splitDraft([{ ipv6: 'static', ipv6addr }]), false, net);
+      it('names that network', () => {
+        expect(warnings('fdaa:1::7')).toContain(
+          'fdaa:1::7 is in the same /64 as an address the board has on VLAN 20. Use a /64 that no other network uses: the board does not check this.',
+        );
+      });
+      it('names the running network when its VLAN ID changes too', () => {
+        const d = splitDraft([{ ipv6: 'static', ipv6addr: 'fdaa:1::7' }, { vlan: '30' }]);
+        const w = reviewWarnings(splitDraft(), d, false, net).filter((t) => t.includes('/64'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).toContain('has on VLAN 20.');
+      });
+      it("in no /64 or the network's own: no such warning", () => {
+        for (const addr of ['fdaa:2::7', 'fd00:10::7'])
+          expect(warnings(addr).filter((w) => w.includes('/64'))).toEqual([]);
+      });
+    });
+    describe('a new network that is Static', () => {
       it('has no IPv6 warning', () => {
         const added = splitDraft([
           { tagged: false },
           { key: 9, ipv6: 'static', ipv6addr: 'fd00:20::5' },
         ]);
-        expect(reviewWarnings(draft(), added, false).filter((t) => t.includes('IPv6'))).toEqual([]);
-        const cur = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::5' }]);
-        const d = splitDraft([{ ipv6: 'static', ipv6addr: 'fd00:20::6' }]);
-        expect(reviewWarnings(cur, d, false)).toEqual([]);
+        expect(
+          reviewWarnings(draft(), added, false, null).filter((t) => t.includes('IPv6')),
+        ).toEqual([]);
       });
     });
     describe('the Thread backbone on another network than now', () => {
       it('has the backbone warning naming the network', () => {
         const cur = splitDraft();
-        const w = reviewWarnings(cur, setBackbone(cur, 1), false);
+        const w = reviewWarnings(cur, setBackbone(cur, 1), false, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toContain(
           'Thread devices and the Matter server must reach VLAN 10 after this.',
@@ -866,26 +934,26 @@ describe('ethernet.logic', () => {
       it('tells where Home Assistant goes when Thread management moved', () => {
         const cur = splitDraft();
         const to = toggleRole(toggleRole(setBackbone(cur, 1), 1, 'thread-mgmt'), 2, 'thread-mgmt');
-        expect(reviewWarnings(cur, to, false)[0]).toContain('Point Home Assistant at');
+        expect(reviewWarnings(cur, to, false, null)[0]).toContain('Point Home Assistant at');
       });
       it('says Home Assistant keeps its address when Thread management stays', () => {
         const cur = splitDraft();
-        expect(reviewWarnings(cur, setBackbone(cur, 1), false)[0]).toContain('keeps using');
+        expect(reviewWarnings(cur, setBackbone(cur, 1), false, null)[0]).toContain('keeps using');
       });
       it('no warning when the backbone stays', () => {
-        expect(reviewWarnings(splitDraft(), splitDraft(), false)).toEqual([]);
+        expect(reviewWarnings(splitDraft(), splitDraft(), false, null)).toEqual([]);
       });
     });
     describe('the last network with Zigbee loses it', () => {
       const cur = splitDraft();
       const to = toggleRole(cur, 1, 'zigbee');
       it('while Zigbee runs: a Zigbee warning', () => {
-        const w = reviewWarnings(cur, to, true);
+        const w = reviewWarnings(cur, to, true, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toMatch(/Zigbee/);
       });
       it('while Zigbee does not run: none', () => {
-        expect(reviewWarnings(cur, to, false)).toEqual([]);
+        expect(reviewWarnings(cur, to, false, null)).toEqual([]);
       });
       it('while another network still has it: none', () => {
         expect(
@@ -893,6 +961,7 @@ describe('ethernet.logic', () => {
             toggleRole(cur, 2, 'zigbee'),
             toggleRole(toggleRole(cur, 2, 'zigbee'), 1, 'zigbee'),
             true,
+            null,
           ),
         ).toEqual([]);
       });
@@ -900,58 +969,58 @@ describe('ethernet.logic', () => {
     describe('the last network with USB/IP or the RCP proxy loses it', () => {
       it('USB/IP: an "if you use" warning', () => {
         const cur = splitDraft();
-        const w = reviewWarnings(cur, toggleRole(cur, 1, 'usb-ip'), false);
+        const w = reviewWarnings(cur, toggleRole(cur, 1, 'usb-ip'), false, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toMatch(/^If you use USB\/IP/);
       });
       it('the RCP proxy: an "if you use" warning', () => {
         const cur = splitDraft();
         const none = toggleRole(toggleRole(cur, 1, 'rcp-proxy'), 2, 'rcp-proxy');
-        const w = reviewWarnings(cur, none, false);
+        const w = reviewWarnings(cur, none, false, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toMatch(/^If you use the RCP proxy/);
       });
       it('the proxy still on one network: none', () => {
         const cur = splitDraft();
-        expect(reviewWarnings(cur, toggleRole(cur, 1, 'rcp-proxy'), false)).toEqual([]);
+        expect(reviewWarnings(cur, toggleRole(cur, 1, 'rcp-proxy'), false, null)).toEqual([]);
       });
     });
     describe('the last network with Thread management loses it', () => {
       const cur = splitDraft();
       const to = toggleRole(cur, 2, 'thread-mgmt');
       it('an "if you use Home Assistant" warning', () => {
-        const w = reviewWarnings(cur, to, false);
+        const w = reviewWarnings(cur, to, false, null);
         expect(w).toEqual([
           'If you use Home Assistant, no network will carry Thread management: Home Assistant loses its connection and Thread changes are refused on every network.',
         ]);
       });
       it('another network still has it: none', () => {
         const both = toggleRole(cur, 1, 'thread-mgmt');
-        expect(reviewWarnings(both, toggleRole(both, 2, 'thread-mgmt'), false)).toEqual([]);
+        expect(reviewWarnings(both, toggleRole(both, 2, 'thread-mgmt'), false, null)).toEqual([]);
       });
     });
     describe("the backbone network's tag changed", () => {
       it('has the backbone warning naming the new tag', () => {
         const cur = splitDraft();
-        const w = reviewWarnings(cur, splitDraft([{}, { vlan: '30' }]), false);
+        const w = reviewWarnings(cur, splitDraft([{}, { vlan: '30' }]), false, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toContain('must reach VLAN 30 after this.');
       });
       it('says Home Assistant moves when Thread management went along', () => {
-        const w = reviewWarnings(splitDraft(), splitDraft([{}, { vlan: '30' }]), false);
+        const w = reviewWarnings(splitDraft(), splitDraft([{}, { vlan: '30' }]), false, null);
         expect(w[0]).toContain('Point Home Assistant at');
       });
     });
     describe('the backbone network removed and added again with the same tag', () => {
       it('no warning', () => {
         const cur = splitDraft();
-        expect(reviewWarnings(cur, splitDraft([{}, { key: 101 }]), false)).toEqual([]);
+        expect(reviewWarnings(cur, splitDraft([{}, { key: 101 }]), false, null)).toEqual([]);
       });
     });
     describe('removing the second network', () => {
       it('moves the backbone and keeps every role: only the backbone warning', () => {
         const cur = splitDraft();
-        const w = reviewWarnings(cur, removeNetwork(cur, cur.vlans[1]?.key ?? 0), true);
+        const w = reviewWarnings(cur, removeNetwork(cur, cur.vlans[1]?.key ?? 0), true, null);
         expect(w).toHaveLength(1);
         expect(w[0]).toContain('must reach VLAN 10');
       });
@@ -1246,7 +1315,7 @@ describe('ethernet.logic', () => {
       { value: 'off', text: 'Off', disabled },
     ];
     const reason =
-      "The Thread backbone's network always uses automatic IPv6: the border router needs router advertisements there.";
+      "The Thread backbone's network must use automatic IPv6: the border router needs router advertisements there.";
     describe('a draft with one network', () => {
       it('has no control', () => {
         expect(ipv6Choice(draft(), 1)).toBeNull();
@@ -1285,7 +1354,7 @@ describe('ethernet.logic', () => {
     describe('a draft with one network', () => {
       it('says where Static and Off are possible', () => {
         expect(ipv6Hint(draft(), 1)).toBe(
-          'IPv6 is automatic. Static or Off is possible on a second network that does not carry the Thread backbone.',
+          'With one network IPv6 is automatic. With two, the one without the Thread backbone can use Static or Off.',
         );
       });
     });
@@ -1306,7 +1375,7 @@ describe('ethernet.logic', () => {
     describe('static', () => {
       it('says what a static network does', () => {
         expect(ipv6Hint(splitDraft([{ ipv6: 'static' }]), 1)).toBe(
-          "The prefix length is always /64. The board answers devices in that /64 directly, and others through your router when it announces itself on this network. Connections the board starts itself leave by the Thread backbone's network. A gateway or DNS server cannot be set.",
+          'The prefix length is always /64. Use a /64 that no other network uses. Devices outside it reach the board only if your router sends router advertisements on this network.',
         );
       });
     });
@@ -1365,6 +1434,10 @@ describe('ethernet.logic', () => {
       it('notes the address not in use', () => {
         expect(ipv6Fact(eth, at('fd00:20::5')).note).toBe('(fd00:20::5 not in use)');
         expect(ipv6Fact(null, at('fd00:20::5')).note).toBe('(fd00:20::5 not in use)');
+      });
+      it('has no note while the link is down', () => {
+        const down = { name: 'mgmt', vlan: 0, link: false, ipv6: [] };
+        expect(ipv6Fact(down, at('fd00:20::5')).note).toBe('');
       });
       it('compares parsed addresses, not texts', () => {
         const live = { name: 'mgmt', vlan: 0, ipv6: ['FD00:20:0:0:0:0:0:5'] };
