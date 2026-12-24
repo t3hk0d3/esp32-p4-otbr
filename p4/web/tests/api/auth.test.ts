@@ -40,7 +40,11 @@ describe('auth', () => {
         () => createToken('ZHA', 'zigbee'),
         ['POST', '/device/auth/tokens', { name: 'ZHA', scope: 'zigbee' }],
       ],
-      ['deleteToken', () => deleteToken('a1'), ['DELETE', '/device/auth/tokens/a1', null]],
+      [
+        'deleteToken',
+        () => deleteToken('1a2b3c4d'),
+        ['DELETE', '/device/auth/tokens/1a2b3c4d', null],
+      ],
     ] as const)('%s uses the method, path and body of the board', async (_name, call, want) => {
       await call();
       expect(sent()).toEqual(want);

@@ -47,9 +47,9 @@ describe('errors', () => {
     });
 
     describe('on a 403 bad_origin', () => {
-      it('names the reverse proxy and what to do, not only another site', () => {
+      it('names the reverse proxies it happens with and what to do, not only another site', () => {
         expect(errorMessage(fail(403, 'bad_origin', 'the request comes from another site'))).toBe(
-          "The board refused this because the page was not opened by the board's own address. Through a reverse proxy, new firmware is always refused, and every other change while the login is on: open the board directly, by its http:// address.",
+          "The board refused this because the page was not opened by the board's own address. A reverse proxy that adds HTTPS or changes the host name causes this: new firmware is then always refused, and every other change while the login is on. Open the board directly, by its http:// address.",
         );
       });
 

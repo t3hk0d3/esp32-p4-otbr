@@ -82,7 +82,7 @@ function LoginOff({ data, report }: { data: DeviceAuth; report: Report }) {
       {data.tokens.length > 0 && <KeptTokens tokens={data.tokens} />}
       {pairZha && (
         <p class={styles.muted}>
-          Pair ZHA before you turn on login: without a token it loses its connection.
+          Pair ZHA before you turn on the login: without a token it loses its connection.
         </p>
       )}
       <Button type="submit" variant="primary" aria-disabled={busy}>

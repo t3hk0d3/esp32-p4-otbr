@@ -55,7 +55,7 @@ export function TokensSection({ data, onNew }: { data: DeviceAuth; onNew: () => 
         <p class={styles.muted}>
           No tokens yet.
           {!data.enabled &&
-            ' You can create one for Home Assistant now, so that it stays connected when you turn on login.'}
+            ' You can create one for Home Assistant now, so that it stays connected when you turn on the login.'}
         </p>
       ) : (
         <ul class={styles.tokens}>

@@ -73,7 +73,7 @@ export function keptTokens(tokens: ApiToken[]): ApiToken[] {
 export function keptTokensText(count: number): { before: string; after: string } {
   const one = count === 1;
   return {
-    before: `${one ? '1 token keeps' : `${count} tokens keep`} working after you turn on login:`,
+    before: `${one ? '1 token keeps' : `${count} tokens keep`} working after you turn on the login:`,
     after: `Anyone on your network could have created ${one ? 'it: delete it below if you do not know it.' : 'them: delete below those you do not know.'}`,
   };
 }
@@ -93,12 +93,14 @@ const STOPS: Record<TokenScope, string> = {
 /** What stops working without the token. */
 export function deleteText(token: ApiToken, loginOn: boolean): string {
   if (loginOn) return STOPS[token.scope];
-  return `While login is off, an open connection that uses it is interrupted once, and nothing else changes. Once login is on: ${STOPS[token.scope]}`;
+  return `While the login is off, an open connection that uses it is interrupted once, and nothing else changes. Once the login is on: ${STOPS[token.scope]}`;
 }
 
-/** The board deleted the token but could not store that: `detail` says what a restart does. */
-export function deletedNotStoredText(name: string, detail: string | null): string {
-  return `${name} is deleted, but the board could not store that. ${detail ? `It says: ${detail}.` : 'The token may work again after a restart.'}`;
+/** The board deleted the token, but had trouble with its storage: `detail` says which, and what a restart does. */
+export function deletedText(name: string, detail: string | null): string {
+  return detail
+    ? `${name} is deleted. The board says: ${detail}.`
+    : `${name} is deleted, but the board had a problem with its storage. Check this list after the next restart.`;
 }
 
 /** Why the board refused a change of the login or a token. */

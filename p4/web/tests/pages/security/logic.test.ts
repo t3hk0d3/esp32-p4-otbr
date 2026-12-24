@@ -4,7 +4,7 @@ import {
   changeErrorText,
   clockNotSet,
   createdText,
-  deletedNotStoredText,
+  deletedText,
   deleteText,
   keptTokens,
   keptTokensText,
@@ -132,12 +132,12 @@ describe('security.logic', () => {
   describe('keptTokensText', () => {
     it('on one token says that anyone could have created it', () => {
       const { before, after } = keptTokensText(1);
-      expect(before).toBe('1 token keeps working after you turn on login:');
+      expect(before).toBe('1 token keeps working after you turn on the login:');
       expect(after).toContain('Anyone on your network could have created it:');
     });
     it('on several says the same of them', () => {
       const { before, after } = keptTokensText(4);
-      expect(before).toBe('4 tokens keep working after you turn on login:');
+      expect(before).toBe('4 tokens keep working after you turn on the login:');
       expect(after).toContain('could have created them:');
     });
   });
@@ -166,19 +166,26 @@ describe('security.logic', () => {
     describe('on the login off', () => {
       it('says that an open connection is interrupted once, and what stops once the login is on', () => {
         const text = deleteText(token(), false);
-        expect(text).toContain('an open connection that uses it is interrupted once');
+        expect(text).toContain(
+          'While the login is off, an open connection that uses it is interrupted once',
+        );
+        expect(text).toContain('Once the login is on:');
         expect(text).toContain('loses its connection until it gets a new token');
         expect(text).not.toContain('nothing stops working');
       });
     });
   });
 
-  describe('deletedNotStoredText', () => {
-    it("gives the board's detail, or says what a restart may do", () => {
-      expect(deletedNotStoredText('ZHA', 'deleted, but not stored')).toBe(
-        'ZHA is deleted, but the board could not store that. It says: deleted, but not stored.',
+  describe('deletedText', () => {
+    it("gives the board's detail and claims nothing of its own about the storage", () => {
+      expect(deletedText('ZHA', 'the storage is full')).toBe(
+        'ZHA is deleted. The board says: the storage is full.',
       );
-      expect(deletedNotStoredText('ZHA', null)).toContain('may work again after a restart');
+    });
+    it('without a detail says where to look after a restart', () => {
+      expect(deletedText('ZHA', null)).toBe(
+        'ZHA is deleted, but the board had a problem with its storage. Check this list after the next restart.',
+      );
     });
   });
 

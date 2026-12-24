@@ -28,9 +28,9 @@ export const CREATED = {
 
 export const TOKENS: ApiToken[] = [
   token({ last_used: NOW - 10 }),
-  token({ id: '2', name: 'ZHA', scope: 'zigbee', connected: true }),
-  token({ id: '3', name: 'Prometheus', scope: 'read', last_used: NOW - 60 }),
-  token({ id: '4', name: 'Update script', scope: 'admin' }),
+  token({ id: '2b3c4d5e', name: 'ZHA', scope: 'zigbee', connected: true }),
+  token({ id: '3c4d5e6f', name: 'Prometheus', scope: 'read', last_used: NOW - 60 }),
+  token({ id: '4d5e6f70', name: 'Update script', scope: 'admin' }),
 ];
 
 export const OFF: DeviceAuth = { enabled: false, tokens: [token()], sessions: 0 };

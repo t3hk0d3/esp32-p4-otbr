@@ -366,7 +366,7 @@ describe('TokenDialog', () => {
     };
 
     it('says so and links to the Security page', async () => {
-      const tokens = Array.from({ length: 8 }, (_, i) => token({ id: String(i) }));
+      const tokens = Array.from({ length: 8 }, (_, i) => token({ id: `1a2b3c4${i}` }));
       routes['GET /device/auth'] = () => json({ enabled: true, tokens, sessions: 1 });
       await open();
       full();

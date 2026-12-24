@@ -129,7 +129,10 @@ describe('SecurityPage', () => {
       const names = ['<img src=x>', 'HA (Read only), backup'];
       const { container } = await open({
         ...OFF,
-        tokens: [token({ name: names[0] }), token({ id: '2', name: names[1], scope: 'admin' })],
+        tokens: [
+          token({ name: names[0] }),
+          token({ id: '2b3c4d5e', name: names[1], scope: 'admin' }),
+        ],
       });
       const list = region('Login').getByRole('list', { name: 'Tokens that keep working' });
       const rows = within(list).getAllByRole('listitem');
@@ -168,7 +171,7 @@ describe('SecurityPage', () => {
     ])('%s: says whether to pair ZHA first', async (_name, channel, tokens, shown) => {
       status.value = { ...STATUS, zigbee_channel: channel };
       await open({ ...OFF, tokens });
-      const hint = region('Login').queryByText(/Pair ZHA before you turn on login/);
+      const hint = region('Login').queryByText(/Pair ZHA before you turn on the login/);
       expect(hint !== null).toBe(shown);
     });
 
@@ -478,7 +481,7 @@ describe('SecurityPage', () => {
       await click(button('Delete ZHA'));
       await click(dialog().getByRole('button', { name: 'Delete' }));
       await settle();
-      expect(sent('DELETE /device/auth/tokens/2')).toHaveLength(1);
+      expect(sent('DELETE /device/auth/tokens/2b3c4d5e')).toHaveLength(1);
       expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
       expect(region('API tokens').getByText('3 of 8')).toBeTruthy();
       expect(document.activeElement).toBe(button('New token'));
@@ -486,7 +489,7 @@ describe('SecurityPage', () => {
 
     it('while it runs, Cancel and Escape do not close the question', async () => {
       await open(ON);
-      const answer = hold('DELETE /device/auth/tokens/2');
+      const answer = hold('DELETE /device/auth/tokens/2b3c4d5e');
       await click(button('Delete ZHA'));
       await click(dialog().getByRole('button', { name: 'Delete' }));
       await click(dialog().getByRole('button', { name: 'Cancel' }));
@@ -499,8 +502,8 @@ describe('SecurityPage', () => {
 
     it('a token that is already gone counts as deleted', async () => {
       await open(ON);
-      routes['DELETE /device/auth/tokens/2'] = () => {
-        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
+      routes['DELETE /device/auth/tokens/2b3c4d5e'] = () => {
+        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2b3c4d5e') };
         return json({ error: 'not_found' }, 404);
       };
       await click(button('Delete ZHA'));
@@ -516,8 +519,8 @@ describe('SecurityPage', () => {
       'a lost answer, %s: lists what holds and does not say that nothing happened',
       async (_n, made) => {
         await open(ON);
-        routes['DELETE /device/auth/tokens/2'] = () => {
-          if (made) board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
+        routes['DELETE /device/auth/tokens/2b3c4d5e'] = () => {
+          if (made) board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2b3c4d5e') };
           return down();
         };
         await click(button('Delete ZHA'));
@@ -529,21 +532,27 @@ describe('SecurityPage', () => {
       },
     );
 
-    it('a board that cannot store it: the token is gone, and the line says what a restart does', async () => {
+    // The two details of the board (device_api_map_auth_error in auth_json.c).
+    it.each([
+      'deleted, but not stored: the token is valid again after a restart',
+      'the token is deleted, but a restart loses the other tokens: the storage is full',
+    ])('storage_failed, "%s": the token is gone, and the line says that', async (detail) => {
       await open(ON);
-      routes['DELETE /device/auth/tokens/2'] = () => {
-        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2') };
-        return json({ error: 'storage_failed', detail: 'valid again after a restart' }, 500);
+      routes['DELETE /device/auth/tokens/2b3c4d5e'] = () => {
+        board = { ...board, tokens: board.tokens.filter((t) => t.id !== '2b3c4d5e') };
+        return json({ error: 'storage_failed', detail }, 500);
       };
       await click(button('Delete ZHA'));
       await click(dialog().getByRole('button', { name: 'Delete' }));
       expect(screen.queryByRole('button', { name: 'Delete ZHA' })).toBeNull();
-      expect(region('API tokens').getByText(/valid again after a restart/)).toBeTruthy();
+      expect(region('API tokens').getByRole('status').textContent).toBe(
+        `ZHA is deleted. The board says: ${detail}.`,
+      );
     });
 
     it('a failure keeps it and shows why', async () => {
       await open(ON);
-      routes['DELETE /device/auth/tokens/2'] = () =>
+      routes['DELETE /device/auth/tokens/2b3c4d5e'] = () =>
         json({ error: 'busy', detail: 'try later' }, 503);
       await click(button('Delete ZHA'));
       await click(dialog().getByRole('button', { name: 'Delete' }));
