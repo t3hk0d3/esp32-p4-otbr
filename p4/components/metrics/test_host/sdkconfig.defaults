@@ -1,0 +1,3 @@
+# auth links mbedTLS, which on the linux target does not link with ESP-IDF's allocator hooks
+# (esp_mbedtls_mem_calloc/free are not found). "Custom" leaves the C library's calloc and free in place.
+CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y

@@ -22,6 +22,8 @@
 #include "lwip/sockets.h"
 
 #include "auth.h"
+#include "auth_handlers.h"
+#include "auth_json.h"
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
@@ -3080,6 +3082,14 @@ esp_err_t device_api_register(httpd_handle_t server)
         {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
         {DEVICE_API_ROUTER_BANS_PREFIX "*", HTTP_DELETE, router_bans_delete_handler},
         {"/metrics", HTTP_GET, metrics_get_handler},
+        // The login (spec 2026-12-03 auth, API). /auth/ is public; the gate asks /device/auth for admin.
+        {"/auth/state", HTTP_GET, device_api_auth_state_handler},
+        {"/auth/login", HTTP_POST, device_api_auth_login_handler},
+        {"/auth/logout", HTTP_POST, device_api_auth_logout_handler},
+        {"/device/auth", HTTP_GET, device_api_auth_get_handler},
+        {"/device/auth", HTTP_PUT, device_api_auth_put_handler},
+        {"/device/auth/tokens", HTTP_POST, device_api_auth_token_post_handler},
+        {DEVICE_API_AUTH_TOKENS_PREFIX "*", HTTP_DELETE, device_api_auth_token_delete_handler},
     };
 
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {

@@ -36,12 +36,18 @@ const char *device_api_status_line(int http_status)
         return "204 No Content";
     case 400:
         return "400 Bad Request";
+    case 401:
+        return "401 Unauthorized";
     case 403:
         return "403 Forbidden";
     case 412:
         return "412 Precondition Failed";
     case 413:
         return "413 Payload Too Large";
+    case 415:
+        return "415 Unsupported Media Type";
+    case 429:
+        return "429 Too Many Requests";
     case 404:
         return "404 Not Found";
     case 409:

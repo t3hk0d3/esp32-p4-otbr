@@ -7,6 +7,7 @@ from repo_paths import REPO
 SRC = REPO / "p4" / "web" / "src"
 DEVICE_API = REPO / "p4" / "components" / "device_api" / "device_api.c"
 BANS_HEADER = REPO / "p4" / "components" / "device_api" / "router_bans_json.h"
+AUTH_HEADER = REPO / "p4" / "components" / "device_api" / "auth_json.h"
 
 # A quoted or template literal that starts with /device/ (or follows a ${...} host, as the WebSocket URLs do).
 # The ${...} substitutions are replaced by '*' first, so quotes inside them do not end a literal.
@@ -32,7 +33,7 @@ def used_paths():
 
 def registered_paths():
     """The URIs of device_api.c: exact ones, and the prefix routes ('/device/channels/*') with their macros resolved."""
-    text = DEVICE_API.read_text() + BANS_HEADER.read_text()
+    text = "".join(f.read_text() for f in (DEVICE_API, BANS_HEADER, AUTH_HEADER))
     macros = dict(re.findall(r'#define (\w+_PREFIX) "([^"]+)"', text))
     exact = set(re.findall(r'\{"(/device/[^"]*)", HTTP_', text)) | set(
         re.findall(r'\.uri = "(/device/[^"]*)"', text)

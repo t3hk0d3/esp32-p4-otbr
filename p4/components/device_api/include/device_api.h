@@ -45,6 +45,9 @@ extern "C" {
  *   /device/radio/recover answer 409 c6_busy while rcp-proxy on the C6 has a peer. In NO_RADIO the console WebSocket
  *   handshake answers 503 "no radio in OTBR mode".
  *
+ * - The login (spec 2026-12-03 auth, API): GET /auth/state, POST /auth/login and /auth/logout, GET and PUT /device/auth,
+ *   POST /device/auth/tokens, DELETE /device/auth/tokens/{id}; see auth_handlers.h.
+ *
  * Register the /device/ handlers (spec 5.7: status, sniffer.pcap, sniffer, ota, ota/url, radio/firmware, radio/recover, radio/log, reboot, diag, network, channels) on
  * `server`. Needs no OpenThread: the handlers also work in RADIO_FAULT, before OpenThread is up.
  * ESP_ERR_INVALID_ARG for NULL; otherwise the httpd_register_uri_handler error.
