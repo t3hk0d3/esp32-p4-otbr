@@ -44,6 +44,8 @@ typedef struct {
     char name[NETCFG_IFACE_NAME_MAX];
     netcfg_roles_t roles;
     uint16_t vlan;
+    netcfg_ip6_cfg_t ip6;
+    netcfg_ip6_plan_t ip6_plan; /* netcfg_ip6_plan of ip6.mode */
     esp_netif_t *netif;
     netcfg_vlan_glue_t vlan_glue;
     esp_eth_netif_glue_handle_t stock_glue; /* untagged interfaces */
@@ -115,6 +117,19 @@ static const iface_kind_t *kind_of(const char *name)
     return NULL;
 }
 
+// slaac logs nothing here: its addresses show up in the log as they come.
+static void log_ip6_mode(const iface_t *iface)
+{
+    char addr[NETCFG_IP6_TEXT_MAX];
+
+    if (iface->ip6_plan.drop_all) {
+        ESP_LOGI(TAG, "%s: IPv6 off", iface->name);
+    } else if (iface->ip6_plan.static_addr) {
+        netcfg_ip6_addr_text(&iface->ip6.addr, addr);
+        ESP_LOGI(TAG, "%s: IPv6 static %s", iface->name, addr);
+    }
+}
+
 static esp_err_t add_iface(const char *name, const char *key, int route_prio, const netcfg_vlan_cfg_t *cfg)
 {
     // The stock glue's driver config with netcfg's multicast filter (mcast_glue.c). Set right after the attach: lwIP's
@@ -131,6 +146,11 @@ static esp_err_t add_iface(const char *name, const char *key, int route_prio, co
     base.if_key = key;
     base.if_desc = name;
     base.route_prio = route_prio;
+    iface->ip6 = cfg->ip6;
+    iface->ip6_plan = netcfg_ip6_plan(cfg->ip6.mode);
+    if (!iface->ip6_plan.autoconfig) {
+        base.flags &= ~ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED;
+    }
     const esp_netif_config_t config = {.base = &base, .driver = NULL, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH};
 
     strlcpy(iface->name, name, sizeof(iface->name));
@@ -161,6 +181,7 @@ static esp_err_t add_iface(const char *name, const char *key, int route_prio, co
         ESP_RETURN_ON_ERROR(apply_static(iface->netif, cfg), TAG, "static address of %s failed", name);
     }
     ESP_LOGI(TAG, "%s: %s, %s", name, cfg->vlan ? "tagged" : "untagged", cfg->dhcp ? "DHCPv4" : "static IPv4");
+    log_ip6_mode(iface);
     return ESP_OK;
 }
 
@@ -207,7 +228,9 @@ esp_err_t netcfg_ifaces_create(esp_eth_handle_t eth, const netcfg_config_t *cfg)
     if (s_net.vlans == 2) { // the default route goes to the backbone; one netif becomes the default by itself
         esp_netif_set_default_netif(s_net.iface[s_net.backbone].netif);
     }
-    netcfg_ip6_hooks_configure(s_net.other >= 0 ? s_net.iface[s_net.other].netif : NULL, s_net.iface[s_net.backbone].netif);
+    netcfg_ip6_hooks_configure(s_net.other >= 0 ? s_net.iface[s_net.other].netif : NULL, s_net.iface[s_net.backbone].netif,
+                               netcfg_ip6_other_mode(cfg) == NETCFG_IP6_OFF);
+    netcfg_dns_glue_configure(s_net.iface[s_net.backbone].netif);
     s_net.created = true;
     return ESP_OK;
 }
@@ -232,7 +255,52 @@ static void set_link_speed(esp_netif_t *netif)
     esp_netif_set_link_speed(netif, speed == ETH_SPEED_1000M ? LINK_SPEED_1000M : speed == ETH_SPEED_100M ? LINK_SPEED_100M : LINK_SPEED_10M);
 }
 
-// The stock glue drives the untagged interface (its handlers were registered first, so they have run); a tagged one is driven here.
+// Without IPv6 nothing may leave the interface. If this fails it stays up: it has no IPv6 address and its input is dropped.
+static void block_ip6_output(const iface_t *iface)
+{
+    if (!iface->ip6_plan.drop_all) {
+        return;
+    }
+    const esp_err_t err = netcfg_ip6_hooks_block_output(iface->netif);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "blocking the IPv6 output of %s failed: %s", iface->name, esp_err_to_name(err));
+    }
+}
+
+// On every link-up: esp_netif clears all IPv6 addresses of an interface when its link goes down.
+static void add_ip6_addresses(const iface_t *iface)
+{
+    if (iface->ip6_plan.drop_all) {
+        return;
+    }
+    // Link-local is not created automatically; SLAAC follows once a router advertisement arrives.
+    if (esp_netif_create_ip6_linklocal(iface->netif) != ESP_OK) {
+        ESP_LOGW(TAG, "creating the IPv6 link-local address of %s failed", iface->name);
+    }
+    if (iface->ip6_plan.static_addr) {
+        const esp_err_t err = netcfg_ip6_hooks_add_static(iface->netif, &iface->ip6.addr);
+
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "adding the static IPv6 address of %s failed: %s", iface->name,
+                     err == ESP_ERR_INVALID_STATE ? "another interface has an address in its /64" : esp_err_to_name(err));
+        }
+    }
+}
+
+static void clear_advertised_dns(void)
+{
+    const esp_err_t err = netcfg_dns_glue_clear_advertised();
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "removing the advertised DNS server failed: %s", esp_err_to_name(err));
+    }
+}
+
+// The stock glue drives the untagged interface, a tagged one is driven here. The stock glue registers its handlers per event
+// id when the interface is made, this one is registered for every id after that (netcfg_ifaces_start): esp_event gives a later
+// any-id registration its own node behind the earlier ones, so for each event the stock glue has already run. The START step
+// depends on it: starting an interface (netif_add) sets lwIP's IPv6 output function, which block_ip6_output then replaces.
 static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (*(esp_eth_handle_t *)data != s_net.eth) {
@@ -247,6 +315,7 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
             if (tagged) {
                 esp_netif_action_start(iface->netif, base, id, data);
             }
+            block_ip6_output(iface);
             break;
         case ETHERNET_EVENT_STOP:
             if (tagged) {
@@ -258,10 +327,8 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
                 set_link_speed(iface->netif);
                 esp_netif_action_connected(iface->netif, base, id, data);
             }
-            // Link-local is not created automatically; SLAAC follows once a router advertisement arrives.
-            if (esp_netif_create_ip6_linklocal(iface->netif) != ESP_OK) {
-                ESP_LOGW(TAG, "creating the IPv6 link-local address of %s failed", iface->name);
-            }
+            block_ip6_output(iface);
+            add_ip6_addresses(iface);
             break;
         case ETHERNET_EVENT_DISCONNECTED:
             if (tagged) {
@@ -270,6 +337,9 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
             if (iface->mdns) {
                 mdns_netif_action(iface->netif, MDNS_EVENT_DISABLE_IP4);
                 mdns_netif_action(iface->netif, MDNS_EVENT_DISABLE_IP6);
+            }
+            if ((int)i == s_net.backbone) {
+                clear_advertised_dns();
             }
             break;
         default:
@@ -354,6 +424,12 @@ void netcfg_ifaces_destroy(void)
         esp_event_handler_unregister(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip_event);
         esp_event_handler_unregister(IP_EVENT, IP_EVENT_GOT_IP6, on_ip_event);
     }
+    // Before the netifs are freed: the mesh interface still brings packets to the hooks, which read these netifs.
+    netcfg_ip6_hooks_configure(NULL, NULL, false);
+    // In this order: an advertisement still queued for the lwIP thread must not fill the slot again.
+    netcfg_dns_glue_configure(NULL);
+    // Waits for the lwIP thread, so a hook that had already read one of the netifs is done as well.
+    clear_advertised_dns();
     for (size_t i = 0; i < s_net.count; i++) {
         iface_t *iface = &s_net.iface[i];
 
@@ -365,7 +441,6 @@ void netcfg_ifaces_destroy(void)
         }
         esp_netif_destroy(iface->netif);
     }
-    netcfg_ip6_hooks_configure(NULL, NULL);
     if (s_net.eth) {
         const esp_err_t err = netcfg_mcast_glue_reset(); // groups the netifs left behind, all-nodes, pass-all-multicast
 
@@ -597,21 +672,30 @@ bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh)
 
 typedef struct {
     ip_addr_t dst;
-    int index; /* lwIP netif index of the route, 0 = none */
+    bool connected; /* the peer has a TCP connection to the board */
+    int index;      /* lwIP netif index of the route, 0 = none */
 } route_query_t;
 
 static esp_err_t route_lookup(void *ctx)
 {
     route_query_t *q = ctx;
-    struct netif *n = IP_IS_V6(&q->dst) ? ip6_route(IP6_ADDR_ANY6, ip_2_ip6(&q->dst)) : ip4_route(ip_2_ip4(&q->dst));
+    struct netif *n = NULL;
 
+    if (IP_IS_V6(&q->dst)) {
+        if (q->connected) {
+            n = netcfg_ip6_hooks_other_if_only_there(ip_2_ip6(&q->dst));
+        }
+        n = n ? n : ip6_route(IP6_ADDR_ANY6, ip_2_ip6(&q->dst));
+    } else {
+        n = ip4_route(ip_2_ip4(&q->dst));
+    }
     q->index = n ? netif_get_index(n) : 0;
     return ESP_OK;
 }
 
-bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh)
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, bool connected, netcfg_roles_t *roles, bool *on_mesh)
 {
-    route_query_t q = {.index = 0};
+    route_query_t q = {.connected = connected};
     esp_ip4_addr_t mapped;
 
     *on_mesh = false;

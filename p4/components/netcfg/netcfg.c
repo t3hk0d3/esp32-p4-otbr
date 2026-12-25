@@ -201,6 +201,8 @@ esp_err_t netcfg_start(esp_eth_handle_t eth)
         }
         ESP_LOGW(TAG, "network trial: POST /device/network/confirm within %d s or the previous config returns", NETCFG_TRIAL_TIMEOUT_S);
     }
+    // Before the first interface, so that no DNS server is set around it. On a trial the confirm timer already runs.
+    ESP_RETURN_ON_ERROR(netcfg_dns_glue_init(), TAG, "DNS server callback failed");
     esp_err_t err = bring_up(eth);
     netcfg_apply_action_t action = netcfg_apply_decide(err == ESP_OK, s.trial.on_trial, running_is_defaults());
 
@@ -283,8 +285,8 @@ static bool conn_verdict(const char *what, bool one_vlan, bool found, netcfg_rol
     return false;
 }
 
-// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address) or netcfg_peer_allowed
-// (peer_roles: by the route to a peer address).
+// The interface lookup of netcfg_socket_allowed (socket_roles: by a socket's local address), netcfg_peer_allowed
+// (peer_roles: by the route to a peer address) or netcfg_client_allowed (client_roles: that of a connected TCP client).
 typedef bool (*roles_lookup_fn)(const void *what, netcfg_roles_t *roles, bool *on_mesh);
 
 // The lookup under the netcfg lock (at most SOCKET_LOCK_WAIT_MS; refused when it cannot get it), then the verdict;
@@ -324,7 +326,12 @@ static bool socket_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 
 static bool peer_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
 {
-    return netcfg_ifaces_peer_roles(what, roles, on_mesh);
+    return netcfg_ifaces_peer_roles(what, false, roles, on_mesh);
+}
+
+static bool client_roles(const void *what, netcfg_roles_t *roles, bool *on_mesh)
+{
+    return netcfg_ifaces_peer_roles(what, true, roles, on_mesh);
 }
 
 bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
@@ -335,6 +342,11 @@ bool netcfg_socket_allowed(int fd, netcfg_service_t svc)
 bool netcfg_peer_allowed_as(const struct sockaddr *peer, netcfg_service_t svc, const char *noun)
 {
     return lookup_allowed(peer_roles, peer, noun, svc, NULL);
+}
+
+bool netcfg_client_allowed(const struct sockaddr *client, netcfg_service_t svc)
+{
+    return lookup_allowed(client_roles, client, "a client", svc, NULL);
 }
 
 bool netcfg_peer_check(const struct sockaddr *peer, netcfg_service_t svc, const char **why)
@@ -536,6 +548,7 @@ char *netcfg_state_json(void)
     netcfg_config_t running, active;
     netcfg_trial_t trial;
     netcfg_iface_state_t ifaces[NETCFG_MAX_IFACES];
+    char dns_servers[NETCFG_DNS_SLOTS][NETCFG_IP6_TEXT_MAX] = {0};
 
     if (!s.ready) {
         return NULL;
@@ -556,12 +569,18 @@ char *netcfg_state_json(void)
     }
     xSemaphoreGive(s.lock);
     const size_t count = netcfg_ifaces_state(ifaces);
+    const esp_err_t dns_err = netcfg_dns_glue_servers(dns_servers);
+
+    if (dns_err != ESP_OK) {
+        ESP_LOGW(TAG, "reading the DNS servers failed: %s", esp_err_to_name(dns_err));
+    }
 
     cJSON *root = cJSON_CreateObject();
     cJSON *list = cJSON_CreateArray();
     bool ok = root && list && cJSON_AddStringToObject(root, "mode", mode_name(&running)) &&
               attach(root, "active", netcfg_config_to_cjson(&active)) &&
               attach(root, "trial", trial.on_trial ? trial_json(&trial.trial, remaining) : cJSON_CreateNull()) &&
+              attach(root, "dns_servers", netcfg_dns_servers_cjson(dns_servers)) &&
               cJSON_AddNumberToObject(root, "vlan_rx_dropped", netcfg_vlan_dropped()) && cJSON_AddBoolToObject(root, "fallback", fallback) &&
               (!fallback || cJSON_AddStringToObject(root, "error", fallback_error));
 

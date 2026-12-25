@@ -32,11 +32,27 @@ typedef uint8_t netcfg_roles_t;
 #define NETCFG_ROLE_ZIGBEE ((netcfg_roles_t)1u << 5)          /**< "zigbee": the /zigbee WebSocket */
 #define NETCFG_ROLES_ALL ((netcfg_roles_t)0x3f)
 
+/** IPv6 of a VLAN: "slaac" (0, so a zeroed VLAN has it), "static" (one configured address) or "off" (no IPv6). */
+typedef enum {
+    NETCFG_IP6_SLAAC = 0,
+    NETCFG_IP6_STATIC,
+    NETCFG_IP6_OFF,
+} netcfg_ip6_mode_t;
+
+/** Longest address text and its terminator (eight groups of four digits). */
+#define NETCFG_IP6_TEXT_MAX 40
+
+typedef struct {
+    netcfg_ip6_mode_t mode;
+    esp_ip6_addr_t addr; /**< the address of static, network byte order, zone 0; unused with the other modes */
+} netcfg_ip6_cfg_t;
+
 typedef struct {
     uint16_t vlan; /**< 0 = untagged */
     bool dhcp;
     esp_ip4_addr_t addr, mask, gw, dns; /**< static IPv4 (dhcp == false); gw and dns 0 = none */
     netcfg_roles_t roles;
+    netcfg_ip6_cfg_t ip6;
 } netcfg_vlan_cfg_t;
 
 typedef struct {
@@ -45,7 +61,19 @@ typedef struct {
     bool trel; /**< Thread Radio Encapsulation Link on the backbone interface; changes apply live, without a trial */
 } netcfg_config_t;
 
-/** Build-time defaults: one untagged DHCPv4 VLAN with every role, TREL on. */
+/**
+ * Parse an IPv6 address: hex groups with at most one "::" for one or more zero groups; no zone, prefix length, brackets,
+ * dotted IPv4 tail or spaces. True writes `out` (network byte order, zone 0); false leaves it as it was, also for NULLs.
+ */
+bool netcfg_ip6_addr_parse(const char *text, esp_ip6_addr_t *out);
+
+/** The RFC 5952 text of an address; the zone is not written. */
+void netcfg_ip6_addr_text(const esp_ip6_addr_t *addr, char buf[NETCFG_IP6_TEXT_MAX]);
+
+/** The wire name of a mode ("slaac", "static", "off"); NULL for any other value. */
+const char *netcfg_ip6_mode_name(netcfg_ip6_mode_t mode);
+
+/** Build-time defaults: one untagged DHCPv4 VLAN with every role and IPv6 slaac, TREL on. */
 void netcfg_defaults(netcfg_config_t *out);
 
 /**
@@ -53,7 +81,9 @@ void netcfg_defaults(netcfg_config_t *out);
  * a static string: "vlans" (not 1..NETCFG_VLANS_MAX VLANs, not exactly one thread-backbone, no admin),
  * "vlans[<i>].vlan" (out of range; for the second of two untagged VLANs or of equal IDs), "vlans[<i>].roles" (empty, an
  * unknown bit, or one VLAN without all six), "vlans[<i>].ipv4.addr" (also the second of two static addresses in one
- * subnet), "vlans[<i>].ipv4.mask" (not contiguous), "vlans[<i>].ipv4.gw", "vlans[<i>].ipv4.dns".
+ * subnet), "vlans[<i>].ipv4.mask" (not contiguous), "vlans[<i>].ipv4.gw", "vlans[<i>].ipv4.dns", "vlans[<i>].ipv6.mode"
+ * (not one of the three, or static / off on the VLAN with thread-backbone), "vlans[<i>].ipv6.addr" (static: not in
+ * 2000::/3 or fc00::/7, or an interface ID of zero). A VLAN's own fields are checked in the order vlan, ipv4, roles, ipv6.
  */
 esp_err_t netcfg_validate(const netcfg_config_t *cfg, const char **bad_field);
 
@@ -70,22 +100,26 @@ bool netcfg_diff_only_trel(const netcfg_config_t *a, const netcfg_config_t *b);
  * (not a JSON object, or longer than NETCFG_JSON_MAX), "trel" (not a boolean), and
  * - new shape: "vlans" (not an array of 1..NETCFG_VLANS_MAX, both "mode" and "vlans", or neither), "vlans[<i>]" (not an
  *   object, or an unknown key), "vlans[<i>].vlan", "vlans[<i>].ipv4" (missing or malformed), "vlans[<i>].ipv4.addr" ...,
- *   "vlans[<i>].roles" (missing, not an array, a repeated or unknown role), and the names of netcfg_validate;
+ *   "vlans[<i>].ipv6" (optional, without it slaac; not an object, no "mode", or a key other than "mode" and "addr"),
+ *   "vlans[<i>].ipv6.mode" (not "slaac", "static" or "off"), "vlans[<i>].ipv6.addr" (static without a parsable address,
+ *   or an "addr" with another mode), "vlans[<i>].roles" (missing, not an array, a repeated or unknown role), and the names
+ *   of netcfg_validate;
  * - today's shape: today's names, "mode", "single" / "mgmt" / "thread_bb" (section missing or not an object), "vlan",
- *   "ipv4", "ipv4.addr", "ipv4.mask", "ipv4.gw", "ipv4.dns".
+ *   "ipv4", "ipv4.addr", "ipv4.mask", "ipv4.gw", "ipv4.dns", "ipv6" (a section has that key: today's shape cannot set it).
  */
 esp_err_t netcfg_from_json(const char *json, netcfg_config_t *out, const char **bad_field);
 
 /** netcfg_from_json for a change request: a missing "trel" keeps `base->trel` instead of meaning true. */
 esp_err_t netcfg_from_json_over(const char *json, const netcfg_config_t *base, netcfg_config_t *out, const char **bad_field);
 
-/** JSON text of the configuration in the new shape (API output); the caller frees it with free(). NULL when out of memory. */
+/** JSON text of the configuration in the new shape (API output, every VLAN with its "ipv6"); the caller frees it with free().
+ * NULL when out of memory. */
 char *netcfg_to_json(const netcfg_config_t *cfg);
 
 /**
- * JSON text to store: today's shape when it can express the configuration (one VLAN with every role; two VLANs with exactly
- * today's split roles, in either order, written mgmt first), so released firmware reads it; the new shape otherwise. The
- * caller frees it with free(). NULL when out of memory.
+ * JSON text to store: today's shape when it can express the configuration (one VLAN with every role, or two VLANs with
+ * exactly today's split roles, in either order, written mgmt first; every VLAN slaac), so released firmware reads it; the
+ * new shape otherwise, without "ipv6" for a slaac VLAN. The caller frees it with free(). NULL when out of memory.
  */
 char *netcfg_to_stored_json(const netcfg_config_t *cfg);
 

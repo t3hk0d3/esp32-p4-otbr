@@ -7,6 +7,10 @@
 #include "esp_http_server.h"
 #include "esp_eth_driver.h"
 #include "esp_netif.h"
+#include "lwip/ip6_addr.h"
+#include "lwip/netif.h"
+#include "netcfg_config.h"
+#include "netcfg_ip6.h"
 #include "netcfg_policy.h"
 #include "netcfg_vlan.h"
 
@@ -50,7 +54,7 @@ typedef struct {
     netcfg_roles_t roles;
     bool link;
     char ipv4[16];
-    char ipv6[NETCFG_IP6_MAX][40];
+    char ipv6[NETCFG_IP6_MAX][NETCFG_IP6_TEXT_MAX];
     size_t ipv6_count;
 } netcfg_iface_state_t;
 
@@ -68,8 +72,10 @@ bool netcfg_ifaces_socket_roles(int fd, netcfg_roles_t *roles, bool *on_mesh);
  * Roles of the VLAN of a remote address (a UDP source): the interface a reply to it leaves on, by lwIP's own route lookup
  * (run in the tcpip task); a link-local address goes by its zone. False when no route or no interface matches. A route to
  * the OpenThread netif (a mesh address) gives the roles of the backbone VLAN and sets `on_mesh`.
+ * That lookup answers "backbone" for a host in an IPv6 /64 of the other VLAN. With `connected` (the peer has a TCP
+ * connection to the board, so its address is not forged and replies reach it) such a host gets the other VLAN's roles.
  */
-bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, netcfg_roles_t *roles, bool *on_mesh);
+bool netcfg_ifaces_peer_roles(const struct sockaddr *peer, bool connected, netcfg_roles_t *roles, bool *on_mesh);
 /**
  * Roles of the VLAN of a request by its local address (netcfg_ifaces_socket_roles on the request's socket; a mesh address
  * gives the backbone VLAN's roles); false when it matches no interface.
@@ -121,6 +127,48 @@ void netcfg_mdns_tx_counters(netcfg_mdns_tx_counters_t *out);
 
 /**
  * Tell the hooks which netif is the VLAN without thread-backbone (`other`, two VLANs) or NULL (one VLAN: no isolation to
- * apply), and which is the backbone.
+ * apply), and which is the backbone. With `other_ip6_off` every IPv6 packet received on `other` is dropped. Called before the
+ * Ethernet driver starts and after it stops.
  */
-void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone);
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone, bool other_ip6_off);
+/** IPv6 packets on the VLAN with IPv6 off since the boot. */
+typedef struct {
+    uint32_t dropped; /**< received */
+    uint32_t blocked; /**< the board wanted to send */
+} netcfg_ip6_off_counters_t;
+
+void netcfg_ip6_off_counters(netcfg_ip6_off_counters_t *out);
+/**
+ * The VLAN without thread-backbone when the /64 of `addr` is one of its own and of no other interface, else NULL (also with
+ * one VLAN and for a link-local address). The route hook answers "backbone" for such a host when no source is given.
+ * Anyone can send with such a source address: see `connected` of netcfg_ifaces_peer_roles. On the lwIP thread.
+ */
+struct netif *netcfg_ip6_hooks_other_if_only_there(const ip6_addr_t *addr);
+/**
+ * Let no IPv6 packet leave `netif`: lwIP's IPv6 output on it returns ERR_IF. Every start of the interface undoes it; a second
+ * call changes nothing. ESP_ERR_INVALID_ARG for NULL. Hops to the lwIP thread.
+ */
+esp_err_t netcfg_ip6_hooks_block_output(esp_netif_t *netif);
+/**
+ * Add a configured address to `netif`. It is tentative until duplicate address detection passes; then IP_EVENT_GOT_IP6 is
+ * posted. ESP_ERR_INVALID_STATE when another interface has an address in the same /64, ESP_ERR_NO_MEM when no address slot is
+ * free, ESP_ERR_INVALID_ARG for NULLs. Hops to the lwIP thread.
+ */
+esp_err_t netcfg_ip6_hooks_add_static(esp_netif_t *netif, const esp_ip6_addr_t *addr);
+
+/* ---- dns_glue.c: lwIP's DNS server slots ---- */
+
+/**
+ * Register lwIP's DNS server callback: from then on every DNS server lwIP's DHCP, PPP and router advertisement code sets
+ * goes through netcfg_dns_target_slot. Once, after esp_netif_init(). ESP_ERR_INVALID_STATE when the callback is taken.
+ */
+esp_err_t netcfg_dns_glue_init(void);
+/**
+ * The one interface whose advertised DNS server is taken (the Thread backbone's); NULL for none. Called before the Ethernet
+ * driver starts and after it stops, like netcfg_ip6_hooks_configure.
+ */
+void netcfg_dns_glue_configure(esp_netif_t *backbone);
+/** Empty the last DNS slot if it holds an advertised server. Hops to the lwIP thread: never call it from there. */
+esp_err_t netcfg_dns_glue_clear_advertised(void);
+/** The DNS slots as address texts, "" for an empty one. Hops to the lwIP thread: never call it from there. */
+esp_err_t netcfg_dns_glue_servers(char out[NETCFG_DNS_SLOTS][NETCFG_IP6_TEXT_MAX]);

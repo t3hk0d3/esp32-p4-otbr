@@ -1,4 +1,4 @@
-import { status } from '../../state/board';
+import { network, status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
 import styles from './ethernet_page.module.css';
@@ -13,7 +13,7 @@ export function ReviewCard() {
   const rows = changes(cur, d);
   const tagged = taggedVlans(d);
   // Zigbee runs when the status names its radio channel, as the Overview reads it.
-  const warnings = reviewWarnings(cur, d, !!status.value?.zigbee_channel);
+  const warnings = reviewWarnings(cur, d, !!status.value?.zigbee_channel, network.value);
   const busy = operation.value !== null || eth.trelSending.value;
   const canApply = rows.length > 0 && (tagged.length === 0 || eth.ack.value) && !busy;
   return (

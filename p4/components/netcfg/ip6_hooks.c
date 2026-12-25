@@ -3,6 +3,19 @@
 // --wrap (CMakeLists.txt; validated in Phase 0) instead of being redefined. The wrappers classify the packet with lwIP and
 // apply the verdicts of isolation.c; everything else goes to the original hook. IPv4 needs nothing here: forwarding is off
 // (CONFIG_LWIP_IP_FORWARD=n) and ESP-IDF's ip4_route_src_hook already routes by source address.
+//
+// Also the lwIP side of a VLAN's IPv6 mode (VLAN roles design, section 6.5): the input drop and the output block of an off
+// VLAN, and the address of a static one. The hooks and everything named on_lwip_* run on the lwIP thread: no netcfg lock,
+// no waiting.
+//
+// ESP-IDF v6.1 facts this relies on (components/lwip/lwip/src/core):
+// - ipv6/ip6.c ip6_input: the input hook runs right after the version check, before the packet is looked at any further.
+// - ipv6/ip6.c, ip6_frag.c, nd6.c: every IPv6 packet leaves through netif->output_ip6, and the caller keeps the pbuf.
+// - netif.c netif_add (every interface start) sets output_ip6 again.
+// - netif.c netif_add_ip6_address leaves the address tentative and finds an address that is already there.
+#include <string.h>
+
+#include "esp_check.h"
 #include "lwip/ip6.h"
 #include "lwip/ip6_addr.h"
 #include "lwip/netif.h"
@@ -14,13 +27,27 @@
 #include "netcfg_glue.h"
 #include "netcfg_isolation.h"
 
+static const char *TAG = "netcfg_ip6";
+
 // Set once, before the Ethernet driver starts and so before any packet is received. `s_other` is the VLAN without
 // thread-backbone (mgmt in today's split mode); NULL with one VLAN, when nothing is isolated.
 static struct netif *volatile s_other;
 static struct netif *volatile s_backbone;
+static volatile bool s_other_ip6_off; // `s_other` has no IPv6
 
-void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone)
+// What the off VLAN's drop and block took, for the on-board tests. Written on the lwIP thread only.
+static volatile uint32_t s_off_dropped;
+static volatile uint32_t s_off_blocked;
+
+void netcfg_ip6_off_counters(netcfg_ip6_off_counters_t *out)
 {
+    out->dropped = s_off_dropped;
+    out->blocked = s_off_blocked;
+}
+
+void netcfg_ip6_hooks_configure(esp_netif_t *other, esp_netif_t *backbone, bool other_ip6_off)
+{
+    s_other_ip6_off = other_ip6_off;
     s_backbone = backbone ? esp_netif_get_netif_impl(backbone) : NULL;
     s_other = other ? esp_netif_get_netif_impl(other) : NULL;
 }
@@ -88,6 +115,11 @@ int __wrap_lwip_hook_ip6_input(struct pbuf *p, struct netif *inp)
 {
     struct netif *other = s_other;
 
+    if (other && inp == other && s_other_ip6_off) {
+        s_off_dropped = s_off_dropped + 1;
+        pbuf_free(p);
+        return 1; // eaten
+    }
     if (other && p->len >= IP6_HLEN) { // a shorter packet is dropped by ip6_input itself
         const struct ip6_hdr *header = p->payload;
         ip6_addr_t dest;
@@ -114,7 +146,8 @@ static bool on_link_elsewhere(const ip6_addr_t *dest, const struct netif *other)
 
     NETIF_FOREACH(netif) {
         for (int i = 0; netif != other && netif_is_up(netif) && i < LWIP_IPV6_NUM_ADDRESSES; i++) {
-            if (netif_ip6_addr_isstatic(netif, i) && ip6_addr_netcmp_zoneless(dest, netif_ip6_addr(netif, i))) {
+            if (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) && netif_ip6_addr_isstatic(netif, i) &&
+                    ip6_addr_netcmp_zoneless(dest, netif_ip6_addr(netif, i))) {
                 return true;
             }
         }
@@ -144,4 +177,96 @@ struct netif *__wrap_lwip_hook_ip6_route(const ip6_addr_t *src, const ip6_addr_t
     default:
         return original;
     }
+}
+
+// Does `netif` have a valid address, not a link-local one, in the /64 of `addr`?
+static bool has_prefix_of(const struct netif *netif, const ip6_addr_t *addr)
+{
+    for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+        if (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) && !ip6_addr_islinklocal(netif_ip6_addr(netif, i)) &&
+                ip6_addr_netcmp_zoneless(addr, netif_ip6_addr(netif, i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct netif *netcfg_ip6_hooks_other_if_only_there(const ip6_addr_t *addr)
+{
+    struct netif *other = s_other;
+    struct netif *netif;
+
+    if (!other || ip6_addr_islinklocal(addr) || !has_prefix_of(other, addr)) {
+        return NULL;
+    }
+    NETIF_FOREACH(netif) {
+        if (netif != other && has_prefix_of(netif, addr)) {
+            return NULL;
+        }
+    }
+    return other;
+}
+
+/* ---- IPv6 mode of an interface ---- */
+
+static err_t blocked_output(struct netif *netif, struct pbuf *p, const ip6_addr_t *dest)
+{
+    s_off_blocked = s_off_blocked + 1;
+    return ERR_IF;
+}
+
+static esp_err_t on_lwip_block_output(void *ctx)
+{
+    struct netif *netif = ctx;
+
+    netif->output_ip6 = blocked_output;
+    return ESP_OK;
+}
+
+esp_err_t netcfg_ip6_hooks_block_output(esp_netif_t *netif)
+{
+    struct netif *impl = netif ? esp_netif_get_netif_impl(netif) : NULL;
+
+    ESP_RETURN_ON_FALSE(impl, ESP_ERR_INVALID_ARG, TAG, "no interface");
+    return esp_netif_tcpip_exec(on_lwip_block_output, impl);
+}
+
+// Does an interface other than `own` have an address in the /64 of `addr`? In any state: a tentative or duplicate address
+// says as much about the network of that interface as a valid one.
+static bool prefix_elsewhere(const ip6_addr_t *addr, const struct netif *own)
+{
+    struct netif *netif;
+
+    NETIF_FOREACH(netif) {
+        for (int i = 0; netif != own && i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+            if (!ip6_addr_isinvalid(netif_ip6_addr_state(netif, i)) && ip6_addr_netcmp_zoneless(addr, netif_ip6_addr(netif, i))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+typedef struct {
+    struct netif *netif;
+    ip6_addr_t addr;
+} static_addr_t;
+
+static esp_err_t on_lwip_add_static(void *ctx)
+{
+    const static_addr_t *request = ctx;
+
+    if (prefix_elsewhere(&request->addr, request->netif)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return netif_add_ip6_address(request->netif, &request->addr, NULL) == ERR_OK ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+esp_err_t netcfg_ip6_hooks_add_static(esp_netif_t *netif, const esp_ip6_addr_t *addr)
+{
+    static_addr_t request = {.netif = netif ? esp_netif_get_netif_impl(netif) : NULL};
+
+    ESP_RETURN_ON_FALSE(request.netif && addr, ESP_ERR_INVALID_ARG, TAG, "no interface or address");
+    memcpy(request.addr.addr, addr->addr, sizeof(request.addr.addr)); // the zone stays 0: the address is not link-local
+    return esp_netif_tcpip_exec(on_lwip_add_static, &request);
 }

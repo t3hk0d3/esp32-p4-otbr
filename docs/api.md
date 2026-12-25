@@ -129,7 +129,7 @@ curl -X POST -H 'Authorization: Bearer <admin token>' -H 'Content-Type: applicat
 | `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off) |
 | `PUT /device/radio/jumper` | body `{"enabled": bool}` (required, no other keys): the [maintenance jumper setting](#maintenance-jumper-setting); applies at the next restart; replies `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` | 400 `invalid_request` (`enabled` missing or not a boolean, other keys), `length_required`; 413 `payload_too_large` (over 512 bytes); 500 `storage_failed`, `no_memory` (nothing changed) |
 | `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
-| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` (the running config: the stored one, or the defaults after a fallback) and `trial` (the config being tried, with `remaining_s`; `null` when no trial runs; `active` is never `null`), both in the new shape, `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
+| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` (the running config: the stored one, or the defaults after a fallback) and `trial` (the config being tried, with `remaining_s`; `null` when no trial runs; `active` is never `null`), both in the new shape, `dns_servers` (3 entries, see [Networks and roles](#networks-and-roles)), `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
 | `PUT /device/network` | store a trial network config and reboot into it (body: see [Networks and roles](#networks-and-roles)); a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, see [Networks and roles](#networks-and-roles)), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
 | `POST /device/network/confirm` | commit the trial config | 409 `no_trial`; 403 `wrong_interface` (the request is not on a network with the Admin role, or comes from the Thread mesh); 500 `storage_failed` |
 | `GET /device/names` | network names: `hostname`, `hostname_default`, `hostname_live` (differs after an mDNS conflict rename), `ha_name_follows_hostname`, `ha_name`, `ha_name_effective`, `http_advert`, `http_advert_available` (false unless the network with the Thread backbone carries Admin), `dhcp_name`, `dhcp_name_default`, `mode` | |
@@ -672,39 +672,62 @@ The board carries one or two networks on its Ethernet port; each carries roles (
 
 ```
 {"vlans": [
-   {"vlan": 0, "ipv4": {"dhcp": true},
+   {"vlan": 0, "ipv4": {"dhcp": true}, "ipv6": {"mode": "static", "addr": "fd12:3456:789a::5"},
     "roles": ["admin", "thread-mgmt", "rcp-proxy", "usb-ip", "zigbee"]},
    {"vlan": 20, "ipv4": {"dhcp": false, "addr": "192.168.20.5", "mask": "255.255.255.0", "gw": "192.168.20.1"},
-    "roles": ["thread-backbone"]}],
+    "ipv6": {"mode": "slaac"}, "roles": ["thread-backbone"]}],
  "trel": true}
 ```
 
-- `vlan` is `0` for untagged or 1 to 4094. `ipv4` is `{"dhcp": true}` or a static `addr`, `mask`, `gw` and optional
-  `dns`. `roles` lists the role names `admin`, `thread-mgmt`, `thread-backbone`, `rcp-proxy`, `usb-ip` and `zigbee`.
-  An unknown key in an entry is refused.
+- `vlan` is `0` for untagged or 1 to 4094. `ipv4` is `{"dhcp": true}` or a static `addr` and `mask`, with optional
+  `gw` and `dns`. `roles` lists the role names `admin`, `thread-mgmt`, `thread-backbone`, `rcp-proxy`, `usb-ip` and
+  `zigbee`. An unknown key in an entry is refused.
+- `ipv6` is the network's IPv6 mode: `{"mode": "slaac"}`, `{"mode": "off"}` or `{"mode": "static", "addr": "<address>"}`
+  ([what they do](networking.md#ipv6-on-a-network)). It is optional in a PUT, and **a network without it is set to
+  `slaac`**: a PUT is the whole config, so send `ipv6` back to keep `static` or `off`. `GET` always has it.
+  - The network with `thread-backbone` must be `slaac`, so a config with one network is always `slaac`.
+  - `addr` is required with `static` and refused with `slaac` and `off`. It is a global (`2000::/3`) or unique-local
+    (`fc00::/7`) address whose last 64 bits are not all zero. No zone (`%`), prefix length, brackets, dotted IPv4
+    tail or spaces; the prefix length is always 64. `GET` prints it in the RFC 5952 form (lower case, the longest run
+    of zero groups as `::`).
+  - No other keys. The PUT accepts an address whose /64 is used on another network. The board checks that only when the
+    link comes up, against the addresses it has at that moment, and does not see the prefix advertised on the
+    backbone network then (see [Networking](networking.md#ipv6-on-a-network)).
 - `trel` is optional; without it the running value is kept.
 - Rules: one or two entries; exactly one entry has `thread-backbone`; at least one has `admin`; every entry has a
   role; with one entry it has all six roles; VLAN IDs differ and at most one is untagged; the static address rules
-  apply to each entry, and two static addresses must not share a subnet.
-- Today's shape is still accepted as input: `{"mode":"single","single":{...},"trel":...}` is one network with all six
-  roles, and `{"mode":"split","mgmt":{...},"thread_bb":{...},"trel":...}` is `mgmt` with `admin`, `rcp-proxy`,
+  apply to each entry, and two static IPv4 addresses must not share a subnet.
+- Today's shape is still accepted as input: `{"mode":"single","single":{...},"trel":...}` is one network with all
+  six roles, and `{"mode":"split","mgmt":{...},"thread_bb":{...},"trel":...}` is `mgmt` with `admin`, `rcp-proxy`,
   `usb-ip` and `zigbee`, and `thread_bb` with `thread-mgmt`, `thread-backbone` and `rcp-proxy`. A body with both
-  `mode` and `vlans`, or with neither, is refused. Output is always the new shape: `active` and `trial` of
-  `GET /device/network` changed from `{"mode": ..., ...}` to `{"vlans": [...], "trel": ...}`; this is the one change
-  that breaks a script reading them.
+  `mode` and `vlans`, or with neither, is refused. An `ipv6` key in `single`, `mgmt` or `thread_bb`, or at the top
+  level of a body of either shape, is refused (`detail` `ipv6`): today's shape cannot set it, and its networks are
+  `slaac`. Output is always the new shape: `active` and `trial` of `GET /device/network` changed from `{"mode": ...,
+  ...}` to `{"vlans": [...], "trel": ...}`; this is the one change that breaks a script reading them.
 - The stored config keeps today's shape when today's shape can say it (one network, or two networks with exactly the
-  split roles above); any other config is stored in the new shape. A release before this one does not read the new
-  shape: after a downgrade the board starts with the default network (one untagged network, DHCP), which can leave a
-  board on a tagged-only switch port unreachable. Re-apply a config, or use `net reset` on the console. This comes from
-  the design, not from a check on a board.
+  split roles above, and every `ipv6` at `slaac`); any other config is stored in the new shape. v0.8.0 and older do not
+  read the new shape: after a downgrade the board starts with its defaults (one untagged network, DHCP, IPv6 on),
+  which can leave a board on a tagged-only switch port unreachable. `net reset` sets the same defaults: give the
+  board a port with an untagged network, then apply the config again.
+- `dns_servers` in `GET /device/network` is what the board's own resolver uses: an array of 3 entries, each an address text
+  or `null`, asked in this order. Entries 0 and 1 are the IPv4 servers (from the DHCP lease or the static settings).
+  Entry 2 is the server from the router advertisements on the network with `thread-backbone`; advertisements on any
+  other network are ignored, and only the first server of an advertisement is kept. Lookups forwarded for Thread
+  devices leave entry 2 out while entry 0 or 1 is set.
+- `interfaces[].ipv6` lists the addresses the network really has, uncompressed. A `static` address that the board does
+  not use (another device has it, or another interface of the board already had an address in its /64 when the link
+  came up) is missing there; `off` gives an empty list.
 - `interfaces[].name` is `eth` with one network. With two, `thread_bb` is the network with the Thread backbone and
   `mgmt` the other. `roles` lists the roles of the network.
 - A `400 invalid_config` has `detail` naming the field: `vlans`, `vlans[<i>]` (not an object, or an unknown key),
   `vlans[<i>].vlan`, `vlans[<i>].roles`, `vlans[<i>].ipv4`, `vlans[<i>].ipv4.addr`, `.mask`, `.gw` or `.dns`,
+  `vlans[<i>].ipv6` (not an object, also `null`; no `mode`; an unknown key), `vlans[<i>].ipv6.mode` (not one of the
+  three, or `static` / `off` on the Thread backbone's network), `vlans[<i>].ipv6.addr` (missing with `static`, present
+  with `slaac` or `off`, not a text, not an address or not a usable one),
   `trel` (not a boolean) or `json` (not valid JSON). A broken count or backbone or Admin rule names `vlans`; equal VLAN
-  IDs or two untagged networks name `vlans[1].vlan`; two static addresses in one subnet name `vlans[1].ipv4.addr`. A
-  body in today's shape reports today's names (`mode`, `single`, `mgmt`, `thread_bb`, `vlan`, `ipv4`, `ipv4.addr`,
-  and so on).
+  IDs or two untagged networks name `vlans[1].vlan`; two static IPv4 addresses in one subnet name
+  `vlans[1].ipv4.addr`. A body in today's shape reports today's names (`mode`, `single`, `mgmt`, `thread_bb`, `vlan`,
+  `ipv4`, `ipv4.addr`, and so on).
 - Roles and services: Admin serves the web UI, `/device/*`, `/metrics`, the console and log WebSockets, the Thread REST
   reads and the trial confirm; Thread management serves the Thread REST reads and writes; the Thread backbone carries
   routing, TREL, the border router's IPv6 and the SRP proxy; the RCP proxy, USB/IP and Zigbee roles serve those

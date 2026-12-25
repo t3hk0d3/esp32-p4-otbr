@@ -14,7 +14,8 @@ Environment:
 - MGMT_HOST_ADDR (optional): an IPv6 address of a host on the mgmt segment, the target of the thread-to-mgmt probe.
 - The default single-mode board needs the usual rig (DHCP on the untagged LAN, `board_ip`).
 
-The board starts every test in single mode and is put back with the console command `net reset`.
+The board starts every test in single mode and is put back with the console command `net reset`. The IPv6 mode tests
+(TestIpv6Modes) also write the configuration that was stored before the test back when it was not the default one.
 """
 
 import contextlib
@@ -22,17 +23,27 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import subprocess
 import textwrap
+import threading
 import time
+import uuid
 import warnings
 from pathlib import Path
 
 import pytest
 import requests
-from conftest import BOOT_TIMEOUT_S, CONSOLE_READY, ROM_BANNER, wait_ot_state
+from conftest import BOOT_TIMEOUT_S, CONSOLE_READY, ROM_BANNER, ot, wait_ot_state
 from test_br_boot import MDNS_IMAGE
 from test_latency import thread_peer_address  # noqa: F401  (fixture)
+from test_pd import (
+    DELEGATED_LENGTH,
+    DELEGATION_TIMEOUT_S,
+    LIFETIMES,
+    POOL,
+    SERVER_RUNTIME_S,
+)
 
 pytestmark = pytest.mark.vlan_switch
 
@@ -55,6 +66,10 @@ SYSCTLS = [
         ("accept_ra", 2),
         ("accept_ra_rt_info_max_plen", 64),
     )
+]
+# For a container that must not make the VLAN's real router advertise: Linux solicits when an interface comes up.
+NO_SOLICITATION = [
+    f"net.ipv6.conf.{scope}.router_solicitations=0" for scope in ("all", "default")
 ]
 # The role names on the wire, in the order of the web UI's matrix.
 ROLES = (
@@ -320,10 +335,21 @@ def sh(command, *args):
     return ["python", "-c", command, *map(str, args)]
 
 
-def docker_run(side, argv, setup="", timeout=90, wait=True, name=None, stdout=None):
+def docker_run(
+    side,
+    argv,
+    setup="",
+    timeout=90,
+    wait=True,
+    name=None,
+    stdout=None,
+    solicit=True,
+):
     """Run `argv` in a container on the VLAN segment of `side`; `setup` is a shell prefix (ip addr, route). Without
-    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one."""
-    sysctls = [x for s in SYSCTLS for x in ("--sysctl", s)]
+    `wait` the output goes to a pipe, or to the file `stdout` for output that would fill one. Without `solicit` the
+    container sends no router solicitation (NO_SOLICITATION)."""
+    settings = SYSCTLS if solicit else SYSCTLS + NO_SOLICITATION
+    sysctls = [x for s in settings for x in ("--sysctl", s)]
     command = [
         "docker",
         "run",
@@ -356,23 +382,24 @@ def docker_run(side, argv, setup="", timeout=90, wait=True, name=None, stdout=No
     )
 
 
-def http_reply_from(side, host, method, path, body=""):
+def http_reply_from(side, host, method, path, body="", setup=""):
     """The reply of one request from the segment `side` to `host` (address with zone): a dict with status,
-    closed (the board closed the connection), body and location (the Location header lines, normally none)."""
-    result = docker_run(side, sh(HTTP_SNIPPET, host, method, path, body))
+    closed (the board closed the connection), body and location (the Location header lines, normally none).
+    `setup` as in docker_run."""
+    result = docker_run(side, sh(HTTP_SNIPPET, host, method, path, body), setup=setup)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def http_from(side, host, method, path, body=""):
+def http_from(side, host, method, path, body="", setup=""):
     """(status, connection_closed_by_board, body) of one request from the segment `side` to `host` (address with zone)."""
-    reply = http_reply_from(side, host, method, path, body)
+    reply = http_reply_from(side, host, method, path, body, setup)
     return reply["status"], reply["closed"], reply["body"]
 
 
-def tcp_outcome(side, host, port, payload_hex=""):
+def tcp_outcome(side, host, port, payload_hex="", setup=""):
     """What a TCP client on the segment `side` sees at host:port: "refused", "answered" or "open" (see TCP_SNIPPET)."""
-    result = docker_run(side, sh(TCP_SNIPPET, host, port, payload_hex))
+    result = docker_run(side, sh(TCP_SNIPPET, host, port, payload_hex), setup=setup)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])["outcome"]
 
@@ -465,13 +492,15 @@ def net_show(send):
     return json.loads(match.group(1))
 
 
-def net_show_settled(send, timeout=60):
-    """`net show` once every interface has its link and a link-local address (they follow the boot by a few seconds)."""
+def net_show_settled(send, timeout=60, ip6_off=()):
+    """`net show` once every interface has its link and a link-local address (they follow the boot by a few seconds);
+    the interfaces named in `ip6_off` have no IPv6, so only their link counts."""
     deadline = time.monotonic() + timeout
     while True:
         state = net_show(send)
         if state["interfaces"] and all(
-            i["link"] and any(a.startswith("fe80") for a in i["ipv6"])
+            i["link"]
+            and (i["name"] in ip6_off or any(a.startswith("fe80") for a in i["ipv6"]))
             for i in state["interfaces"]
         ):
             return state
@@ -493,18 +522,38 @@ def net_show_with_ipv4(send, timeout=60):
         time.sleep(2)
 
 
+def backbone_name(state):
+    """The name of the interface that carries the Thread backbone: `thread_bb`, or `eth` with one VLAN."""
+    return next(
+        i["name"] for i in state["interfaces"] if "thread-backbone" in i["roles"]
+    )
+
+
+def board_mac(state):
+    """The board's MAC address (`aa:bb:cc:dd:ee:ff`), from the EUI-64 link-local address of the backbone's interface."""
+    address = link_local(state, backbone_name(state)).split("%")[0]
+    eui64 = ipaddress.IPv6Address(address).packed[8:]
+    return bytes([eui64[0] ^ 0x02, *eui64[1:3], *eui64[5:]]).hex(":")
+
+
 def hostname_of(state):
     """`esp-otbr-<last three MAC bytes>`: the log line that names it is gone by now, the EUI-64 link-local address has the MAC."""
-    groups = link_local(state, state["interfaces"][0]["name"]).split("%")[0].split(":")
-    return f"esp-otbr-{groups[-2][2:]}{groups[-1]}"
+    return "esp-otbr-" + "".join(board_mac(state).split(":")[3:])
 
 
 def link_local(state, name):
     """Link-local address of the interface `name` with the zone of the container's interface."""
     for iface in state["interfaces"]:
         if iface["name"] == name:
-            return next(a for a in iface["ipv6"] if a.startswith("fe80")) + "%eth0"
+            address = next((a for a in iface["ipv6"] if a.startswith("fe80")), None)
+            assert address, f"{name} has no link-local address: {state}"
+            return address + "%eth0"
     raise AssertionError(f"no interface {name}: {state}")
+
+
+def same_addr(a, b):
+    """Whether two address texts are the same address (`interfaces[].ipv6` is uncompressed, the config is RFC 5952)."""
+    return ipaddress.ip_address(a) == ipaddress.ip_address(b)
 
 
 def wait_mode(dut, mode, trial):
@@ -516,11 +565,12 @@ def wait_mode(dut, mode, trial):
 
 @pytest.fixture
 def to_split_trial(dut, board_ip, rig, send):
-    """to_split_trial(config=None): PUT a split config on the single-mode board and wait for the trial boot."""
+    """to_split_trial(config=None, url=None): PUT a split config on the single-mode board (at `url`, or at board_ip)
+    and wait for the trial boot."""
 
-    def apply(config=None):
+    def apply(config=None, url=None):
         reply = requests.put(
-            f"http://{board_ip}/device/network",
+            f"{url or f'http://{board_ip}'}/device/network",
             json=config or split_config(rig),
             timeout=10,
         )
@@ -779,8 +829,9 @@ def send_tagged_frames(trunk, vlan, count):
     subprocess.run(["python3", "-c", code], check=True, timeout=30)
 
 
-def ra_seen(side, seconds=SNIFF_SECONDS):
-    """Did a router advertisement with a route information option arrive on the segment within `seconds`?"""
+def ra_seen(side, seconds=SNIFF_SECONDS, mac=""):
+    """Did a router advertisement with a route information option arrive on the segment within `seconds` (from the MAC
+    address `mac` when given)?"""
     code = textwrap.dedent(f"""
         import socket, time
         sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(3))
@@ -792,6 +843,7 @@ def ra_seen(side, seconds=SNIFF_SECONDS):
             except socket.timeout:
                 continue
             found = frame[12:14] == b"\\x86\\xdd" and frame[20] == 58 and frame[54] == 134 and 24 in frame[70:]
+            found = found and frame[6:12].hex(":").endswith("{mac}")
         print(found)
     """)
     result = docker_run(side, sh(code), timeout=seconds + 60)
@@ -1298,7 +1350,12 @@ class TestConfirmOrRevert:
         dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
         state = net_show(send)
         assert state["active"]["vlans"] == [
-            {"vlan": 0, "ipv4": {"dhcp": True}, "roles": list(ROLES)}
+            {
+                "vlan": 0,
+                "ipv4": {"dhcp": True},
+                "ipv6": {"mode": "slaac"},
+                "roles": list(ROLES),
+            }
         ]
 
 
@@ -1934,3 +1991,793 @@ class TestRolesIssue83Zigbee:
                 ),
             ]
         )
+
+
+# --- IPv6 mode per VLAN (stage 3) ---
+# The router of a real VLAN may advertise a DNS server of its own, which takes the last slot from the test's. It does so
+# when it is asked: at the board's boot, by each new container (so send_ra and running_container do not solicit) and by
+# OpenThread while Thread runs (so the tests that need the slot for themselves call stop_thread).
+# VLAN A is `mgmt` (admin, thread-mgmt), VLAN B is `thread_bb` (thread-backbone). A has a static IPv4 address without a DNS
+# server in all these tests: it is reached the same way in every IPv6 mode, and slots 0 and 1 are B's DNS servers alone.
+A_ADDR = "192.0.2.2"
+A_IPV4 = {"dhcp": False, "addr": A_ADDR, "mask": "255.255.255.0"}
+A_HOST_SETUP = "ip addr add 192.0.2.10/24 dev eth0 && "
+B_IPV4 = {"dhcp": False, "addr": "198.51.100.2", "mask": "255.255.255.0"}
+B_UNUSED_ADDR = "198.51.100.250"  # nobody on the rig has it
+B_DENIER_ADDR = "198.51.100.53"
+SLAAC = {"mode": "slaac"}
+OFF = {"mode": "off"}
+STATIC_ADDR = "2001:db8:20::2"  # in no prefix that the rig or its router advertises
+STATIC_HOST_ADDR = "2001:db8:20::10"
+STATIC = {"mode": "static", "addr": STATIC_ADDR}
+THREAD_LOOKUP_ADDR = "203.0.113.44"  # what the IPv4 server answers a Thread device
+THREAD_LOOKUP_TRIES = 6
+PEER_LOOKUP_TIMEOUT_S = 25  # the peer asks three times, 7 s apart
+RA_PREFIX = {"mgmt": "fdee:8888:0:3::/64", "thread": "fdee:8888:0:4::/64"}
+LINK_LOCAL_SERVER = "fe80::53:1"
+ON_LINK_SERVER = "fdee:8888:0:4::53"  # in RA_PREFIX["thread"]
+MGMT_ON_LINK_SERVER = str(ipaddress.ip_network(RA_PREFIX["mgmt"])[0x53])
+# The options of ra_sender.py that advertise each kind of server; without --no-prefix the RA carries the prefix as on-link.
+RDNSS = {
+    LINK_LOCAL_SERVER: ("--rdnss", LINK_LOCAL_SERVER, "--no-prefix"),
+    ON_LINK_SERVER: ("--rdnss", ON_LINK_SERVER),
+}
+LOOKUP_ADDR = "203.0.113.7"  # what the advertised DNS server answers
+LOOKUP_WAIT_S = 25  # net_lookup itself gives up after 20 s
+NET_WAIT_S = 20
+QUIET_S = 5  # an address or a DNS server that must not appear would be there by then (DAD takes 1 to 2 s)
+LEASE_WAIT_S = 60
+ROUTER_ANSWER_S = 2
+PORT_FORWARDS_WAIT_S = 30
+CONTAINER_START_S = 60
+PD_STATE_WAIT_S = 30
+
+# Runs in a container: a permanent neighbour entry on eth0 (BusyBox's `ip neigh` cannot add one). Usage: address mac
+NEIGHBOUR_SNIPPET = textwrap.dedent("""
+    import socket, struct, sys
+    address, mac = socket.inet_pton(socket.AF_INET6, sys.argv[1]), bytes.fromhex(sys.argv[2].replace(":", ""))
+    NUD_PERMANENT, RTM_NEWNEIGH, REQUEST_ACK_CREATE_REPLACE = 0x80, 28, 0x505
+    body = struct.pack("=BxxxiHBB", socket.AF_INET6, socket.if_nametoindex("eth0"), NUD_PERMANENT, 0, 0)
+    body += struct.pack("=HH", 20, 1) + address
+    body += struct.pack("=HH", 10, 2) + mac + bytes(2)
+    sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE)
+    sock.sendto(struct.pack("=IHHII", 16 + len(body), RTM_NEWNEIGH, REQUEST_ACK_CREATE_REPLACE, 1, 0) + body, (0, 0))
+    error = struct.unpack("=i", sock.recv(4096)[16:20])[0]
+    sys.exit(f"adding the neighbour failed: {error}" if error else 0)
+""")
+
+# Runs in a container: every frame from one MAC address, "ipv6" or "other" per line, after a first line "ready". All
+# multicast frames are asked for: a macvlan interface otherwise passes only the groups its own host joined, which leaves
+# out the board's neighbour solicitations. Usage: mac
+FRAMES_SNIPPET = textwrap.dedent("""
+    import socket, struct, sys
+    SOL_PACKET, PACKET_ADD_MEMBERSHIP, PACKET_MR_ALLMULTI = 263, 1, 2
+    mac = bytes.fromhex(sys.argv[1].replace(":", ""))
+    sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(3))
+    sock.bind(("eth0", 3))
+    request = struct.pack("iHH8s", socket.if_nametoindex("eth0"), PACKET_MR_ALLMULTI, 0, b"")
+    sock.setsockopt(SOL_PACKET, PACKET_ADD_MEMBERSHIP, request)
+    print("ready", flush=True)
+    while True:
+        frame = sock.recv(2048)
+        if frame[6:12] == mac:
+            print("ipv6" if frame[12:14] == b"\\x86\\xdd" else "other", frame[:64].hex(), flush=True)
+""")
+
+
+@contextlib.contextmanager
+def running_container(side, argv, setup=""):
+    """A container on `side` that runs until the block ends; the block starts once it has printed its first line (it is
+    ready then). Yields a list that holds the other lines it printed, filled when the block has ended."""
+    name = f"otbr-ipv6-{uuid.uuid4().hex[:12]}"
+    process = docker_run(side, argv, setup=setup, wait=False, name=name, solicit=False)
+    lines = []
+    # Killing the container ends its output, and with it a readline() that would otherwise wait for ever.
+    silent = threading.Event()
+
+    def give_up():
+        silent.set()
+        subprocess.run(["docker", "kill", name], capture_output=True, check=False)
+        process.kill()
+
+    watchdog = threading.Timer(CONTAINER_START_S, give_up)
+    watchdog.start()
+    try:
+        first = process.stdout.readline().strip()
+        watchdog.cancel()
+        assert not silent.is_set(), f"{argv} printed nothing in {CONTAINER_START_S} s"
+        assert first, f"{argv} did not start"
+        yield lines
+    finally:
+        watchdog.cancel()
+        subprocess.run(["docker", "kill", name], capture_output=True, check=False)
+        # Not communicate(): with a timeout it skips what readline() has already buffered.
+        lines += process.stdout.read().splitlines()
+        process.wait(timeout=30)
+
+
+def dns_responder(side, listen, name, address=None):
+    """dns_responder.py on `side` at the address `listen` while the block runs: answers `name` with `address`, or
+    "no such name" without one. Yields the list of its `query <type> <name>` lines, filled when the block has ended."""
+    length = 64 if ":" in listen else 24
+    argv = ["python", "-I", "/t/dns_responder.py", listen, name, address or "--deny"]
+    return running_container(side, argv, f"ip addr add {listen}/{length} dev eth0 && ")
+
+
+def queries_for(name, lines):
+    """The queries for `name` among a responder's lines (the board also looks up names of its own, a time server's)."""
+    return [line for line in lines if line.split()[-1].lower() == name]
+
+
+def interface_of(state, name):
+    return next(i for i in state["interfaces"] if i["name"] == name)
+
+
+def addresses_in(state, name, prefix):
+    """The addresses of the interface `name` inside `prefix`."""
+    network = ipaddress.ip_network(prefix)
+    return [
+        a
+        for a in interface_of(state, name)["ipv6"]
+        if ipaddress.ip_address(a) in network
+    ]
+
+
+def is_link_local(address):
+    return ipaddress.ip_address(address).is_link_local
+
+
+def wait_net(send, predicate, timeout=NET_WAIT_S):
+    """`net show` once `predicate(state)` holds, or the last one after `timeout`: the caller asserts what it needs."""
+    deadline = time.monotonic() + timeout
+    while True:
+        state = net_show(send)
+        if predicate(state) or time.monotonic() > deadline:
+            return state
+        time.sleep(1)
+
+
+def same_servers(servers, expected):
+    """Whether `dns_servers` holds the `expected` servers, slot by slot (None: an empty slot)."""
+    return len(servers) == len(expected) and all(
+        a == b if a is None or b is None else same_addr(a, b)
+        for a, b in zip(servers, expected)
+    )
+
+
+def expect_servers(send, expected):
+    """Wait until the board's DNS servers are `expected`, all slots, and assert it."""
+    state = wait_net(send, lambda s: same_servers(s["dns_servers"], expected))
+    assert same_servers(state["dns_servers"], expected), (
+        state["dns_servers"],
+        expected,
+    )
+
+
+def neighbour_setup(state):
+    """Shell prefix for docker_run: the board's MAC as the permanent neighbour of its link-local address, so that packets
+    also reach it on a VLAN without IPv6, where nobody answers for that address. Both VLANs share the MAC, so the address is the one of the backbone."""
+    address = link_local(state, "thread_bb").split("%")[0]
+    code = shlex.quote(NEIGHBOUR_SNIPPET)
+    return f"python -c {code} {address} {board_mac(state)} && "
+
+
+def send_ra(side, state, *options):
+    """Send the test router advertisement (RA_PREFIX[side], `options` of ra_sender.py) three times, 1 s apart, from one
+    container on `side` to the board's link-local address, or the one it would have there without IPv6. Always through
+    neighbour_setup: the tests in which the board takes the RA then prove the delivery that the `off` tests rely on."""
+    board = link_local(state, "thread_bb").split("%")[0]
+    script = (
+        'for i in 1 2 3; do python -I /t/ra_sender.py "$@" || exit 1; sleep 1; done'
+    )
+    argv = ["sh", "-c", script, "sh", board, RA_PREFIX[side], *options]
+    result = docker_run(side, argv, setup=neighbour_setup(state), solicit=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def stop_thread(send):
+    """Until the next boot OpenThread sends no router solicitation, which the VLAN's real router would answer with its own
+    DNS server (`br disable` is not enough: its tracker of advertisements still solicits when the board becomes leader).
+    The wait is for an answer that is already on its way."""
+    send("ot thread stop", rb"Done")
+    time.sleep(ROUTER_ANSWER_S)
+
+
+def advertise_dns(send, state, server, ipv4_servers):
+    """Advertise `server` on the backbone's VLAN and wait until the board's DNS servers are `ipv4_servers` and it. For a
+    server in the advertised prefix also wait for the board's address there, which its queries come from."""
+    send_ra("thread", state, *RDNSS[server])
+    expect_servers(send, [*ipv4_servers, server])
+    if server == ON_LINK_SERVER:
+        prefix = RA_PREFIX["thread"]
+        state = wait_net(send, lambda s: addresses_in(s, "thread_bb", prefix))
+        assert addresses_in(state, "thread_bb", prefix), state
+
+
+def eth_link(send, direction):
+    """Pull ("down") or put back ("up") the Ethernet cable as far as the board's software can tell; the switch port keeps
+    forwarding. Returns `net show` once every interface has the new link state."""
+    send(f"eth_link {direction}", rb"eth_link \w+: ESP_OK")
+
+    def is_there(state):
+        return all(i["link"] == (direction == "up") for i in state["interfaces"])
+
+    state = wait_net(send, is_there)
+    assert is_there(state), state
+    return state
+
+
+def net_lookup(dut, name):
+    """What the board's `net_lookup` prints for `name`: the address, or `failed (<code>)`. Sent once: a repeated command
+    would be answered from the resolver's cache."""
+    dut.write(f"net_lookup {name}")
+    pattern = rb"net_lookup " + re.escape(name.encode()) + rb": ([^\r\n]+)\r*\n"
+    return dut.expect(re.compile(pattern), timeout=LOOKUP_WAIT_S).group(1).decode()
+
+
+def admin_http(method, path, body=""):
+    """(status, connection closed, body) of one request from VLAN A to the board's static IPv4 address there."""
+    return http_from("mgmt", A_ADDR, method, path, body, setup=A_HOST_SETUP)
+
+
+def admin_http_after_boot(method, path):
+    """admin_http, sent again while it does not connect: the switch port forwards nothing for some 14 s after a board
+    reset, and with static IPv4 the board is ready before that."""
+    deadline = time.monotonic() + PORT_FORWARDS_WAIT_S
+    while True:
+        reply = admin_http(method, path)
+        if reply[0] is not None or time.monotonic() > deadline:
+            return reply
+
+
+def ipv6_config(rig, ipv6, b_ipv4=None):
+    """roles_config with `ipv6` on VLAN A, A_IPV4 there and `b_ipv4` (B_IPV4 when None) on VLAN B."""
+    config = roles_config(rig)
+    config["vlans"][0].update(ipv4=A_IPV4, ipv6=ipv6)
+    config["vlans"][1].update(ipv4=b_ipv4 or B_IPV4)
+    return config
+
+
+def board_url(send):
+    """`http://<IPv4 address>` of the board in single mode, once it has an address."""
+
+    def has_address(state):
+        return state["interfaces"] and state["interfaces"][0]["ipv4"]
+
+    state = wait_net(send, has_address, LEASE_WAIT_S)
+    assert has_address(state), state
+    return f"http://{state['interfaces'][0]['ipv4']}"
+
+
+@pytest.fixture
+def saved_network(dut, board_ip, send):
+    """The board's stored network config, put back when the test's `net reset` (to_split_trial, which must be set up
+    after this fixture) left another one: the defaults are the usual stored config, then there is nothing to do. A test
+    that also uses stored_dataset, which erases the settings, must name this fixture before it."""
+    reply = requests.get(f"http://{board_ip}/device/network", timeout=10)
+    assert reply.status_code == requests.codes.ok, reply.text
+    saved = reply.json()["active"]
+    yield saved
+    dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
+    if net_show(send)["active"] == saved:
+        return
+    reply = requests.put(f"{board_url(send)}/device/network", json=saved, timeout=10)
+    assert reply.status_code == requests.codes.ok, reply.text
+    if (
+        reply.json()["status"] != "trial"
+    ):  # only TREL differed: applied without a reboot
+        return
+    dut.expect(ROM_BANNER, timeout=BOOT_TIMEOUT_S)
+    dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
+    reply = requests.post(f"{board_url(send)}/device/network/confirm", timeout=10)
+    assert reply.status_code == requests.codes.ok, reply.text
+
+
+def wait_http(url):
+    """Wait until the board answers HTTP at `url`."""
+    deadline = time.monotonic() + BOOT_TIMEOUT_S
+    while True:
+        try:
+            requests.get(f"{url}/device/network", timeout=5)
+            return
+        except requests.RequestException:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
+
+
+@pytest.fixture
+def ipv6_board(saved_network, to_split_trial, send, rig):
+    """ipv6_board(ipv6, b_ipv4=None, a_roles=None): put ipv6_config into a trial (`a_roles` in place of A's roles) and
+    confirm it from A; returns the parsed `net show`."""
+
+    def apply(ipv6, b_ipv4=None, a_roles=None):
+        config = ipv6_config(rig, ipv6, b_ipv4)
+        if a_roles:
+            config["vlans"][0]["roles"] = [r for r in ROLES if r in a_roles]
+        # Not board_ip: stored_dataset erases the settings after it was read, so the board may have another address now.
+        url = board_url(send)
+        wait_http(url)
+        to_split_trial(config, url)
+        net_show_settled(send, ip6_off=("mgmt",) if ipv6 == OFF else ())
+        status, _, body = admin_http_after_boot("POST", "/device/network/confirm")
+        assert status == requests.codes.ok, body
+        return net_show(send)
+
+    return apply
+
+
+def check_rdnss_on_a_is_ignored(send, state):
+    """Advertise a link-local and a global DNS server on VLAN A: the board's DNS servers stay as they are."""
+    before = net_show(send)["dns_servers"]
+    for server in (LINK_LOCAL_SERVER, MGMT_ON_LINK_SERVER):
+        send_ra("mgmt", state, "--rdnss", server)
+        time.sleep(QUIET_S)
+        after = net_show(send)["dns_servers"]
+        assert same_servers(after, before), (server, before, after)
+
+
+def lease_servers(send):
+    """Slots 0 and 1 once VLAN B has its IPv4 lease: the lease's DNS servers (A has a static address without one)."""
+    state = wait_net(send, lambda s: s["dns_servers"][0], LEASE_WAIT_S)
+    assert interface_of(state, "thread_bb")["ipv4"], f"no IPv4 lease on VLAN B: {state}"
+    servers = state["dns_servers"][:2]
+    assert servers[0], f"the lease on VLAN B has no DNS server: {state}"
+    assert ipaddress.ip_address(servers[0]).version == 4, servers
+    return servers
+
+
+def delegated_prefix():
+    """The prefix the board was delegated, from /device/status; None without one."""
+    status, _, body = admin_http("GET", "/device/status")
+    assert status == requests.codes.ok, body
+    return json.loads(body)["pd"]["prefix"]
+
+
+def peer_resolve4(peer, name, server):
+    """What the Thread peer prints for an A lookup of `name` at the DNS server `server`; the address comes NAT64-mapped."""
+    peer.serial.reset_input_buffer()
+    peer.serial.write(f"ot dns resolve4 {name} {server}\n".encode())
+    deadline = time.monotonic() + PEER_LOOKUP_TIMEOUT_S
+    text = b""
+    while time.monotonic() < deadline and b"Done" not in text and b"Error" not in text:
+        text += peer.serial.read(2048)
+    return text.decode(errors="replace")
+
+
+def has_static_address(state):
+    return any(same_addr(a, STATIC_ADDR) for a in interface_of(state, "mgmt")["ipv6"])
+
+
+def wait_static_address(send):
+    """`net show` once VLAN A has STATIC_ADDR (duplicate address detection is over); fails without it."""
+    state = wait_net(send, has_static_address)
+    assert has_static_address(state), state
+    return state
+
+
+def probes_for(address, frames):
+    """The duplicate address detection probes for `address` among the lines of FRAMES_SNIPPET: IPv6 from the unspecified
+    address to the solicited-node group."""
+    group = (
+        "ff0200000000000000000001ff" + ipaddress.ip_address(address).packed[-3:].hex()
+    )
+    ipv6 = [line.split()[1] for line in frames if line.startswith("ipv6 ")]
+    return [f for f in ipv6 if f[44:76] == "0" * 32 and f[76:108] == group]
+
+
+def check_static_addresses(state):
+    """VLAN A has its link-local address and STATIC_ADDR, nothing else."""
+    addresses = interface_of(state, "mgmt")["ipv6"]
+    assert has_static_address(state) and len(addresses) == 2, addresses
+    assert len([a for a in addresses if is_link_local(a)]) == 1, addresses
+
+
+class TestIpv6Modes:
+    """netcfg, IPv6 on a VLAN: slaac, static and off (stage 3)"""
+
+    def test_openthread_uses_the_backbone_and_it_is_running(
+        self, dut, saved_network, stored_dataset, ipv6_board
+    ):
+        # On boot with the stage 3 build options: OpenThread's infrastructure interface is the backbone VLAN's and running
+        # (its router advertisements, asked for by the solicitation of a new container, are on B only).
+        state = ipv6_board(SLAAC)
+        wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
+        infrastructure = ot(dut, "br infraif")
+        assert any("is-running:yes" in line for line in infrastructure), infrastructure
+        mac = board_mac(state)
+        # Longer than usual: the first ones can take a while right after the board became the leader.
+        assert ra_seen("thread", seconds=30, mac=mac)
+        assert not ra_seen("mgmt", mac=mac)
+
+    # mode slaac, on the backbone
+
+    def test_slaac_gives_a_link_local_address_and_one_per_advertised_prefix(
+        self, ipv6_board, send
+    ):
+        # On mode slaac, a router advertisement with RDNSS on the VLAN: a link-local address and one per advertised prefix.
+        state = ipv6_board(SLAAC)
+        send_ra("thread", state, *RDNSS[ON_LINK_SERVER])
+        prefix = RA_PREFIX["thread"]
+        state = wait_net(send, lambda s: addresses_in(s, "thread_bb", prefix))
+        assert len(addresses_in(state, "thread_bb", prefix)) == 1, state
+        addresses = interface_of(state, "thread_bb")["ipv6"]
+        assert len([a for a in addresses if is_link_local(a)]) == 1, addresses
+        prefixes = {ipaddress.ip_network(f"{a}/64", strict=False) for a in addresses}
+        assert len(prefixes) == len(addresses), addresses
+
+    def test_the_lease_keeps_its_slots_and_the_advertised_server_is_last(
+        self, ipv6_board, send
+    ):
+        # On mode slaac, an IPv4 lease, RDNSS on the VLAN: slot 0 is the lease's server, the last slot the advertised one.
+        state = ipv6_board(SLAAC, {"dhcp": True})
+        lease = lease_servers(send)
+        advertise_dns(send, state, LINK_LOCAL_SERVER, lease)
+
+    def test_a_lookup_uses_the_server_of_the_lease(self, dut, ipv6_board, send):
+        # On mode slaac, an IPv4 lease with one DNS server, RDNSS on the VLAN: a name lookup uses the lease's server. It
+        # knows no such name, so the advertised server, which does, must see no query (fact 5 of the stage 3 plan).
+        name = "lease.vlan-ipv6.test"
+        state = ipv6_board(SLAAC, {"dhcp": True})
+        stop_thread(send)
+        lease = lease_servers(send)
+        if lease[1] is not None:
+            pytest.skip(
+                f"the lease has two DNS servers ({lease}): a denied name then goes on to the advertised one by design"
+            )
+        with dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines:
+            advertise_dns(send, state, LINK_LOCAL_SERVER, lease)
+            answer = net_lookup(dut, name)
+        assert not queries_for(name, lines), lines
+        assert answer.startswith("failed"), answer
+
+    def test_the_advertised_server_answers_when_the_ipv4_server_does_not(
+        self, dut, ipv6_board, send
+    ):
+        # On mode slaac, the IPv4 server does not answer: a name lookup is answered through the advertised server.
+        name = "silent.vlan-ipv6.test"
+        state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
+        with dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines:
+            advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
+            answer = net_lookup(dut, name)
+        assert answer == LOOKUP_ADDR, lines
+        assert queries_for(name, lines), lines
+
+    @pytest.mark.parametrize(
+        "server",
+        [
+            pytest.param(LINK_LOCAL_SERVER, id="link_local"),
+            pytest.param(ON_LINK_SERVER, id="on_link_prefix"),
+        ],
+    )
+    def test_the_advertised_server_answers_without_an_ipv4_server(
+        self, dut, ipv6_board, send, server
+    ):
+        # On mode slaac, no IPv4 DNS server, RDNSS with a link-local server or one in an on-link prefix: it is in the last
+        # slot, and a name lookup is answered through it.
+        name = "only.vlan-ipv6.test"
+        state = ipv6_board(SLAAC)
+        stop_thread(send)
+        with dns_responder("thread", server, name, LOOKUP_ADDR) as lines:
+            advertise_dns(send, state, server, [None, None])
+            answer = net_lookup(dut, name)
+        assert answer == LOOKUP_ADDR, lines
+        assert queries_for(name, lines), lines
+
+    def test_a_name_the_only_ipv4_server_denies_is_not_asked_of_the_advertised_one(
+        self, dut, ipv6_board, send
+    ):
+        # On one IPv4 server that answers "no such name": the lookup fails and the advertised server sees no query.
+        name = "denied.vlan-ipv6.test"
+        state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_DENIER_ADDR})
+        stop_thread(send)
+        with (
+            dns_responder("thread", B_DENIER_ADDR, name) as denier_lines,
+            dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines,
+        ):
+            advertise_dns(send, state, LINK_LOCAL_SERVER, [B_DENIER_ADDR, None])
+            answer = net_lookup(dut, name)
+        assert queries_for(name, denier_lines), denier_lines
+        assert answer.startswith("failed"), answer
+        assert not queries_for(name, lines), lines
+
+    @pytest.mark.parametrize("ipv4_server", [True, False], ids=["next_to", "without"])
+    def test_a_thread_device_uses_the_advertised_server_only_without_an_ipv4_one(
+        self,
+        dut,
+        saved_network,
+        thread_peer_address,  # noqa: F811
+        peer,
+        ipv6_board,
+        send,
+        ipv4_server,
+    ):
+        # On a lookup of a Thread device, forwarded by OpenThread, which asks all servers it is given at once: next to an
+        # IPv4 server the advertised one sees no query; without one it gives the answer. The addresses tell who answered.
+        name = "thread.vlan-ipv6.test"
+        dns = {"dns": B_DENIER_ADDR} if ipv4_server else {}
+        state = ipv6_board(SLAAC, {**B_IPV4, **dns})
+        wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
+        peer.wait_state({"child", "router", "leader"}, PEER_ATTACH_TIMEOUT_S)
+        ot(dut, "dns server upstream enable")
+        mesh_local = next(  # among log lines
+            a for a in ot(dut, "ipaddr mleid") if re.fullmatch(r"[0-9a-f:]+", a)
+        )
+        with (
+            dns_responder("thread", B_DENIER_ADDR, name, THREAD_LOOKUP_ADDR) as lines4,
+            dns_responder("thread", LINK_LOCAL_SERVER, name, LOOKUP_ADDR) as lines6,
+        ):
+            # The rig's router advertises its own server when OpenThread solicits it: try again until the slot is the test's.
+            expected = [dns.get("dns"), None, LINK_LOCAL_SERVER]
+            for _ in range(THREAD_LOOKUP_TRIES):
+                send_ra("thread", state, *RDNSS[LINK_LOCAL_SERVER])
+                before = net_show(send)["dns_servers"]
+                answer = peer_resolve4(peer, name, mesh_local)
+                after = net_show(send)["dns_servers"]
+                if same_servers(before, expected) and same_servers(after, expected):
+                    break
+            else:
+                pytest.fail(f"another router took the last DNS slot: {before}, {after}")
+        wanted, unused = (lines4, lines6) if ipv4_server else (lines6, lines4)
+        assert queries_for(name, wanted), answer
+        assert not queries_for(name, unused), unused
+        address = THREAD_LOOKUP_ADDR if ipv4_server else LOOKUP_ADDR
+        assert f"{int(ipaddress.ip_address(address)) & 0xFFFF:x} TTL" in answer, answer
+
+    def test_lifetime_0_empties_the_last_slot_only(self, ipv6_board, send):
+        # On an advertisement with lifetime 0 for the server in the last slot: it is empty, the IPv4 servers are unchanged.
+        state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
+        advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
+        send_ra("thread", state, *RDNSS[LINK_LOCAL_SERVER], "--rdnss-lifetime", "0")
+        expect_servers(send, [B_UNUSED_ADDR, None, None])
+
+    def test_a_link_drop_empties_the_last_slot_only(self, ipv6_board, send):
+        # On the backbone's link-down: the advertised server is gone, the IPv4 servers are unchanged.
+        state = ipv6_board(SLAAC, {**B_IPV4, "dns": B_UNUSED_ADDR})
+        stop_thread(send)
+        advertise_dns(send, state, LINK_LOCAL_SERVER, [B_UNUSED_ADDR, None])
+        eth_link(send, "down")
+        expect_servers(send, [B_UNUSED_ADDR, None, None])
+
+    def test_prefix_delegation_works_next_to_rdnss(
+        self, dut, saved_network, stored_dataset, ipv6_board, send
+    ):
+        # On prefix delegation on the backbone VLAN and RDNSS there: a prefix is delegated and the advertised server is in
+        # the last slot. The delegating router is the one of test_pd.py, on VLAN B.
+        pd_server = [
+            *("python", "-u", "/repo/tools/phase0/pdserver.py", POOL, DELEGATED_LENGTH),
+            *(SERVER_RUNTIME_S, LIFETIMES),
+        ]
+        with running_container("thread", [str(a) for a in pd_server]):
+            state = ipv6_board(SLAAC)
+            wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
+            deadline = time.monotonic() + PD_STATE_WAIT_S
+            while "running" not in (pd_state := ot(dut, "br pd state")):
+                assert time.monotonic() < deadline, (
+                    f"prefix delegation does not run: {pd_state}"
+                )
+                time.sleep(2)
+            deadline = time.monotonic() + DELEGATION_TIMEOUT_S
+            while not (prefix := delegated_prefix()) and time.monotonic() < deadline:
+                time.sleep(3)
+            assert prefix, "no prefix was delegated"
+            advertise_dns(send, state, LINK_LOCAL_SERVER, [None, None])
+            assert delegated_prefix() == prefix
+
+    # mode slaac, on the other VLAN
+
+    def test_rdnss_on_the_other_slaac_vlan_is_ignored(self, ipv6_board, send):
+        # On mode slaac on the other VLAN, RDNSS advertised there: dns_servers is unchanged (the address in the advertised
+        # prefix shows that the board took the advertisement).
+        state = ipv6_board(SLAAC)
+        check_rdnss_on_a_is_ignored(send, state)
+        state = net_show(send)
+        assert addresses_in(state, "mgmt", RA_PREFIX["mgmt"]), state
+
+    def test_lifetime_0_on_the_other_vlan_leaves_the_advertised_server(
+        self, ipv6_board, send
+    ):
+        # On lifetime 0 for the backbone's server, sent on the other VLAN: dns_servers[2] is unchanged. A global server: it
+        # has no zone, so lwIP does find it in the slot.
+        state = ipv6_board(SLAAC)
+        stop_thread(send)
+        advertise_dns(send, state, ON_LINK_SERVER, [None, None])
+        send_ra("mgmt", state, "--rdnss", ON_LINK_SERVER, "--rdnss-lifetime", "0")
+        prefix = RA_PREFIX["mgmt"]
+        state = wait_net(send, lambda s: addresses_in(s, "mgmt", prefix))
+        assert addresses_in(state, "mgmt", prefix), state
+        assert same_servers(state["dns_servers"], [None, None, ON_LINK_SERVER]), state
+
+    # mode static
+
+    def test_static_has_the_link_local_and_the_configured_address(
+        self, ipv6_board, send
+    ):
+        # On mode static on the other VLAN: the VLAN has its link-local address and the configured address.
+        ipv6_board(STATIC)
+        check_static_addresses(wait_static_address(send))
+
+    def test_an_advertised_prefix_gives_a_static_vlan_no_address(
+        self, ipv6_board, send
+    ):
+        # On mode static, a router advertisement there: the advertised prefix gives no further address.
+        state = ipv6_board(STATIC)
+        wait_static_address(send)
+        send_ra("mgmt", state)
+        time.sleep(QUIET_S)
+        check_static_addresses(net_show(send))
+
+    def test_rdnss_on_a_static_vlan_is_ignored(self, ipv6_board, send):
+        # On mode static, RDNSS advertised there: the board's DNS servers are unchanged.
+        check_rdnss_on_a_is_ignored(send, ipv6_board(STATIC))
+
+    def test_static_address_answers_a_host_in_its_prefix_without_a_router(
+        self, ipv6_board, send
+    ):
+        # On mode static, an address outside every advertised prefix: a host in its /64 on that VLAN gets an answer.
+        ipv6_board(STATIC)
+        wait_static_address(send)
+        setup = f"ip addr add {STATIC_HOST_ADDR}/64 dev eth0 && sleep 3 && "
+        reply = http_from("mgmt", STATIC_ADDR, "GET", "/device/status", setup=setup)
+        assert reply[0] == requests.codes.ok, reply
+
+    def test_a_static_address_is_back_after_a_link_drop(self, ipv6_board, send):
+        # On mode static, the link drops and returns: the VLAN has no IPv6 address in between, then the same two again.
+        ipv6_board(STATIC)
+        wait_static_address(send)
+        assert interface_of(eth_link(send, "down"), "mgmt")["ipv6"] == []
+        eth_link(send, "up")
+        check_static_addresses(wait_static_address(send))
+
+    def test_a_static_address_taken_while_the_link_was_down_is_not_used(
+        self, ipv6_board, send
+    ):
+        # On mode static, a rig host takes the address while the board's link is down: after link-up the board asks for it,
+        # hears the holder and lists its link-local address only. The switch port forwards all along (eth_link).
+        state = ipv6_board(STATIC)
+        wait_static_address(send)
+        eth_link(send, "down")
+        setup = f"ip addr add {STATIC_ADDR}/64 dev eth0 && sleep 3 && "
+        sniffer = sh(FRAMES_SNIPPET, board_mac(state))
+        with running_container("mgmt", sniffer, setup) as frames:
+            eth_link(send, "up")
+            time.sleep(QUIET_S)
+            addresses = interface_of(net_show(send), "mgmt")["ipv6"]
+        assert probes_for(STATIC_ADDR, frames), frames
+        assert len(addresses) == 1 and is_link_local(addresses[0]), addresses
+
+    def test_usb_ip_accepts_a_host_in_the_static_prefix(self, http, ipv6_board, send):
+        # On mode static, usb-ip on A only: a client of the static /64 is judged by A's roles, not by the backbone's.
+        if not usbip_enabled(http):
+            pytest.skip("USB/IP is not enabled")
+        ipv6_board(STATIC, a_roles=("admin", "thread-mgmt", "usb-ip"))
+        wait_static_address(send)
+        setup = f"ip addr add {STATIC_HOST_ADDR}/64 dev eth0 && sleep 3 && "
+        outcome = tcp_outcome(
+            "mgmt", STATIC_ADDR, USBIP_PORT, OP_REQ_DEVLIST_HEX, setup
+        )
+        assert outcome == "answered"
+
+    # mode off
+
+    def test_off_has_no_ipv6_address_also_after_a_router_advertisement(
+        self, ipv6_board, send
+    ):
+        # On mode off: the VLAN has no IPv6 address, also after a router advertisement sent to the board's MAC there.
+        state = ipv6_board(OFF)
+        assert interface_of(state, "mgmt")["ipv6"] == []
+        send_ra("mgmt", state)
+        time.sleep(QUIET_S)
+        assert interface_of(net_show(send), "mgmt")["ipv6"] == []
+
+    def test_off_answers_neither_ping_nor_http_over_ipv6(self, ipv6_board, send):
+        # On mode off: an IPv6 ping or HTTP request to the board on that VLAN gets no answer. The neighbour entry makes the
+        # packets reach the board's MAC, and the counter of `net show` shows that the board dropped them; HTTP over IPv4
+        # shows that the board is there.
+        state = ipv6_board(OFF)
+        setup = f"{neighbour_setup(state)}sleep 3 && "  # the container's own address
+        target = link_local(state, "thread_bb")
+        dropped = net_show(send)["ip6_off"]["dropped"]
+        # More than a new container sends by itself, which the counter has too.
+        argv = ["ping6", "-c", "30", "-i", "0.2", "-W", "1", target]
+        ping = docker_run("mgmt", argv, setup=setup)
+        assert re.search(
+            r"30 packets transmitted, 0 (packets )?received", ping.stdout
+        ), (
+            ping.stdout,
+            ping.stderr,
+        )
+        assert net_show(send)["ip6_off"]["dropped"] >= dropped + 30
+        reply = http_from("mgmt", target, "GET", "/device/status", setup=setup)
+        assert reply[0] is None, reply
+        assert admin_http("GET", "/device/status")[0] == requests.codes.ok
+
+    def test_rdnss_on_an_off_vlan_is_ignored(self, ipv6_board, send):
+        # On mode off, RDNSS advertised there: the board's DNS servers are unchanged.
+        check_rdnss_on_a_is_ignored(send, ipv6_board(OFF))
+
+    def test_off_leaves_ipv4_as_it_was(self, ipv6_board):
+        # On mode off: IPv4 on that VLAN works as before (web UI, REST API).
+        ipv6_board(OFF)
+        assert admin_http("GET", "/ui/")[0] == requests.codes.ok
+        assert admin_http("GET", "/device/status")[0] == requests.codes.ok
+        assert not_forbidden(admin_http("GET", "/node/state")[0])
+
+    def test_off_sends_no_ipv6_frame_from_link_up_on(
+        self, dut, ipv6_board, reboot, send
+    ):
+        # On mode off, from link-up for 12 s: no IPv6 frame with the board's MAC as source is seen on that VLAN. The sniffer
+        # starts before a reboot into the confirmed config; the board's replies to its IPv4 pings show that it hears the
+        # board. What the board sends before its switch port forwards (some 14 s on the rig) is not seen here.
+        state = ipv6_board(OFF)
+        ping = f"while :; do ping -c 1 -W 1 {A_ADDR}; sleep 1; done >/dev/null 2>&1"
+        setup = f"ip addr add 192.0.2.11/24 dev eth0 && {{ {ping} & }} && "
+        sniffer = running_container("mgmt", sh(FRAMES_SNIPPET, board_mac(state)), setup)
+        with sniffer as frames:
+            reboot()
+            wait_mode(dut, "split", False)
+            dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
+            net_show_settled(send, ip6_off=("mgmt",))
+            assert (
+                admin_http_after_boot("GET", "/device/status")[0] == requests.codes.ok
+            )
+            time.sleep(SNIFF_SECONDS)
+        assert not [f for f in frames if f.startswith("ipv6")], frames
+        assert [f for f in frames if f.startswith("other")], "no frame of the board"
+
+    def test_off_stays_off_after_a_link_drop(self, ipv6_board, send):
+        # On mode off, the link drops and returns: no address, no IPv6 frame of the board on that VLAN, IPv4 works again.
+        state = ipv6_board(OFF)
+        sniffer = sh(FRAMES_SNIPPET, board_mac(state))
+        with running_container("mgmt", sniffer) as frames:
+            eth_link(send, "down")
+            eth_link(send, "up")
+            assert admin_http("GET", "/device/status")[0] == requests.codes.ok
+            time.sleep(SNIFF_SECONDS)
+            assert interface_of(net_show(send), "mgmt")["ipv6"] == []
+        assert not [f for f in frames if f.startswith("ipv6")], frames
+        assert [f for f in frames if f.startswith("other")], "no frame of the board"
+
+    # the API
+
+    def test_a_put_that_changes_only_ipv6_is_a_trial_and_reverts_unconfirmed(
+        self, dut, ipv6_board, send, rig
+    ):
+        # On a PUT that changes only ipv6: starts a trial; without confirm the old settings come back.
+        ipv6_board(SLAAC)
+        body = json.dumps(ipv6_config(rig, OFF))
+        status, _, reply = admin_http("PUT", "/device/network", body)
+        assert status == requests.codes.ok, reply
+        assert json.loads(reply)["status"] == "trial"
+        dut.expect(ROM_BANNER, timeout=BOOT_TIMEOUT_S)
+        wait_mode(dut, "split", True)
+        dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
+        state = net_show_settled(send, ip6_off=("mgmt",))
+        assert state["trial"]["vlans"][0]["ipv6"] == OFF
+        assert state["active"]["vlans"][0]["ipv6"] == SLAAC
+        assert interface_of(state, "mgmt")["ipv6"] == []
+        dut.expect(ROM_BANNER, timeout=CONFIRM_WINDOW_S + 60)
+        wait_mode(dut, "split", False)
+        dut.expect(CONSOLE_READY, timeout=BOOT_TIMEOUT_S)
+        state = net_show_settled(send)  # A has its link-local address again
+        assert state["trial"] is None
+        assert state["active"]["vlans"][0]["ipv6"] == SLAAC
+
+    def test_put_with_a_link_local_static_address_names_the_field_and_stores_nothing(
+        self, board_ip, send, rig
+    ):
+        # On PUT with ipv6 static and a link-local address: 400 invalid_config, detail "vlans[0].ipv6.addr", nothing stored.
+        before = net_show(send)["active"]
+        config = ipv6_config(rig, {"mode": "static", "addr": "fe80::1"})
+        reply = requests.put(
+            f"http://{board_ip}/device/network", json=config, timeout=10
+        )
+        assert reply.status_code == requests.codes.bad_request
+        assert reply.json() == {
+            "error": "invalid_config",
+            "detail": "vlans[0].ipv6.addr",
+        }
+        state = net_show(send)
+        assert state["trial"] is None and state["active"] == before

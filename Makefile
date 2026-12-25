@@ -49,7 +49,7 @@ BOARD_CURL := tools/board_curl.sh
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
 .PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
-	status zigbee-test-device docs flash-outlines icons docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors \
+	status zigbee-test-device docs flash-outlines icons docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint routing-vectors ip6-vectors \
 	case-board case case-test web-install web-dev web-lint web-test web-build web-size web-e2e docs-screenshots
 
 help: ## List the targets
@@ -220,3 +220,7 @@ docs-screenshots: ## Retake the docs' web UI screenshots into docs/images/ from 
 routing-vectors: ## Regenerate the routing host-test vectors (vectors.h) with scapy
 	uv run --no-project --with scapy==2.6.1 python tools/routing_vectors.py \
 		p4/components/routing/test_host/main/vectors.h
+
+ip6-vectors: ## Regenerate netcfg's IPv6 address vectors (ip6_vectors.h) from ip6_vectors.json
+	python3 tools/ip6_vectors.py p4/components/netcfg/test_host/ip6_vectors.json \
+		p4/components/netcfg/test_host/main/ip6_vectors.h

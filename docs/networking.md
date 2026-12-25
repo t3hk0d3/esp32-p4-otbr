@@ -5,8 +5,8 @@ Everything on **Hardware › Ethernet**: how the board sits on your network, its
 ## Networks and roles
 
 The board has one Ethernet port and carries up to two **networks** on it. A network is untagged or has a VLAN ID, and
-has its own IPv4 settings. Each network carries **roles**: the services the board offers on it. A request for a
-service on a network that does not carry its role is refused (403).
+has its own IPv4 and [IPv6](#ipv6-on-a-network) settings. Each network carries **roles**: the services the board offers
+on it. A request for a service on a network that does not carry its role is refused (403).
 
 | Role | What the network carries |
 | --- | --- |
@@ -27,7 +27,10 @@ Rules:
 - Exactly one network carries the Thread backbone, and at least one carries Admin.
 - Every network carries at least one role. With two networks, one of them may carry every role too.
 - At most one network is untagged, and VLAN IDs differ.
-- Nothing passes between two networks. What the board announces with [mDNS](glossary.md) on a network depends on the
+- The board passes nothing between two networks. That does not make a network with untrusted devices harmless: with
+  false router advertisements they can make the board miss the router of the Thread backbone's network, and with it its
+  IPv6 addresses there and the Thread devices' way out. Set IPv6 to [**Off**](#ipv6-on-a-network) on such a network.
+- What the board announces with [mDNS](glossary.md) on a network depends on the
   network's roles: see [mDNS on each network](#mdns-on-each-network).
 
 A few setups:
@@ -47,16 +50,16 @@ leave untagged uses the port's untagged (native) VLAN.
 ![Management and Thread backbone on two VLANs: one tagged cable to a switch; the network with Admin, the RCP proxy, USB/IP and Zigbee for the browser and Prometheus, the network with Thread management, the Thread backbone and the RCP proxy for Home Assistant and other border routers](images/split-mode.svg)
 
 Change it in the **Networks** section of the Ethernet page. Each network has a card with its VLAN, DHCP or a static
-address, and a matrix of the roles it carries; **Add network** adds the second one (tagged, with no role yet), **Remove**
-takes it away and the first network then carries every role again. A network that carries every role says
-"Carries everything". Press **Review changes**: the review lists what changes, warns about services that lose their
-network (for example the Thread backbone moving, or Zigbee running with no network to carry it), and then **Apply and
-reboot**. The board reboots into the new settings on trial.
+IPv4 address, its IPv6 mode, and a matrix of the roles it carries; **Add network** adds the second one (tagged, with no
+role yet), **Remove** takes it away and the first network then carries every role again. A network that carries every
+role says "Carries everything". Press **Review changes**: the review lists what changes, warns about services that lose
+their network (for example the Thread backbone moving, or Zigbee running with no network to carry it), and then **Apply
+and reboot**. The board reboots into the new settings on trial.
 
 <table>
 <tr>
-<td width="33%"><img src="images/ethernet.png" alt="Networks section with one untagged network that carries everything, its link up, IPv4 address from DHCP and an Add network button"></td>
-<td width="33%"><img src="images/ethernet-edit.png" alt="Networks section while editing: an untagged network with Admin, Thread management, RCP proxy, USB/IP and Zigbee, and a second network on VLAN 20 with a static address and the Thread backbone; the bar says changes are not applied yet, with Discard changes and Review changes"></td>
+<td width="33%"><img src="images/ethernet.png" alt="Networks section with one untagged network that carries everything, its link up, IPv4 address from DHCP, automatic IPv6 addresses, the DNS servers with the one from the router's advertisements last, and an Add network button"></td>
+<td width="33%"><img src="images/ethernet-edit.png" alt="Networks section while editing: an untagged network with Admin, Thread management, RCP proxy, USB/IP and Zigbee, and a second network on VLAN 20 with a static IPv4 address and the Thread backbone, so its IPv6 stays automatic and Static and Off are greyed out, with the reason below; the bar says changes are not applied yet, with Discard changes and Review changes"></td>
 <td width="33%"><img src="images/ethernet-review.png" alt="Review and apply: a table of each setting now and after apply, what happens when you apply, the ticked box that the switch port carries the VLANs tagged, Back to editing and Apply and reboot"></td>
 </tr>
 <tr>
@@ -72,10 +75,62 @@ Bodies in the old `single` and `split` shape are still accepted. While the board
 `-H 'Authorization: Bearer <token>'` with a token that has full control.
 
 !!! note "Downgrading"
-    A setup that one network or today's two-network split can express is stored in the old form and survives a
-    downgrade. Any other setup is stored in a form that releases before this one do not read: after a downgrade the
-    board starts with one untagged network and DHCP, which can lock out a board on a tagged-only switch port. Connect
-    USB-C and run `net reset`, or re-apply a setup. This follows from the design; it was not checked on a board.
+    A setup that one network or today's two-network split can express, with IPv6 automatic on every network, is stored
+    in the old form and survives a downgrade. Any other setup, including one with IPv6 **Static** or **Off**, is stored
+    in a form that v0.8.0 and older do not read: after a downgrade the board starts with its defaults (one untagged
+    network, DHCP, IPv6 on), which can lock out a board on a tagged-only switch port. `net reset` does not help there, it
+    sets the same defaults: connect the board to a port with an untagged network (or add one to its port), then apply
+    the setup again.
+
+### IPv6 on a network
+
+Each network has an IPv6 mode:
+
+| Mode | What the board has on the network | When to use it |
+| --- | --- | --- |
+| **Automatic (SLAAC + RDNSS)** (default) | addresses made from your router's advertisements ([SLAAC](glossary.md)); on the Thread backbone's network also a DNS server from them ([RDNSS](glossary.md)) | almost always |
+| **Static** | one address that you type, besides the link-local one; advertised prefixes give no address | the address must be fixed, or no router hands out a prefix there |
+| **Off** | no IPv6 at all, not even link-local; IPv4 is unchanged | the network must carry IPv4 only |
+
+The Thread backbone's network is always **Automatic**, because the border router needs router advertisements there. So
+**Static** and **Off** need a second network. With one network the page shows no IPv6 choice.
+
+With **Static**:
+
+- The address is a global or unique-local IPv6 address, for example `fd12:3456:789a:20::5`. The prefix length is
+  always /64; there is nothing to type for it.
+- Give the network a /64 of its own, one that no other network and not the Thread mesh uses. **The board accepts any
+  valid address and does not check its /64 reliably**, so check that yourself; the page warns when it sees an overlap
+  with the other network. When the board already has another address in that /64 at the moment the link comes up, it
+  leaves the static address unused.
+- Devices in the /64 are answered directly. Devices further away are answered through your router, when the router
+  announces itself (router advertisements) on that network.
+- There is no IPv6 gateway or DNS server setting.
+- IPv6 connections the board starts itself (to a time server, a syslog server and so on) leave by the Thread
+  backbone's network, also to a host in the static /64.
+- If another device already has the address, the board does not use it
+  ([Troubleshooting](troubleshooting.md#common-problems)). The board asks once, when the link comes up. A switch port
+  that starts forwarding only some seconds later loses that question, and then both devices use the address.
+
+The DNS server from the router:
+
+- The board takes it from the Thread backbone's network only. One advertised server is kept.
+- It is a fallback after the IPv4 DNS servers: for its own lookups the board asks it when they do not answer, or when
+  there is none. With two IPv4 servers it also asks it when both of them say that a name does not exist.
+- Lookups the board forwards for Thread devices go to the advertised server only when there is no IPv4 DNS server at
+  all, not when the IPv4 servers fail to answer.
+- **Any device on that network can set it** by sending a router advertisement. Use a network you trust.
+- The board ignores how long the router says the server is valid; only a lifetime of 0 removes it. Otherwise it stays
+  until another advertisement replaces it, the link drops or the board restarts.
+
+A change of the IPv6 mode or address is applied like any other network change: on trial, with
+[Keep new settings](#confirm-or-revert). Removing a network sets the one that is left to **Automatic**. The card of
+each network shows its IPv6 addresses, one per line, with the mode below them, and the card of the Thread backbone's
+network lists the board's DNS servers.
+
+API: the `ipv6` key of each network in `PUT /device/network` ([HTTP API](api.md#networks-and-roles)). Read the current
+setup and the DNS servers with `curl http://<board>/device/network`; in a PUT, a network without `ipv6` is set to
+automatic.
 
 ## Confirm-or-revert
 

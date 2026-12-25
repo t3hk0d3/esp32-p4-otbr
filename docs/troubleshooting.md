@@ -56,6 +56,22 @@ With a dongle running Thread, **No Thread radio** means it is unplugged: plug it
   Security** ([API tokens](security.md#api-tokens)).
 - **No IP address.** Check the cable and the switch port (and its VLANs with two networks). The console command `net show`
   prints the interfaces and their addresses.
+- **No IPv6 DNS server.** The router must advertise one ([RDNSS](glossary.md)) on the network that carries the Thread
+  backbone; servers advertised on the other network are not used, and DHCPv6 is not used for this. Check what the board
+  has with `curl http://<board>/device/network`: `dns_servers` lists three entries, and the last one is the advertised
+  server, for example `["192.168.1.1",null,"fd12:3456:789a::1"]`. A `null` there means the router advertises none. The
+  board's log is not the place to look: it reports changes at most once a minute.
+- **A static IPv6 address is not listed on the network's card** (the row ends with "(... not in use)"). Either another
+  device on that network already has the address, or the board already has an address in the same /64 (the log then
+  says `another interface has an address in its /64`). Pick another address or another /64, or remove the other device
+  and then unplug the network cable and plug it back in.
+- **A static IPv6 address cannot be reached from another network.** The board has no IPv6 gateway setting: your router
+  must send router advertisements on that network and route the /64 there, and its firewall must allow the traffic.
+  Also check that no other network uses the /64: one prefix on two networks is a fault in the network, and **the board
+  does not detect a static address inside the prefix of the Thread backbone's network**. See
+  [IPv6 on a network](networking.md#ipv6-on-a-network).
+- **The page does not open by IPv6 on one network.** IPv6 may be **Off** there (**Hardware › Ethernet**): the board then
+  has no IPv6 address on it, not even link-local. Use its IPv4 address.
 - **Dates show "clock not set".** The board has not reached a time server since it was powered up. On **Hardware ›
   Ethernet**, the Time section says why: **Off** (sync is turned off), or **Server not answering** (the server is
   wrong or unreachable; with a static address, Automatic also needs a DNS server to find `pool.ntp.org`). See

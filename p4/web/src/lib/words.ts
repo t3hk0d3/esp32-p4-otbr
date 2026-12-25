@@ -1,6 +1,6 @@
 // Shared words: mode and stack names, one copy for every page (STYLEGUIDE.md, "Shared words").
 
-import type { Role } from '../api/types';
+import type { Ipv6Mode, Role } from '../api/types';
 
 export type ModeId = 'off' | 'otbr' | 'rcp-proxy' | 'ziggurat';
 export type StackName = 'thread' | 'zigbee';
@@ -31,6 +31,13 @@ export const ROLE_WORDS: Record<Role, { name: string; hint: string }> = {
   'rcp-proxy': { name: 'RCP proxy', hint: 'radio access over TCP and UDP' },
   'usb-ip': { name: 'USB/IP', hint: 'USB devices over the network' },
   zigbee: { name: 'Zigbee', hint: 'ZHA connection' },
+};
+
+/** A network's IPv6 mode, as the Ethernet page names it. */
+export const IP6_MODE_WORDS: Record<Ipv6Mode, string> = {
+  slaac: 'Automatic (SLAAC + RDNSS)',
+  static: 'Static',
+  off: 'Off',
 };
 
 /** Why the board refuses a Thread change from this page: the network it is open on lacks Thread management. */

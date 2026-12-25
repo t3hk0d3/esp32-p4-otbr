@@ -49,21 +49,6 @@
   margin: 0;
 }
 
-.v6 {
-  display: flex;
-  gap: var(--space-2);
-  padding: var(--space-1) 0;
-  border-top: 1px solid var(--rule);
-}
-
-.v6list {
-  display: grid;
-  margin-left: auto;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
 .errors {
   color: var(--fault);
 }
