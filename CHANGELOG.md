@@ -75,6 +75,8 @@ release's `versions.txt`.
 - The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
   address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
   filter is full, it falls back to receiving all multicast.
+- A board whose settings storage is full no longer restarts in a loop, unreachable over the network. It runs without
+  Thread and says why (`fault_reason` is `storage full`). See `docs/troubleshooting.md`.
 
 ## [0.8.0] - 2026-12-08
 

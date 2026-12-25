@@ -267,6 +267,10 @@ describe('status_logic', () => {
           'The settings storage did not start, so the Thread network cannot start. The rest of the board works; see Troubleshooting in the documentation.',
         ],
         [
+          'storage full',
+          'The settings storage is full, so the Thread network cannot start. The rest of the board works, but may not save changes; see Troubleshooting in the documentation.',
+        ],
+        [
           'esp-hosted firmware',
           'The radio still runs its factory ESP-Hosted firmware. On the Firmware page, install c6_installer.bin once, then c6_rcp.bin of the same release.',
         ],
@@ -336,11 +340,14 @@ describe('status_logic', () => {
         expect(board.title).toBe('Board OK');
         expect(thread.title).toBe('Radio fault');
       });
-      it('"storage unavailable" is the board\'s fault even with a dongle', () => {
-        const { board, thread } = fault('storage unavailable', 'usb-10c4-ea60-1');
-        expect(board.title).toBe('Board fault');
-        expect(thread.title).toBe('Thread cannot start');
-      });
+      it.each(['storage unavailable', 'storage full'])(
+        '"%s" is the board\'s fault even with a dongle',
+        (reason) => {
+          const { board, thread } = fault(reason, 'usb-10c4-ea60-1');
+          expect(board.title).toBe('Board fault');
+          expect(thread.title).toBe('Thread cannot start');
+        },
+      );
 
       it('NO_RADIO with a stored Thread radio: warn "No Thread radio" with the reason, links Radios', () => {
         const t = seg(
@@ -667,6 +674,21 @@ describe('status_logic', () => {
         });
         expect(row?.title).toBe('Board fault');
       });
+    });
+
+    it('on a full storage: one row that names it, no radio row', () => {
+      const rows = problemRows({
+        status: st({ mode: 'RADIO_FAULT', fault_reason: 'storage full', thread: null }),
+        zigbee: null,
+        update: null,
+      });
+      expect(rows.map((r) => [r.id, r.title, r.text])).toEqual([
+        [
+          'storage',
+          'Settings storage full',
+          'The settings storage is full, so the Thread network cannot start. The rest of the board works, but may not save changes; see Troubleshooting in the documentation.',
+        ],
+      ]);
     });
 
     describe('on storage_ok false', () => {

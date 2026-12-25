@@ -133,6 +133,15 @@ esp_err_t mode_fsm_leave_sniffer(mode_fsm_t *fsm);
 
 /** Reason shown when OpenThread cannot start because NVS (its settings, the Thread credentials) is unusable. */
 #define MODE_FSM_FAULT_STORAGE "storage unavailable"
+/** Reason shown when OpenThread is not started because NVS works but is (nearly) full. */
+#define MODE_FSM_FAULT_STORAGE_FULL "storage full"
+/**
+ * Free NVS entries (32 bytes each) that a start of OpenThread needs. OpenThread aborts when it cannot save its settings,
+ * by design: a frame counter that is not stored would be used again after a restart. So a start on a full storage is a
+ * restart loop. A few saves of its largest settings (a dataset takes 10 entries) fit well, also when the free entries
+ * are spread over all pages. A board uses about 80 of the 1890 entries.
+ */
+#define MODE_FSM_STORAGE_MIN_ENTRIES 64
 /** Reason shown when the C6's RCP is rejected: OpenThread refused it, or it did not answer (reset, probe). */
 #define MODE_FSM_FAULT_INCOMPATIBLE "rcp incompatible"
 
@@ -142,8 +151,11 @@ esp_err_t mode_fsm_leave_sniffer(mode_fsm_t *fsm);
  */
 bool mode_fsm_storage_degraded(esp_err_t storage_init_err);
 
-/** Whether OpenThread may be started: not while the storage is degraded. */
-bool mode_fsm_radio_start_allowed(bool storage_degraded);
+/**
+ * Why the storage does not let OpenThread start: MODE_FSM_FAULT_STORAGE while it is degraded, MODE_FSM_FAULT_STORAGE_FULL
+ * with fewer than MODE_FSM_STORAGE_MIN_ENTRIES of `available_entries`. NULL: it may start.
+ */
+const char *mode_fsm_storage_fault(bool storage_degraded, size_t available_entries);
 
 /** What to do with the task that OpenThread's radio failure hook (RecoverFromRcpFailure) runs in. */
 typedef enum {
