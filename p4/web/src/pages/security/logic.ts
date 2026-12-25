@@ -1,7 +1,7 @@
 // What the Security page says: passwords, tokens and refusals, in plain words ("login", never "authentication").
 
 import type { ApiResult } from '../../api/client';
-import type { ApiToken, DeviceZigbee, TokenScope } from '../../api/types';
+import type { ApiToken, TokenScope } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { durationText } from '../../lib/format';
 import { byteLength } from '../../lib/utf8';
@@ -45,21 +45,12 @@ export function createdText(created: number | null, now: number): string {
 }
 
 /**
- * Whether the board's clock is surely not set, from what the UI has read anyway. Without a clock the board gives no last
- * use at all, not even for a token in use, and 0 as the start of Zigbee. False also when nothing tells.
- */
-export function clockNotSet(tokens: ApiToken[], zigbee: DeviceZigbee | null): boolean {
-  if (tokens.some((t) => t.last_used !== null)) return false;
-  return tokens.some((t) => t.connected) || zigbee?.started === 0;
-}
-
-/**
  * When the token was last used. The board forgets it on a restart, and the clocks of board and browser may differ.
- * `noClock`: the board's clock is not set (clockNotSet).
+ * Until the board's clock is set, it does not know the last use of any token.
  */
-export function lastUseText(token: ApiToken, now: number, noClock = false): string {
+export function lastUseText(token: ApiToken, now: number, clockSet: boolean): string {
   if (token.connected) return 'connected now';
-  if (token.last_used === null) return noClock ? 'last use not known' : 'not used since restart';
+  if (token.last_used === null) return clockSet ? 'not used since restart' : 'last use unknown';
   const ago = Math.floor(now - token.last_used);
   return ago < 1 ? 'used just now' : `used ${durationText(ago)} ago`;
 }

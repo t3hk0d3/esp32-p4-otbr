@@ -327,6 +327,8 @@ void auth_get_state(auth_state_t *out)
     expire_sessions();
     out->enabled = s_auth.on;
     out->problem = s_auth.problem;
+    // Before the tokens: a clock that is set in between must not make a used token read as not used.
+    out->clock_set = now().wall_s >= 0;
     out->sessions = auth_session_count();
     out->token_count = auth_tokens_count();
     for (size_t i = 0; i < out->token_count; i++) {

@@ -240,7 +240,7 @@ on every request.
 | --- | --- |
 | `GET /auth/state` | public: `{"enabled": bool, "authenticated": bool, "scope": <scope>\|null, "problem": "storage"\|"password"\|null}` |
 | `POST /auth/login` / `POST /auth/logout` | sessions, above |
-| `GET /device/auth` | `admin`: `enabled`, `tokens` (id, name, scope, created, last_used, connected; never secrets), `sessions` count |
+| `GET /device/auth` | `admin`: `enabled`, `clock_set`, `tokens` (id, name, scope, created, last_used, connected; never secrets), `sessions` count |
 | `PUT /device/auth` | `admin` (open while auth is off): `{"enabled": true, "password": ...}` turns on and sets the password (409 `already_on`); `{"enabled": false}` turns off; `{"password": ..., "current_password": ...}` changes it |
 | `POST /device/auth/tokens` | `admin`: `{"name", "scope"}` → `{"id", "token", ...}`; the token is returned only here |
 | `DELETE /device/auth/tokens/{id}` | `admin`: 204 |
@@ -277,7 +277,8 @@ Under System, approved 2026-12-23; the layout is `2026-12-23-security-page-mocku
   full control first, **Turn on login**. On: the number of logged-in browsers, how to reset a forgotten password,
   **Change password**, **Turn off login**.
 - **API tokens** section, in both states: name, access, created, last use, **Delete**, and **New token**. `last_used` is
-  RAM only, so a token without one says "not used since restart". A token with an open connection says "connected now".
+  RAM only, so a token without one says "not used since restart", or "last use unknown" until the board's clock is set.
+  A token with an open connection says "connected now".
 - **New token** asks what the token is for, and the purpose gives the scope and a suggested name:
 
   | Purpose | Scope | Name | Result |

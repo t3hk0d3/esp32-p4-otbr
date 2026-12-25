@@ -57,7 +57,8 @@ connected.
 
 - The token is shown **once**. Copy it before you press **Done**; if it is lost, delete it and create a new one.
 - The board keeps at most 8 tokens. Give each program its own, so that you can delete one without touching the others.
-- The list shows when a token was last used. The board forgets that when it restarts.
+- The list shows when a token was last used. The board forgets that when it restarts, and shows "last use unknown" until
+  its clock is set.
 - **Delete** works at once and also closes connections that use the token.
 - A restart that a Thread or Zigbee token asks for right after an update waits until the new firmware is confirmed,
   about a minute. Otherwise it would undo the update.

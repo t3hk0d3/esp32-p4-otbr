@@ -33,5 +33,10 @@ export const TOKENS: ApiToken[] = [
   token({ id: '4d5e6f70', name: 'Update script', scope: 'admin' }),
 ];
 
-export const OFF: DeviceAuth = { enabled: false, tokens: [token()], sessions: 0 };
-export const ON: DeviceAuth = { enabled: true, tokens: TOKENS, sessions: 2 };
+export const OFF: DeviceAuth = {
+  enabled: false,
+  clock_set: true,
+  tokens: [token()],
+  sessions: 0,
+};
+export const ON: DeviceAuth = { enabled: true, clock_set: true, tokens: TOKENS, sessions: 2 };

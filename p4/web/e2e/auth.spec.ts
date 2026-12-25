@@ -310,7 +310,9 @@ async function stubSecurity(page: Page) {
           session = body.enabled === true;
         }
         await route.fulfill({
-          json: body ? { status: 'ok' } : { enabled, tokens, sessions: session ? 1 : 0 },
+          json: body
+            ? { status: 'ok' }
+            : { enabled, clock_set: true, tokens, sessions: session ? 1 : 0 },
         });
       }
     },

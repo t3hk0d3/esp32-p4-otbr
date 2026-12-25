@@ -778,6 +778,8 @@ export interface ApiToken {
 /** GET /device/auth. */
 export interface DeviceAuth {
   enabled: boolean;
+  /** False: the board has no time yet, so no token's last use is known. */
+  clock_set: boolean;
   tokens: ApiToken[];
   /** Browsers that are logged in. */
   sessions: number;

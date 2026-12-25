@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DeviceZigbee } from '../../../src/api/types';
 import {
   changeErrorText,
-  clockNotSet,
   createdText,
   deletedText,
   deleteText,
@@ -48,7 +46,7 @@ describe('security.logic', () => {
   describe('lastUseText', () => {
     describe('on connected', () => {
       it('says "connected now", whatever the last use', () => {
-        expect(lastUseText(token({ connected: true, last_used: NOW - 10 }), NOW)).toBe(
+        expect(lastUseText(token({ connected: true, last_used: NOW - 10 }), NOW, true)).toBe(
           'connected now',
         );
       });
@@ -59,34 +57,20 @@ describe('security.logic', () => {
         [60, 'used 1 min ago'],
         [0, 'used just now'],
       ])('%i s ago: "%s"', (ago, text) => {
-        expect(lastUseText(token({ last_used: NOW - ago }), NOW)).toBe(text);
+        expect(lastUseText(token({ last_used: NOW - ago }), NOW, true)).toBe(text);
       });
       it('a board clock ahead of the browser gives "used just now"', () => {
-        expect(lastUseText(token({ last_used: NOW + 30 }), NOW)).toBe('used just now');
+        expect(lastUseText(token({ last_used: NOW + 30 }), NOW, true)).toBe('used just now');
       });
     });
     describe('on no last use', () => {
       it('says "not used since restart"', () => {
-        expect(lastUseText(token(), NOW)).toBe('not used since restart');
+        expect(lastUseText(token(), NOW, true)).toBe('not used since restart');
       });
-      it('says "last use not known" while the board\'s clock is not set', () => {
-        expect(lastUseText(token(), NOW, true)).toBe('last use not known');
-        expect(lastUseText(token({ connected: true }), NOW, true)).toBe('connected now');
+      it('says "last use unknown" while the board\'s clock is not set', () => {
+        expect(lastUseText(token(), NOW, false)).toBe('last use unknown');
+        expect(lastUseText(token({ connected: true }), NOW, false)).toBe('connected now');
       });
-    });
-  });
-
-  describe('clockNotSet', () => {
-    const zigbee = (started: number | null) => ({ started }) as DeviceZigbee;
-    it.each([
-      ['a connected token without a last use', [token(), token({ connected: true })], null, true],
-      ['a last use on any token', [token({ last_used: NOW }), token()], zigbee(0), false],
-      ['a Zigbee start without a date', [token()], zigbee(0), true],
-      ['a Zigbee start with a date', [token()], zigbee(NOW), false],
-      ['Zigbee not started', [token()], zigbee(null), false],
-      ['nothing that tells', [token()], null, false],
-    ])('on %s', (_name, tokens, z, expected) => {
-      expect(clockNotSet(tokens, z)).toBe(expected);
     });
   });
 

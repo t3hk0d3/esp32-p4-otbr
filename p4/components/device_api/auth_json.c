@@ -225,6 +225,8 @@ int device_api_auth_json(char *buf, size_t cap, const auth_state_t *state)
     json_out_init(&w, buf, cap);
     json_out_raw(&w, "{\"enabled\":");
     json_out_bool(&w, state->enabled);
+    json_out_raw(&w, ",\"clock_set\":");
+    json_out_bool(&w, state->clock_set);
     json_out_raw(&w, ",\"tokens\":[");
     for (size_t i = 0; i < state->token_count && i < AUTH_TOKENS_MAX; i++) {
         const auth_token_info_t *t = &state->tokens[i];

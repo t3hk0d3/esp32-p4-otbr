@@ -61,7 +61,7 @@ typedef struct {
     char name[AUTH_TOKEN_NAME_MAX + 1];
     auth_scope_t scope;
     int64_t created_s;   /**< Unix time, -1: not known, the clock was not set */
-    int64_t last_used_s; /**< Unix time, -1: not since boot, or the clock is not set */
+    int64_t last_used_s; /**< Unix time, -1: not since boot, or not known: auth_state_t.clock_set is false */
     bool connected;      /**< it holds an open WebSocket or capture */
 } auth_token_info_t;
 
@@ -75,6 +75,7 @@ typedef enum {
 typedef struct {
     bool enabled;
     auth_problem_t problem; /**< NONE while the login is off */
+    bool clock_set;         /**< false: no token's last use is known yet */
     size_t token_count;
     auth_token_info_t tokens[AUTH_TOKENS_MAX];
     size_t sessions;

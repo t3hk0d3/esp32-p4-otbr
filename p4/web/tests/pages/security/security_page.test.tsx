@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceAuth, DeviceZigbee } from '../../../src/api/types';
+import type { DeviceAuth } from '../../../src/api/types';
 import { SecurityPage } from '../../../src/pages/security/security_page';
 import { resetSecurity } from '../../../src/pages/security/security_state';
 import { auth, refreshAuth } from '../../../src/state/auth';
-import { network, status, zigbee } from '../../../src/state/board';
+import { network, status } from '../../../src/state/board';
 import { locked } from '../../../src/state/lock';
 import { stubDialog } from '../../ui/dialog_stub';
 import { NETWORK, STATUS } from '../overview/fixtures';
@@ -105,7 +105,6 @@ afterEach(() => {
   auth.value = null;
   locked.value = false;
   network.value = null;
-  zigbee.value = null;
   status.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -530,10 +529,9 @@ describe('SecurityPage', () => {
       expect(region('API tokens').getByText('4 of 8')).toBeTruthy();
     });
 
-    it("while the board's clock is not set: the last use is not known", async () => {
-      zigbee.value = { started: 0 } as DeviceZigbee;
-      await open({ ...OFF, tokens: [token()] });
-      expect(region('API tokens').getByText(/last use not known/)).toBeTruthy();
+    it("while the board's clock is not set: the last use is unknown", async () => {
+      await open({ ...OFF, clock_set: false, tokens: [token()] });
+      expect(region('API tokens').getByText(/last use unknown/)).toBeTruthy();
       expect(region('API tokens').queryByText(/not used since restart/)).toBeNull();
     });
 

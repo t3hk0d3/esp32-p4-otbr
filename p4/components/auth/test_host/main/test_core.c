@@ -1726,8 +1726,10 @@ TEST_CASE("On a valid token or session whose scope allows the need: ALLOW, and l
     TEST_ASSERT_EQUAL(AUTH_SCOPE_THREAD, got.need);
     TEST_ASSERT_EQUAL_UINT32(0, got.retry_after_s);
     TEST_ASSERT_EQUAL_INT64(-1, state().tokens[0].last_used_s);
+    TEST_ASSERT_FALSE(state().clock_set);
     fake_advance_s(10);
     fake.wall_s = WALL;
+    TEST_ASSERT_TRUE(state().clock_set);
     TEST_ASSERT_EQUAL_INT64(WALL - 10, state().tokens[0].last_used_s);
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
     TEST_ASSERT_EQUAL_INT64(WALL, state().tokens[0].last_used_s);
@@ -1804,6 +1806,7 @@ TEST_CASE("On a clock that is not set: a token's times are not known, and a sess
     const browser_t owner = enable();
 
     TEST_ASSERT_EQUAL(AUTH_ALLOW, ask(HTTP_GET, "/node", token.header, NULL));
+    TEST_ASSERT_FALSE(state().clock_set);
     TEST_ASSERT_EQUAL_INT64(-1, state().tokens[0].created_s);
     TEST_ASSERT_EQUAL_INT64(-1, state().tokens[0].last_used_s);
     fake_advance_s(12 * HOUR);

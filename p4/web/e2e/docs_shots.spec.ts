@@ -239,6 +239,7 @@ async function loginOn(page: Page): Promise<void> {
   await answer(page, '/auth/state', () => ({ enabled: true, authenticated: true, scope: 'admin' }));
   await answer(page, '/device/auth', () => ({
     enabled: true,
+    clock_set: true,
     tokens: [
       {
         ...token,

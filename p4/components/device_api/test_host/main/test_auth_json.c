@@ -376,7 +376,7 @@ TEST_CASE("Auth token bad scope or body: 400 naming it", "[device_api]")
 
 static auth_state_t two_tokens(void)
 {
-    auth_state_t s = {.enabled = true, .token_count = 2, .sessions = 3};
+    auth_state_t s = {.enabled = true, .clock_set = true, .token_count = 2, .sessions = 3};
 
     s.tokens[0] = (auth_token_info_t) {
         .id = "0a1b2c3d", .name = "Home Assistant", .scope = AUTH_SCOPE_THREAD, .created_s = 1798000000,
@@ -388,20 +388,24 @@ static auth_state_t two_tokens(void)
     return s;
 }
 
-TEST_CASE("Auth GET body: every token's fields and the session count", "[device_api]")
+TEST_CASE("Auth GET body: whether the clock is set, every token's fields and the session count", "[device_api]")
 {
-    const auth_state_t s = two_tokens();
+    auth_state_t s = two_tokens();
     char body[DEVICE_API_AUTH_JSON_MAX];
 
     const int len = device_api_auth_json(body, sizeof(body), &s);
 
     // The whole body, so that nothing else, a secret or a hash, can be in it.
-    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"tokens\":["
+    TEST_ASSERT_EQUAL_STRING("{\"enabled\":true,\"clock_set\":true,\"tokens\":["
                              "{\"id\":\"0a1b2c3d\",\"name\":\"Home Assistant\",\"scope\":\"thread\","
                              "\"created\":1798000000,\"last_used\":1798000100,\"connected\":true},"
                              "{\"id\":\"deadbeef\",\"name\":\"say \\\"hi\\\"\",\"scope\":\"read\","
                              "\"created\":null,\"last_used\":null,\"connected\":false}],\"sessions\":3}", body);
     TEST_ASSERT_EQUAL_INT((int)strlen(body), len);
+
+    s.clock_set = false;
+    TEST_ASSERT_GREATER_THAN_INT(0, device_api_auth_json(body, sizeof(body), &s));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"clock_set\":false"));
 }
 
 TEST_CASE("Auth GET body of 8 tokens with the longest fields fits", "[device_api]")

@@ -63,7 +63,8 @@ beforeEach(() => {
   status.value = STATUS;
   network.value = NETWORK;
   routes = {
-    'GET /device/auth': () => json({ enabled: false, tokens: [token()], sessions: 0 }),
+    'GET /device/auth': () =>
+      json({ enabled: false, clock_set: true, tokens: [token()], sessions: 0 }),
     'GET /device/names': () => json(NAMES),
     'POST /device/auth/tokens': (init) =>
       json({ id: '9e8d7c6b', created: 1, token: SECRET, ...JSON.parse(String(init?.body)) }, 201),
@@ -443,7 +444,8 @@ describe('TokenDialog', () => {
 
     it('says so and links to the Security page', async () => {
       const tokens = Array.from({ length: 8 }, (_, i) => token({ id: `1a2b3c4${i}` }));
-      routes['GET /device/auth'] = () => json({ enabled: true, tokens, sessions: 1 });
+      routes['GET /device/auth'] = () =>
+        json({ enabled: true, clock_set: true, tokens, sessions: 1 });
       await open();
       full();
     });
