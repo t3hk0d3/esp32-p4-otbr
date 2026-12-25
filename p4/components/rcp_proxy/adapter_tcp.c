@@ -320,8 +320,7 @@ static void accept_one(proxy_t *p)
     const bool taken = p->fd >= 0;
     const bool silent = taken && p->sniffing && rcp_proxy_hold_silent(&p->hold);
     const bool local_ok = (!taken || silent) && netcfg_socket_allowed(fd, NETCFG_SVC_RCP_PROXY);
-    const bool peer_ok = local_ok &&
-                         netcfg_peer_allowed_as((const struct sockaddr *)&sa, NETCFG_SVC_RCP_PROXY, "a client");
+    const bool peer_ok = local_ok && netcfg_client_allowed((const struct sockaddr *)&sa, NETCFG_SVC_RCP_PROXY);
     const rcp_proxy_accept_t verdict = rcp_proxy_accept(taken, silent, local_ok, peer_ok);
 
     if (verdict == RCP_PROXY_REFUSE) {

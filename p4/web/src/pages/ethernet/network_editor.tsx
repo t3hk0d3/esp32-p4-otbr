@@ -1,6 +1,6 @@
 import { Field } from '../../ui/field';
 import { Segmented } from '../../ui/segmented';
-import type { VlanDraft } from './logic';
+import { type Draft, ipv6Choice, ipv6Hint, type VlanDraft } from './logic';
 import styles from './network_editor.module.css';
 import { edit } from './network_state';
 
@@ -10,11 +10,14 @@ const STATIC_FIELDS = [
   ['dns', 'DNS server (optional)', '192.168.1.1'],
 ] as const;
 
-/** Tagging and IPv4 of one network of the draft. */
-export function NetworkEditor({ n, disabled }: { n: VlanDraft; disabled: boolean }) {
+type Props = { n: VlanDraft; d: Draft; disabled: boolean };
+
+/** Tagging, IPv4 and IPv6 of one network of the draft. */
+export function NetworkEditor({ n, d, disabled }: Props) {
+  const v6 = ipv6Choice(d, n.key);
   const set = (fn: (x: VlanDraft) => void) =>
-    edit((d) => {
-      const x = d.vlans.find((v) => v.key === n.key);
+    edit((draft) => {
+      const x = draft.vlans.find((v) => v.key === n.key);
       if (x) fn(x);
     });
   return (
@@ -51,7 +54,8 @@ export function NetworkEditor({ n, disabled }: { n: VlanDraft; disabled: boolean
         </Field>
       )}
       <Segmented
-        label="IPv4 address"
+        label="IPv4"
+        showLabel
         options={[
           { value: true, text: 'Automatic (DHCP)' },
           { value: false, text: 'Static' },
@@ -84,9 +88,40 @@ export function NetworkEditor({ n, disabled }: { n: VlanDraft; disabled: boolean
           ))}
         </div>
       )}
-      <p class={styles.hint}>
-        IPv6 addresses come from your router's advertisements; there is nothing to set.
-      </p>
+      {v6 && (
+        <Segmented
+          label="IPv6"
+          showLabel
+          options={v6.options}
+          reason={v6.reason}
+          value={v6.value}
+          disabled={disabled}
+          onChange={(v) =>
+            set((x) => {
+              x.ipv6 = v;
+            })
+          }
+        />
+      )}
+      {v6?.value === 'static' && (
+        <div class={styles.fields}>
+          <Field label="IPv6 address">
+            <input
+              type="text"
+              placeholder="fd00:20::5"
+              value={n.ipv6addr}
+              disabled={disabled}
+              onInput={(e) => {
+                const v = (e.currentTarget as HTMLInputElement).value;
+                set((x) => {
+                  x.ipv6addr = v;
+                });
+              }}
+            />
+          </Field>
+        </div>
+      )}
+      <p class={styles.hint}>{ipv6Hint(d, n.key)}</p>
     </div>
   );
 }

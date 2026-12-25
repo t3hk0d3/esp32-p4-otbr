@@ -10,6 +10,8 @@
 #include "esp_check.h"
 #include "esp_br_http_ota.h"
 #include "esp_console.h"
+#include "esp_eth.h"
+#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -34,8 +36,11 @@
 #include "rcp_sync.h"
 #include "radio_mux.h"
 #include "esp_ipc.h"
+#include "esp_netif.h"
 #include "esp_rom_sys.h"
 #include "storage.h"
+#include "lwip/dns.h"
+#include "lwip/ip_addr.h"
 
 static const char *TAG = "test_cmds";
 
@@ -697,6 +702,99 @@ static int cmd_usb_stall(int argc, char **argv)
     return 0;
 }
 
+#define LOOKUP_TIMEOUT_MS 20000
+
+// One lookup at a time (the console's task). Written on the lwIP thread only, so an answer that comes after its command
+// gave up is told apart by its number and dropped.
+static struct {
+    SemaphoreHandle_t done;
+    uint32_t number;
+    err_t err; /* of the answer; read it once `done` is given */
+    ip_addr_t address;
+} s_lookup;
+
+typedef struct {
+    const char *name; /* lwIP copies it */
+    err_t err;        /* ERR_INPROGRESS: on_lookup_found follows */
+} lookup_start_t;
+
+static void on_lookup_found(const char *name, const ip_addr_t *address, void *arg)
+{
+    if ((uint32_t)(uintptr_t)arg != s_lookup.number) {
+        return;
+    }
+    s_lookup.err = address ? ERR_OK : ERR_VAL; // as lwIP's netconn API reports a name nobody answers
+    if (address) {
+        s_lookup.address = *address;
+    }
+    xSemaphoreGive(s_lookup.done);
+}
+
+// On the lwIP thread.
+static esp_err_t lookup_start(void *ctx)
+{
+    lookup_start_t *start = ctx;
+
+    s_lookup.number++;
+    xSemaphoreTake(s_lookup.done, 0); // an answer that came just after the last command gave up
+    start->err = dns_gethostbyname(start->name, &s_lookup.address, on_lookup_found, (void *)(uintptr_t)s_lookup.number);
+    return ESP_OK;
+}
+
+// net_lookup <name>: look a name up through lwIP's resolver (the board's DNS servers in slot order); gives up after 20 s.
+static int cmd_net_lookup(int argc, char **argv)
+{
+    if (argc != 2) {
+        printf("usage: net_lookup <name>\n");
+        return 1;
+    }
+    if (!s_lookup.done) {
+        s_lookup.done = xSemaphoreCreateBinary();
+        if (!s_lookup.done) {
+            printf("net_lookup %s: failed (%d)\n", argv[1], ERR_MEM);
+            return 1;
+        }
+    }
+    lookup_start_t start = {.name = argv[1]};
+    err_t err = esp_netif_tcpip_exec(lookup_start, &start) == ESP_OK ? start.err : ERR_IF;
+
+    if (err == ERR_INPROGRESS) {
+        err = xSemaphoreTake(s_lookup.done, pdMS_TO_TICKS(LOOKUP_TIMEOUT_MS)) == pdTRUE ? s_lookup.err : ERR_TIMEOUT;
+    }
+    if (err != ERR_OK) {
+        printf("net_lookup %s: failed (%d)\n", argv[1], err);
+        return 1;
+    }
+    char text[IPADDR_STRLEN_MAX];
+
+    printf("net_lookup %s: %s\n", argv[1], ipaddr_ntoa_r(&s_lookup.address, text, sizeof(text)));
+    return 0;
+}
+
+static esp_eth_handle_t s_eth; // from an Ethernet event; every link-up posts one
+
+static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    s_eth = *(esp_eth_handle_t *)data;
+}
+
+// eth_link <down|up>: post the driver's link event, as when the cable is pulled or put back. The driver and the switch port
+// keep running, so what the board sends at once after "up" does reach the network.
+static int cmd_eth_link(int argc, char **argv)
+{
+    const bool up = argc == 2 && strcmp(argv[1], "up") == 0;
+
+    if (!up && !(argc == 2 && strcmp(argv[1], "down") == 0)) {
+        printf("usage: eth_link <down|up>\n");
+        return 1;
+    }
+    const esp_err_t err = s_eth ? esp_event_post(ETH_EVENT, up ? ETHERNET_EVENT_CONNECTED : ETHERNET_EVENT_DISCONNECTED, &s_eth,
+                                                 sizeof(s_eth), pdMS_TO_TICKS(1000)) : ESP_ERR_INVALID_STATE;
+
+    printf("eth_link %s: %s\n", argv[1], esp_err_to_name(err));
+    return err == ESP_OK ? 0 : 1;
+}
+
 static esp_err_t register_command(const char *name, const char *help, esp_console_cmd_func_t func)
 {
     const esp_console_cmd_t command = {.command = name, .help = help, .func = func};
@@ -746,6 +844,11 @@ esp_err_t test_cmds_register(void)
     ESP_RETURN_ON_ERROR(register_command("ch34x", "ch34x diag|init|clear|ctrl: CH340 experiments", cmd_ch34x), TAG, "ch34x");
     ESP_RETURN_ON_ERROR(register_command("usb_reopen", "close and reopen the USB dongle (the mux's reset path)", cmd_usb_reopen), TAG, "usb_reopen");
     ESP_RETURN_ON_ERROR(register_command("usb_stall", "usb_stall <ms> [core]: mask a core's interrupts (forces an overrun)", cmd_usb_stall), TAG, "usb_stall");
+    ESP_RETURN_ON_ERROR(register_command("net_lookup", "net_lookup <name>: look a name up through the board's DNS servers (20 s at most)",
+                                         cmd_net_lookup), TAG, "net_lookup");
+    ESP_RETURN_ON_ERROR(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL), TAG, "ETH event handler");
+    ESP_RETURN_ON_ERROR(register_command("eth_link", "eth_link <down|up>: act as if the Ethernet cable was pulled or put back",
+                                         cmd_eth_link), TAG, "eth_link");
     return ot_console_usb_command_register();
 }
 

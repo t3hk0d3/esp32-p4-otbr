@@ -19,3 +19,9 @@
   word-break: keep-all;
   user-select: all;
 }
+
+.lines {
+  display: grid;
+  min-width: 0;
+  margin-left: auto;
+}

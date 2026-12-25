@@ -60,7 +60,9 @@ pulling a change to the defaults, delete `sdkconfig` yourself. `routing/task.c` 
 the socket limit (`CONFIG_LWIP_MAX_SOCKETS`) is below what the image needs, and `logging/logging_capture.c` does the
 same for a stale `sdkconfig` that still has the secondary console on USB-Serial-JTAG, log version 2 or fewer than 32
 UDP PCBs, and for a log ceiling that doesn't match the build (`CONFIG_LOG_MAXIMUM_LEVEL` above Info in a release
-build, below Verbose in a test build).
+build, below Verbose in a test build). `netcfg/dns_glue.c` stops it when the file (`p4/sdkconfig` for a release build,
+`p4/sdkconfig.test` for a test build) lacks `CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF` or
+`CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS`.
 
 ## Testing
 
@@ -71,6 +73,8 @@ make lint            # formatting and lint (pre-commit)
 
 - `make test-host`: the component host tests on the ESP-IDF linux target. Projects build and run `HOST_TEST_JOBS` at
   a time (default 4); a failing project's output is printed at the end, after all projects have run.
+  The IPv6 address vectors that netcfg's host tests and the web UI's tests share are in
+  `p4/components/netcfg/test_host/ip6_vectors.json`; after editing it, `make ip6-vectors` regenerates the C header.
 - `make test-tools`: tests of the tools, the browser flasher's script and the web GUI locking (needs `node`).
 - `make test-vendored`: the upstream esp_ot_br_server REST tests (needs `clang++` and a `make build` for the managed
   components).
@@ -505,6 +509,84 @@ Thread backbone only on the other:
 6. With 20 or more SRP services, browse `_matter._tcp` and the service list (`_services._dns-sd._udp`) on the network
    with the Thread backbone only, and watch `mdns_tx.malformed`.
 
+### IPv6 per network
+
+Spec section 6.5 and plan `docs/superpowers/plans/2026-12-23-vlan-roles-stage3-ipv6.md`. Run on p4-otbr-a on
+2026-12-24, all of the class (the leased-server lookup is skipped on that LAN), `test_multicast_ra.py`, `test_names.py`,
+`test_routing.py` and the checks by hand except the keyboard. The on-board tests are `TestIpv6Modes` in `p4/pytest/test_vlan.py`
+(`make test-target TEST=p4/pytest/test_vlan.py MARK=vlan_switch`, the VLAN rig; test advertisements go to the board's
+own address, never to all nodes). They cover:
+
+- OpenThread's infrastructure interface is the backbone's and running with the new build options.
+- `slaac`: link-local and one address per advertised prefix; the lease's DNS server first and the advertised one last;
+  the board's lookups use the advertised server when the IPv4 one is silent or there is none (link-local and global),
+  never after one server's "no such name" (the same with a leased server is skipped where the lease has two); a Thread
+  device's lookups use it only without an IPv4 server; lifetime 0 and a link drop empty the last slot only; prefix
+  delegation next to RDNSS; advertisements and removals on the other network are ignored.
+- `static`: link-local and the configured address only; RDNSS ignored; a host in the /64 gets an answer without a
+  router, over HTTP and USB/IP; the address is back after a link drop, but not when another host took it meanwhile.
+- `off`: no address, no answer to ping or HTTP over IPv6, RDNSS ignored, IPv4 unchanged, no IPv6 frame from the moment
+  the switch port forwards, still off after a link drop. `net show` of a test build counts what `off` dropped and blocked
+  (`ip6_off`). The output block has no test of its own: without an address nothing on the board tries to send there.
+- `eth_link down` and `eth_link up` (test builds) post the Ethernet driver's link events while the port keeps running, so
+  the switch port forwards all along; a pulled cable is not the same.
+- A PUT that changes only `ipv6` is a trial and reverts; a link-local static address is refused.
+
+Rig facts the tests allow for: after a board reset the switch port forwards nothing for some 14 s, and a real router
+that advertises its own DNS server takes the last slot from the test's whenever it is asked to advertise (by the board
+at boot, by OpenThread, by a new Linux host).
+
+By hand, on one board (read `app.version` before every action):
+
+1. With the stored config, before any test: the border router runs as before (infrastructure interface, prefix
+   delegation) and `dns_servers` starts with the server the board had before.
+2. The editor in a browser: the three modes, the unavailable choices by keyboard, the review, the trial, Keep, the DNS
+   row.
+3. Also `test_multicast_ra.py`, `test_names.py` and `test_routing.py`. Restore the network config afterwards.
+4. Downgrade: today's split config with both networks `slaac`, stored by the test build, is still in use after v0.8.0;
+   with the other network `off`, v0.8.0 starts with its defaults.
+
+Not covered: the duplicate address check right after a boot (the board asks once, at link-up; behind a switch port that
+does not forward yet the holder never hears it, and both use the address); the refusal of a static address whose /64
+another interface already has; a lease with two IPv4 servers that both deny a name; a connection the board starts to a
+host in the static /64; lookups over more than 30 minutes; a router that stops advertising its DNS server. With mDNS on
+two networks (stage 2), also: a `thread-mgmt` network with IPv6 `off` has IPv4-only mDNS, and a tentative static address
+does not start mDNS over IPv6 early. Nor the RCP proxy over IPv6 with two networks: a UDP source with an address in the
+other network's /64 must get the backbone's roles (`netcfg_client_allowed` is for TCP clients only).
+
+**How it works** (ESP-IDF v6.1 facts the code rests on):
+
+- **DNS slots** (3, lwIP's global list): 0 and 1 are the IPv4 servers, 2 the advertised one. lwIP's one DNS callback
+  (`netcfg/dns_glue.c`) applies `netcfg_dns_target_slot`: an IPv4 server goes into its slot; the first server of an
+  advertisement on the backbone's interface goes into slot 2 unless that holds an IPv4 server; a removal (lifetime 0)
+  from the backbone empties slot 2 unless that holds an IPv4 server; everything else is dropped. Slot 2 is also emptied
+  on the backbone's link-down and when the interfaces are destroyed. The DNS log line is limited to one in 60 s for
+  additions and removals together, so `dns_servers` is the reliable view.
+- **A mode on an interface:** `static` and `off` are made without esp_netif's autoconfig flag. `static` gets
+  link-local and then its address on every link-up (esp_netif clears all IPv6 addresses on link-down), added on the
+  lwIP thread with `netif_add_ip6_address` so that duplicate address detection runs (`esp_netif_add_ip6_address` would
+  skip it). `off` gets no link-local address (so lwIP sends no router solicitation and joins no group there), its
+  input is dropped in the IPv6 input hook, and its `output_ip6` is replaced; `netif_add` sets that function again on
+  every start, so it is replaced after each `ETHERNET_EVENT_START` (after the stock glue's handler, by registration
+  order) and again on connect.
+- **The static /64:** lwIP treats it as on-link, but `netcfg`'s route hook runs first and sends every packet whose
+  source is not an address of the other network out by the backbone. So replies reach the /64 directly and
+  connections the board starts do not.
+- **Same /64 elsewhere:** checked when the address is added, against the addresses the other interfaces have at that
+  moment. At link-up the backbone interface has no advertised address yet (one link for both), so its prefix is not
+  caught.
+- **lwIP's RDNSS:** advertised lifetimes are ignored except 0; an advertisement is accepted from any on-link host
+  (link-local source, hop limit 255); a removal finds the slot by the server's address alone; the callback gets the
+  interface the advertisement came in on.
+- **lwIP's resolver:** it goes to the next filled slot after a timeout, and after an error reply only when the very
+  next slot is filled. With `[IPv4, IPv4, advertised]` a denied name is asked of the advertised server, with
+  `[IPv4, empty, advertised]` not. Its socket is unbound: a query to a global or unique-local server leaves by the
+  backbone, to a link-local one by the interface of its zone.
+- **OpenThread's upstream resolver** (prebuilt `libopenthread_br.a`) reads the slots with `esp_netif_get_dns_info` and
+  sends a Thread device's lookup to all of them at once. `netcfg` wraps that function (`--wrap`, `dns_glue.c`) and shows
+  the advertised server as an empty slot while there is an IPv4 one.
+- lwIP's DHCPv4 client never writes the last DNS slot, and esp_netif keeps it across DHCP client starts and stops.
+
 ### Radio firmware from the browser flasher
 
 Built and tested on the host (`radio_console` host tests, `tools/tests/test_flash_page.py` against a scripted board),
@@ -661,6 +743,8 @@ back; 2026-11-03):
 - `ot <command>` runs an OpenThread CLI line through the same CLI as the Thread console WebSocket (`ot trel` prints
   TREL state and peers). It answers `console in use from <address>` while a WebSocket session is attached, refuses lines
   outside `BR_RUNNING`, and gives up waiting for the prompt after 10 s.
+- `net_lookup <name>` looks a name up through lwIP's resolver, so through the board's DNS servers in slot order, and
+  prints `net_lookup <name>: <address>` or `net_lookup <name>: failed (<lwIP error>)`. It gives up after 20 s.
 - `tools/make_bundle.py --help` shows how to inspect an `otbr.bundle`.
 
 ### Known upstream behaviour

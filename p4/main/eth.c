@@ -6,6 +6,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "netcfg.h"
 
 static const char *TAG = "eth";
 
@@ -30,12 +31,22 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&event->ip_info.ip));
 }
 
+// Where a global address comes from: the IPv6 mode of its VLAN. Only the VLAN without thread-backbone can be other than slaac;
+// netcfg makes a static one without the autoconfig flag, and one with IPv6 off gets no address. The flag is read only there:
+// OpenThread's netif does not have it either. No netcfg lock: this runs on the event task.
+static const char *address_origin(esp_netif_t *netif)
+{
+    const bool is_static = netif == netcfg_other_netif() && !(esp_netif_get_flags(netif) & ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED);
+
+    return netcfg_ip6_mode_name(is_static ? NETCFG_IP6_STATIC : NETCFG_IP6_SLAAC);
+}
+
 static void on_got_ip6(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     const ip_event_got_ip6_t *event = data;
     const bool link_local = esp_netif_ip6_get_addr_type(&event->ip6_info.ip) == ESP_IP6_ADDR_IS_LINK_LOCAL;
 
-    ESP_LOGI(TAG, "got ip6 " IPV6STR " %s", IPV62STR(event->ip6_info.ip), link_local ? "link-local" : "slaac");
+    ESP_LOGI(TAG, "got ip6 " IPV6STR " %s", IPV62STR(event->ip6_info.ip), link_local ? "link-local" : address_origin(event->esp_netif));
 }
 
 static esp_err_t install_driver(esp_eth_handle_t *out_handle)

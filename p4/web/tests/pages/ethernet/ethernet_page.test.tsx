@@ -1,11 +1,18 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NetworkConfig } from '../../../src/api/types';
+import type { NetworkConfig, NetworkInterface } from '../../../src/api/types';
 import { eth } from '../../../src/pages/ethernet/network_state';
 import { network } from '../../../src/state/board';
 import { operation } from '../../../src/state/operation';
 import { STATUS } from '../overview/fixtures';
-import { NET_ISSUE83, NET_SPLIT_TRIAL, NETWORK } from './fixtures';
+import {
+  ISSUE83_CFG,
+  NET_ISSUE83,
+  NET_SPLIT_TRIAL,
+  NETWORK,
+  OFF6_CFG,
+  STATIC6_CFG,
+} from './fixtures';
 import { board, calls, iface, inCard, netLine, open, puts, region, settle, setup } from './harness';
 
 beforeEach(setup);
@@ -27,11 +34,46 @@ const button = (name: string) => screen.getByRole('button', { name }) as HTMLBut
 const applyButton = () => button('Apply and reboot');
 const globalErrors = () => screen.queryByTestId('global-errors');
 const VLAN_ID = 'VLAN ID (1–4094)';
+/** One choice of the "IPv4" or "IPv6" control of a card ("Static" is in both). */
+const choice = (card: string, group: string, name: string) =>
+  within(inCard(card).getByRole('group', { name: group })).getByRole('button', {
+    name,
+  }) as HTMLButtonElement;
+const choose = (card: string, group: string, name: string) =>
+  fireEvent.click(choice(card, group, name));
+const address = (card: string) =>
+  inCard(card).queryByLabelText('IPv6 address') as HTMLInputElement | null;
+/** The text of a card's row by its label; null without the row. */
+const row = (card: string, label: string) =>
+  inCard(card).queryByText(label)?.parentElement?.textContent ?? null;
+/** The lines of a card's "IPv6" row. */
+const ipv6Lines = (card: string) =>
+  [...(inCard(card).getByText('IPv6').nextElementSibling?.children ?? [])].map(
+    (line) => line.textContent,
+  );
+const reviewRows = () =>
+  within(review() as HTMLElement)
+    .getAllByRole('row')
+    .slice(1)
+    .map((x) => [...x.children].map((c) => c.textContent));
+
+/** Issue 83 running, the editor of the network without the Thread backbone open. */
+async function editUntagged() {
+  await open(NET_ISSUE83);
+  click('Untagged', 'Edit');
+}
+
+async function reviewTickApply() {
+  fireEvent.click(button('Review changes'));
+  fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+  fireEvent.click(applyButton());
+  await settle();
+}
 
 /** The untagged network to static 10.0.0.2/24, then Review. */
 async function staticReview() {
   click('Untagged', 'Edit');
-  click('Untagged', 'Static');
+  choose('Untagged', 'IPv4', 'Static');
   type('Untagged', 'Address and prefix length', '10.0.0.2/24');
   fireEvent.click(button('Review changes'));
   await settle();
@@ -188,11 +230,176 @@ describe('EthernetPage', () => {
     });
   });
 
+  describe('On the editor with one network', () => {
+    it('shows no IPv6 control, and the one-network sentence', async () => {
+      await open();
+      click('Untagged', 'Edit');
+      expect(inCard('Untagged').getByRole('group', { name: 'IPv4' })).toBeTruthy();
+      expect(inCard('Untagged').queryByRole('group', { name: 'IPv6' })).toBeNull();
+      expect(address('Untagged')).toBeNull();
+      expect(region('Untagged').textContent).toContain(
+        'With one network IPv6 is automatic. With two, the one without the Thread backbone can use Static or Off.',
+      );
+      expect(region('Untagged').textContent).not.toContain('there is nothing to set');
+    });
+  });
+
+  describe('On the editor with two networks', () => {
+    it('shows the group "IPv6" with its three choices and the hint of the chosen one', async () => {
+      await editUntagged();
+      const group = inCard('Untagged').getByRole('group', { name: 'IPv6' });
+      expect(
+        within(group)
+          .getAllByRole('button')
+          .map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
+      ).toEqual([
+        ['Automatic (SLAAC + RDNSS)', 'true'],
+        ['Static', 'false'],
+        ['Off', 'false'],
+      ]);
+      expect(region('Untagged').textContent).toContain(
+        "Addresses come from your router's advertisements. A DNS server advertised here is not used.",
+      );
+      choose('Untagged', 'IPv6', 'Off');
+      expect(region('Untagged').textContent).toContain(
+        'No IPv6 on this network: the board is reached by IPv4 only here.',
+      );
+    });
+
+    it('Static shows the field "IPv6 address"; the other choices do not', async () => {
+      await editUntagged();
+      expect(address('Untagged')).toBeNull();
+      choose('Untagged', 'IPv6', 'Static');
+      expect(address('Untagged')?.placeholder).toBe('fd00:20::5');
+      type('Untagged', 'IPv6 address', 'fd00:20::5');
+      expect(address('Untagged')?.value).toBe('fd00:20::5');
+      choose('Untagged', 'IPv6', 'Off');
+      expect(address('Untagged')).toBeNull();
+    });
+
+    it("the Thread backbone's network: Static and Off are unavailable, reachable and described", async () => {
+      await open(NET_ISSUE83);
+      click('VLAN 20', 'Edit');
+      const reason =
+        "The Thread backbone's network must use automatic IPv6: the border router needs router advertisements there.";
+      for (const name of ['Static', 'Off']) {
+        const b = choice('VLAN 20', 'IPv6', name);
+        expect(b.getAttribute('aria-disabled')).toBe('true');
+        expect(b.disabled).toBe(false);
+        expect(b.tabIndex).toBe(0);
+        const id = b.getAttribute('aria-describedby') ?? '';
+        expect(document.getElementById(id)?.textContent).toBe(reason);
+        fireEvent.click(b);
+      }
+      expect(
+        choice('VLAN 20', 'IPv6', 'Automatic (SLAAC + RDNSS)').getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(bar()).toBeNull();
+      expect(inCard('VLAN 20').getByText(reason)).toBeTruthy();
+    });
+  });
+
+  describe('On a static IPv6 address', () => {
+    it("a bad one is in the card's error list and there is nothing to apply", async () => {
+      await editUntagged();
+      choose('Untagged', 'IPv6', 'Static');
+      type('Untagged', 'IPv6 address', 'fe80::1');
+      expect(inCard('Untagged').getByRole('alert').textContent).toBe(
+        'IPv6 address: use a global or unique-local address of the board, for example 2001:db8:20::5 or fd00:20::5.',
+      );
+      expect(button('Review changes').disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Apply and reboot' })).toBeNull();
+    });
+
+    it('spaces and /64 around it are accepted; apply sends the address alone', async () => {
+      await editUntagged();
+      choose('Untagged', 'IPv6', 'Static');
+      type('Untagged', 'IPv6 address', ' FD00:20::0005/64 ');
+      expect(inCard('Untagged').queryByRole('alert')).toBeNull();
+      await reviewTickApply();
+      expect(puts()).toEqual([STATIC6_CFG]);
+      await settle(200000);
+    });
+  });
+
+  describe('On a change of IPv6 alone', () => {
+    it('to Static: the review lists the row and warns that the automatic addresses go', async () => {
+      await editUntagged();
+      choose('Untagged', 'IPv6', 'Static');
+      type('Untagged', 'IPv6 address', 'fd00:20::5');
+      fireEvent.click(button('Review changes'));
+      expect(reviewRows()).toEqual([
+        ['Untagged IPv6', 'Automatic (SLAAC + RDNSS)', 'Static fd00:20::5'],
+      ]);
+      expect(within(review() as HTMLElement).getByTestId('review-warnings').textContent).toBe(
+        'Untagged loses its automatic IPv6 addresses: the board answers at fd00:20::5 and at its IPv4 address there.',
+      );
+    });
+
+    it('to Off: the review lists the row and warns, and apply goes through the trial', async () => {
+      await editUntagged();
+      choose('Untagged', 'IPv6', 'Off');
+      expect(bar()?.textContent).toContain('1 change not applied yet.');
+      fireEvent.click(button('Review changes'));
+      expect(reviewRows()).toEqual([['Untagged IPv6', 'Automatic (SLAAC + RDNSS)', 'Off']]);
+      expect(within(review() as HTMLElement).getByTestId('review-warnings').textContent).toBe(
+        'Untagged will have no IPv6: the page, Home Assistant and other clients reach the board by IPv4 only there.',
+      );
+      fireEvent.click(within(review() as HTMLElement).getByRole('checkbox'));
+      fireEvent.click(applyButton());
+      await settle();
+      expect(puts()).toEqual([OFF6_CFG]);
+      expect(netLine().textContent).toContain('Saved as a trial.');
+      await settle(200000);
+    });
+  });
+
+  describe('On the running cards', () => {
+    it('the "IPv6" row has a line per address and one for the mode', async () => {
+      const [mgmt, backbone] = NET_ISSUE83.interfaces ?? [];
+      const live = { ...backbone, ipv6: ['fe80::1', 'fdaa:1::1'] } as NetworkInterface;
+      await open({ ...NET_ISSUE83, interfaces: [mgmt as NetworkInterface, live] });
+      expect(ipv6Lines('VLAN 20')).toEqual(['fe80::1', 'fdaa:1::1', 'automatic']);
+    });
+
+    it('the "IPv6" row without an address says "none yet" and the mode', async () => {
+      await open({ ...NET_ISSUE83, active: STATIC6_CFG });
+      expect(ipv6Lines('VLAN 20')).toEqual(['none yet', 'automatic']);
+    });
+
+    it('the "IPv6" row has a configured address not in use on its own line', async () => {
+      await open({ ...NET_ISSUE83, active: STATIC6_CFG });
+      expect(ipv6Lines('Untagged')).toEqual(['none yet', 'static', '(fd00:20::5 not in use)']);
+    });
+
+    it('the "IPv6" row of a network with IPv6 off says "off"', async () => {
+      await open({ ...NET_ISSUE83, active: OFF6_CFG });
+      expect(ipv6Lines('Untagged')).toEqual(['off']);
+    });
+
+    it('the backbone\'s card alone has the row "DNS servers"', async () => {
+      await open({
+        ...NET_ISSUE83,
+        active: ISSUE83_CFG,
+        dns_servers: ['192.168.1.1', null, 'fd00:49::1'],
+      });
+      expect(row('VLAN 20', 'DNS servers')).toBe(
+        "DNS servers192.168.1.1, then fd00:49::1 (from the router's advertisements)",
+      );
+      expect(row('Untagged', 'DNS servers')).toBeNull();
+    });
+
+    it('no "DNS servers" row when the board does not say', async () => {
+      await open(NET_ISSUE83);
+      expect(row('VLAN 20', 'DNS servers')).toBeNull();
+    });
+  });
+
   describe('On a later network answer', () => {
     it('does not overwrite the draft', async () => {
       await open();
       click('Untagged', 'Edit');
-      click('Untagged', 'Static');
+      choose('Untagged', 'IPv4', 'Static');
       type('Untagged', 'Address and prefix length', '10.0.0.2/24');
       act(() => {
         network.value = { ...NETWORK, interfaces: [] };
@@ -519,7 +726,7 @@ describe('EthernetPage', () => {
     it('errors stay visible when the editor is closed', async () => {
       await open();
       click('Untagged', 'Edit');
-      click('Untagged', 'Static');
+      choose('Untagged', 'IPv4', 'Static');
       type('Untagged', 'Address and prefix length', '10.0.0.2');
       click('Untagged', 'Done');
       expect(inCard('Untagged').queryByLabelText('Address and prefix length')).toBeNull();
@@ -529,7 +736,7 @@ describe('EthernetPage', () => {
     it('error messages are not rebuilt while unchanged', async () => {
       await open();
       click('Untagged', 'Edit');
-      click('Untagged', 'Static');
+      choose('Untagged', 'IPv4', 'Static');
       type('Untagged', 'Address and prefix length', '10.0.0.2');
       const first = inCard('Untagged').getByRole('alert');
       act(() => {

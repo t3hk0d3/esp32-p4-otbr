@@ -22,6 +22,10 @@ release's `versions.txt`.
   `interfaces[]`, USB/IP's `interface` can say `both` or `none`, and the web UI advert is available when the Thread
   backbone network carries Admin. A network trial is kept from a network with Admin. See `docs/networking.md` and
   `docs/api.md`.
+- IPv6 per network: **Automatic (SLAAC + RDNSS)** (the default), **Static** (one address, prefix length 64) or **Off**,
+  on the Ethernet page and as `ipv6` in `/device/network`; the Thread backbone's network is always automatic.
+  `GET /device/network` also has `dns_servers`. A PUT without `ipv6` sets a network to `slaac`. See
+  `docs/networking.md`.
 - Router ban list (`GET`/`POST /device/thread/router_bans`, `DELETE /device/thread/router_bans/{ext_address}`): while
   this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
   device holds. In the web UI: the Router bans section of Thread › Mesh tools, and Ban as router in a device's details
@@ -31,10 +35,14 @@ release's `versions.txt`.
 
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
-  `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or today's split roles) is stored in today's shape and
-  survives a downgrade. Any other config is stored in the new shape, which a release before this one does not read: the
-  board then starts with the default network (one untagged network, DHCP), which can lock out a tagged-only switch
-  port. Re-apply a config or use `net reset` on the console. This follows from the design; it was not checked on a board.
+  `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or
+  today's split roles, with IPv6 automatic everywhere) is stored in today's shape and survives a downgrade. Any other
+  config, including one with IPv6 `static` or `off`, is stored in the new shape, which v0.8.0 and older do not read:
+  the board then starts with its defaults (one untagged network, DHCP, IPv6 on), which can lock out a tagged-only
+  switch port. Re-apply a config or use `net reset` on the console.
+- **On every board:** a DNS server that the router advertises (RDNSS) on the Thread backbone's network is now used as
+  a fallback after the IPv4 DNS servers, and for the lookups of Thread devices when there is no IPv4 DNS server. Any
+  host on that network can advertise one.
 - A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
   Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
   strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.

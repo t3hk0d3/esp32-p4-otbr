@@ -1,30 +1,54 @@
-.group {
-  display: inline-flex;
+.field {
+  display: inline-block;
+  vertical-align: top;
   justify-self: start;
-  width: max-content;
   max-width: 100%;
   margin: 0;
   padding: 0;
+  border: 0;
   min-inline-size: 0;
+}
+
+.label {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: 600;
+}
+
+.group {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
   flex-wrap: wrap;
+  /* The gap is the line between the options, also between the rows when they wrap. */
+  gap: 1px;
+  background: var(--rule);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
+.reason {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .option {
+  flex-grow: 1;
   min-height: 36px;
   padding: 0 var(--space-3);
   border: 0;
-  border-left: 1px solid var(--rule);
   background: var(--panel);
   color: var(--ink);
   font: inherit;
   cursor: pointer;
 }
 
-.option:first-child {
-  border-left: 0;
+/* Before the pressed style: a chosen option that became unavailable still shows as chosen. */
+.option[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .option[aria-pressed="true"] {
@@ -41,4 +65,32 @@
 .option:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
+}
+
+/* High contrast replaces the backgrounds that draw the lines between the options and mark the chosen one. */
+@media (forced-colors: active) {
+  .group {
+    background: CanvasText;
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .option {
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .option[aria-disabled="true"],
+  .option:disabled {
+    color: GrayText;
+  }
+
+  .option[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .option:focus-visible {
+    outline-color: currentColor;
+  }
 }

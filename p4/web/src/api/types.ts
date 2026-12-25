@@ -118,10 +118,15 @@ export interface NetworkInterface {
   [key: string]: unknown;
 }
 
+/** How a VLAN gets IPv6: from router advertisements, one configured address, or not at all. */
+export type Ipv6Mode = 'slaac' | 'static' | 'off';
+
 /** One VLAN of a stored configuration: tag 0 is untagged. */
 export interface VlanConfig {
   vlan: number;
   ipv4?: { dhcp?: boolean; [key: string]: unknown };
+  /** `addr` with `static` only. Older firmware omits the key (automatic). */
+  ipv6?: { mode: Ipv6Mode; addr?: string };
   roles: Role[];
   [key: string]: unknown;
 }
@@ -145,6 +150,8 @@ export interface DeviceNetwork {
   error?: string | null;
   vlan_rx_dropped?: number;
   trel?: boolean;
+  /** The board's 3 DNS slots: the IPv4 servers, then the advertised one. Older firmware omits it. */
+  dns_servers?: (string | null)[];
   [key: string]: unknown;
 }
 

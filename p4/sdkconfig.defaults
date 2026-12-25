@@ -56,6 +56,11 @@ CONFIG_LWIP_HOOK_IP6_SELECT_SRC_ADDR_CUSTOM=y
 CONFIG_LWIP_PPP_SUPPORT=y
 CONFIG_LWIP_PPP_SERVER_SUPPORT=y
 CONFIG_LWIP_NUM_NETIF_CLIENT_DATA=0
+# DNS servers from router advertisements (docs/superpowers/specs/2026-12-18-vlan-roles-design.md, section 6.5). lwIP takes
+# any value above 0 as "on" and hands over up to CONFIG_LWIP_DNS_MAX_SERVERS of them; its DNS server writes go through the
+# callback of netcfg (dns_glue.c), which lets one from the Thread backbone's network into the last slot, after the IPv4 ones.
+CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
+CONFIG_LWIP_DNS_SETSERVER_WITH_NETIF=y
 
 # Sockets: web server 10 (max_open_sockets 7 + listener + 2 control sockets) + mesh routing up to 7 (BGP: a listener,
 # a current and a pending connection per peer, and 2 closing after a NOTIFICATION; RIPng: one, never both methods at

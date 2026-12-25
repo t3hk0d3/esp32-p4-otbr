@@ -131,11 +131,14 @@ def global_address(peer, mesh_local_prefix):
 
 
 @pytest.fixture
-def thread_peer_address(dut, peer, stored_dataset, board_ip):
+def thread_peer_address(dut, peer, stored_dataset, board_ip, send):
     """Global address of the attached Thread peer, reachable from the LAN through the board.
 
     board_ip is requested after stored_dataset (it waits for the address of the final boot, which also means that the
     console is up); the OpenThread commands below consume the log, so nothing may wait for the address afterwards."""
+    send(
+        "ot state", rb"Done"
+    )  # the console is up, also when board_ip was read before stored_dataset's reboot
     wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
     prefix = mesh_local_prefix(ot(dut, "dataset active"))
     peer.command(f"dataset set active {stored_dataset}")

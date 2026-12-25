@@ -69,6 +69,20 @@ export const ISSUE83_CFG: NetworkConfig = {
   trel: true,
 };
 
+/** Issue 83's roles with a static IPv6 address on the first VLAN. */
+export const STATIC6_CFG: NetworkConfig = {
+  ...ISSUE83_CFG,
+  vlans: ISSUE83_CFG.vlans.map((v, i) =>
+    i === 0 ? { ...v, ipv6: { mode: 'static', addr: 'fd00:20::5' } } : v,
+  ),
+};
+
+/** Issue 83's roles with IPv6 off on the first VLAN. */
+export const OFF6_CFG: NetworkConfig = {
+  ...ISSUE83_CFG,
+  vlans: ISSUE83_CFG.vlans.map((v, i) => (i === 0 ? { ...v, ipv6: { mode: 'off' } } : v)),
+};
+
 export const NET_SPLIT_TRIAL: DeviceNetwork = {
   ...NETWORK,
   mode: 'split',
@@ -190,6 +204,8 @@ export function net(over: Partial<VlanDraft> = {}): VlanDraft {
     cidr: '',
     gw: '',
     dns: '',
+    ipv6: 'slaac',
+    ipv6addr: '',
     roles: ALL_ROLES,
     ...over,
   };

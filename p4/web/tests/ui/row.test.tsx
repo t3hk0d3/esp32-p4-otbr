@@ -4,7 +4,7 @@ import { Row } from '../../src/ui/row';
 
 afterEach(cleanup);
 
-function renderValue(value: string): HTMLElement {
+function renderValue(value: string | string[]): HTMLElement {
   const { container } = render(<Row label="Address" value={value} />);
   return container.querySelector('[data-value]') as HTMLElement;
 }
@@ -39,6 +39,20 @@ describe('Row', () => {
       const el = renderValue('192.168.1.117');
       expect(el.childNodes.length).toBe(1);
       expect(el.querySelector('wbr')).toBeNull();
+    });
+  });
+
+  describe('on a list', () => {
+    const list = ['fe80::1', 'automatic'];
+    it('has one line per entry with exactly its text', () => {
+      const el = renderValue(list);
+      expect([...el.children].map((line) => line.textContent)).toEqual(list);
+    });
+
+    it('each line is a selectable unit, the list is not', () => {
+      const el = renderValue(list);
+      for (const line of el.children) expect(line.className).toContain('value');
+      expect(el.className).not.toContain('value');
     });
   });
 

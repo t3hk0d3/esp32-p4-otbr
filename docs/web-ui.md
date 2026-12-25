@@ -20,7 +20,7 @@ The menu has five groups:
 | | **Console** | The board's OpenThread command line in the browser | [Topology and console](topology.md#thread-console) |
 | **Zigbee** | **Coordinator** | State of the Zigbee coordinator and the address for ZHA (an address of a network that carries Zigbee) | [Zigbee coordinator](zigbee.md) |
 | **Hardware** | **Radios** | What each radio runs: Thread, Zigbee, RCP proxy or off | [Radios](radios.md) |
-| | **Ethernet** | Networks (VLANs) and their roles, addresses, names, time server, Thread over Ethernet | [Networking](networking.md) |
+| | **Ethernet** | Networks (VLANs) and their roles, addresses, IPv6 mode, DNS servers, names, time server, Thread over Ethernet | [Networking](networking.md) |
 | | **USB/IP** | Export the device on the USB-A port to a PC over the network | [USB/IP server](usbip.md) |
 | **System** | **Firmware** | Updates from GitHub, uploads, radio recovery | [Updates](updates.md) |
 | | **Logs** | Log levels per component, the syslog target, the live log | [Logging](logging.md) |
@@ -79,6 +79,13 @@ With nothing typed, the list shows every page with its group, so on a phone it i
 After you change the Ethernet setup, the board reboots into the new settings on trial. Every page then shows a banner
 with a countdown and **Keep new settings**. If nobody presses it within 5 minutes, the board goes back to the old
 settings. See [Networking](networking.md#confirm-or-revert).
+
+With two networks, each network's editor on the Ethernet page has an **IPv6** choice: **Automatic (SLAAC + RDNSS)**,
+**Static** or **Off** ([SLAAC](glossary.md), [RDNSS](glossary.md)). On the Thread backbone's network only Automatic can
+be picked, and the page says why. The **IPv6** row of a network's card has one address per line, then the mode
+(automatic, static or off), then a static address the board does not use, marked "not in use". The card of the Thread
+backbone's network also has a **DNS servers** row: the servers in the order the board asks them, the one from the
+router's advertisements marked as such. See [IPv6 on a network](networking.md#ipv6-on-a-network).
 
 ## Rescue pages keep working
 
