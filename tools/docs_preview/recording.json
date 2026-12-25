@@ -5,7 +5,7 @@
   "type": "application/json"
  },
  "/device/auth": {
-  "body": "eyJlbmFibGVkIjpmYWxzZSwidG9rZW5zIjpbXSwic2Vzc2lvbnMiOjB9",
+  "body": "eyJlbmFibGVkIjpmYWxzZSwiY2xvY2tfc2V0Ijp0cnVlLCJ0b2tlbnMiOltdLCJzZXNzaW9ucyI6MH0=",
   "status": 200,
   "type": "application/json"
  },
