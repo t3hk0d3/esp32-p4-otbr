@@ -1,6 +1,6 @@
 # Moving the P4 firmware from C to Rust: phased plan
 
-Status: for review. Nothing in it is approved or started, except the spike in section 3.
+Status: approved 2026-12-25. Phase 0 is done, its results are in section 6. Phase 1 is next and gets its own plan.
 
 This is the plan for the whole move. Each phase gets its own implementation plan in `docs/superpowers/plans/` when it
 is next, written against the code as it is then, and is approved on its own.
@@ -63,8 +63,8 @@ the C version, which runs under the address and undefined-behaviour sanitizers.
 | Stack | about 1,010 bytes against 820 in C, added up from the compiled frames |
 | Two own Rust libraries in one image | link, when the crate is built as `staticlib` only (checked in a small test link, not in the firmware) |
 
-**Not known yet:** it has never run on a board. Real stack use and speed are not measured. Only the default firmware
-target was built. Phase 0 answers these.
+**Not known at that point:** it had never run on a board, and real stack use and speed were not measured. Phase 0 answered
+these. Still open: only the default firmware target was built (phase 1, step 6).
 
 The last table row corrects an earlier statement that a second library would clash. That came from the spike also
 building an `rlib`, which seems to turn link-time optimisation off and leave the panic handler in the archive.
@@ -203,6 +203,27 @@ No BDD skeleton: this phase changes no code, it measures.
 **Go on when:** the mDNS tests pass, no restart, and stack and CPU are within 5.6. An earlier measurement had 2,436 of
 4,096 bytes free in `mdns` and 2,108 of 3,584 in `tcpip`, so about 190 bytes more should fit.
 **Stop when:** it crashes for a reason that lies in mixing the two languages. The outcome is then approach D.
+
+**Result (2026-12-25, `p4-otbr-a`, P4 rev 1.3): go on.** Two test builds of the same commit, one with each filter. The load
+was 40 mDNS queries/s on one VLAN and 100 reflected packets/s on the other for 75 s, then 20,000 mangled packets.
+
+| | C | Rust | Limit |
+|---|---:|---:|---|
+| Split-mode mDNS cases of `test_vlan.py` that need no Thread peer | 9 of 9 (one on a second run) | 9 of 9 | pass |
+| Smallest free stack, `mdns` | 2,432 bytes | 2,240 bytes | at least 1 KB |
+| Smallest free stack, `tcpip` | 2,108 bytes | 1,932 bytes | at least 1 KB |
+| CPU under load (60 s), `mdns` | 4.2 % | 4.3 % | +1 point |
+| CPU under load (60 s), `tcpip` | 3.0 % | 3.1 % | +1 point |
+| Mangled packets counted as malformed | 6,950 | 6,950 | same |
+| Panics or unexpected restarts | none | none | none |
+
+- The first run of one case failed on the C build before it sent a packet: the test read the management VLAN's address
+  before the board had one. It passed when repeated.
+- Not run: the cases that need a Thread peer. No Thread device's service was therefore checked on the wire.
+- **Found on both builds, not caused by the port:** after the mangled packets the board had renamed itself to `...-2` and
+  no longer answered mDNS on the Thread backbone VLAN, for at least a minute. The likely cause, from reading the code and
+  not proven: a packet that the filter calls malformed is handed on unchanged, and the mDNS library then takes the two
+  VLANs for one network and switches one of them off (`mdns_priv_pcb_set_duplicate`).
 
 ### Phase 1: foundation, and the mDNS filter done properly
 
@@ -677,4 +698,4 @@ phase's own plan writes its skeleton. Every one of them gets at least this block
 
 ## 10. Next step after approval
 
-Phase 0, which needs a board for one session. Then the implementation plan for phase 1.
+The implementation plan for phase 1, written once PR 93 and PR 94 are merged.
