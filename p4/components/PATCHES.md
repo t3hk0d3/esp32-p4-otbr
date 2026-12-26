@@ -202,8 +202,9 @@ reason, spec reference.
    The four use five private symbols of 1.16.1: `mdns_priv_if_write`, `mdns_priv_netif_get_other_interface` and
    `mdns_priv_pcb_set_duplicate` (wrapped), `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version
    pin (`tools/tests/test_mdns_config.py`) keeps them valid. Before a new version, check their signatures, the callers of the
-   wrapped ones, the packet size (`MDNS_MAX_PACKET_SIZE`) and that `mdns_ip_addr_t` only grows at its end (below), and check
-   in the linked image that every call goes to the wrappers. Checked for 1.16.1: the signatures and the packet size are
+   wrapped ones, the packet size (`MDNS_MAX_PACKET_SIZE`) and that `mdns_ip_addr_t` only grows at its end (below), which
+   lock is held while a callback runs and what a delete call waits for (patch 63), and check in the linked image that every
+   call goes to the wrappers. Checked for 1.16.1: the signatures and the packet size are
    those of 1.14.1, the write still runs under the service lock, and `receive()` still reads the IP header in front of the
    data.
    Also check the browse path: with TREL on (`CONFIG_OPENTHREAD_RADIO_TREL=y`) ESP-IDF's `esp_openthread_trel.c` browses
@@ -211,8 +212,9 @@ reason, spec reference.
    datagrams, all but the first without a question; cached records of the peers are asked for again from 80 % of their TTL
    (1.14.1 only let them expire); and the notifier runs without the service lock. All of it leaves through the wrapped
    write. The send filter counts answers as well as questions: a continuation is sent unchanged on a VLAN with
-   `thread-backbone`, and on a VLAN without it every `_trel` record is taken out, so nothing is sent. The notifier takes only
-   the OpenThread lock.
+   `thread-backbone`, and on a VLAN without it every `_trel` record is taken out, so nothing is sent. The notifier waits for
+   OpenThread's task switching lock, and `mdns_browse_delete` does not wait for the notifier, so it can still run when
+   OpenThread is torn down: patch 63 is the gate against that.
    Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
    hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
@@ -949,6 +951,27 @@ the sequence above.
      it but the UI's files and redirects. The stub in `tests/host_platform.{h,c}` has the new name. The headers are
      checked on a board (`p4/pytest/test_auth.py`).
 
+63. Applied (ESP-IDF v6.1.1 update, 2026-12-26; found by reading, not reproduced). `espressif/mdns` and ESP-IDF's
+   `esp_openthread_trel.c` (**no source change** in either): link-time interposition of `mdns_browse_new`.
+   `p4/components/br_core/CMakeLists.txt` adds the INTERFACE link option `-Wl,--wrap=mdns_browse_new`, and
+   `p4/components/br_core/trel_gate.c` puts a gate around the notifier that `otPlatTrelEnable` registers for `_trel._udp`:
+   our notifier takes the gate's mutex, which is never deleted, and calls ESP-IDF's only while the gate is open. A browse
+   for any other service passes through. `core_teardown_openthread` closes the gate right before `esp_openthread_deinit`,
+   which waits for a notifier in flight; when it does not end within 5 s the board faults and restarts, as when the main
+   loop does not stop. The next `otPlatTrelEnable` opens it.
+   Reason: since mdns 1.16.1 a browse notifier runs without the library's service lock (1.14.1 held it), so
+   `mdns_browse_delete` in `otPlatTrelDisable` can return while ESP-IDF's `trel_browse_notifier` runs on the mDNS task or is
+   about to be called. It then waits for the OpenThread task switching lock without a limit, or holds it, while
+   `esp_openthread_deinit` deletes that lock and finalises the instance. Every radio push, channel move and mode change
+   tears OpenThread down. A counter in our code would miss a notifier that has left the service lock and not entered it yet.
+   Lock order: the gate, then the task switching lock. `otPlatTrelEnable` holds only the outer OpenThread lock when it opens
+   the gate, which no notifier takes; the teardown closes it with no OpenThread lock held. A TREL switched off at run time
+   leaves the gate open: OpenThread and its locks stay, and OpenThread ignores the result.
+   Host tests: `test_host/main/test_trel_gate.c`; the flag: `tools/tests/test_mdns_config.py`. Check with every mdns version
+   the points of patch 13, and that `mdns_browse_delete` still removes a browse by service and protocol, whatever its
+   notifier. It can go when `mdns_browse_delete` waits for a running notifier, or when ESP-IDF's TREL port does before
+   `esp_openthread_deinit` deletes the lock.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,
@@ -966,7 +989,7 @@ the sequence above.
 - `CONFIG_OPENTHREAD_CLI_OTA=n` in `p4/sdkconfig.defaults`: the Kconfig option of
   `espressif/esp_ot_cli_extension` that enables its OTA command (which uses `esp_br_http_ota` and
   would bypass the bundle format). Its default is already `n`; it is set explicitly.
-- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patch 13),
+- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patches 13 and 63),
   `esp-serial-flasher ==1.11.0` (the version proven in Phase 0), and `protocol_examples_common` from
   `${IDF_PATH}/examples/common_components` (`esp_br_web.c` includes `protocol_examples_common.h`).
 - R14 (2026-10-31): the RCP firmware is distributed and updated separately from the P4 image. There is no

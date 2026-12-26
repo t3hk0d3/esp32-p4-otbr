@@ -27,7 +27,8 @@ def test_own_source_check_is_not_disabled_in_the_generated_sdkconfig():
 # Patch 13 and R31 depend on this version's internals: --wrap=udp_recv, --wrap=mdns_priv_if_write,
 # --wrap=mdns_priv_netif_get_other_interface, --wrap=mdns_priv_pcb_set_duplicate and the private symbols
 # mdns_priv_if_write, mdns_priv_netif_get_other_interface, mdns_priv_pcb_set_duplicate, mdns_priv_get_esp_netif and
-# mdns_priv_get_global_hostname.
+# mdns_priv_get_global_hostname. Patch 63 (--wrap=mdns_browse_new) depends on its locking: a browse notifier runs without
+# the service lock, and mdns_browse_delete does not wait for it.
 PINNED_VERSION = "1.16.1"
 # The link options for the interpositions above. -u pulls in the archive member that nothing else references.
 MDNS_LINK_OPTIONS = {
@@ -40,14 +41,23 @@ MDNS_LINK_OPTIONS = {
 }
 
 
-def test_netcfg_links_every_mdns_interposition():
-    """A lost flag still builds and passes the host tests: the library's own function is linked instead."""
-    cmake = (ROOT / "p4/components/netcfg/CMakeLists.txt").read_text()
+def mdns_link_options(component):
+    cmake = (ROOT / "p4/components" / component / "CMakeLists.txt").read_text()
     code = "\n".join(
         line for line in cmake.splitlines() if not line.lstrip().startswith("#")
     )
     options = set(re.findall(r'"(-Wl,[^"]+)"', code))
-    assert {o for o in options if "udp_recv" in o or "mdns_" in o} == MDNS_LINK_OPTIONS
+    return {o for o in options if "udp_recv" in o or "mdns_" in o}
+
+
+def test_netcfg_links_every_mdns_interposition():
+    """A lost flag still builds and passes the host tests: the library's own function is linked instead."""
+    assert mdns_link_options("netcfg") == MDNS_LINK_OPTIONS
+
+
+def test_br_core_links_the_trel_browse_gate():
+    """Without the flag TREL registers its notifier with the library itself and the gate (patch 63) guards nothing."""
+    assert mdns_link_options("br_core") == {"-Wl,--wrap=mdns_browse_new"}
 
 
 def test_mdns_is_pinned_to_the_exact_version_in_the_manifest():

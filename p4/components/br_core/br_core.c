@@ -45,6 +45,7 @@
 #include "openthread/trel.h"
 #include "mode_fsm.h"
 #include "radio_mux.h"
+#include "trel_gate.h"
 #include "vendor_info.h"
 #include "rcp_sync.h"
 #include "sdkconfig.h"
@@ -60,6 +61,7 @@ static const char *TAG = "br_core";
 #define BRINGUP_TASK_STACK 6144
 #define BRINGUP_TASK_PRIORITY 4
 #define LOOP_STOP_WAIT_MS 5000
+#define TREL_GATE_WAIT_MS 5000 // a teardown's wait for a TREL browse notifier in flight; it ends in milliseconds
 #define LEADER_NVS_NAMESPACE "thread"
 #define LEADER_NVS_KEY "leader_adj"
 #define FAULT_INCOMPATIBLE MODE_FSM_FAULT_INCOMPATIBLE
@@ -644,6 +646,7 @@ esp_err_t br_core_start(esp_netif_t *backbone)
     g_core.sessions_done = xSemaphoreCreateBinary();
     ESP_RETURN_ON_FALSE(g_core.boot_done && g_core.init_done && g_core.loop_done && g_core.bringup_done &&
                         g_core.sessions_done, ESP_ERR_NO_MEM, TAG, "no memory");
+    trel_gate_init();
     const esp_timer_create_args_t log_retry = {.callback = ot_log_retry, .name = "ot_log_retry"};
 
     if (esp_timer_create(&log_retry, &s_log_retry_timer) != ESP_OK) {
@@ -1157,13 +1160,23 @@ void core_teardown_openthread(void)
     }
     // esp_openthread_deinit takes the lock itself and deletes it, so it is called without it. Never add an outer
     // acquire: the lock is recursive, and the platform callbacks that give it up while they wait (TREL, UDP) would
-    // still hold it, which hangs against the mDNS task. After an initialisation that was abandoned (an incompatible RCP
-    // parks the task inside esp_openthread_init) there is nothing safe to deinit.
+    // still hold it, which hangs against lwIP's thread: they wait for it, and it takes the lock to send into Thread.
+    // (Up to mdns 1.14.1 the mDNS task was a second such partner; since 1.16.1 it holds none of its own locks while it
+    // waits for this one.) After an initialisation that was abandoned (an incompatible RCP parks the task inside
+    // esp_openthread_init) there is nothing safe to deinit.
     if (g_core.ot_initialised) {
         void (*cli_hook)(bool) = atomic_load(&s_ot_cli_hook);
 
         if (cli_hook) {
             cli_hook(false); // the CLI's task queue goes with esp_openthread_deinit
+        }
+        // TREL's browse notifier takes the lock on the mDNS task, also after its browse is deleted. Nothing starts TREL
+        // from here on (the main loop has ended, the sessions are closed), so the gate stays closed until the next start.
+        if (!trel_gate_close(TREL_GATE_WAIT_MS)) {
+            // Deleting the lock under a task that waits for it is a memory error: fault and reboot instead.
+            core_enter_fault("the TREL peer browse did not stop");
+            ESP_LOGE(TAG, "a TREL browse notifier did not end: rebooting");
+            esp_restart();
         }
         esp_openthread_deinit();
         g_core.ot_initialised = false;
