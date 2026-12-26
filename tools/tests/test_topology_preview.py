@@ -179,9 +179,7 @@ class TestHandlerRouterBans:
         assert list_["capacity"] == 16
         assert len(list_["bans"]) == 1
         ban = list_["bans"][0]
-        routers = {
-            r["ext_address"]: r for r in sample["routers"] if "ext_address" in r
-        }
+        routers = {r["ext_address"]: r for r in sample["routers"] if "ext_address" in r}
         assert ban["ext_address"] in routers
         assert ban["router_id"] == routers[ban["ext_address"]]["router_id"]
         assert routers[ban["ext_address"]]["this_device"] is False

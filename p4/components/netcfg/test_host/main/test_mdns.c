@@ -249,7 +249,8 @@ TEST_CASE("On an unparsed packet on a VLAN without thread-backbone: it is not se
 static bool says_something(uint16_t questions, uint16_t answers, uint16_t authority, uint16_t additional)
 {
     const uint8_t header[12] = {0, 0, 0x84, 0, 0, (uint8_t)questions, 0, (uint8_t)answers, 0, (uint8_t)authority,
-                                0, (uint8_t)additional};
+                                0, (uint8_t)additional
+                               };
 
     return netcfg_mdns_tx_says_something(header, sizeof(header));
 }
