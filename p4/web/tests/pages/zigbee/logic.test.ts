@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DeviceNetwork, DeviceZigbee } from '../../../src/api/types';
+import type { DeviceZigbee } from '../../../src/api/types';
 import {
   clientView,
   memoryView,
@@ -8,8 +8,6 @@ import {
   sharedChannel,
   stateFacts,
   trafficRows,
-  zhaAddress,
-  zhaPath,
 } from '../../../src/pages/zigbee/logic';
 import { RUNNING, STATUS, zb } from './fixtures';
 
@@ -18,65 +16,6 @@ const values = (rows: { label: string; value: string }[]) =>
   Object.fromEntries(rows.map((r) => [r.label, r.value]));
 
 describe('zigbee.logic', () => {
-  describe('zhaPath', () => {
-    it('is ws://<host>/zigbee, with the port and brackets the browser has', () => {
-      expect(zhaPath('board.lan')).toBe('ws://board.lan/zigbee');
-      expect(zhaPath('[fd00::1]:8080')).toBe('ws://[fd00::1]:8080/zigbee');
-    });
-  });
-
-  describe('zhaAddress', () => {
-    const NOTE = 'No network carries Zigbee. Give one the Zigbee role on the Ethernet page.';
-    const net = (roles: [string[], string[]]): DeviceNetwork => ({
-      interfaces: [
-        { name: 'mgmt', vlan: 10, ipv4: '10.0.10.5', roles: roles[0] as never },
-        { name: 'thread_bb', vlan: 20, ipv4: '10.0.20.7', roles: roles[1] as never },
-      ],
-    });
-
-    describe('one VLAN with Zigbee, opened on it', () => {
-      it('is the path on the page host', () => {
-        const one = { interfaces: [{ name: 'eth', vlan: 0, ipv4: '192.168.1.7' }] };
-        expect(zhaAddress(one, '192.168.1.7:8080')).toEqual({
-          path: 'ws://192.168.1.7:8080/zigbee',
-          note: null,
-        });
-      });
-    });
-    describe('two VLANs, Zigbee on the other one', () => {
-      it('is the path on that address with the page port', () => {
-        expect(zhaAddress(net([['admin'], ['zigbee']]), '10.0.10.5:8080')).toEqual({
-          path: 'ws://10.0.20.7:8080/zigbee',
-          note: null,
-        });
-      });
-    });
-    describe('no VLAN with Zigbee', () => {
-      it('has no path and says which page to use', () => {
-        expect(zhaAddress(net([['admin'], ['rcp-proxy']]), '10.0.10.5')).toEqual({
-          path: null,
-          note: NOTE,
-        });
-      });
-    });
-    describe('Zigbee on a VLAN without an IPv4 address', () => {
-      it('has no path and no note', () => {
-        const n = net([['admin'], ['zigbee']]);
-        n.interfaces = (n.interfaces ?? []).map((i) => ({
-          ...i,
-          ipv4: i.name === 'thread_bb' ? null : i.ipv4,
-        }));
-        expect(zhaAddress(n, '10.0.10.5')).toEqual({ path: null, note: null });
-      });
-    });
-    describe('no network answer yet', () => {
-      it('is the path on the page host', () => {
-        expect(zhaAddress(null, 'board.lan').path).toBe('ws://board.lan/zigbee');
-        expect(zhaAddress({}, 'board.lan').path).toBe('ws://board.lan/zigbee');
-      });
-    });
-  });
-
   describe('stateFacts', () => {
     describe('on a running coordinator', () => {
       it('names the radio, the start time and the resets', () => {

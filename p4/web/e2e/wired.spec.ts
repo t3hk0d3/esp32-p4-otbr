@@ -173,7 +173,7 @@ test.describe('Wired radios', () => {
         .map((r) => new URL(r.url()).pathname)
         .filter((p) => !/^\/ui(\/|$)/.test(p) && p !== '/favicon.ico');
       expect(calls).toContain('/device/pins');
-      expect(calls.filter((p) => !p.startsWith('/device/'))).toEqual([]);
+      expect(calls.filter((p) => !p.startsWith('/device/') && p !== '/auth/state')).toEqual([]);
     });
   });
 });

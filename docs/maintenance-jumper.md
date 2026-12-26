@@ -30,7 +30,8 @@ answer 412 `no_jumper`.
     curl http://<board>/device/radio/log
     ```
 
-    From a checkout: `make recover BOARD=<board>`.
+    From a checkout: `make recover BOARD=<board>`. While the board's [login](security.md) is on, all of these need
+    a [token](security.md#use-a-token) with full control (`TOKEN=<token>` for `make`).
 
 How the repair works: [Internals](reference/internals.md#c6-base-image-and-rom-recovery).
 
@@ -49,7 +50,8 @@ The answer is `{"enabled": false, "restart_required": true, "disables": []}`. Th
 With the jumper off, the board treats it as absent: it never listens on or drives GPIO 4, 5 and 22, and there is no
 detection, no radio console, no ROM recovery and no automatic recovery. **Recover radio** and `GET /device/radio/log`
 answer 412 `no_jumper` ("the maintenance jumper is off in settings"). `GET /device/status` shows `jumper.enabled` (the
-stored setting) and `jumper.restart_required`.
+stored setting) and `jumper.restart_required`. While the board's login is on, the change needs a token with full
+control, as above.
 
 Turning it back on while a wired radio uses one of these pins locks that radio at the restart; `disables` in the answer
 lists the wired radios the next restart will switch off ([details](wired-radios.md#the-maintenance-jumpers-pins)).

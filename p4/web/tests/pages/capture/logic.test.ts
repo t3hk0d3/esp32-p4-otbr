@@ -47,6 +47,13 @@ describe('capture.logic', () => {
         "curl -N 'http://board.lan/device/sniffer.pcap?duration=60' | wireshark -k -i -",
       );
     });
+    describe('on the login on', () => {
+      it('adds the header with a placeholder for the token', () => {
+        expect(liveCommand('board.lan', '/device/sniffer.pcap?duration=60', true)).toBe(
+          "curl -N -H 'Authorization: Bearer <token>' 'http://board.lan/device/sniffer.pcap?duration=60' | wireshark -k -i -",
+        );
+      });
+    });
   });
 
   describe('activeView', () => {

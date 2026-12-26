@@ -17,6 +17,8 @@ Using the board:
 - [USB/IP server](usbip.md): export the device on the USB-A port to a PC over the network.
 - [Networking](networking.md): networks and roles (VLANs), confirm-or-revert, names, Thread over Ethernet (TREL).
 - [Routing to the mesh](routing.md): DHCPv6 prefix delegation, a custom OMR prefix, BGP and RIPng.
+- [Login and API tokens](security.md): the optional login, tokens for Home Assistant, Prometheus and scripts, a
+  forgotten password.
 - [Updates](updates.md): from GitHub in one click, or from files; each board takes the file built for its chip.
 - [Packet capture](sniffer.md): 802.15.4 captures into Wireshark.
 - [Topology and console](topology.md): the mesh map and the OpenThread command line in the browser.

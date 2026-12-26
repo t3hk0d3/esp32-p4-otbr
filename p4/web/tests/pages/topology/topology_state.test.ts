@@ -32,6 +32,7 @@ import {
   topologyState,
 } from '../../../src/pages/topology/topology_state';
 import { status } from '../../../src/state/board';
+import { locked } from '../../../src/state/lock';
 import { B, R, routers } from './fixtures';
 import {
   AT_9_41,
@@ -626,6 +627,40 @@ describe('topology_state', () => {
         expect(board.count(GET)).toBe(6);
         await advance(60_000);
         expect(board.count(GET)).toBe(6);
+      });
+    });
+
+    describe('On a session that ends during the scan', () => {
+      const REFUSED = {
+        status: 401,
+        body: { error: 'unauthorized', detail: 'send a valid token' },
+      };
+      afterEach(() => {
+        locked.value = false;
+      });
+
+      it('waits for the login without giving up, then shows the result at once', async () => {
+        await openPage();
+        board.answer(GET, REFUSED);
+        await load();
+        await advance(2_000);
+        locked.value = true;
+        await advance(2_000);
+        const asked = board.count(GET);
+        await advance(300_000);
+        expect(board.count(GET)).toBe(asked);
+        expect(s.view.value).toBe('loading');
+        board.answer(GET, done(R));
+        locked.value = false;
+        await advance(0);
+        expect(s.view.value).toBe('loaded');
+      });
+
+      it('a Load that is refused names the login, not the text for programs', async () => {
+        await openPage();
+        board.queue(POST, REFUSED);
+        await load();
+        expect(s.note.value).toBe('The board needs a login. Log in, then try again.');
       });
     });
 

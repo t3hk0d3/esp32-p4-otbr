@@ -1,6 +1,8 @@
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import { request } from '../../api/client';
 import type { DeviceLogging } from '../../api/types';
+import { refreshAuth } from '../../state/auth';
+import { locked } from '../../state/lock';
 import {
   classify,
   FILTER_MS,
@@ -66,7 +68,13 @@ export function createLiveLog(env: { WebSocket: typeof WebSocket; host: string }
     state.value = 'disconnected';
   };
 
+  /** The browser does not say with which status a handshake was refused, so the board is asked. */
   async function explainRefusal() {
+    await refreshAuth();
+    if (locked.peek()) {
+      add('# Refused: the board needs a login. Log in, then connect again.');
+      return;
+    }
     const r = await request<DeviceLogging>('GET', '/device/logging');
     if (!r.ok && r.status === 403)
       add('# Refused: this network interface does not serve the device API.');

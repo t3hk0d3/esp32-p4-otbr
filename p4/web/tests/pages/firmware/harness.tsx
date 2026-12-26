@@ -27,6 +27,8 @@ export const board = {
   post: (_path: string, _init: RequestInit): Answer => ({ status: 200, body: {} }),
   diag: (): Answer => ({ status: 200, body: { uptime_s: 101 } }),
   log: { status: 200, text: 'I (1) boot' } as Answer,
+  /** GET /auth/state; null answers 404 (older firmware). */
+  auth: null as unknown,
 };
 
 export let fetchMock: ReturnType<typeof vi.fn>;
@@ -53,6 +55,7 @@ export function setup() {
   board.post = () => ({ status: 200, body: {} });
   board.diag = () => ({ status: 200, body: { uptime_s: 101 } });
   board.log = { status: 200, text: 'I (1) boot' };
+  board.auth = null;
   update.value = null;
   reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload });
@@ -68,6 +71,7 @@ export function setup() {
     if (method === 'POST') return reply(board.post(path, init ?? {}));
     if (path === '/device/status') return reply({ status: 200, body: board.status });
     if (path === '/device/diag') return reply(board.diag());
+    if (path === '/auth/state' && board.auth) return reply({ status: 200, body: board.auth });
     if (path === '/device/radio/log') return reply(board.log);
     if (path === '/device/update?check=true') {
       if (board.checkAnswer) return reply(board.checkAnswer);

@@ -35,7 +35,9 @@ devices on the board's Thread network reach Home Assistant through it.
 
 1. In Home Assistant, open **Settings > Devices & services > Add integration** and pick **OpenThread Border Router**.
 2. Enter `http://<board>`, for example `http://192.168.1.117`. The board's Overview and **Thread › Network** show
-   this URL under **URL to enter**, with a **Copy** button.
+   this URL under **URL to enter**, with a **Copy** button. When the board's [login](security.md) is on, this address
+   is refused: use the one with a token in it, which **Connect Home Assistant** on **Thread › Network** gives you (see
+   [below](#when-the-boards-login-is-on)).
 
 What happens next depends on whether the board is already on a Thread network:
 
@@ -47,6 +49,20 @@ What happens next depends on whether the board is already on a Thread network:
 
 Add every board as its own integration entry. Home Assistant identifies a board by its Border Agent ID, so adding the same
 board a second time fails with "already configured".
+
+## When the board's login is on
+
+The board's [login](security.md) is off by default. With it on, Home Assistant needs a token, which is part of the
+address: `http://ha:<token>@<board>`. Pair Home Assistant **before** you turn the login on, and it stays connected:
+
+1. On **Thread › Network** press **Connect Home Assistant**, then **Create token**, and copy the URL.
+2. In Home Assistant, on the OpenThread Border Router integration's entry for this board, choose **Reconfigure** and
+   paste the URL. Before Home Assistant 2026.11 there is no Reconfigure: delete the entry and add it again. The board
+   keeps its network.
+
+Adding the board with such an address was checked with Home Assistant 2026.11.1. **Reconfigure** is described after the
+source code of 2026.12.3 and was not tried. The token can show up in Home Assistant's debug log: take it out before you
+share one.
 
 ## Move the board onto Home Assistant's preferred network
 
@@ -106,7 +122,10 @@ as its own integration entry. Copying the dataset by hand works too; see [More b
 - **"Failed to connect" when adding the integration:** open `http://<board>/` from the Home Assistant host's network.
   With two networks, use the address of a network that carries Thread management. If the status strip's Thread light
   says "Radio fault", "Thread cannot
-  start", "Thread starting" or "No Thread radio", the REST API answers 503.
+  start", "Thread starting" or "No Thread radio", the REST API answers 503. With the board's login on, the address needs
+  a token ([above](#when-the-boards-login-is-on)).
+- **Home Assistant lost the board when its login was turned on**, or when a token was deleted: pair it again with a new
+  token.
 - **The board is missing from the Thread panel:** the panel finds border routers by mDNS. Home Assistant has to be on
   a network of the board that carries Thread management, or behind a gateway that reflects mDNS from one.
 - **"Failed to configure the border router" after Add to preferred network:** the board refused the dataset. During a

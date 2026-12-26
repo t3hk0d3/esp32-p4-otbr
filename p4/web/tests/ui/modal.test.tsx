@@ -1,11 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { locked } from '../../src/state/lock';
 import { Modal } from '../../src/ui/modal';
 import { stubDialog } from './dialog_stub';
 
 beforeEach(stubDialog);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  locked.value = false;
+});
 
 describe('Modal', () => {
   describe('on open', () => {
@@ -27,12 +31,36 @@ describe('Modal', () => {
     });
   });
 
+  describe('on open while the UI is locked', () => {
+    it('does not go over the login screen, and opens after the login', async () => {
+      locked.value = true;
+      const { container } = render(<Modal open={true} title="Configure" onClose={() => {}} />);
+      await act(async () => {});
+      const dialog = container.querySelector('dialog') as HTMLDialogElement;
+      expect(dialog.hasAttribute('open')).toBe(false);
+      await act(async () => {
+        locked.value = false;
+      });
+      expect(dialog.hasAttribute('open')).toBe(true);
+    });
+  });
+
   describe('on Escape', () => {
     it('calls onClose', () => {
       const onClose = vi.fn();
       render(<Modal open={true} title="Configure" onClose={onClose} />);
       fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('on Escape while the UI is locked', () => {
+    it('does not call onClose: the key was for the login screen over it', () => {
+      const onClose = vi.fn();
+      render(<Modal open={true} title="Configure" onClose={onClose} />);
+      locked.value = true;
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      expect(onClose).not.toHaveBeenCalled();
     });
   });
 
@@ -46,6 +74,61 @@ describe('Modal', () => {
       );
       fireEvent.click(screen.getByRole('dialog'));
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('on a backdrop click with keepOnBackdrop', () => {
+    it('does not close; Escape does', () => {
+      const onClose = vi.fn();
+      render(<Modal open={true} keepOnBackdrop title="Configure" onClose={onClose} />);
+      fireEvent.click(screen.getByRole('dialog'));
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('on the browser closing it (a second Escape) while the page keeps it open', () => {
+    it('opens it again', () => {
+      render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+      dialog.close();
+      expect(dialog.hasAttribute('open')).toBe(true);
+    });
+
+    it('while the UI is locked: stays closed, and opens again after the login', async () => {
+      render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+      await act(async () => {
+        locked.value = true;
+      });
+      expect(dialog.hasAttribute('open')).toBe(true);
+      dialog.close();
+      expect(dialog.hasAttribute('open')).toBe(false);
+      await act(async () => {
+        locked.value = false;
+      });
+      expect(dialog.hasAttribute('open')).toBe(true);
+    });
+
+    it('while the UI is locked, and the page closes it too: stays closed after the login', async () => {
+      const { container, rerender } = render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      await act(async () => {
+        locked.value = true;
+      });
+      const dialog = container.querySelector('dialog') as HTMLDialogElement;
+      dialog.close();
+      await act(async () => rerender(<Modal open={false} title="Busy" onClose={() => {}} />));
+      await act(async () => {
+        locked.value = false;
+      });
+      expect(dialog.hasAttribute('open')).toBe(false);
+    });
+
+    it('stays closed once the page closes it', async () => {
+      const { container, rerender } = render(<Modal open={true} title="Busy" onClose={() => {}} />);
+      await act(async () => rerender(<Modal open={false} title="Busy" onClose={() => {}} />));
+      expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(false);
     });
   });
 

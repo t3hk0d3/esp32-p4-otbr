@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
+import { locked } from '../state/lock';
 import styles from './modal.module.css';
 
 type ModalProps = {
@@ -10,16 +11,27 @@ type ModalProps = {
   footer?: ComponentChildren;
   /** Up to 49rem instead of 32rem (a dialog with two columns); never wider than the screen less its margins. */
   wide?: boolean;
+  /** A click beside it (or a text selection that ends there) does not close it: closing would lose something. */
+  keepOnBackdrop?: boolean;
 };
 
 /**
  * A modal on the native <dialog> (showModal). Escape and a click on the backdrop call onClose; focus goes back to the
  * element that had it when the modal opened.
  */
-export function Modal({ open, title, onClose, children, footer, wide = false }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  wide = false,
+  keepOnBackdrop,
+}: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const isLocked = locked.value;
   // The element that had focus when the modal opened, taken while rendering: before any effect moves focus.
   const wasOpen = useRef(false);
   if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
@@ -29,7 +41,8 @@ export function Modal({ open, title, onClose, children, footer, wide = false }: 
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.hasAttribute('open')) {
-      dialog.showModal();
+      // Not over the login screen: a later showModal() goes on top. The end of the lock runs this again.
+      if (!isLocked) dialog.showModal();
     } else if (!open && dialog.hasAttribute('open')) {
       dialog.close();
     }
@@ -38,7 +51,7 @@ export function Modal({ open, title, onClose, children, footer, wide = false }: 
       opener.current = null;
       if (target.isConnected) target.focus();
     }
-  }, [open]);
+  }, [open, isLocked]);
 
   // Shown only while asking: unmounting while open gives focus back too.
   useEffect(
@@ -58,11 +71,16 @@ export function Modal({ open, title, onClose, children, footer, wide = false }: 
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        // One Escape on the login screen can reach the dialog under it too.
+        if (!locked.peek()) onClose();
+      }}
+      onClose={() => {
+        // A browser closes a dialog on the second Escape, whatever the cancel event says.
+        if (open && !locked.peek() && !ref.current?.hasAttribute('open')) ref.current?.showModal();
       }}
       onClick={(e) => {
         // A click on the dialog element itself is on its backdrop: the content sits in the inner box.
-        if (e.target === e.currentTarget) onClose();
+        if (!keepOnBackdrop && e.target === e.currentTarget) onClose();
       }}
     >
       {open && (

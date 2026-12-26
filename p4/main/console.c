@@ -1,5 +1,6 @@
 #include "console.h"
 
+#include "auth.h"
 #include "board_cores.h"
 #include "esp_check.h"
 #include "esp_console.h"
@@ -26,6 +27,7 @@ esp_err_t console_start(void)
     ESP_RETURN_ON_ERROR(routing_console_register(), TAG, "routing command");
     ESP_RETURN_ON_ERROR(logging_console_register(), TAG, "log command");
     ESP_RETURN_ON_ERROR(radio_console_register(), TAG, "radio-fw command");
+    ESP_RETURN_ON_ERROR(auth_console_register(), TAG, "auth command");
 #ifdef OTBR_TEST_BUILD
     ESP_RETURN_ON_ERROR(test_cmds_register(), TAG, "test commands");
 #endif

@@ -18,7 +18,9 @@
 - For the on-board tests: a Python virtualenv with `p4/pytest/requirements.txt` (`uv venv .venv` and
   `uv pip install -r p4/pytest/requirements.txt`).
 
-`make help` lists every target and the variables they take (`PORT`, `BOARD`, `C6_PORT`, `DIST`, `TEST`, `MARK`).
+`make help` lists every target and the variables they take (`PORT`, `BOARD`, `C6_PORT`, `DIST`, `TEST`, `MARK`,
+`TOKEN`). The targets that call a board (`make ota`, `radio`, `recover`, `status`) send `TOKEN`, from the command line
+or the environment, as an API token; a board whose [login](security.md) is on needs it.
 
 ## Build
 

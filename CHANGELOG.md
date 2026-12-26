@@ -9,6 +9,15 @@ release's `versions.txt`.
 
 ### Added
 
+- An optional login for the web UI and the HTTP API (authentication), off by default, on the new page System › Security.
+  With it on, a browser needs the admin password, and Home Assistant, ZHA, Prometheus and scripts need an API token. A
+  token opens the Thread REST API, the Zigbee connection, read-only status and metrics, or everything. **Connect Home
+  Assistant** on Thread › Network and on Zigbee › Coordinator gives the address with a token in it. Pair before you turn
+  the login on: tokens can be created while it is off. `auth reset` on the USB console turns the login off when the
+  password is forgotten. New routes: `/auth/state`, `/auth/login`, `/auth/logout`, `/device/auth` and
+  `/device/auth/tokens`. There is no HTTPS; the RCP proxy and USB/IP have no login. Firmware older than this has no
+  login, so a downgrade opens the board. See `docs/security.md`.
+- `make ota`, `radio`, `recover` and `status` take `TOKEN=<API token>` for a board with the login on.
 - mDNS per network: a network with Thread management and no Thread backbone now announces the board's hostname and
   `_meshcop._udp`, so Home Assistant's Thread panel lists the board there; the board ignores mDNS answers received on
   it. A Thread backbone network without Thread management announces everything except `_meshcop._udp`. No change for a
@@ -51,12 +60,31 @@ release's `versions.txt`.
   page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
+- The Thread REST API (`/node` and the rest) no longer sends CORS headers. Before, any page open in your browser could
+  simply read the network key from it. While the login is off, this does not stop every web site: one that uses DNS
+  rebinding can still read the board. The login stops those too. A third-party tool that runs in a browser and calls the
+  board from its own address no longer works. Home Assistant, `curl` and scripts are not affected.
+- Against web sites that use your browser, also for a board whose login stays off:
+    - While the login is off, firmware can be installed from the web UI, the login turned on, and tokens created or
+      deleted only under the board's IP address or a local name (403 `bad_host` else). With the login on, every name
+      works.
+    - Firmware cannot be installed from the web UI through a reverse proxy that adds HTTPS or changes the host name (403
+      `bad_origin`), with the login on or off.
+    - A WebSocket (the console, the live log, `/zigbee`) opened by a page of another address is refused (403
+      `bad_origin`).
+    - The web UI no longer shows inside another page, such as a Webpage panel of Home Assistant.
+- A reset of Thread (`DELETE /node`) and a hard reset by ZHA restart the board only once a fresh update is confirmed,
+  about a minute after it. Before, such a restart undid the update.
+- If the board's settings storage does not start, the board is locked, as it cannot know whether it has a login.
+  `auth reset` on the USB console opens it until the next restart. See `docs/troubleshooting.md`.
 
 ### Fixed
 
 - The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
   address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
   filter is full, it falls back to receiving all multicast.
+- A board whose settings storage is full no longer restarts in a loop, unreachable over the network. It runs without
+  Thread and says why (`fault_reason` is `storage full`). See `docs/troubleshooting.md`.
 
 ## [0.8.0] - 2026-12-08
 

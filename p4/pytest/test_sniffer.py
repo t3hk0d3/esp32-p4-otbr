@@ -13,7 +13,12 @@ import time
 
 import pytest
 import requests
-from conftest import PCAP_GLOBAL_HEADER_LEN, start_capture, stop_capture
+from conftest import (
+    PCAP_GLOBAL_HEADER_LEN,
+    start_capture,
+    stop_capture,
+    wait_for_mode,
+)
 
 BOOT_TIMEOUT_S = 60
 CHANNEL = 15
@@ -39,17 +44,6 @@ def status(base_url):
     response = requests.get(f"{base_url}/device/status", timeout=10)
     assert response.status_code == requests.codes.ok
     return response.json()
-
-
-def wait_for_mode(base_url, mode, timeout):
-    deadline = time.monotonic() + timeout
-    current = None
-    while time.monotonic() < deadline:
-        current = status(base_url)["mode"]
-        if current == mode:
-            return
-        time.sleep(0.2)
-    pytest.fail(f"mode is {current}, expected {mode}")
 
 
 def wait_for_leader(base_url):

@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import { request } from '../../api/client';
 import type { DeviceDiag } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
-import { createPoller } from '../../state/poller';
+import { createHeldPoller } from '../../state/lock';
 
 export const DIAG_PERIOD_MS = 5000;
 
@@ -21,8 +21,8 @@ export const diagState = signal<DiagState>({ diag: null, silent: false, note: ''
 export type DiagPoller = { stop(): void; refreshNow(): void };
 
 /**
- * Reads /device/diag at once and every 5 s, paused while the page is hidden. The stop function aborts a request still
- * running and drops its answer.
+ * Reads /device/diag at once and every 5 s, paused while the page is hidden or a login is needed. The stop function
+ * aborts a request still running and drops its answer.
  */
 export function startDiagPoller(): DiagPoller {
   const controller = new AbortController();
@@ -40,7 +40,7 @@ export function startDiagPoller(): DiagPoller {
     };
     return false;
   };
-  const poller = createPoller(task, DIAG_PERIOD_MS);
+  const poller = createHeldPoller(task, DIAG_PERIOD_MS);
   poller.start();
   return {
     stop() {

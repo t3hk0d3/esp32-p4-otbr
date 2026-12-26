@@ -23,12 +23,55 @@ radio to `otbr` (the C6 back, or a dongle) brings Thread back with the dataset t
 
 ## Connecting Home Assistant
 
-1. Add the ZHA integration and choose to set it up manually.
-2. Radio type: **Ziggurat**. Serial device path: `ws://<board>/zigbee` (**Zigbee › Coordinator**, under **Connect
-   Home Assistant**, shows the exact path with a **Copy** button; so does the Overview's Zigbee panel). With two networks the address must be one of a network that carries the
-   Zigbee role; the web UI shows the right one (the page's own address with one network).
-3. ZHA forms a new network (the stack keeps no state of its own: ZHA's database holds the network settings) or
-   restores one from a backup.
+ZHA needs the path `ws://<board>/zigbee`. **Zigbee › Coordinator**, under **Connect Home Assistant**, shows the exact
+path with a **Copy** button; so does the Overview's Zigbee panel. With two networks the address must be one of a network
+that carries the Zigbee role; the web UI shows the right one (the page's own address with one network).
+
+If the board's [login](security.md) is on, or you plan to turn it on, use a path with a token in it instead: press
+**Connect Home Assistant** on that page, then **Create token**, and copy the path. It looks like
+`ws://zha:<token>@<board>/zigbee`. Do this **before** you turn the login on: without a token ZHA loses its connection.
+
+Adding ZHA with such a path was checked with Home Assistant 2026.11.1. The names of menus and fields below are from the
+source code of 2026.12.3, and the steps for a ZHA that already uses the board were not tried.
+
+### ZHA is not set up yet
+
+In Home Assistant, open **Settings > Devices & services**.
+
+1. Choose **Add integration**, then **Zigbee Home Automation**.
+2. At the serial port, choose **Enter manually** and paste the path.
+3. When it asks for the **Adapter type**, choose **Ziggurat**.
+4. Leave the port settings as they are and submit.
+
+ZHA forms a new network (the stack keeps no state of its own: ZHA's database holds the network settings) or restores one
+from a backup.
+
+### ZHA already uses this board
+
+Follow these steps to give an existing ZHA a new path, for example one with a token.
+
+!!! warning "Do not add ZHA again"
+    Adding ZHA a second time is Home Assistant's way to move to a new adapter: it first resets the adapter it used
+    before. Here that is this same board, and its Zigbee settings are gone.
+
+In Home Assistant, open **Settings > Devices & services**.
+
+1. Open **Zigbee Home Automation**, choose **Configure** and submit.
+2. Choose **Change the current adapter's settings**.
+3. Go on with steps 2 to 4 above: **Enter manually** and the path, **Ziggurat**, the port settings as they are.
+4. If it asks how to migrate, choose **Migrate manually**, then **Keep adapter network settings**.
+
+The last step matters, because the other choices write to the board:
+
+- **Migrate automatically (recommended)** writes a backup over the network that is running. An older backup sets the
+  network's message counters back, and your Zigbee devices then ignore the coordinator.
+- **Erase network settings and create a new network** does what it says: you would have to pair every Zigbee device
+  again.
+
+The token can show up in a diagnostics download of ZHA and in Home Assistant's debug log. Take it out before you share
+one.
+
+### Good to know
 
 Other zigpy-based software works the same way if it has the Ziggurat adapter. Zigbee2MQTT is not zigpy-based and has no
 Ziggurat adapter: give it a USB dongle with Z-Stack or EZSP firmware in `rcp-proxy` mode instead (see
@@ -37,19 +80,21 @@ Ziggurat adapter: give it a USB dongle with Z-Stack or EZSP firmware in `rcp-pro
 One client at a time. A second client that connects takes the connection over: the first one is dropped. The Coordinator
 page shows the current client and the last one.
 
-!!! warning "No login"
-    Like the rest of the board's HTTP API, the WebSocket needs no password. Anyone who can reach the board can control
-    your Zigbee network. Keep the board off networks you do not trust. The WebSocket is served on the networks that carry
-    the Zigbee role ([Networking](networking.md#networks-and-roles)); on any other network the upgrade is refused with 403.
+!!! warning "Open by default"
+    While the board's [login](security.md) is off, anyone who can reach the board can control your Zigbee network. With
+    it on, ZHA needs a token. The connection is not encrypted either way: keep the board off networks you do not trust.
+    It is served on the networks that carry the Zigbee role ([Networking](networking.md#networks-and-roles)); on any
+    other network it is refused with 403.
 
 ## The Coordinator page
 
 **Zigbee › Coordinator** shows the state (starting, running, no radio, incompatible) with the radio, since when it runs
-and its resets; the path for ZHA with a **Copy** button; the connected or last client; the network ZHA formed (Zigbee
-channel, PAN ID, transmit power); radio traffic; the memory the stack uses; and the radio firmware. While a radio runs
-Zigbee, the Overview has a Zigbee panel with the state, the client and the path. API: `GET /device/zigbee`.
+and its resets; the path for ZHA with a **Copy** button, and what to do when ZHA already uses this board; the connected
+or last client; the network ZHA formed (Zigbee channel, PAN ID, transmit power); radio traffic; the memory the stack
+uses; and the radio firmware. While a radio runs Zigbee, the Overview has a Zigbee panel with the state, the client and
+the path. API: `GET /device/zigbee`.
 
-<img src="images/dashboard-zigbee.png" width="640" alt="Zigbee › Coordinator page with Thread off: Coordinator running on channel 20 on the ESP32-C6 (built-in), ZHA connected; Connect Home Assistant with the ws:// path and Copy; the connected client; the network as ZHA set it; radio traffic; the memory the coordinator uses; the radio firmware">
+<img src="images/dashboard-zigbee.png" width="640" alt="Zigbee › Coordinator page with Thread off: Coordinator running on channel 20 on the ESP32-C6 (built-in), ZHA connected; Connect Home Assistant with the ws:// path, Copy, the warning not to add ZHA again when it already uses this board, and the button Connect Home Assistant; the connected client; the network as ZHA set it; radio traffic; the memory the coordinator uses; the radio firmware">
 
 ## Radio resets and loss
 

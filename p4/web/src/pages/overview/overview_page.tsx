@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks';
 import { PHONE_QUERY, useMedia } from '../../lib/media';
 import { ProblemRows } from '../../shell/problem_rows';
 import { problemRows } from '../../shell/status_logic';
+import { auth } from '../../state/auth';
 import { network, reachable, status, update, zigbee } from '../../state/board';
 import { CopyField } from '../../ui/copy_field';
 import { Panel } from '../../ui/panel';
@@ -12,15 +13,16 @@ import { type OverviewData, overviewPanels, type PanelView, STALE_TEXT } from '.
 import styles from './overview_page.module.css';
 
 function OverviewPanel({ view }: { view: PanelView }) {
+  const line = view.off ?? view.note;
   return (
     <Panel title={view.title} action={view.open}>
       {view.copy && <CopyField label={view.copy.label} value={view.copy.value} />}
       {view.rows.map((r) => (
         <Row key={r.label} label={r.label} value={r.value} />
       ))}
-      {view.off && (
+      {line && (
         <p class={styles.off}>
-          {view.off.text} <a href={view.off.href}>{view.off.label}</a>
+          {line.text} <a href={line.href}>{line.label}</a>
         </p>
       )}
     </Panel>
@@ -52,7 +54,7 @@ export function OverviewPage() {
         <LiveList data={data} reachable={answering} />
       ) : (
         <div class={styles.panels}>
-          {overviewPanels(data, window.location.host).map((p) => (
+          {overviewPanels(data, window.location.host, auth.value?.enabled).map((p) => (
             <OverviewPanel key={p.id} view={p} />
           ))}
         </div>

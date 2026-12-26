@@ -43,6 +43,9 @@ radio_chip = $(or $(RADIO_CHIP),$(call target_var,radio_chip))
 # Shell words that set build_dir, sdkconfig, short and bootloader_offset of radio project $(1) for radio_chip; every
 # radio goal takes its paths from tools/targets.py radio-build.
 radio_build = info="$$(tools/targets.py radio-build $(1) $(radio_chip))" && eval "$$info"
+# Sends TOKEN, an API token of a board with the login on, from the command line or the environment. No recipe names it,
+# so that make never prints it.
+BOARD_CURL := tools/board_curl.sh
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
 .PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
@@ -54,6 +57,7 @@ help: ## List the targets
 	@echo
 	@echo "Variables: PORT=$(PORT) C6_PORT=$(C6_PORT) BOARD=<address> BOARD_ID=<board_id> CHIP_ID=<chip_id> RADIO_CHIP=<radio_chip>"
 	@echo "           DIST=$(DIST) TEST=<test file> MARK=<marker>"
+	@echo "           TOKEN=<API token> for ota, radio, recover and status on a board with the login on (docs/security.md)"
 
 # --- build ---
 
@@ -113,21 +117,21 @@ sizes-report: ## Markdown table of SIZES; SIZES_BASE=<sizes.json of another buil
 	tools/image_sizes.py report $(SIZES) $(if $(SIZES_BASE),--base $(SIZES_BASE)) \
 		$(if $(SIZES_BASE_LABEL),--base-label "$(SIZES_BASE_LABEL)")
 
-ota: bundle ## Update the P4 app and web UI over the network (BOARD, BOARD_ID, CHIP_ID)
-	curl --fail-with-body --data-binary @$(target_bundle) $(board_url)/device/ota
+ota: bundle ## Update the P4 app and web UI over the network (BOARD, BOARD_ID, CHIP_ID, TOKEN)
+	$(BOARD_CURL) --fail-with-body --data-binary @$(target_bundle) $(board_url)/device/ota
 	@echo
 
-radio: ## Upload the radio firmware <short>_rcp.bin of the radio_rcp build (BOARD; RADIO_CHIP or BOARD_ID, CHIP_ID)
+radio: ## Upload the radio firmware <short>_rcp.bin of the build (BOARD, TOKEN; RADIO_CHIP or BOARD_ID, CHIP_ID)
 	$(call radio_build,radio_rcp) && \
-	curl --fail-with-body --data-binary @"$$build_dir/$${short}_rcp.bin" $(board_url)/device/radio/firmware
+	$(BOARD_CURL) --fail-with-body --data-binary @"$$build_dir/$${short}_rcp.bin" $(board_url)/device/radio/firmware
 	@echo
 
-recover: ## Maintenance jumper: rewrite the C6 base image (BOARD)
-	curl --fail-with-body -X POST $(board_url)/device/radio/recover
+recover: ## Maintenance jumper: rewrite the C6 base image (BOARD, TOKEN)
+	$(BOARD_CURL) --fail-with-body -X POST $(board_url)/device/radio/recover
 	@echo
 
-status: ## Show /device/status (BOARD)
-	curl --fail-with-body -s $(board_url)/device/status
+status: ## Show /device/status (BOARD, TOKEN)
+	$(BOARD_CURL) --fail-with-body -s $(board_url)/device/status
 	@echo
 
 # --- tests ---

@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "auth.h"
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
@@ -49,6 +50,7 @@ static bool syslog_clock(struct timeval *out)
 
 static esp_err_t register_extra_handlers(httpd_handle_t server)
 {
+    auth_bind_server(server);
     ESP_RETURN_ON_ERROR(device_api_register(server), TAG, "device_api_register");
     const esp_err_t err = zigbee_register_ws(server);
 
@@ -94,6 +96,12 @@ static void net_init_task(void *arg)
 
 void app_main(void)
 {
+    // First of all: it runs the noise source, the SAR ADC, whose hardware the temperature sensor (diag_start) shares.
+    const esp_err_t seed_err = auth_seed_random();
+
+    if (seed_err != ESP_OK) {
+        ESP_LOGE(TAG, "auth_seed_random: %s, no new tokens, logins or passwords", esp_err_to_name(seed_err));
+    }
     // Before anything can reboot (netcfg's trial check at its start, the console, HTTP): reboots other than an update's
     // or a radio push's own wait until those end.
     reboot_gate_set_busy(device_api_long_op_running);
@@ -111,7 +119,8 @@ void app_main(void)
         ESP_LOGE(TAG, "metrics_start: %s, /metrics has no Thread series", esp_err_to_name(metrics_err));
     }
     // NVS that cannot be initialised (e.g. no free pages) must not boot-loop the board: the rollback target has the
-    // same NVS. The device boots degraded (see br_core_note_storage_init); NVS is never erased here.
+    // same NVS. The device boots degraded (see br_core_note_storage_init). storage_init() erases NVS in one case only: a
+    // newer IDF wrote it in a format this one cannot read. Everything stored is then gone, the login too, which is off.
     br_core_note_storage_init(storage_init());
     // Log levels from NVS (defaults when NVS is down). Not essential to boot: without it the levels stay ESP-IDF's.
     esp_err_t log_err = logging_init();
@@ -216,6 +225,8 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mDNS start: %s", esp_err_to_name(err));
     }
+    // The login: after NVS, before the server.
+    auth_init();
     // device_api registers its handlers while the server starts, before the catch-all GET handler (patch 10); it
     // needs no OpenThread, so it is also served in RADIO_FAULT.
     device_api_set_base_expected(radio_base_version_start, radio_base_version_end);

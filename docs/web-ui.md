@@ -3,7 +3,11 @@
 Open `http://<board>/` in a browser: the board's IP address, or `http://esp-otbr-<last six hex digits of the
 MAC>.local/` where your computer resolves `.local` names. The board sends you on to `/ui/`, where the web UI lives. In
 [two networks](networking.md#networks-and-roles) use the address of a network that carries Admin: the `.local` name
-points at the Thread backbone, which serves the web UI only when it carries Admin. There is no login.
+points at the Thread backbone, which serves the web UI only when it carries Admin.
+
+There is no login until you turn it on under **System › Security**: until then, anyone on your network can use the web
+UI. With it on, the board asks for the admin password, and **Log out** is at the top right. See [Login and API
+tokens](security.md).
 
 ## Menu
 
@@ -23,6 +27,7 @@ The menu has five groups:
 | | **Ethernet** | Networks (VLANs) and their roles, addresses, IPv6 mode, DNS servers, names, time server, Thread over Ethernet | [Networking](networking.md) |
 | | **USB/IP** | Export the device on the USB-A port to a PC over the network | [USB/IP server](usbip.md) |
 | **System** | **Firmware** | Updates from GitHub, uploads, radio recovery | [Updates](updates.md) |
+| | **Security** | The login of the web UI, and API tokens for Home Assistant, monitoring and scripts | [Login and API tokens](security.md) |
 | | **Logs** | Log levels per component, the syslog target, the live log | [Logging](logging.md) |
 | | **Packet capture** | Record 802.15.4 traffic for Wireshark | [Packet capture](sniffer.md) |
 | | **About** | Versions and licences | |
@@ -44,7 +49,7 @@ with a live value on the right of the pages that have one (for example the mesh 
 load). The Board row at the top shows the board's state, uptime and CPU. Tap a row to open the page;
 the arrow at the top left goes back to the Overview.
 
-<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Logs, Packet capture and About, with a live value on the rows that have one">
+<img src="images/overview-phone.png" width="300" alt="Overview on a phone: Board OK row with uptime and CPU, then the Thread group with Network, Topology, Routing, Mesh tools and Console, Zigbee off with Coordinator, Hardware with Radios, Ethernet and USB/IP, System with Firmware, Security, Logs, Packet capture and About, with a live value on the rows that have one">
 
 A problem shows as a coloured row at the top of the Overview, with what is wrong and a link to the page that fixes it
 (see [Troubleshooting](troubleshooting.md)). An update on offer shows the same way, with **Update**.
@@ -72,7 +77,7 @@ The magnifier button at the top right, the `/` key or Ctrl+K opens page search. 
 for something on the page such as "dataset" or "vlan", then pick the page with the arrow keys and Enter, or click it.
 With nothing typed, the list shows every page with its group, so on a phone it is also a quick way to any page.
 
-<img src="images/menu-phone.png" width="300" alt="Page search on a phone, nothing typed: the list of all 15 pages, each with its group">
+<img src="images/menu-phone.png" width="300" alt="Page search on a phone, nothing typed: the list of all 16 pages, each with its group">
 
 ## Network settings on trial
 

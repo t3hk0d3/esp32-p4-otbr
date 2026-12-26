@@ -17,6 +17,7 @@
 // | firmware-update.png        | /ui/firmware        | release v0.9.0 on offer                       | #updates           |
 // | firmware-recovery.png      | /ui/firmware        | maintenance jumper fitted                     | #recovery          |
 // | firmware-radio-fault.png   | /ui/firmware        | RADIO_FAULT, no rcp firmware                  | full page          |
+// | security.png (new)         | /ui/security        | login on, three tokens, two of them used      | full page          |
 // | network.png                | /ui/thread/network  | recording                                     | full page          |
 // | leader.png                 | /ui/thread/network  | weight adjustment +1 (66 against 65)          | #leader            |
 // | leader-confirm.png         | /ui/thread/network  | as leader.png, Become leader pressed          | the dialog         |
@@ -40,7 +41,7 @@
 // | ethernet-hostname.png      | /ui/ethernet        | recording                                     | #hostname          |
 // | ethernet-time.png          | /ui/ethernet        | recording                                     | #time              |
 // | overview-phone.png (new)   | /ui/ (375 px)       | recording                                     | full page          |
-// | menu-phone.png (new) (3)   | /ui/ (375x1400)     | page search open, empty: all 15 pages         | the search dialog  |
+// | menu-phone.png (new) (3)   | /ui/ (375x1400)     | page search open, empty: all 16 pages         | the search dialog  |
 // | overview-dark.png (new)    | /ui/ (dark)         | recording                                     | full page          |
 // | home/dashboard.webp        | /ui/                | recording                                     | viewport 1280x900  |
 // | home/topology.webp         | /ui/thread/topology | sample loaded                                 | viewport 1280x900  |
@@ -229,6 +230,38 @@ const noRadioFirmware = (page: Page) =>
     running: { ...u.running, rcp: null },
     rcp_differs: true,
   }));
+
+/** A board with the login on, this browser logged in, and a token for each of three programs. */
+async function loginOn(page: Page): Promise<void> {
+  const now = NOW_MS / 1000;
+  const day = 86400;
+  const token = { last_used: null, connected: false };
+  await answer(page, '/auth/state', () => ({ enabled: true, authenticated: true, scope: 'admin' }));
+  await answer(page, '/device/auth', () => ({
+    enabled: true,
+    clock_set: true,
+    tokens: [
+      {
+        ...token,
+        id: '1',
+        name: 'Home Assistant',
+        scope: 'thread',
+        created: now - 3 * day,
+        last_used: now - 60,
+      },
+      {
+        ...token,
+        id: '2',
+        name: 'Prometheus',
+        scope: 'read',
+        created: now - 2 * day,
+        last_used: now - 15,
+      },
+      { ...token, id: '3', name: 'Backup script', scope: 'admin', created: now - 2 * day },
+    ],
+    sessions: 1,
+  }));
+}
 
 /** GET /device/thread: this board's leader weight raised by one, above the leader's 65. */
 const leaderWeight = (page: Page) =>
@@ -489,6 +522,13 @@ const SHOTS: Shot[] = [
     target: () => 'page',
   },
   {
+    file: 'security.png',
+    route: '/ui/security',
+    stub: loginOn,
+    open: (p) => expect(main(p).getByText('Backup script')).toBeVisible(),
+    target: () => 'page',
+  },
+  {
     file: 'network.png',
     route: '/ui/thread/network',
     open: (p) => expect(section(p, 'addresses').getByText('slaac')).toBeVisible(),
@@ -707,7 +747,7 @@ const SHOTS: Shot[] = [
     open: async (p) => {
       await expect(main(p).getByText('192.168.1.50')).toBeVisible();
       await p.getByRole('button', { name: 'Search pages' }).click();
-      await expect(p.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveCount(15);
+      await expect(p.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveCount(16);
     },
     target: (p) => p.getByRole('listbox', { name: 'Pages' }).locator('xpath=ancestor::dialog'),
   },

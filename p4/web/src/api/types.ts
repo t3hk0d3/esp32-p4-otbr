@@ -749,3 +749,54 @@ export interface RouterBans {
 
 /** The answer of POST /device/thread/router_bans: the list plus the outcome of `release`. */
 export type RouterBanReply = RouterBans & { released?: boolean; detail?: string };
+
+/** What a credential may do; the login of the web UI is `admin`. */
+export type TokenScope = 'admin' | 'thread' | 'zigbee' | 'read';
+
+/** GET /auth/state, open to everyone. Older firmware has no such route (404). */
+export interface AuthState {
+  enabled: boolean;
+  /** This browser is logged in. */
+  authenticated: boolean;
+  scope: TokenScope | null;
+  /**
+   * Why no password can be right although the login is on. With `password` a browser that is logged in already goes on
+   * (`authenticated` is true then). Older firmware does not send it.
+   */
+  problem?: AuthProblem | null;
+}
+
+/** `storage`: the settings did not load, so the board stays locked; `password`: the stored one is damaged. */
+export type AuthProblem = 'storage' | 'password';
+
+/** One entry of GET /device/auth `tokens`; the secret is never in it. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  scope: TokenScope;
+  /** Unix time; null when the clock was not set. */
+  created: number | null;
+  /** Unix time; null when not used since the restart, and while the clock is not set. */
+  last_used: number | null;
+  /** Holds a connection open now. */
+  connected: boolean;
+}
+
+/** GET /device/auth. */
+export interface DeviceAuth {
+  enabled: boolean;
+  /** False: the board has no time yet, so no token's last use is known. */
+  clock_set: boolean;
+  tokens: ApiToken[];
+  /** Browsers that are logged in. */
+  sessions: number;
+}
+
+/** The answer of POST /device/auth/tokens: the only time the secret (`token`) is given out. */
+export type NewToken = Pick<ApiToken, 'id' | 'name' | 'scope' | 'created'> & { token: string };
+
+/** The bodies of PUT /device/auth: turn the login on, turn it off, change the password. */
+export type AuthChange =
+  | { enabled: true; password: string }
+  | { enabled: false }
+  | { password: string; current_password: string };

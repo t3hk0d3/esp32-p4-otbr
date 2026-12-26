@@ -1,13 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NetworkPage } from '../../../src/pages/network/network_page';
+import { auth } from '../../../src/state/auth';
 import { network, status } from '../../../src/state/board';
+import { viewport } from '../../ui/dialog_stub';
+import { CREATED, SECRET } from '../security/fixtures';
 import { gui, json, PROPS, SPLIT, STATUS } from './fixtures';
 import { board, calls, settle, setUp, tearDown } from './harness';
 
 beforeEach(setUp);
 afterEach(() => {
   act(() => cleanup());
+  auth.value = null;
   tearDown();
 });
 
@@ -44,6 +48,69 @@ describe('NetworkPage', () => {
         'https://github.com/t3hk0d3/esp32-p4-otbr/blob/master/docs/home-assistant.md',
       );
       expect(ha.getByRole('link', { name: 'Names' }).getAttribute('href')).toBe('/ui/ethernet');
+    });
+
+    it('with the login on, says that the address needs a token', async () => {
+      auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+      await open();
+      expect(
+        section('Home Assistant').getByText(/The login is on: this address needs a token\./),
+      ).toBeTruthy();
+    });
+
+    it('Connect Home Assistant opens the token dialog for Thread', async () => {
+      auth.value = { enabled: false, authenticated: false, scope: null };
+      await open();
+      expect(section('Home Assistant').queryByText(/needs a token/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Connect Home Assistant' }));
+      await settle();
+      const thread = screen.getByRole('radio', { name: /^Home Assistant, Thread/ });
+      expect((thread as HTMLInputElement).checked).toBe(true);
+    });
+
+    describe('with a new token on screen', () => {
+      const url = `http://ha:${SECRET}@192.168.1.117`;
+      const openToken = async () => {
+        auth.value = { enabled: false, authenticated: false, scope: null };
+        board.routes['/device/auth/tokens'] = () => json(CREATED, 201);
+        await open();
+        fireEvent.click(screen.getByRole('button', { name: 'Connect Home Assistant' }));
+        await settle();
+        fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+        await settle();
+        expect(screen.getByText(url)).toBeTruthy();
+      };
+
+      it('keeps it while Thread does not run for one poll', async () => {
+        await openToken();
+        for (const s of [{ ...STATUS, mode: 'STARTING', thread: null }, STATUS]) {
+          act(() => {
+            status.value = s;
+          });
+          await settle();
+          expect(screen.getByText(url)).toBeTruthy();
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        expect(screen.queryByText(url)).toBeNull();
+      });
+
+      it('keeps it when the page changes between its phone and its wide layout', async () => {
+        const realMatchMedia = window.matchMedia;
+        const cross = viewport({ phone: true });
+        await openToken();
+        for (const phone of [false, true]) {
+          act(() => cross(phone));
+          await settle();
+          expect(screen.queryByRole('navigation', { name: 'On this page' }) === null).toBe(phone);
+          expect(screen.getByText(url)).toBeTruthy();
+        }
+        window.matchMedia = realMatchMedia;
+      });
+    });
+
+    it('on older firmware there is no Connect button', async () => {
+      await open();
+      expect(screen.queryByRole('button', { name: 'Connect Home Assistant' })).toBeNull();
     });
 
     it('the URL field sits in the same panel as the facts under it', async () => {

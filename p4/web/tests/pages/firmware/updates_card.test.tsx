@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onLostWrite, onUnauthorized } from '../../../src/api/client';
 import { REBOOT_TEXT } from '../../../src/pages/firmware/logic';
+import { auth, startAuth } from '../../../src/state/auth';
+import { locked } from '../../../src/state/lock';
 import { operation } from '../../../src/state/operation';
 import { RELEASE, UPDATE, u } from './fixtures';
 import {
@@ -20,6 +23,10 @@ import {
 beforeEach(setup);
 afterEach(() => {
   act(() => cleanup());
+  onLostWrite(async () => false);
+  onUnauthorized(() => {});
+  locked.value = false;
+  auth.value = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -297,6 +304,22 @@ describe('UpdatesCard', () => {
         'POST /device/update',
       ]);
       expect(msg().textContent).toMatch(/^c6_installer\.bin installed\. Radio firmware installed/);
+    });
+
+    it('a connection lost when the session ended too keeps the power warning', async () => {
+      board.auth = { enabled: true, authenticated: false, scope: null };
+      const stopAuth = startAuth();
+      await settle();
+      locked.value = false;
+      auth.value = { enabled: true, authenticated: true, scope: 'admin' };
+      board.post = () => 'down';
+      await open(FACTORY);
+      await confirmAndGo();
+      expect(locked.value).toBe(true);
+      expect(msg().textContent).toContain('may still be installing');
+      expect(msg().textContent).toContain('without powering off');
+      expect(posts()).toHaveLength(1);
+      stopAuth();
     });
 
     it("the installer's failure stops before the update", async () => {

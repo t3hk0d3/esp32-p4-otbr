@@ -1,8 +1,9 @@
 #pragma once
 
 // Deferred reboots that wait for a running long operation (an update, a radio firmware push, a ROM recovery) instead
-// of cutting it off. Every reboot that is not the long operation's own goes through reboot_gate_restart: the netcfg
-// trial expiry and `net reset`, the Thread REST reset (DELETE /node). The long operations reboot by themselves.
+// of cutting it off. Every reboot that is not the long operation's own goes through here: the netcfg trial expiry and
+// `net reset`, and, waiting for a new image to be confirmed too, what a client with less than full access can ask for:
+// the Thread REST reset (DELETE /node) and a Zigbee client's hard reset. The long operations reboot by themselves.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,6 +27,12 @@ bool reboot_gate_busy(void);
  * waits in the caller.
  */
 void reboot_gate_restart(uint32_t delay_ms);
+
+/**
+ * As reboot_gate_restart(), but also waits while the running image is still to be confirmed, up to about 60 s after an
+ * update: a reboot before that undoes the update.
+ */
+void reboot_gate_restart_when_confirmed(uint32_t delay_ms);
 
 #ifdef __cplusplus
 }

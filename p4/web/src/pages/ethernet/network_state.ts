@@ -1,5 +1,5 @@
 import { computed, effect, type ReadonlySignal, signal, untracked } from '@preact/signals';
-import { request } from '../../api/client';
+import { outcomeUnknown, request } from '../../api/client';
 import type { DeviceNetwork, NetworkConfig, Role } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { network, refreshNetwork, refreshStatus } from '../../state/board';
@@ -224,10 +224,9 @@ export async function apply(): Promise<void> {
       timeoutMs: PUT_TIMEOUT_MS,
     });
     if (!r.ok) {
-      const suffix =
-        r.status === 0
-          ? ` If the board saved the new settings, it is rebooting: open ${reach} and press Keep new settings within 5 minutes.`
-          : '';
+      const suffix = outcomeUnknown(r)
+        ? ` If the board saved the new settings, it is rebooting: open ${reach} and press Keep new settings within 5 minutes.`
+        : '';
       eth.netMsg.value = { text: errorMessage(r) + suffix, tone: 'error' };
       return;
     }

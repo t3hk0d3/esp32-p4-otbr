@@ -19,7 +19,7 @@ see `.pre-commit-config.yaml`).
 - Public symbols are prefixed with their component name: `br_core_`, `rcp_sync_`, `sniffer_`,
   `device_api_`, `self_update_`, `diag_`, `netcfg_`, `netnames_`, `metrics_`, `rcp_sync_proto_`, `radio_mux_`, `rcp_proxy_`,
   `zigbee_`, `builtin_rcp_`, `timesync_`, `logging_`, `usbip_`, `radio_console_`, `board_desc_`, `usb_port_`, `board_header_`;
-  `radio_hosted` uses `radio_hosted_`.
+  `radio_hosted` uses `radio_hosted_`; `auth` uses `auth_`.
 - One `static const char *TAG` per file, named after the component.
 
 ## Errors
@@ -101,8 +101,9 @@ see `.pre-commit-config.yaml`).
   `shell/nav.ts`; percentages, byte sizes and grouped numbers from `lib/format.ts`. Intervals and waits use
   `monotonicMs()` from `lib/clock.ts`; the wall clock only for what shows a date or time.
 - **Server text:** rendered as text only; `dangerouslySetInnerHTML` is a lint error.
-- **Lazy pages:** the Thread and Zigbee pages are imported only through `pages/thread_pages.ts`, and Topology only
-  through `pages/topology_chunk.ts`: the two lazy chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
+- **Lazy pages:** the Thread and Zigbee pages and Security (with the token dialog they open, `ui/token_dialog.tsx`)
+  are imported only through `pages/thread_pages.ts`, and Topology only through `pages/topology_chunk.ts`: the two lazy
+  chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
   entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them. What two lazy chunks share lives in
   the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own. The router ban list's
   state (`pages/router_bans/`), `CopyAddress` and the nickname reader are shared this way: they are in

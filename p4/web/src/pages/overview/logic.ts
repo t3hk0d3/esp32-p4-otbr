@@ -1,5 +1,5 @@
 // What the Overview shows: the wide dashboard's panels and the phone live list's rows. Ported from the Dashboard's
-// status.js (haView, radiosView, snifferText, roleLine); every value comes from /device/... answers only.
+// status.js (radiosView, snifferText, roleLine); every value comes from /device/... answers only.
 
 import type {
   DeviceChannels,
@@ -15,11 +15,10 @@ import type {
   ThreadIdentity,
 } from '../../api/types';
 import { pct } from '../../lib/format';
-import { threadMgmtCarrier } from '../../lib/network_roles';
-import { MODE_SHORT, NO_THREAD_MGMT } from '../../lib/words';
+import { haView, zhaAddress } from '../../lib/ha_addresses';
+import { ADDRESS_NEEDS_TOKEN, MODE_SHORT } from '../../lib/words';
 import { hrefFor, NAV } from '../../shell/nav';
 import { groupHealth, type Health, stripSegments } from '../../shell/status_logic';
-import { zhaAddress } from '../zigbee/logic';
 
 export type OverviewData = {
   status: DeviceStatus | null;
@@ -45,9 +44,9 @@ export type PanelView = {
   rows: PanelRow[];
   /** One line in place of the values, while the stack does not run. */
   off: { text: string; href: string; label: string } | null;
+  /** The same under a copied address that needs a token. */
+  note: { text: string; href: string; label: string } | null;
 };
-
-export type HaView = { url: string | null; shownAs: string | null; note: string | null };
 
 export type RadioRow = { slot: string; mode: string };
 
@@ -86,43 +85,6 @@ function text(value: unknown): string | null {
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-/**
- * The Home Assistant URL and name. Home Assistant must use the address of the network with Thread management: where
- * that is not the one the web UI is on, the other interface refuses Thread changes. Without a network answer there is
- * no address rather than a stale or wrong one; the mDNS name stands in.
- */
-export function haView(d: Pick<OverviewData, 'status' | 'network' | 'names'>): HaView {
-  const net = d.network;
-  const { iface: carrier, wording } = threadMgmtCarrier(net);
-  const addr = text(carrier?.ipv4);
-  const host = text(d.names?.hostname_live);
-  const dhcp = net?.active?.vlans?.find((v) => v?.vlan === carrier?.vlan)?.ipv4?.dhcp === true;
-  const notes: string[] = [];
-  if (d.status && d.status.mode !== 'BR_RUNNING')
-    notes.push('Home Assistant can use the board once the border router runs.');
-  if (wording === 'backbone')
-    notes.push(
-      'Home Assistant must reach the Thread backbone address; the management address refuses Thread changes.',
-    );
-  else if (wording === 'none')
-    notes.push(
-      `${NO_THREAD_MGMT}: Home Assistant and Thread changes are refused on every address. Give a network that role on the Ethernet page.`,
-    );
-  else if (wording === 'other')
-    notes.push(
-      'Home Assistant must reach the address of the network with Thread management; the other address refuses Thread changes.',
-    );
-  else
-    notes.push('Home Assistant finds the board by mDNS when both are on the same network segment.');
-  if (addr && dhcp)
-    notes.push('The address comes from DHCP: give it a reservation so the URL stays valid.');
-  return {
-    url: addr ? `http://${addr}` : host ? `http://${host}.local` : null,
-    shownAs: text(d.names?.ha_name_effective),
-    note: notes.join(' '),
-  };
 }
 
 /** The built-in radio's name before /device/channels gives its label. */
@@ -217,18 +179,25 @@ function panel(
   id: PanelView['id'],
   title: string,
   rows: PanelRow[],
-  extra: Partial<Pick<PanelView, 'open' | 'copy' | 'off'>> = {},
+  extra: Partial<Pick<PanelView, 'open' | 'copy' | 'off' | 'note'>> = {},
 ): PanelView {
-  return { id, title, rows, open: null, copy: null, off: null, ...extra };
+  return { id, title, rows, open: null, copy: null, off: null, note: null, ...extra };
 }
 
-function haPanel(d: OverviewData): PanelView {
+/** What a panel with a plain address says while the login is on. */
+function tokenNote(authOn: boolean): PanelView['note'] {
+  if (!authOn) return null;
+  return { text: ADDRESS_NEEDS_TOKEN, href: hrefFor('security'), label: 'API tokens' };
+}
+
+function haPanel(d: OverviewData, authOn: boolean): PanelView {
   const v = haView(d);
   const shownAs = { label: 'Shown as', value: v.shownAs ?? DASH };
   if (!v.url)
     return panel('ha', 'Home Assistant', [{ label: 'URL to enter', value: DASH }, shownAs]);
   return panel('ha', 'Home Assistant', [shownAs], {
     copy: { label: 'URL to enter', value: v.url },
+    note: tokenNote(authOn),
   });
 }
 
@@ -274,7 +243,7 @@ function boardPanel(d: OverviewData): PanelView {
   );
 }
 
-function zigbeePanel(d: OverviewData, host: string): PanelView {
+function zigbeePanel(d: OverviewData, host: string, authOn: boolean): PanelView {
   const z = d.zigbee;
   const state = z ? stripSegments(d.status, z, true)[2].title : DASH;
   const client = z ? (text(z.client?.address) ?? 'Not connected') : DASH;
@@ -288,16 +257,17 @@ function zigbeePanel(d: OverviewData, host: string): PanelView {
   return panel('zigbee', 'Zigbee', rows, {
     open: { href: hrefFor('zigbee'), label: 'Open' },
     copy: zha.path ? { label: 'URL for ZHA', value: zha.path } : null,
+    note: zha.path ? tokenNote(authOn) : null,
   });
 }
 
 /**
  * The wide Overview's panels, in order: Home Assistant, Thread, Hardware, Board, and Zigbee while it runs. `host` is
- * the page's host, which the Zigbee URL for ZHA names.
+ * the page's host, which the Zigbee URL for ZHA names; `authOn`: the login is on, so the addresses need a token.
  */
-export function overviewPanels(d: OverviewData, host: string): PanelView[] {
-  const panels = [haPanel(d), threadPanel(d), hardwarePanel(d), boardPanel(d)];
-  if (zigbeeRuns(d.status)) panels.push(zigbeePanel(d, host));
+export function overviewPanels(d: OverviewData, host: string, authOn = false): PanelView[] {
+  const panels = [haPanel(d, authOn), threadPanel(d), hardwarePanel(d), boardPanel(d)];
+  if (zigbeeRuns(d.status)) panels.push(zigbeePanel(d, host, authOn));
   return panels;
 }
 

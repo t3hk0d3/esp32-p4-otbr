@@ -11,6 +11,7 @@ import {
   zigbee,
   zigbeeError,
 } from '../../src/state/board';
+import { locked } from '../../src/state/lock';
 
 type Routes = Record<string, () => Response>;
 
@@ -48,6 +49,7 @@ describe('board store', () => {
     update.value = null;
     reachable.value = true;
     lastAnswerAt.value = null;
+    locked.value = false;
   });
   afterEach(() => {
     stop();
@@ -94,6 +96,31 @@ describe('board store', () => {
       expect(count('/device/zigbee')).toBe(1);
       await vi.advanceTimersByTimeAsync(5000);
       expect(count('/device/zigbee')).toBe(2);
+      expect(zigbee.value).toEqual({ state: 'running' });
+    });
+  });
+
+  describe('on a login after the session ended', () => {
+    it('reads the Zigbee state, the network and the update at once, and nothing of them while locked', async () => {
+      routes['/device/status'] = () => json({ ...baseStatus, zigbee_channel: 'builtin-c6' });
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      const paths = ['/device/zigbee', '/device/network', '/device/update'];
+      const answers = paths.map((p) => routes[p] as () => Response);
+      for (const p of paths) routes[p] = () => json({ error: 'unauthorized' }, 401);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(zigbeeError.value).not.toBe('');
+      locked.value = true;
+      const before = paths.map(count);
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(paths.map(count)).toEqual(before);
+      paths.forEach((p, i) => {
+        routes[p] = answers[i] as () => Response;
+      });
+      locked.value = false;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(paths.map(count)).toEqual(before.map((n) => n + 1));
+      expect(zigbeeError.value).toBe('');
       expect(zigbee.value).toEqual({ state: 'running' });
     });
   });
@@ -207,6 +234,30 @@ describe('board store', () => {
       await vi.advanceTimersByTimeAsync(5000); // miss 3
       expect(reachable.value).toBe(false);
       expect(status.value?.mode).toBe('BR_RUNNING');
+    });
+  });
+
+  describe('on a 401 of the status poll', () => {
+    it('counts the board as reachable and keeps the last status', async () => {
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/status'] = () => json({ error: 'unauthorized' }, 401);
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(reachable.value).toBe(true);
+      expect(status.value?.mode).toBe('BR_RUNNING');
+    });
+
+    it('makes an unreachable board reachable again', async () => {
+      stop = startBoardStore();
+      await vi.advanceTimersByTimeAsync(0);
+      routes['/device/status'] = () => {
+        throw new TypeError('down');
+      };
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(reachable.value).toBe(false);
+      routes['/device/status'] = () => json({ error: 'unauthorized' }, 401);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reachable.value).toBe(true);
     });
   });
 

@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "openthread/platform/radio.h"
 #include "otbr_probe.h"
 #include "radio_mux.h"
@@ -568,6 +569,19 @@ void core_radio_stop_openthread(void)
     atomic_store(&s_link.ch, NULL);
 }
 
+// NVS entries left for new data. A count that cannot be read does not keep OpenThread from starting.
+static size_t storage_available_entries(void)
+{
+    nvs_stats_t stats;
+    const esp_err_t err = nvs_get_stats(NVS_DEFAULT_PART_NAME, &stats);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "reading the NVS usage: %s", esp_err_to_name(err));
+        return SIZE_MAX;
+    }
+    return stats.available_entries;
+}
+
 esp_err_t core_radio_ot_start(const char *id)
 {
     radio_mux_chan_t *ch = channel_for(id);
@@ -587,9 +601,12 @@ esp_err_t core_radio_ot_start(const char *id)
         return MODE_FSM_ERR_START_ABANDONED;
     }
 #endif
-    if (!mode_fsm_radio_start_allowed(g_storage_degraded)) {
-        ESP_LOGE(TAG, "storage is unavailable (NVS): OpenThread is not started");
-        core_set_reason(MODE_FSM_FAULT_STORAGE);
+    const size_t available = g_storage_degraded ? 0 : storage_available_entries();
+    const char *storage_fault = mode_fsm_storage_fault(g_storage_degraded, available);
+
+    if (storage_fault) {
+        ESP_LOGE(TAG, "%s (NVS, %u entries available): OpenThread is not started", storage_fault, (unsigned)available);
+        core_set_reason(storage_fault);
         return ESP_ERR_INVALID_STATE;
     }
     atomic_store(&s_link.ch, ch);

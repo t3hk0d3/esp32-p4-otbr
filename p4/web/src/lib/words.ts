@@ -47,5 +47,8 @@ export const NOT_THREAD_MGMT =
 /** No network carries Thread management (two networks): Home Assistant and Thread changes reach the board nowhere. */
 export const NO_THREAD_MGMT = 'No network carries Thread management';
 
+/** Beside a plain Home Assistant or ZHA address while the login is on. */
+export const ADDRESS_NEEDS_TOKEN = 'The login is on: this address needs a token.';
+
 /** Where a network trial is kept from: the board takes Keep new settings on a network with the Admin role only. */
 export const TRIAL_KEPT_FROM = 'a network that carries Admin';

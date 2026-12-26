@@ -55,7 +55,7 @@
   outline-color: var(--bar-focus);
 }
 
-.search {
+.tool {
   display: inline-grid;
   place-items: center;
   width: var(--space-6);
@@ -68,11 +68,18 @@
   cursor: pointer;
 }
 
-.search:hover {
+.tool:hover {
   color: var(--bar-ink);
   border-color: var(--bar-ink);
 }
 
-.search:focus-visible {
+.tool:focus-visible {
   outline-color: var(--bar-focus);
+}
+
+.problem {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--fault-bg);
+  color: var(--fault);
 }

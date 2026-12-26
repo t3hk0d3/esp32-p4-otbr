@@ -17,8 +17,8 @@
   min-width: 0;
   font-family: inherit;
   font-weight: 600;
-  /* A URL never breaks inside a part; the row wraps around it instead. */
-  overflow-wrap: normal;
+  /* The row wraps around a URL first; only one that is wider than a whole line (with a token in it) breaks inside. */
+  overflow-wrap: anywhere;
   user-select: all;
 }
 

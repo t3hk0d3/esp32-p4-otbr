@@ -16,9 +16,11 @@ to `off`.
 import asyncio
 import contextlib
 import os
+import secrets
 import statistics
 import time
 
+import aiohttp
 import pytest
 import requests
 from conftest import (
@@ -29,6 +31,8 @@ from conftest import (
 )
 
 zigpy_types = pytest.importorskip("zigpy.types")
+from board_auth import Secret, Token, secrets_hidden
+from zigpy_ziggurat.zigbee import protocol as ziggurat
 from zigpy_ziggurat.zigbee.application import (
     ControllerApplication,
 )
@@ -699,3 +703,103 @@ class TestZigbeeMode:
         record_property("zigbee_onoff_p50_s", p50)
         print(f"zigbee on/off round trip p50: {p50 * 1000:.0f} ms")
         assert p50 < LATENCY_BUDGET_S
+
+
+@contextlib.asynccontextmanager
+async def zigpy_socket(url):
+    """zigpy connected to the board as ZHA does it, up to the hello: it forms no network and starts none. `url` is a
+    Secret."""
+    app = ControllerApplication(
+        {"device": {"path": url.reveal()}, "database_path": None}
+    )
+    await app.connect()
+    try:
+        yield app
+    finally:
+        with contextlib.suppress(Exception):
+            await app.disconnect()
+
+
+async def stack_answers(app):
+    """A request over the open socket that only reads."""
+    answer = await asyncio.wait_for(
+        app._api.request(ziggurat.GetHwAddress()), REPORT_TIMEOUT_S
+    )
+    return answer is not None
+
+
+@pytest.fixture
+def zigbee_ready(base_url, zigbee_mode):
+    """zigbee_ready(radio): as zigbee_mode, but a radio that runs Zigbee already is used, and left, as it is; a skip
+    when a client uses it, or when the radio is in a mode that zigbee_mode would not put back. Request `board_auth`
+    after it: the way back needs an open board."""
+
+    def enter(radio):
+        channel = channel_id(base_url, radio)
+        mode = channel_mode(base_url, channel)
+        if mode == resting_mode(channel):
+            return zigbee_mode(radio)
+        if mode != ZIGBEE_MODE:
+            pytest.skip(
+                f"{channel} is in mode {mode!r}, and the way back from Zigbee is {resting_mode(channel)!r}"
+            )
+        status = wait_state(base_url, EXPECTED_STATE, RUNNING_TIMEOUT_S)
+        if status["client"] is not None:
+            pytest.skip("a Zigbee client (ZHA?) is connected, zigpy would push it out")
+        return channel
+
+    return enter
+
+
+@pytest.mark.parametrize("radio", radio_params())
+class TestZigpyWithAToken:
+    """zigpy-ziggurat with ws://zha:<token>@<board>/zigbee, the path ZHA is paired with. No network is formed."""
+
+    def test_socket_stays_open_when_the_login_goes_on(
+        self, zigbee_ready, board_auth, radio
+    ):
+        # On auth turned on with the socket open: the socket stays open and the stack answers on it.
+        zigbee_ready(radio)
+        token = board_auth.create_token("zigbee")
+
+        async def body():
+            async with zigpy_socket(
+                token.url("ws", "zha", board_auth.address, "/zigbee")
+            ) as app:
+                assert await stack_answers(app)
+                session = await asyncio.to_thread(board_auth.enable)
+                await asyncio.sleep(HELLO_S)  # a socket that is to be closed is by now
+                assert await stack_answers(app)
+                return await asyncio.to_thread(
+                    board_auth.get_json, "/device/zigbee", session
+                )
+
+        with secrets_hidden("zigpy"):
+            status = run(body())
+        assert status["client"] is not None
+
+    def test_new_socket_needs_the_right_token(self, zigbee_ready, board_auth, radio):
+        # On a new socket with the login on: the token gets zigpy its hello, a wrong token is refused with 401.
+        zigbee_ready(radio)
+        token = board_auth.create_token("zigbee")
+        board_auth.enable()
+        # A token by its form (32 random bytes), of which the board knows nothing.
+        unknown = Token("", "", Secret(f"otbr_{secrets.token_urlsafe(32)}"))
+        right, wrong = (
+            t.url("ws", "zha", board_auth.address, "/zigbee") for t in (token, unknown)
+        )
+
+        async def answers(url):
+            async with zigpy_socket(url) as app:
+                return await stack_answers(app)
+
+        async def refused_with(url):
+            try:
+                await answers(url)
+            except aiohttp.WSServerHandshakeError as error:
+                return error.status
+            return None
+
+        with secrets_hidden("zigpy"):
+            assert run(answers(right))
+            assert run(refused_with(wrong)) == requests.codes.unauthorized

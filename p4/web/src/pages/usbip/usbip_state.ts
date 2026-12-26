@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { request } from '../../api/client';
+import { outcomeUnknown, request } from '../../api/client';
 import type { DeviceUsbip } from '../../api/types';
 import { errorMessage } from '../../lib/errors';
 import { afterBoardBack, GIVE_UP_TEXT, waitForBoard } from '../../state/board_wait';
@@ -72,7 +72,7 @@ export async function saveEnabled(enabled: boolean): Promise<void> {
       refused.value = r.detail || REFUSED_DEFAULT;
       return;
     }
-    const text = errorMessage(r) + (r.status === 0 ? NO_ANSWER_SUFFIX : '');
+    const text = errorMessage(r) + (outcomeUnknown(r) ? NO_ANSWER_SUFFIX : '');
     line.value = { text, tone: 'error' };
   } finally {
     usbipState.saving.value = null;

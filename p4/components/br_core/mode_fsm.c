@@ -167,9 +167,12 @@ bool mode_fsm_storage_degraded(esp_err_t storage_init_err)
     return storage_init_err != ESP_OK;
 }
 
-bool mode_fsm_radio_start_allowed(bool storage_degraded)
+const char *mode_fsm_storage_fault(bool storage_degraded, size_t available_entries)
 {
-    return !storage_degraded;
+    if (storage_degraded) {
+        return MODE_FSM_FAULT_STORAGE;
+    }
+    return available_entries < MODE_FSM_STORAGE_MIN_ENTRIES ? MODE_FSM_FAULT_STORAGE_FULL : NULL;
 }
 
 mode_fsm_fault_action_t mode_fsm_fault_action(bool caller_is_openthread_task)

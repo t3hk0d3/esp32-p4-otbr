@@ -14,7 +14,7 @@ export type PageMap = Partial<Record<string, ComponentType>>;
 /** The lazy chunks: the NAV ids of each one's pages and how to load it. */
 export const LAZY_CHUNKS: readonly { ids: readonly string[]; load: () => Promise<PageMap> }[] = [
   {
-    ids: ['thread-network', 'routing', 'mesh-tools', 'console', 'zigbee'],
+    ids: ['thread-network', 'routing', 'mesh-tools', 'console', 'zigbee', 'security'],
     load: async () => (await import('../pages/thread_pages')).pages,
   },
   {

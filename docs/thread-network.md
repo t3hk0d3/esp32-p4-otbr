@@ -17,7 +17,7 @@ Three ways to give the board a network:
 The page has the sections Home Assistant, Thread network, Leader, Identifiers, Thread addresses, Join another network
 and Form a new network; the links at the top jump to each.
 
-<img src="images/network.png" width="640" alt="Thread › Network page: Home Assistant with the URL to enter and Copy; Thread network with name ha-thread-7c42, role router, channel 15 and PAN ID 0x7c42; Leader with this board 65 against the current leader 65 and the weight adjustment slider; Identifiers with PSKc hidden; Thread addresses; Join another network with Discover Thread networks, Scan and Join with dataset; Form a new network with name, key, PAN ID and channel">
+<img src="images/network.png" width="640" alt="Thread › Network page: Home Assistant with the URL to enter, Copy and the button Connect Home Assistant; Thread network with name ha-thread-7c42, role router, channel 15 and PAN ID 0x7c42; Leader with this board 65 against the current leader 65 and the weight adjustment slider; Identifiers with PSKc hidden; Thread addresses; Join another network with Discover Thread networks, Scan and Join with dataset; Form a new network with name, key, PAN ID and channel">
 
 Under **Join another network** and **Form a new network**:
 
@@ -115,6 +115,9 @@ curl -X PUT -H 'Content-Type: application/json' -d '"enable"' http://<new-board>
 ```
 
 The last call is only needed when the new board had no network before (`GET /node/state` says `disabled`).
+
+A board whose [login](security.md) is on needs a [token](security.md#use-a-token) for Thread or with full control in
+each of its calls. `python-otbr-api` takes it inside the address: `http://ha:<token>@<board>`.
 
 Form a network from Python with `python-otbr-api` (`pip install python-otbr-api aiohttp`), as Home Assistant does. It
 works on a board without a network; a board that already runs one refuses this partial dataset (409) until Thread is

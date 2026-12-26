@@ -87,7 +87,7 @@ void esp_restart(void)
 {
     assert(!"Unexpected restart");
 }
-void reboot_gate_restart(uint32_t delay_ms)
+void reboot_gate_restart_when_confirmed(uint32_t delay_ms)
 {
     (void)delay_ms;
     assert(!"Unexpected restart");
@@ -118,6 +118,22 @@ bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc)
     (void)req;
     mock_netcfg_last_service = svc;
     return !mock_netcfg_deny;
+}
+bool mock_auth_deny;
+unsigned mock_auth_calls;
+esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn)
+{
+    (void)req;
+    assert(conn == AUTH_CONN_REQUEST);
+    mock_auth_calls++;
+    return mock_auth_deny ? ESP_FAIL : ESP_OK;
+}
+int mock_conn_closed_fd;
+bool mock_conn_closed_was_open;
+void auth_conn_closed(int fd)
+{
+    mock_conn_closed_fd = fd;
+    mock_conn_closed_was_open = fcntl(fd, F_GETFD) != -1;
 }
 int xTaskCreatePinnedToCore(void (*task)(void *), const char *name, unsigned stack, void *arg, unsigned priority,
                             TaskHandle_t *handle, int core)

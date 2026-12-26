@@ -57,5 +57,5 @@ stays a border router while you use it.
   `ifconfig down`, `dataset` changes).
 - Commands run only while the border router runs.
 
-The console has no login, like the rest of the board. Its WebSocket and messages are in
-[HTTP API](api.md#thread-console).
+While the board's [login](security.md) is off, which is the default, anyone on your network can turn the console on and
+use it. Its WebSocket and messages are in [HTTP API](api.md#thread-console).

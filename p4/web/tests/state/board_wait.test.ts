@@ -9,6 +9,7 @@ import {
   REBOOT_WAIT_STEP_MS,
   waitForBoard,
 } from '../../src/state/board_wait';
+import { locked } from '../../src/state/lock';
 
 describe('board_wait', () => {
   describe('constants', () => {
@@ -48,7 +49,7 @@ describe('board_wait', () => {
   });
 
   describe('waitForBoard', () => {
-    let uptimes: (number | 'down')[];
+    let uptimes: (number | 'down' | 'login')[];
     let calls: number;
 
     beforeEach(() => {
@@ -62,11 +63,13 @@ describe('board_wait', () => {
           const next = uptimes[Math.min(calls, uptimes.length - 1)];
           calls += 1;
           if (next === 'down') throw new Error('down');
+          if (next === 'login') return new Response('{"error":"unauthorized"}', { status: 401 });
           return new Response(JSON.stringify({ uptime_s: next }), { status: 200 });
         }),
       );
     });
     afterEach(() => {
+      locked.value = false;
       status.value = null;
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -90,6 +93,50 @@ describe('board_wait', () => {
         await vi.advanceTimersByTimeAsync(0);
         await expect(done).resolves.toBe('back');
         expect(calls).toBe(1);
+      });
+    });
+
+    // Review Focus 3: after an update with the login on, the page reports the board back, whatever became of the login.
+    describe('on a 401 after an outage (the login ended while the board was away)', () => {
+      it("resolves 'back'", async () => {
+        uptimes = [100, 'down', 'login'];
+        const done = waitForBoard(new AbortController().signal);
+        await vi.advanceTimersByTimeAsync(4000);
+        await expect(done).resolves.toBe('back');
+        expect(calls).toBe(3);
+      });
+    });
+
+    describe('on a 401 without an outage', () => {
+      it('goes on waiting, and a later answer is not taken for a reboot', async () => {
+        uptimes = [100, 'login', 'login', 106];
+        const stop = new AbortController();
+        const done = waitForBoard(stop.signal);
+        let settled = false;
+        void done.then(() => {
+          settled = true;
+        });
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(settled).toBe(false);
+        stop.abort();
+        await expect(done).resolves.toBe('aborted');
+      });
+    });
+
+    describe('on a login that ends before the reboot', () => {
+      it('the time while locked does not count towards giving up', async () => {
+        uptimes = ['login'];
+        status.value = { uptime_s: 500 } as typeof status.value;
+        const settled = vi.fn();
+        void waitForBoard(new AbortController().signal).then(settled);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(300000);
+        expect(settled).not.toHaveBeenCalled();
+        uptimes = [12];
+        calls = 0;
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(settled).toHaveBeenCalledWith('back');
       });
     });
 

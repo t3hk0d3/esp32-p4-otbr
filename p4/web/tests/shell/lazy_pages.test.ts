@@ -23,10 +23,16 @@ afterEach(() => {
 describe('lazy_pages', () => {
   describe('LAZY_PAGE_IDS', () => {
     describe('On the list', () => {
-      it('holds the five ids of today and "topology"', () => {
-        expect([...LAZY_PAGE_IDS].sort()).toEqual(
-          ['console', 'mesh-tools', 'routing', 'thread-network', 'topology', 'zigbee'].sort(),
-        );
+      it('holds the six ids of the first chunk and "topology"', () => {
+        expect([...LAZY_PAGE_IDS].sort()).toEqual([
+          'console',
+          'mesh-tools',
+          'routing',
+          'security',
+          'thread-network',
+          'topology',
+          'zigbee',
+        ]);
       });
     });
   });
@@ -42,11 +48,16 @@ describe('lazy_pages', () => {
     });
 
     describe('On "routing"', () => {
-      it('gives the Thread and Zigbee pages', async () => {
+      it('gives the Thread and Zigbee pages and Security', async () => {
         const pages = await loadLazyPages('routing');
-        expect(Object.keys(pages).sort()).toEqual(
-          ['console', 'mesh-tools', 'routing', 'thread-network', 'zigbee'].sort(),
-        );
+        expect(Object.keys(pages).sort()).toEqual([
+          'console',
+          'mesh-tools',
+          'routing',
+          'security',
+          'thread-network',
+          'zigbee',
+        ]);
       });
     });
 

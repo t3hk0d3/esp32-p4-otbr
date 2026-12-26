@@ -43,9 +43,16 @@ const FIRMWARE_HREF = hrefFor('firmware');
 const CAPTURE_HREF = hrefFor('capture');
 
 const STORAGE_FAULT = 'storage unavailable';
+const STORAGE_FULL_FAULT = 'storage full';
+const STORAGE_FAULTS = [STORAGE_FAULT, STORAGE_FULL_FAULT];
 const WRONG_CHIP_FAULT = 'wrong radio chip';
 /** RADIO_FAULT reasons that concern the whole board (but for storage, only while the built-in radio is Thread's). */
-const BOARD_FAULTS = [STORAGE_FAULT, 'esp-hosted firmware', 'no rcp firmware', WRONG_CHIP_FAULT];
+const BOARD_FAULTS = [
+  ...STORAGE_FAULTS,
+  'esp-hosted firmware',
+  'no rcp firmware',
+  WRONG_CHIP_FAULT,
+];
 
 /** The old trial window, NETCFG_TRIAL_TIMEOUT_S. */
 const TRIAL_WINDOW_S = 300;
@@ -88,6 +95,8 @@ function faultText(s: DeviceStatus): string {
     return 'Rewriting the radio over the maintenance jumper failed. Reboot the board, or use Recover radio on the Firmware page.';
   if (reason === STORAGE_FAULT)
     return 'The settings storage did not start, so the Thread network cannot start. The rest of the board works; see Troubleshooting in the documentation.';
+  if (reason === STORAGE_FULL_FAULT)
+    return 'The settings storage is full, so the Thread network cannot start. The rest of the board works, but may not save changes; see Troubleshooting in the documentation.';
   return `The radio stopped answering${withReason(reason)}. Updating or recovering the radio firmware may help.`;
 }
 
@@ -102,7 +111,7 @@ function isDongle(s: DeviceStatus): boolean {
 
 function isBoardFault(s: DeviceStatus): boolean {
   if (s.mode !== 'RADIO_FAULT' || !BOARD_FAULTS.includes(s.fault_reason ?? '')) return false;
-  return s.fault_reason === STORAGE_FAULT || !isDongle(s);
+  return STORAGE_FAULTS.includes(s.fault_reason ?? '') || !isDongle(s);
 }
 
 /** No firmware this board accepts fixes a wrong radio chip, so only the other faults link the Firmware page. */
@@ -299,7 +308,7 @@ const FAULT_ACTION: Record<string, string> = {
 
 function faultRows(s: DeviceStatus): ProblemRow[] {
   const rows: ProblemRow[] = [];
-  const storageFault = s.mode === 'RADIO_FAULT' && s.fault_reason === STORAGE_FAULT;
+  const storageFault = s.mode === 'RADIO_FAULT' && STORAGE_FAULTS.includes(s.fault_reason ?? '');
   if (s.mode === 'RADIO_FAULT' && !storageFault) {
     // Where the strip links for the same text: the Firmware page for every C6 fault, Radios for a USB radio's.
     const f = radioFault(s);
@@ -316,7 +325,10 @@ function faultRows(s: DeviceStatus): ProblemRow[] {
     rows.push({
       id: 'storage',
       health: 'fault',
-      title: 'Settings storage failed',
+      title:
+        storageFault && s.fault_reason === STORAGE_FULL_FAULT
+          ? 'Settings storage full'
+          : 'Settings storage failed',
       text: storageFault ? faultText(s) : 'Settings are not saved.',
       href: FIRMWARE_HREF,
       action: 'Open firmware',

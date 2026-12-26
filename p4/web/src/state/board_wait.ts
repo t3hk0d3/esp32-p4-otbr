@@ -1,9 +1,9 @@
 // The wait for the board after a reboot (ported from device_common.js): any page that reboots the board uses it.
 
 import { request } from '../api/client';
-import { monotonicMs } from '../lib/clock';
 import { TRIAL_KEPT_FROM } from '../lib/words';
 import { refreshNetwork, refreshStatus, status } from './board';
+import { unlockedMs } from './lock';
 
 export const REBOOT_WAIT_STEP_MS = 2000;
 export const REBOOT_WAIT_MAX_MS = 180000;
@@ -47,7 +47,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * Waits for the board to reboot and come back (bootObserved), probing /device/diag every 2 s for at most 3 minutes.
- * The baseline is the last uptime the store saw.
+ * The baseline is the last uptime the store saw. The probes go on while a login is needed; that time does
+ * not count.
  */
 export async function waitForBoard(signal: AbortSignal): Promise<'back' | 'gave_up' | 'aborted'> {
   const baseline = status.value?.uptime_s;
@@ -55,18 +56,22 @@ export async function waitForBoard(signal: AbortSignal): Promise<'back' | 'gave_
     outage: false,
     baseline: typeof baseline === 'number' ? baseline : null,
   };
-  const started = monotonicMs();
+  const started = unlockedMs();
   for (;;) {
     const r = await request<{ uptime_s?: unknown }>('GET', '/device/diag', {
       timeoutMs: PROBE_TIMEOUT_MS,
       signal,
     });
     if (signal.aborted) return 'aborted';
+    // A login that ended while the board was away: the board is back all the same. Without an outage a 401 says nothing
+    // about a reboot; after the login the uptime does.
+    const refused = !r.ok && r.status === 401;
+    if (refused && state.outage) return 'back';
     const uptime = r.ok && r.data ? r.data.uptime_s : undefined;
     const sample: Probe =
       typeof uptime === 'number' ? { ok: true, uptime } : { ok: false, uptime: 0 };
-    if (bootObserved(state, sample)) return 'back';
-    if (monotonicMs() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
+    if (!refused && bootObserved(state, sample)) return 'back';
+    if (unlockedMs() - started > REBOOT_WAIT_MAX_MS) return 'gave_up';
     await sleep(REBOOT_WAIT_STEP_MS, signal);
     if (signal.aborted) return 'aborted';
   }

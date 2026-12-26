@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onLostWrite } from '../../../src/api/client';
 import {
   changeState,
   clearSecrets,
@@ -278,6 +279,18 @@ describe('change_state', () => {
         expect(s.datasetLine.value.text).toBe(
           'The dataset is stored, but Thread could not start (HTTP 409). Retry, or reboot the board.',
         );
+      });
+
+      it('enable lost while the login ended: does not say that it was refused', async () => {
+        onLostWrite(async () => true);
+        role = 'disabled';
+        routes['/node/state'] = (init) => {
+          if (init?.method === 'PUT') throw new TypeError('down');
+          return json(role);
+        };
+        await joinDataset(HEX, target);
+        onLostWrite(async () => false);
+        expect(s.datasetLine.value.text).toContain('the connection was lost');
       });
     });
 

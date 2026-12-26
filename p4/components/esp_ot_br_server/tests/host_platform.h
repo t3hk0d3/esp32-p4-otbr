@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <assert.h>
 #include <ctype.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <math.h>
@@ -16,6 +17,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 #include <openthread/border_agent.h>
 #include <openthread/border_agent_ephemeral_key.h>
 #include <openthread/commissioner.h>
@@ -130,7 +132,7 @@ void esp_fill_random(void *buffer, size_t length);
 int64_t esp_timer_get_time(void);
 void esp_br_web_epskc_set_active_tap(const char *tap);
 void esp_restart(void);
-void reboot_gate_restart(uint32_t delay_ms); /* patch 23 */
+void reboot_gate_restart_when_confirmed(uint32_t delay_ms); /* patch 62 */
 SemaphoreHandle_t xSemaphoreCreateBinary(void);
 int xSemaphoreTake(SemaphoreHandle_t semaphore, uint32_t timeout);
 int xSemaphoreGive(SemaphoreHandle_t semaphore);
@@ -143,6 +145,14 @@ typedef enum { NETCFG_SVC_GUI, NETCFG_SVC_DEVICE_API, NETCFG_SVC_REST_READ, NETC
 extern bool mock_netcfg_deny;
 extern netcfg_service_t mock_netcfg_last_service;
 bool netcfg_request_allowed(httpd_req_t *req, netcfg_service_t svc);
+/* auth (patch 61): the login; the mock allows everything unless a test sets mock_auth_deny. */
+typedef enum { AUTH_CONN_REQUEST, AUTH_CONN_WEBSOCKET, AUTH_CONN_CAPTURE } auth_conn_t;
+extern bool mock_auth_deny;
+extern unsigned mock_auth_calls;
+esp_err_t auth_gate(httpd_req_t *req, auth_conn_t conn);
+extern int mock_conn_closed_fd;       /* the socket of the last auth_conn_closed() */
+extern bool mock_conn_closed_was_open; /* it was still open then */
+void auth_conn_closed(int fd);
 void vTaskDelay(uint32_t ticks);
 /* The /topology collector (patch 17): time advances with vTaskDelay; mock_on_delay runs at each delay. */
 typedef uint32_t TickType_t;

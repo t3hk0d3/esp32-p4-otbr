@@ -71,7 +71,8 @@ and reboot**. The board reboots into the new settings on trial.
 
 API: `PUT /device/network` ([HTTP API](api.md#device-api)), for example
 `curl -X PUT http://<board>/device/network -d '{"vlans":[{"vlan":0,"ipv4":{"dhcp":true},"roles":["admin","thread-mgmt","rcp-proxy","usb-ip","zigbee"]},{"vlan":20,"ipv4":{"dhcp":true},"roles":["thread-backbone"]}],"trel":true}'`.
-Bodies in the old `single` and `split` shape are still accepted.
+Bodies in the old `single` and `split` shape are still accepted. While the board's [login](security.md) is on, add
+`-H 'Authorization: Bearer <token>'` with a token that has full control.
 
 !!! note "Downgrading"
     A setup that one network or today's two-network split can express, with IPv6 automatic on every network, is stored
@@ -141,6 +142,9 @@ within 5 minutes. If nobody does, the board goes back to the previous settings b
 
 Keep the settings from a network that carries Admin. From any other network, or from a Thread mesh address, the board
 refuses with 403.
+
+While the board's [login](security.md) is on, a browser is logged in at one address only. At the new address, log in
+first, then press **Keep new settings**.
 
 Locked out anyway? Connect USB-C and open the console at 115200 baud (`make monitor` from a checkout): `net show` prints
 the settings, `net reset` goes back to a single untagged port with DHCP and reboots.
@@ -248,7 +252,8 @@ curl -X PUT -H 'Content-Type: application/json' \
      -d '{"enabled": true, "mode": "custom", "server": "ntp.home.lan"}' http://esp-otbr.local/device/time
 ```
 
-Fields and errors: [API](api.md#device-api).
+Fields and errors: [API](api.md#device-api). While the board's login is on, both commands need a
+[token](security.md#use-a-token).
 
 ## TREL (Thread over Ethernet)
 
@@ -287,5 +292,5 @@ Thread network, and the mesh can route around weak radio hops. Thread devices th
 ## USB/IP
 
 With the [USB/IP server](usbip.md) on, the board listens on TCP port 3240 on the networks that carry the USB/IP role. A
-connection on another network is refused. Connections from the Thread mesh are refused. There is no authentication or
-encryption: keep the port off untrusted networks.
+connection on another network is refused. Connections from the Thread mesh are refused. There is no password and no
+encryption, also when the board's [login](security.md) is on: keep the port off untrusted networks.

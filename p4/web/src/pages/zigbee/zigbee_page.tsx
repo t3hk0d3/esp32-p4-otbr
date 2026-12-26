@@ -1,12 +1,19 @@
+import { useState } from 'preact/hooks';
+import { zhaAddress } from '../../lib/ha_addresses';
+import { ZHA_DO_NOT_ADD } from '../../lib/pairing';
+import { ADDRESS_NEEDS_TOKEN } from '../../lib/words';
 import { hrefFor } from '../../shell/nav';
 import { zigbeeState } from '../../shell/status_logic';
+import { auth } from '../../state/auth';
 import { network, status, zigbee, zigbeeError } from '../../state/board';
+import { Button } from '../../ui/button';
 import { Chip } from '../../ui/chip';
 import { CopyField } from '../../ui/copy_field';
 import { Led } from '../../ui/led';
 import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
+import { TokenDialog } from '../../ui/token_dialog';
 import {
   clientView,
   type LabelValue,
@@ -16,9 +23,11 @@ import {
   sharedChannel,
   stateFacts,
   trafficRows,
-  zhaAddress,
 } from './logic';
 import styles from './zigbee_page.module.css';
+
+const BUTTON_GIVES_STEPS =
+  'The button below creates one and shows the steps, also for a ZHA that is set up already.';
 
 function Rows({ rows }: { rows: LabelValue[] }) {
   return (
@@ -40,6 +49,7 @@ export function ZigbeePage() {
   const z = s?.zigbee_channel ? zigbee.value : null;
   const error = zigbeeError.value;
   const shared = sharedChannel(s, z);
+  const [pairing, setPairing] = useState(false);
 
   return (
     <div class={styles.page}>
@@ -57,7 +67,8 @@ export function ZigbeePage() {
         </p>
       )}
 
-      {z && <Coordinator z={z} shared={shared} />}
+      {z && <Coordinator z={z} shared={shared} onPair={() => setPairing(true)} />}
+      <TokenDialog open={pairing} purpose="zha" onClose={() => setPairing(false)} />
     </div>
   );
 }
@@ -65,15 +76,18 @@ export function ZigbeePage() {
 function Coordinator({
   z,
   shared,
+  onPair,
 }: {
   z: NonNullable<typeof zigbee.value>;
   shared: number | null;
+  onPair: () => void;
 }) {
   const state = zigbeeState(z);
   const reason = reasonLine(z);
   const client = clientView(z);
   const memory = memoryView(z);
   const zha = zhaAddress(network.value, location.host);
+  const login = auth.value;
   return (
     <>
       <section class={styles.state} aria-label={state.title}>
@@ -95,19 +109,40 @@ function Coordinator({
 
       <div class={styles.cards}>
         <Panel title="Connect Home Assistant">
-          <p class={styles.text}>
-            Add the ZHA integration, choose <strong>Ziggurat</strong> as the radio type and enter
-            this path:
-          </p>
           {zha.path ? (
-            <CopyField label="Path" value={zha.path} />
+            <>
+              <p class={styles.text}>
+                {login?.enabled ? (
+                  `ZHA needs a path with a token. ${BUTTON_GIVES_STEPS}`
+                ) : (
+                  <>
+                    If ZHA is not set up yet, add Zigbee Home Automation in Home Assistant, choose{' '}
+                    <strong>Ziggurat</strong> as the adapter type and enter this path:
+                  </>
+                )}
+              </p>
+              <CopyField label="Path" value={zha.path} />
+              <p class={styles.warn}>ZHA already uses this board? {ZHA_DO_NOT_ADD}</p>
+            </>
           ) : (
             <p class={styles.warn}>{zha.note ?? 'No address to give yet.'}</p>
           )}
           <p class={styles.hint}>
-            One client at a time; a new connection takes over. No login: anyone on your network can
-            reach it.
+            One client at a time; a new connection takes over.{' '}
+            {login?.enabled
+              ? ADDRESS_NEEDS_TOKEN
+              : 'No login: anyone on your network can reach it.'}
           </p>
+          {login && !login.enabled && zha.path && (
+            <p class={styles.hint}>
+              Before you turn the login on, give ZHA a path with a token. {BUTTON_GIVES_STEPS}
+            </p>
+          )}
+          {login && (
+            <p class={styles.hint}>
+              <Button onClick={onPair}>Connect Home Assistant</Button>
+            </p>
+          )}
         </Panel>
 
         <section class={styles.card} aria-label="Client">

@@ -6,6 +6,7 @@ import { diagState } from '../../../src/pages/board/diag_poller';
 import { rebootPhase } from '../../../src/pages/board/reboot_state';
 import { reachable, status } from '../../../src/state/board';
 import { GIVE_UP_TEXT } from '../../../src/state/board_wait';
+import { locked } from '../../../src/state/lock';
 import { holdOperation, operation } from '../../../src/state/operation';
 import { STATUS } from '../overview/fixtures';
 
@@ -116,12 +117,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  locked.value = false;
   act(() => cleanup());
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('BoardPage', () => {
+  describe('on a session that ends', () => {
+    it('reads nothing while locked, and the values are there at once after the login', async () => {
+      await open();
+      routes['/device/diag'] = () => json({ error: 'unauthorized' }, 401);
+      await settle(5000);
+      expect(diagState.value.diag).toEqual(DIAG);
+      act(() => {
+        locked.value = true;
+      });
+      const n = count('/device/diag');
+      await settle(120000);
+      expect(count('/device/diag')).toBe(n);
+      routes['/device/diag'] = () => json({ ...DIAG, uptime_s: 4242 });
+      act(() => {
+        locked.value = false;
+      });
+      await settle();
+      expect(count('/device/diag')).toBe(n + 1);
+      expect(diagState.value).toMatchObject({ diag: { uptime_s: 4242 }, silent: false, note: '' });
+    });
+  });
+
   describe('On diag answered', () => {
     it('has the page heading "Board"', async () => {
       await open();

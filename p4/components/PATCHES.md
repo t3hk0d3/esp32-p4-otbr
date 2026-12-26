@@ -792,7 +792,7 @@ the sequence above.
    when it had no `/`: 42 or 43 characters without `/` wrote 1 or 2 bytes past the buffer.
    `network_formation_param_json_convert2_struct` called `strlen(temp->valuestring)` on `extPanId`, `prefix`,
    `networkKey` and `passphrase` after checking only that the item exists: a number, boolean, array or object there
-   has a NULL `valuestring`. The HTTP server has no login, so any LAN client could send either request.
+   has a NULL `valuestring`. The HTTP server's login is off by default, so any LAN client could send either request.
    - New files `src/esp_br_web_params.c` and `private_include/esp_br_web_params.h`. Moved into them, unchanged, so
      that the linux host build compiles them: `string_to_hex`, `network_formation_param_reset`,
      `network_formation_param_json_convert2_struct`, `network_join_param_reset` and
@@ -880,6 +880,35 @@ the sequence above.
    `docs/superpowers/plans/2026-12-14-webui-switch-over.md`. Host test: `test_host/main/test_web_route.c` (the route
    decision, the redirect table row by row); the handler itself cannot be host tested and is checked on a board in the
    plan's batched pass (an interface that does not serve the UI must refuse `/`, not redirect it).
+
+60. Applied (auth, Task 1, 2026-12-24). `src/esp_br_web.c` (`thread_rest_send`): Thread REST replies no longer carry
+   `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers` or `Access-Control-Allow-Methods`. Reason: with
+   them any web page open in a browser that can reach the board could read the network key. A browser on another origin
+   can no longer read a reply, and its preflighted requests fail. `OPTIONS` still answers 200 with `Allow`. Home
+   Assistant calls the API from its server and needs no CORS. Host tests: `tests/test_rest.c` (`run_request`: no reply
+   has an `Access-Control-*` header), `tests/README.md`.
+
+61. Applied (auth, Task 6, 2026-12-24). `src/esp_br_web.c`: the login.
+   - `NETCFG_GATE` (patch 12) also calls `auth_gate(req, AUTH_CONN_REQUEST)` after the interface policy, so that every
+     handler of this component (Thread REST API, Web GUI, catch-all) asks for a login while it is on. A refusal is
+     sent by `auth_gate`; the handler fails and the server closes the connection, as for the interface policy.
+   - `config.close_fn` is `close_socket`: `auth_conn_closed(fd)`, then `close(fd)` (a server with a `close_fn` does not
+     close the socket itself). Every socket the server closes goes through it, so the login never keeps an entry of a
+     WebSocket or capture that is gone.
+   - `EXTRA_HANDLER_SLOTS` 51 -> 58, for the seven routes of the login in `device_api`.
+   - `CMakeLists.txt`: requires `auth`.
+   Host tests: `tests/test_rest.c` (`test_auth_gate`: a refused request never reaches the dispatcher, and the interface
+   policy comes first; `test_close_hook`: the login forgets the socket before it is closed, and it is closed), the
+   stubs in `tests/host_platform.{h,c}`, the hook's extraction in `tests/run_host_tests.py`, `tests/README.md`.
+
+62. Applied (auth security review, 2026-12-24). `src/esp_br_web.c`:
+   - `ui_get_handler` sends `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'` with the files
+     of `/ui`: a page that shows the UI in a frame could otherwise make a logged-in owner click its buttons.
+   - The reset of `DELETE /node` (patch 23) goes through `reboot_gate_restart_when_confirmed()`: a `thread` token could
+     otherwise undo an update by a reset before the new image is marked valid.
+   - `Cache-Control: no-store` comes from `auth_gate()` (patch 61), not from a change here: on every reply that passes
+     it but the UI's files and redirects. The stub in `tests/host_platform.{h,c}` has the new name. The headers are
+     checked on a board (`p4/pytest/test_auth.py`).
 
 ## Known upstream behaviour (not patches)
 

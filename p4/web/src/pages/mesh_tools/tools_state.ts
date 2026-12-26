@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 import { type ApiResult, request } from '../../api/client';
 import { guiRequest, threadErrorMessage } from '../../api/thread';
 import type { CommissionerState, IpAddr, PingResult } from '../../api/types';
-import { monotonicMs } from '../../lib/clock';
 import { isIpv6Address, prefixProblem } from '../../lib/ipv6';
+import { unlockedMs, whenUnlocked } from '../../state/lock';
 import { checkPskd, pingDroppedText, pingRequest } from './logic';
 
 // The Mesh tools page's state and actions. Module state: leaving the page keeps each section's result (a ping that is
@@ -143,16 +143,17 @@ export async function startJoiner(): Promise<void> {
         s.commissionLine.value = failed(commissionerFailure(on, 'start'));
         return;
       }
-      const startedAt = monotonicMs();
+      const startedAt = unlockedMs();
       for (;;) {
         state = await readCommissioner();
         s.commissioner.value = state;
         if (state === 'active') break;
-        if (monotonicMs() - startedAt >= COMMISSIONER_MAX_MS) {
+        if (unlockedMs() - startedAt >= COMMISSIONER_MAX_MS) {
           s.commissionLine.value = failed('The commissioner did not start.');
           return;
         }
         await sleep(COMMISSIONER_EVERY_MS);
+        await whenUnlocked();
       }
     }
     const added = await request('POST', '/node/commissioner/joiner', {

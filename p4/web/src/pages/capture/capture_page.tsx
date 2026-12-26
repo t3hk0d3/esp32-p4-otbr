@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { monotonicMs } from '../../lib/clock';
+import { hrefFor } from '../../shell/nav';
+import { auth } from '../../state/auth';
 import { lastAnswerAt, status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
@@ -50,6 +52,7 @@ export function CapturePage() {
   const since = useSinceAnswer(running);
   const notice = threadNotice(s);
   const line = captureState.line.value;
+  const authOn = auth.value?.enabled === true;
 
   const onStart = (e: MouseEvent) => {
     if (busy) {
@@ -148,11 +151,17 @@ export function CapturePage() {
         </p>
         <div data-testid="capture-command">
           {url ? (
-            <CopyField label="Command" value={liveCommand(location.host, url)} />
+            <CopyField label="Command" value={liveCommand(location.host, url, authOn)} />
           ) : (
             <p class={styles.hint}>{COMMAND_HINT}</p>
           )}
         </div>
+        {authOn && (
+          <p class={styles.hint}>
+            Put a token with full control in place of &lt;token&gt;:{' '}
+            <a href={hrefFor('security')}>Security</a>
+          </p>
+        )}
       </Panel>
     </div>
   );

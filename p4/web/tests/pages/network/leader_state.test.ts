@@ -9,6 +9,7 @@ import {
   setPending,
 } from '../../../src/pages/network/leader_state';
 import { status } from '../../../src/state/board';
+import { locked } from '../../../src/state/lock';
 import { operation, resetOperation } from '../../../src/state/operation';
 import { json, NODE, STATUS, THREAD } from './fixtures';
 
@@ -53,6 +54,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
+  locked.value = false;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -129,6 +131,18 @@ describe('leader_state', () => {
         expect(s.saveLine.value).toEqual({ text: 'must be between -16 and 16', tone: 'error' });
         expect(s.pending.value).toBe(3);
       });
+
+      it('a 401 names the login, not the text for programs', async () => {
+        await loadLeader();
+        setPending(3);
+        put = () => json({ error: 'unauthorized', detail: 'send a valid token' }, 401);
+        await saveWeight();
+        expect(s.saveLine.value).toEqual({
+          text: 'The board needs a login. Log in, then try again.',
+          tone: 'error',
+        });
+        expect(s.pending.value).toBe(3);
+      });
     });
 
     describe('After any outcome', () => {
@@ -198,6 +212,23 @@ describe('leader_state', () => {
         const after = gets('/node');
         await vi.advanceTimersByTimeAsync(3000);
         expect(gets('/node')).toBe(after);
+      });
+    });
+
+    describe('On a session that ends during the watch', () => {
+      it('the time while locked does not count, and the role is read at once after the login', async () => {
+        await loadLeader();
+        put = () => json({ ...thread, become_leader: 'started' });
+        const done = becomeLeader();
+        await vi.advanceTimersByTimeAsync(2000);
+        locked.value = true;
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(s.watching.value).toBe(true);
+        node = { ...node, state: 'leader' };
+        locked.value = false;
+        await vi.advanceTimersByTimeAsync(0);
+        await done;
+        expect(s.becomeLine.value.text).toBe('This board is the leader now.');
       });
     });
 

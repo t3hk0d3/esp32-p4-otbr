@@ -1,8 +1,10 @@
 # Prometheus metrics
 
 `GET http://<board>/metrics` serves device health and Thread network figures in the Prometheus text format 0.0.4. It
-answers in every mode, without authentication, like the rest of the API. On a network without the Admin role it
-is refused, as `/device/*` is.
+answers in every mode. On a network without the Admin role it is refused, as `/device/*` is. While the board's
+[login](security.md) is on, it needs a token with the scope `read` (or `admin`). Without one it answers 401, and 403 to
+a `thread` or `zigbee` token. A board whose settings storage did not start answers 401 to everybody, until `auth reset`
+on its console: alert on the failed scrape (`up == 0`) too, not only on `br_storage_ok == 0`.
 
 ## Scrape config
 
@@ -17,6 +19,21 @@ scrape_configs:
 ```
 
 The path is the Prometheus default, so no `metrics_path` is needed.
+
+With the login on, create a token for **Monitoring** on the board's **System › Security** page. A token belongs to one
+board, so each board with a login needs its own job:
+
+```yaml
+scrape_configs:
+  - job_name: br-kitchen
+    scrape_interval: 30s
+    authorization:
+      credentials: <token>
+    static_configs:
+      - targets: ["br-kitchen.lan"]
+```
+
+`credentials_file: <path>` instead of `credentials` keeps the token out of the configuration file.
 
 ## How the figures are read
 

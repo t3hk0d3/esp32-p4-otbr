@@ -86,7 +86,9 @@ def main():
         # Definitions the slice needs from before it (route slot counts, the patch 12 gate macro) are taken from the source.
         slot_defines = re.findall(r'^#define REST_(?:PATH_COUNT|METHOD_COUNT|ROUTE_SLOTS)\b.*$', web_full, re.M)
         gate = re.search(r'#define NETCFG_GATE\(.*?while \(0\)', web_full, re.S).group(0)
-        (directory / 'rest_web.inc').write_text('\n'.join(slot_defines) + '\n' + gate + '\n' + web)
+        # The server's close hook (patch 61) stands before the slice too.
+        close_hook = re.search(r'static void close_socket\(.*?^}', web_full, re.M | re.S).group(0)
+        (directory / 'rest_web.inc').write_text('\n'.join([*slot_defines, gate, close_hook, web]))
         flags = ['-std=gnu11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                  '-I', ROOT / 'tests', '-I', directory, '-I', OT, '-I', cjson,
                  '-I', ROOT / 'private_include', '-I', ROOT.parent / 'br_core/include']

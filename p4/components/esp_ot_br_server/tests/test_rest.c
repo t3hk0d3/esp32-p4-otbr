@@ -23,7 +23,10 @@ static cJSON *run_request(httpd_req_t *req, int status)
 {
     esp_otbr_thread_rest_handler(req);
     assert(req->status && atoi(req->status) == status);
-    assert(!strcmp(cJSON_GetStringValue(rest_get(req->sent_headers, "Access-Control-Allow-Origin")), "*"));
+    cJSON *header = NULL;
+    cJSON_ArrayForEach(header, req->sent_headers) {
+        assert(strncasecmp(header->string, "Access-Control-", strlen("Access-Control-")));
+    }
     return cJSON_Parse(req->body);
 }
 static void release(httpd_req_t *req, cJSON *json)
@@ -619,6 +622,34 @@ static void test_netcfg_gate(void)
         mock_netcfg_deny = false;
     }
 }
+/* Patch 61: a request the login refuses never reaches the dispatcher, whatever its method; one that the interface policy
+ * refuses is not asked for a login. */
+static void test_auth_gate(void)
+{
+    const httpd_method_t methods[] = {HTTP_GET, HTTP_HEAD, HTTP_PUT, HTTP_POST, HTTP_DELETE};
+    for (unsigned i = 0; i < sizeof(methods) / sizeof(methods[0]); i++) {
+        httpd_req_t req = request(methods[i], "/node/state", "", NULL, NULL);
+        mock_auth_calls = 0;
+        mock_auth_deny = true;
+        assert(esp_otbr_thread_rest_handler(&req) == ESP_FAIL);
+        assert(mock_auth_calls == 1 && req.status == NULL);
+        mock_netcfg_deny = true;
+        assert(esp_otbr_thread_rest_handler(&req) == ESP_FAIL);
+        assert(mock_auth_calls == 1 && req.status == NULL);
+        cJSON_Delete(req.headers);
+        mock_netcfg_deny = false;
+        mock_auth_deny = false;
+    }
+}
+/* Patch 61: the login forgets a socket while its number is still taken; the server leaves the closing to the hook. */
+static void test_close_hook(void)
+{
+    int fd = dup(0);
+    assert(fd >= 0);
+    close_socket(NULL, fd);
+    assert(mock_conn_closed_fd == fd && mock_conn_closed_was_open);
+    assert(fcntl(fd, F_GETFD) == -1);
+}
 
 /* Patch 17: /topology collects an answer only when it has the Address16 TLV; others would land under "0xffee". */
 static void deliver_with_tlvs(const otNetworkDiagTlv *tlvs, unsigned count)
@@ -689,6 +720,8 @@ int main(void)
     test_no_openthread_without_a_session();
     test_callback_wait_ends_when_not_ready();
     test_netcfg_gate();
+    test_auth_gate();
+    test_close_hook();
     test_topology_collector();
     rest_collection_delete(&s_rest_actions, NULL, esp_openthread_get_instance());
     rest_collection_delete(&s_rest_devices, NULL, esp_openthread_get_instance());

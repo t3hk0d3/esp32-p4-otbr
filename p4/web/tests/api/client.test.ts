@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { request } from '../../src/api/client';
+import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -13,6 +13,8 @@ describe('client', () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
+    onUnauthorized(() => {});
+    onLostWrite(async () => false);
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -187,6 +189,115 @@ describe('client', () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
         const r = await request('GET', '/device/status');
         expect(r).toEqual({ ok: false, status: 0, error: 'network', detail: null });
+      });
+    });
+
+    describe('on a 401', () => {
+      const refused = () => jsonResponse(401, { error: 'unauthorized', detail: 'log in' });
+
+      it('calls the unauthorized hook and returns the failure as today', async () => {
+        const hook = vi.fn();
+        onUnauthorized(hook);
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused()));
+        const r = await request('GET', '/device/status');
+        expect(hook).toHaveBeenCalledTimes(1);
+        expect(r).toEqual({ ok: false, status: 401, error: 'unauthorized', detail: 'log in' });
+      });
+
+      it('does not call the hook for POST /auth/login (a wrong password)', async () => {
+        const hook = vi.fn();
+        onUnauthorized(hook);
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(refused()));
+        const r = await request('POST', '/auth/login', { body: { password: 'x' } });
+        expect(hook).not.toHaveBeenCalled();
+        expect(r).toMatchObject({ ok: false, status: 401 });
+      });
+    });
+
+    describe('on a 403 (a wrong current password, another scope)', () => {
+      it('does not call the unauthorized hook', async () => {
+        const hook = vi.fn();
+        onUnauthorized(hook);
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue(jsonResponse(403, { error: 'wrong_password' })),
+        );
+        await request('PUT', '/device/auth', { body: {} });
+        expect(hook).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('on a 429 with Retry-After', () => {
+      it('carries the seconds to wait', async () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue(
+            new Response('{"error":"too_many_attempts","detail":"try again in 8 s"}', {
+              status: 429,
+              headers: { 'Retry-After': '8' },
+            }),
+          ),
+        );
+        expect(await request('POST', '/auth/login', { body: {} })).toEqual({
+          ok: false,
+          status: 429,
+          error: 'too_many_attempts',
+          detail: 'try again in 8 s',
+          retryAfterS: 8,
+        });
+      });
+    });
+
+    describe('on a write that ends in a network failure', () => {
+      const lost = () => vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+      it('returns a 401 when the lost-write hook says that a login is needed', async () => {
+        onLostWrite(async () => true);
+        vi.stubGlobal('fetch', lost());
+        expect(await request('POST', '/device/ota', { raw: new Blob(['x']) })).toEqual({
+          ok: false,
+          status: 401,
+          error: 'unauthorized',
+          detail: null,
+          lost: true,
+        });
+      });
+
+      it('returns the network failure when no login is needed', async () => {
+        const hook = vi.fn(async () => false);
+        onLostWrite(hook);
+        vi.stubGlobal('fetch', lost());
+        expect(await request('PUT', '/device/names', { body: {} })).toEqual({
+          ok: false,
+          status: 0,
+          error: 'network',
+          detail: null,
+        });
+        expect(hook).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not ask for a GET, a timeout, an aborted call or /auth/', async () => {
+        const hook = vi.fn(async () => true);
+        onLostWrite(hook);
+        vi.stubGlobal('fetch', lost());
+        await request('GET', '/device/status');
+        await request('POST', '/auth/login', { body: {} });
+        const aborted = new AbortController();
+        aborted.abort();
+        await request('PUT', '/device/names', { signal: aborted.signal });
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(
+            (_url: string, init: RequestInit) =>
+              new Promise<Response>((_resolve, reject) => {
+                init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+              }),
+          ),
+        );
+        const pending = request('PUT', '/device/names', { timeoutMs: 1000 });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await pending).toMatchObject({ status: 0, error: 'timeout' });
+        expect(hook).not.toHaveBeenCalled();
       });
     });
 

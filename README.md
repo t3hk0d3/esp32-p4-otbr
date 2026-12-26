@@ -147,7 +147,8 @@ The same pages are in [`docs/`](docs/README.md): start with [First install](docs
 when something is red on the Overview. To build the firmware yourself, see [Building and flashing](docs/building.md)
 (`make help` lists the targets).
 
-> There is no authentication: anyone on the network can reconfigure or update the board. Put it on a trusted network.
+> The board's login is off by default: until you turn it on, anyone on the network can reconfigure or update the board.
+> See [Login and API tokens](docs/security.md). There is no HTTPS, so put the board on a trusted network either way.
 
 ## License
 

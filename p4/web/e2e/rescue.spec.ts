@@ -55,12 +55,13 @@ test.describe('rescue', () => {
       await expect(page).toHaveURL(/\/ui\/$/);
       await expect(main.getByRole('heading', { name: 'Overview' })).toHaveCount(1);
 
-      // Rescue: besides the UI's own files (and the browser's favicon), these two pages call only /device/....
+      // Rescue: besides the UI's own files (and the browser's favicon) and the login check, these two pages call only
+      // /device/....
       const calls = seen
         .map((r) => new URL(r.url()).pathname)
         .filter((p) => !/^\/ui(\/|$)/.test(p) && p !== '/favicon.ico');
       expect(calls.length).toBeGreaterThan(0);
-      expect(calls.filter((p) => !p.startsWith('/device/'))).toEqual([]);
+      expect(calls.filter((p) => !p.startsWith('/device/') && p !== '/auth/state')).toEqual([]);
     });
   });
 

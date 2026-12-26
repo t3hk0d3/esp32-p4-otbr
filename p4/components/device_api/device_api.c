@@ -21,6 +21,9 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include "auth.h"
+#include "auth_handlers.h"
+#include "auth_json.h"
 #include "board_cores.h"
 #include "br_core.h"
 #include "builtin_rcp.h"
@@ -623,8 +626,10 @@ static bool peer_gone(int fd)
     return got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
 }
 
-// Streams the capture until it ends (duration, DELETE, fault), the client leaves, or a send fails. A failed send and a
-// disconnect stop the capture (back to BR_RUNNING); a fault ends the response cleanly with the terminating chunk.
+// Streams the capture until it ends (duration, DELETE, fault), its login or token ends, the client leaves, or a send
+// fails. A failed send and a disconnect stop the capture (back to BR_RUNNING); a fault and an ended login end the
+// response cleanly with the terminating chunk. The server leaves the socket alone until finish_request(), so its number
+// is this capture's until then.
 static void pcap_task(void *arg)
 {
     pcap_job_t *job = arg;
@@ -652,6 +657,10 @@ static void pcap_task(void *arg)
     httpd_resp_set_type(req, "application/vnd.tcpdump.pcap");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"sniffer.pcap\"");
     for (;;) {
+        if (!auth_conn_alive(fd)) { // first: on a busy channel every round has frames to send
+            ESP_LOGI(TAG, "the capture's login has ended, stopping the capture");
+            break;
+        }
         const size_t n = sniffer_read(buf, CHUNK_BYTES, PCAP_READ_MS);
 
         if (n > 0) {
@@ -689,12 +698,14 @@ static void pcap_task(void *arg)
 done:
     free(buf);
     free(job);
+    auth_conn_closed(fd); // the connection may stay open for other requests
     finish_request(req, &saved);
     device_api_op_end(DEVICE_API_OP_PCAP);
     vTaskDelete(NULL);
 }
 
-static esp_err_t pcap_get_handler(httpd_req_t *req)
+// Starts the capture stream, or answers why not. `started`: the stream task has the request now.
+static esp_err_t start_pcap(httpd_req_t *req, bool *started)
 {
     char *query = request_query(req);
     uint32_t channel = 0;
@@ -743,8 +754,22 @@ static esp_err_t pcap_get_handler(httpd_req_t *req)
         httpd_req_async_handler_complete(async_req);
         free(job);
         device_api_op_end(DEVICE_API_OP_PCAP);
+        return ESP_OK;
     }
+    *started = true;
     return ESP_OK;
+}
+
+static esp_err_t pcap_get_handler(httpd_req_t *req)
+{
+    const int fd = httpd_req_to_sockfd(req);
+    bool started = false;
+    const esp_err_t err = start_pcap(req, &started);
+
+    if (!started) {
+        auth_conn_closed(fd); // no capture after all; the connection may stay open
+    }
+    return err;
 }
 
 static esp_err_t sniffer_delete_handler(httpd_req_t *req)
@@ -2934,9 +2959,10 @@ typedef struct {
     const char *uri;
     httpd_method_t method;
     esp_err_t (*handler)(httpd_req_t *req);
+    auth_conn_t conn;
 } route_t;
 
-// Every /device/ route goes through the per-interface policy first (spec 5.13); the route is in user_ctx.
+// Every /device/ route goes through the per-interface policy (spec 5.13), then the login; the route is in user_ctx.
 static esp_err_t gated_handler(httpd_req_t *req)
 {
     const route_t *route = req->user_ctx;
@@ -2945,14 +2971,24 @@ static esp_err_t gated_handler(httpd_req_t *req)
     if (route->handler != network_confirm_post_handler && !netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
         return ESP_FAIL; // 403 is sent; failing the handler makes the server close the connection
     }
+    // For every route, the confirm too.
+    if (auth_gate(req, route->conn) != ESP_OK) {
+        return ESP_FAIL; // the answer is sent
+    }
     return route->handler(req);
 }
 
-// A WebSocket route's policy check, before the handshake (its frames then need none). In NO_RADIO the console has no
-// OpenThread to talk to: 503 as the Thread REST API answers.
+// A WebSocket route's checks before the handshake (its frames then need none): the interface policy and the login.
+static bool ws_allowed(httpd_req_t *req)
+{
+    return netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API) && auth_gate(req, AUTH_CONN_WEBSOCKET) == ESP_OK;
+}
+
+// The console's checks before the handshake. In NO_RADIO it has no OpenThread to talk to: 503 as the Thread REST API
+// answers.
 static esp_err_t gated_ws_handshake(httpd_req_t *req)
 {
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    if (!ws_allowed(req)) {
         return ESP_FAIL;
     }
     const int refused = device_api_console_ws_refusal(br_core_get_mode());
@@ -2964,11 +3000,11 @@ static esp_err_t gated_ws_handshake(httpd_req_t *req)
     return ESP_OK;
 }
 
-// The live log's policy check, before the handshake: the interface policy (403), the level in the URL (400) and the
-// number of viewers (503).
+// The live log's checks before the handshake: the interface policy (403), the login (401, 403, 429), the level in the
+// URL (400) and the number of viewers (503).
 static esp_err_t gated_logs_ws_handshake(httpd_req_t *req)
 {
-    if (!netcfg_request_allowed(req, NETCFG_SVC_DEVICE_API)) {
+    if (!ws_allowed(req)) {
         return ESP_FAIL;
     }
     char *query = request_query(req);
@@ -3002,51 +3038,60 @@ esp_err_t device_api_register(httpd_handle_t server)
     if (scan_err != ESP_OK) { // the rest of the device API does not depend on it
         ESP_LOGE(TAG, "mesh scan init failed: %s", esp_err_to_name(scan_err));
     }
+    // tools/tests/test_access_checks.py reads this table: a new route needs a row in the auth tests (test_scope.c).
     static const route_t routes[] = {
-        {"/device/status", HTTP_GET, status_get_handler},
-        {"/device/sniffer.pcap", HTTP_GET, pcap_get_handler},
-        {"/device/sniffer", HTTP_DELETE, sniffer_delete_handler},
-        {"/device/ota", HTTP_POST, ota_post_handler},
-        {"/device/ota/url", HTTP_POST, ota_url_post_handler},
-        {"/device/update", HTTP_GET, update_get_handler},
-        {"/device/update", HTTP_POST, update_post_handler},
-        {"/device/radio/firmware", HTTP_POST, radio_firmware_post_handler},
-        {"/device/radio/recover", HTTP_POST, radio_recover_post_handler},
-        {"/device/radio/log", HTTP_GET, radio_log_get_handler},
-        {"/device/reboot", HTTP_POST, reboot_post_handler},
-        {"/device/diag", HTTP_GET, device_api_diag_get_handler},
-        {"/device/network", HTTP_GET, network_get_handler},
-        {"/device/network", HTTP_PUT, network_put_handler},
-        {"/device/network/confirm", HTTP_POST, network_confirm_post_handler},
-        {"/device/zigbee", HTTP_GET, zigbee_get_handler},
-        {"/device/usbip", HTTP_GET, usbip_get_handler},
-        {"/device/usbip", HTTP_PUT, usbip_put_handler},
-        {"/device/usb", HTTP_GET, usb_get_handler},
-        {"/device/usb", HTTP_PUT, usb_put_handler},
-        {"/device/names", HTTP_GET, names_get_handler},
-        {"/device/names", HTTP_PUT, names_put_handler},
-        {"/device/time", HTTP_GET, time_get_handler},
-        {"/device/time", HTTP_PUT, time_put_handler},
-        {"/device/thread", HTTP_GET, thread_get_handler},
-        {"/device/thread", HTTP_PUT, thread_put_handler},
-        {"/device/thread/router_bans", HTTP_GET, router_bans_get_handler},
-        {"/device/thread/router_bans", HTTP_POST, router_bans_post_handler},
-        {"/device/topology", HTTP_POST, topology_post_handler},
-        {"/device/topology", HTTP_GET, topology_get_handler},
-        {"/device/routing", HTTP_GET, routing_get_handler},
-        {"/device/routing", HTTP_PUT, routing_put_handler},
-        {"/device/console", HTTP_GET, console_get_handler},
-        {"/device/console", HTTP_PUT, console_put_handler},
-        {"/device/logging", HTTP_GET, logging_get_handler},
-        {"/device/logging", HTTP_PUT, logging_put_handler},
-        {"/device/channels", HTTP_GET, channels_get_handler},
-        {"/device/channels", HTTP_POST, channels_post_handler},
-        {"/device/pins", HTTP_GET, pins_get_handler},
-        {"/device/radio/jumper", HTTP_PUT, radio_jumper_put_handler},
-        {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler},
-        {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler},
-        {DEVICE_API_ROUTER_BANS_PREFIX "*", HTTP_DELETE, router_bans_delete_handler},
-        {"/metrics", HTTP_GET, metrics_get_handler},
+        {"/device/status", HTTP_GET, status_get_handler, AUTH_CONN_REQUEST},
+        {"/device/sniffer.pcap", HTTP_GET, pcap_get_handler, AUTH_CONN_CAPTURE},
+        {"/device/sniffer", HTTP_DELETE, sniffer_delete_handler, AUTH_CONN_REQUEST},
+        {"/device/ota", HTTP_POST, ota_post_handler, AUTH_CONN_REQUEST},
+        {"/device/ota/url", HTTP_POST, ota_url_post_handler, AUTH_CONN_REQUEST},
+        {"/device/update", HTTP_GET, update_get_handler, AUTH_CONN_REQUEST},
+        {"/device/update", HTTP_POST, update_post_handler, AUTH_CONN_REQUEST},
+        {"/device/radio/firmware", HTTP_POST, radio_firmware_post_handler, AUTH_CONN_REQUEST},
+        {"/device/radio/recover", HTTP_POST, radio_recover_post_handler, AUTH_CONN_REQUEST},
+        {"/device/radio/log", HTTP_GET, radio_log_get_handler, AUTH_CONN_REQUEST},
+        {"/device/reboot", HTTP_POST, reboot_post_handler, AUTH_CONN_REQUEST},
+        {"/device/diag", HTTP_GET, device_api_diag_get_handler, AUTH_CONN_REQUEST},
+        {"/device/network", HTTP_GET, network_get_handler, AUTH_CONN_REQUEST},
+        {"/device/network", HTTP_PUT, network_put_handler, AUTH_CONN_REQUEST},
+        {"/device/network/confirm", HTTP_POST, network_confirm_post_handler, AUTH_CONN_REQUEST},
+        {"/device/zigbee", HTTP_GET, zigbee_get_handler, AUTH_CONN_REQUEST},
+        {"/device/usbip", HTTP_GET, usbip_get_handler, AUTH_CONN_REQUEST},
+        {"/device/usbip", HTTP_PUT, usbip_put_handler, AUTH_CONN_REQUEST},
+        {"/device/usb", HTTP_GET, usb_get_handler, AUTH_CONN_REQUEST},
+        {"/device/usb", HTTP_PUT, usb_put_handler, AUTH_CONN_REQUEST},
+        {"/device/names", HTTP_GET, names_get_handler, AUTH_CONN_REQUEST},
+        {"/device/names", HTTP_PUT, names_put_handler, AUTH_CONN_REQUEST},
+        {"/device/time", HTTP_GET, time_get_handler, AUTH_CONN_REQUEST},
+        {"/device/time", HTTP_PUT, time_put_handler, AUTH_CONN_REQUEST},
+        {"/device/thread", HTTP_GET, thread_get_handler, AUTH_CONN_REQUEST},
+        {"/device/thread", HTTP_PUT, thread_put_handler, AUTH_CONN_REQUEST},
+        {"/device/thread/router_bans", HTTP_GET, router_bans_get_handler, AUTH_CONN_REQUEST},
+        {"/device/thread/router_bans", HTTP_POST, router_bans_post_handler, AUTH_CONN_REQUEST},
+        {"/device/topology", HTTP_POST, topology_post_handler, AUTH_CONN_REQUEST},
+        {"/device/topology", HTTP_GET, topology_get_handler, AUTH_CONN_REQUEST},
+        {"/device/routing", HTTP_GET, routing_get_handler, AUTH_CONN_REQUEST},
+        {"/device/routing", HTTP_PUT, routing_put_handler, AUTH_CONN_REQUEST},
+        {"/device/console", HTTP_GET, console_get_handler, AUTH_CONN_REQUEST},
+        {"/device/console", HTTP_PUT, console_put_handler, AUTH_CONN_REQUEST},
+        {"/device/logging", HTTP_GET, logging_get_handler, AUTH_CONN_REQUEST},
+        {"/device/logging", HTTP_PUT, logging_put_handler, AUTH_CONN_REQUEST},
+        {"/device/channels", HTTP_GET, channels_get_handler, AUTH_CONN_REQUEST},
+        {"/device/channels", HTTP_POST, channels_post_handler, AUTH_CONN_REQUEST},
+        {"/device/pins", HTTP_GET, pins_get_handler, AUTH_CONN_REQUEST},
+        {"/device/radio/jumper", HTTP_PUT, radio_jumper_put_handler, AUTH_CONN_REQUEST},
+        {CHANNELS_PREFIX "*", HTTP_PUT, channel_put_handler, AUTH_CONN_REQUEST},
+        {CHANNELS_PREFIX "*", HTTP_DELETE, channel_delete_handler, AUTH_CONN_REQUEST},
+        {DEVICE_API_ROUTER_BANS_PREFIX "*", HTTP_DELETE, router_bans_delete_handler, AUTH_CONN_REQUEST},
+        {"/metrics", HTTP_GET, metrics_get_handler, AUTH_CONN_REQUEST},
+        // The login (spec 2026-12-03 auth, API). /auth/ is public; the gate asks /device/auth for admin.
+        {"/auth/state", HTTP_GET, device_api_auth_state_handler, AUTH_CONN_REQUEST},
+        {"/auth/login", HTTP_POST, device_api_auth_login_handler, AUTH_CONN_REQUEST},
+        {"/auth/logout", HTTP_POST, device_api_auth_logout_handler, AUTH_CONN_REQUEST},
+        {"/device/auth", HTTP_GET, device_api_auth_get_handler, AUTH_CONN_REQUEST},
+        {"/device/auth", HTTP_PUT, device_api_auth_put_handler, AUTH_CONN_REQUEST},
+        {"/device/auth/tokens", HTTP_POST, device_api_auth_token_post_handler, AUTH_CONN_REQUEST},
+        {DEVICE_API_AUTH_TOKENS_PREFIX "*", HTTP_DELETE, device_api_auth_token_delete_handler, AUTH_CONN_REQUEST},
     };
 
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {

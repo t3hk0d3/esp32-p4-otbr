@@ -10,12 +10,20 @@ export function stubDialog(): void {
   };
 }
 
-/** Stubs the phone media query. */
-export function viewport({ phone = false } = {}): void {
+/** Stubs the phone media query; the returned function crosses its width, as turning a phone does. */
+export function viewport({ phone = false } = {}): (phone: boolean) => void {
+  let isPhone = phone;
+  const listeners = new Set<() => void>();
   window.matchMedia = ((query: string) => ({
-    matches: query.includes('max-width') ? phone : false,
+    get matches() {
+      return query.includes('max-width') ? isPhone : false;
+    },
     media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
   })) as unknown as typeof window.matchMedia;
+  return (now) => {
+    isPhone = now;
+    for (const listener of [...listeners]) listener();
+  };
 }

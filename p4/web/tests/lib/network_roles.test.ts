@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DeviceNetwork, NetworkInterface } from '../../src/api/types';
 import {
   addressForRole,
+  networkForRole,
   pageVlan,
   ROLES,
   rolesOf,
@@ -178,6 +179,18 @@ describe('network_roles', () => {
         };
         expect(pageVlan(none, 'otbr.local')).toBeNull();
       });
+    });
+  });
+
+  describe('networkForRole', () => {
+    it("the page's network carries it: that one", () => {
+      expect(networkForRole(TWO, 'zigbee', '10.0.10.5:8080')?.ipv4).toBe('10.0.10.5');
+    });
+    it('another network does: that one', () => {
+      expect(networkForRole(TWO, 'rcp-proxy', '10.0.10.5')?.ipv4).toBe('10.0.20.7');
+    });
+    it('nothing read yet: null', () => {
+      expect(networkForRole(null, 'zigbee', '10.0.10.5')).toBeNull();
     });
   });
 

@@ -7,6 +7,10 @@ export type ApiResult<T> =
       detail: string | null;
       /** The refused field, when a 400 names one (PUT /device/names, /device/time). */
       field?: string;
+      /** The seconds a 429 says to wait (Retry-After). */
+      retryAfterS?: number;
+      /** The board's answer to a write was lost and a login is needed: a 401 that may not have come from the board. */
+      lost?: true;
     };
 
 export interface RequestOptions {
@@ -24,6 +28,28 @@ export interface RequestOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 5000;
+
+let unauthorized: () => void = () => {};
+let loginNeeded: () => Promise<boolean> = async () => false;
+
+/** `hook` runs on every 401 but those of /auth/ (there it is a wrong password). One hook: a later one replaces it. */
+export function onUnauthorized(hook: () => void): void {
+  unauthorized = hook;
+}
+
+/**
+ * `hook` says whether a login is needed after a write ended in a network failure: the board refuses an upload without
+ * reading it all, and the browser then loses the 401 with the connection. True makes the write's result a 401 marked
+ * `lost`.
+ */
+export function onLostWrite(hook: () => Promise<boolean>): void {
+  loginNeeded = hook;
+}
+
+/** No answer came, so the board may have done what a write asked; any other failure is its refusal. */
+export function outcomeUnknown(r: Extract<ApiResult<unknown>, { ok: false }>): boolean {
+  return r.status === 0 || r.lost === true;
+}
 
 function asText(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
@@ -48,6 +74,7 @@ export async function request<T>(
   path: string,
   opts: RequestOptions = {},
 ): Promise<ApiResult<T>> {
+  const isAuthPath = path.startsWith('/auth/');
   const controller = new AbortController();
   let timedOut = false;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -90,6 +117,8 @@ export async function request<T>(
       value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
     const error = asText(obj?.error);
     const field = asText(obj?.field);
+    const retryAfterS = Number(response.headers.get('Retry-After'));
+    if (response.status === 401 && !isAuthPath) unauthorized();
     return {
       ok: false,
       status: response.status,
@@ -97,8 +126,12 @@ export async function request<T>(
       // Thread REST names its reason ErrorMessage, the Thread web GUI message.
       detail: asText(obj?.detail) ?? asText(obj?.ErrorMessage) ?? asText(obj?.message),
       ...(field ? { field } : {}),
+      ...(response.status === 429 && retryAfterS > 0 ? { retryAfterS } : {}),
     };
   } catch {
+    const lostWrite = method !== 'GET' && !isAuthPath && !controller.signal.aborted;
+    if (lostWrite && (await loginNeeded()))
+      return { ok: false, status: 401, error: 'unauthorized', detail: null, lost: true };
     return { ok: false, status: 0, error: timedOut ? 'timeout' : 'network', detail: null };
   } finally {
     if (timer !== undefined) clearTimeout(timer);

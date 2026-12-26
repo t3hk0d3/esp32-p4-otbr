@@ -69,6 +69,7 @@ nav:
       - USB/IP server: usbip.md
       - Networking: networking.md
       - Routing to the mesh: routing.md
+      - Login and API tokens: security.md
       - Updates: updates.md
       - Packet capture: sniffer.md
       - Topology and console: topology.md

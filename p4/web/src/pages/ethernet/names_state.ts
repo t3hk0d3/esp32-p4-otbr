@@ -20,6 +20,7 @@ import { blocked } from './network_state';
 const PUT_TIMEOUT_MS = 10000;
 /** mDNS probes the new name before the board answers by it. */
 const SETTLE_MS = 2000;
+const READ_FAILED = 'The names could not be read: ';
 const FIELDS: NameField[] = ['hostname', 'ha_name', 'dhcp_name'];
 
 export type Line = { text: string; tone: 'plain' | 'error' };
@@ -50,7 +51,7 @@ export async function loadNames(): Promise<boolean> {
   const r = await request<DeviceNames>('GET', '/device/names');
   if (!r.ok || !r.data) {
     names.lines.mdns.value = {
-      text: `The names could not be read: ${r.ok ? 'no answer body' : errorMessage(r)}`,
+      text: READ_FAILED + (r.ok ? 'no answer body' : errorMessage(r)),
       tone: 'error',
     };
     return false;
@@ -62,6 +63,7 @@ export async function loadNames(): Promise<boolean> {
   names.api.value = r.data;
   names.saved.value = s;
   if (!editing) names.form.value = s;
+  if (names.lines.mdns.value.text.startsWith(READ_FAILED)) names.lines.mdns.value = EMPTY;
   return true;
 }
 

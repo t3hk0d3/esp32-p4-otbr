@@ -172,12 +172,26 @@ tools/trel_peer/down.sh; tools/trel_peer/flash_c6.sh cli     # back to the ot_cl
 `up.sh` for the variables. While the devkit is the RCP, run no other on-board tests: the `peer` fixture would write CLI
 commands into the RCP's UART.
 
+`test_auth.py`, and the tests of `test_ha_compat.py` and `test_zigbee.py` that use a token, turn the board's login on
+and off again after each test. Ctrl-C and the `timeout` wait until that is done and a radio is back in its old mode (a
+line says so): do not kill the run meanwhile. Log with `tee -i`: Ctrl-C ends a plain `tee`, and with it the only place
+that would say that the board could not be put back. The tests skip when the login is on already (`-rs` shows why), and
+fail when API tokens named `pytest-…` say that a killed run left it on: then use the console `auth reset` and delete
+those tokens on **System › Security**.
+
 A test that kills the radio (`rcp_kill`, `c6_hold`) leaves a flag: after an aborted run use the console `c6_hold 0` and
 reboot (and `c6_jumper_ignore 0` after an aborted `test_hosted_install.py`). A killed `test_routing.py` or
 `test_routing_api.py` run (for example by the `timeout`) leaves the board's routing settings changed and the ones it found in
 `p4/pytest/.routing-restore.json`; put them back and delete the file (the next run refuses to start while it exists):
 `curl -X PUT http://<board>/device/routing -H 'Content-Type: application/json' -d @p4/pytest/.routing-restore.json && rm p4/pytest/.routing-restore.json`. A Thread peer that stops answering is fixed by an RTS reset. Test builds add console commands (`p4/main/test_cmds.c`)
 that the on-board tests use; never ship them.
+
+Test builds can log secrets: at the log level debug, ESP-IDF's web server writes the headers of requests to the log,
+passwords and tokens included. Do not use one with a real password; release builds have no such messages in them. That a
+downgrade to a release without the login opens the board, and that the login counts again after the next update, follows
+from the code and was not tried on a board.
+
+`auth kdf` compares the password check on the SHA engine with ESP-IDF's own and prints `PASS` or `FAIL` with both times.
 
 ## On-board checks
 

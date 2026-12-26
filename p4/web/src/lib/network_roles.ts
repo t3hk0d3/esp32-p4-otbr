@@ -90,6 +90,21 @@ export function pageVlan(net: DeviceNetwork | null, pageHost: string): NetworkIn
 }
 
 /**
+ * The network a client reaches what the role serves on: the page's when that carries it, else one that does and has an
+ * IPv4 address. Null when no network with an address carries it.
+ */
+export function networkForRole(
+  net: DeviceNetwork | null,
+  role: Role,
+  pageHost: string,
+): NetworkInterface | null {
+  const carriers = withRole(net, role);
+  const page = pageVlan(net, pageHost);
+  if (page && carriers.includes(page)) return page;
+  return carriers.find((i) => i !== page && typeof i.ipv4 === 'string' && i.ipv4 !== '') ?? null;
+}
+
+/**
  * Where a client reaches what the role serves: the page host as given when the page's network carries it, else the
  * IPv4 address of a network that does, with the page's port. Null when no network with an address carries it.
  *
@@ -103,11 +118,10 @@ export function addressForRole(
   role: Role,
   pageHost: string,
 ): string | null {
-  const carriers = withRole(net, role);
-  const page = pageVlan(net, pageHost);
-  if (page && carriers.includes(page)) return pageHost;
-  const other = carriers.find((i) => i !== page && typeof i.ipv4 === 'string' && i.ipv4 !== '');
-  return other ? `${other.ipv4}${splitHost(pageHost).port}` : null;
+  const network = networkForRole(net, role, pageHost);
+  if (!network) return null;
+  if (network === pageVlan(net, pageHost)) return pageHost;
+  return `${network.ipv4}${splitHost(pageHost).port}`;
 }
 
 /** How the Home Assistant texts name the Thread management network. */

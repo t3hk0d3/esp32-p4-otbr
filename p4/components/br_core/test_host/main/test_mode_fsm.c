@@ -609,14 +609,23 @@ TEST_CASE("On any other storage init error: the device is degraded", "[mode_fsm]
     TEST_ASSERT_TRUE(mode_fsm_storage_degraded(ESP_FAIL));
 }
 
-TEST_CASE("On a degraded storage: OpenThread may not start", "[mode_fsm]")
+TEST_CASE("On a degraded storage: OpenThread may not start, the storage is unavailable", "[mode_fsm]")
 {
-    TEST_ASSERT_FALSE(mode_fsm_radio_start_allowed(true));
+    TEST_ASSERT_EQUAL_STRING("storage unavailable", mode_fsm_storage_fault(true, MODE_FSM_STORAGE_MIN_ENTRIES));
+    TEST_ASSERT_EQUAL_STRING("storage unavailable", mode_fsm_storage_fault(true, 0));
 }
 
-TEST_CASE("On a healthy storage: OpenThread may start", "[mode_fsm]")
+TEST_CASE("On a storage with too few free entries: OpenThread may not start, the storage is full", "[mode_fsm]")
 {
-    TEST_ASSERT_TRUE(mode_fsm_radio_start_allowed(false));
+    // OpenThread aborts when it cannot save its settings, so a start on a full storage is a restart loop.
+    TEST_ASSERT_EQUAL_STRING("storage full", mode_fsm_storage_fault(false, 0));
+    TEST_ASSERT_EQUAL_STRING("storage full", mode_fsm_storage_fault(false, MODE_FSM_STORAGE_MIN_ENTRIES - 1));
+}
+
+TEST_CASE("On a healthy storage with enough free entries: OpenThread may start", "[mode_fsm]")
+{
+    TEST_ASSERT_NULL(mode_fsm_storage_fault(false, MODE_FSM_STORAGE_MIN_ENTRIES));
+    TEST_ASSERT_NULL(mode_fsm_storage_fault(false, SIZE_MAX));
 }
 
 /* ---- fault hook task ---- */

@@ -21,6 +21,7 @@ import pexpect
 import pytest
 import requests
 from conftest import BOOT_TIMEOUT_S, GOT_IP, ROM_BANNER, wait_ot_state, wait_reachable
+from raw_websocket import upgrade, upgrade_headers
 from test_vlan import (  # noqa: F401  (fixtures of the VLAN rig)
     docker_run,
     link_local,
@@ -214,15 +215,6 @@ def host_address_towards(board):
         return probe.getsockname()[0]
 
 
-def upgrade_headers():
-    return {
-        "Connection": "Upgrade",
-        "Upgrade": "websocket",
-        "Sec-WebSocket-Version": "13",
-        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
-    }
-
-
 async def collect(ws, seconds):
     """Text frames until `seconds` passed or the socket closed (ws.receive's own timeout restarts on pings)."""
     frames = []
@@ -264,17 +256,8 @@ class RawViewer:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, self.RCVBUF)
         self.sock.settimeout(5)
         self.sock.connect((board_ip, 80))
-        request = (
-            f"GET /device/logging/ws?level={level} HTTP/1.1\r\nHost: board\r\n"
-            + "".join(f"{k}: {v}\r\n" for k, v in upgrade_headers().items())
-            + "\r\n"
-        )
-        self.sock.sendall(request.encode())
-        data = b""
-        while b"\r\n\r\n" not in data:
-            data += self.sock.recv(1024)
-        head, _, self.buffer = data.partition(b"\r\n\r\n")
-        assert head.split()[1] == b"101", head
+        head, self.buffer = upgrade(self.sock, f"/device/logging/ws?level={level}")
+        assert head.split()[1:2] == [b"101"], head
 
     def frames(self, seconds):
         """(opcode, payload) of the frames that arrive within `seconds`; pings are answered.

@@ -81,6 +81,24 @@ describe('CopyField', () => {
     });
   });
 
+  describe('on Copy over plain http inside a dialog', () => {
+    it('selects from a field inside that dialog: one outside it cannot be selected', async () => {
+      clipboard('none');
+      let host: Element | null | undefined;
+      (document as ExecDoc).execCommand = () => {
+        host = document.querySelector('textarea')?.parentElement;
+        return true;
+      };
+      render(
+        <dialog open>
+          <CopyField label="URL" value="x" />
+        </dialog>,
+      );
+      await copy();
+      expect(host?.tagName).toBe('DIALOG');
+    });
+  });
+
   describe('on no way to copy', () => {
     it('says "Select and copy" and selects the value for the person to copy', async () => {
       clipboard('none');

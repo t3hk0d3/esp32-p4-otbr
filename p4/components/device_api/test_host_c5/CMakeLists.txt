@@ -7,7 +7,8 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/.." "${CMAKE_CURRENT_LIST_DI
                          "${CMAKE_CURRENT_LIST_DIR}/../../radio_mux" "${CMAKE_CURRENT_LIST_DIR}/../../rcp_proxy" "${CMAKE_CURRENT_LIST_DIR}/../../zigbee"
                          "${CMAKE_CURRENT_LIST_DIR}/../../self_update" "${CMAKE_CURRENT_LIST_DIR}/../../logging"
                          "${CMAKE_CURRENT_LIST_DIR}/../../timesync" "${CMAKE_CURRENT_LIST_DIR}/../../usbip"
-                         "${CMAKE_CURRENT_LIST_DIR}/../../usb_port" "${CMAKE_CURRENT_LIST_DIR}/../../../../common/rcp_sync_proto")
+                         "${CMAKE_CURRENT_LIST_DIR}/../../usb_port" "${CMAKE_CURRENT_LIST_DIR}/../../auth" # device_api (auth_json.c)
+                         "${CMAKE_CURRENT_LIST_DIR}/../../../../common/rcp_sync_proto")
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../../../common/radio_board")
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../board_header")
 set(COMPONENTS main)
