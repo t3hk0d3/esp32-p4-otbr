@@ -117,7 +117,7 @@ bool usb_port_hub_attached(void)
 // Makes the High-Speed OTG controller Full/Low-Speed only (the DWC core's HCFG.FSLSSupp). Called while the root port
 // is not powered (install, and every power-on: a root port recovery soft-resets the core and clears the bit), or by
 // the watcher with nothing listed, so nothing has negotiated a speed.
-// To be replaced by usb_host_config_t.fsls_only once the ESP-IDF USB DWC HAL supports it (on v6.1 esp-usb answers
+// To be replaced by usb_host_config_t.fsls_only once the ESP-IDF USB DWC HAL supports it (on v6.1.1 esp-usb answers
 // ESP_ERR_NOT_SUPPORTED).
 // The register block: esp-usb's peripheral 0 (peripheral_map 0 or BIT0) is HAL port 0, which the P4's
 // USB_DWC_LL_GET_HW(0) maps to USB_DWC_HS (0x50000000, esp32p4.peripherals.ld).

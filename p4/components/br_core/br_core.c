@@ -974,13 +974,6 @@ void br_core_get_trel(br_core_trel_t *out)
 
 // ---- mode state machine: real operations (run under the OpenThread lock) ----
 
-// Private API of the openthread component. The border router library registers a main loop workflow named
-// "dns_upstream_query"; the registry keeps only 15 characters but compares 16 when unregistering, so
-// esp_openthread_border_router_deinit leaves a stale entry whose process function then fails the next main loop.
-// Unregistering with the stored name removes it.
-void esp_openthread_platform_workflow_unregister(const char *name);
-#define DNS_UPSTREAM_WORKFLOW "dns_upstream_qu"
-
 static esp_err_t ot_result(otError error, const char *what)
 {
     if (error != OT_ERROR_NONE) {
@@ -1071,7 +1064,7 @@ static esp_err_t op_quiet_radio(void)
 // OpenThread's task queue runs a function on the OpenThread task with the lock held. Its header is private to the
 // component, the function itself is exported.
 typedef void (*ot_task_fn_t)(void *);
-// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1); revisit on an IDF update.
+// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1.1); revisit on an IDF update.
 extern esp_err_t esp_openthread_task_queue_post(ot_task_fn_t task, void *arg);
 
 typedef struct {
@@ -1153,24 +1146,25 @@ void core_teardown_openthread(void)
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "border router deinit: %s", esp_err_to_name(err));
         }
-        esp_openthread_platform_workflow_unregister(DNS_UPSTREAM_WORKFLOW);
         g_core.border_router_up = false;
     }
     if (g_core.ot_netif) {
+        // The glue first: its deinit stops the netif it was attached to. Without the OpenThread lock: the stop waits
+        // for the lwIP thread, whose transmit takes it.
+        esp_openthread_netif_glue_deinit();
         esp_netif_destroy(g_core.ot_netif);
         g_core.ot_netif = NULL;
-        esp_openthread_netif_glue_deinit();
     }
-    // esp_openthread_deinit expects the lock to be held (it finalises the instance, which releases the lock in
-    // its UDP callbacks) and deletes the lock itself, so there is no release afterwards. After an initialisation that
-    // was abandoned (an incompatible RCP parks the task inside esp_openthread_init) there is nothing safe to deinit.
+    // esp_openthread_deinit takes the lock itself and deletes it, so it is called without it. Never add an outer
+    // acquire: the lock is recursive, and the platform callbacks that give it up while they wait (TREL, UDP) would
+    // still hold it, which hangs against the mDNS task. After an initialisation that was abandoned (an incompatible RCP
+    // parks the task inside esp_openthread_init) there is nothing safe to deinit.
     if (g_core.ot_initialised) {
         void (*cli_hook)(bool) = atomic_load(&s_ot_cli_hook);
 
         if (cli_hook) {
             cli_hook(false); // the CLI's task queue goes with esp_openthread_deinit
         }
-        esp_openthread_lock_acquire(portMAX_DELAY);
         esp_openthread_deinit();
         g_core.ot_initialised = false;
     }

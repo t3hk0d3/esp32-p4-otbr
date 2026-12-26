@@ -541,7 +541,7 @@ target tests: `p4/pytest/test_rest_guard.py`, `test_br_boot.py::test_radio_fault
 
 `tools/ot_radio_port.cmake` (radio channel mux, Task 7) generates `p4/build/ot_port_components/openthread` at every
 configure, and that component overrides ESP-IDF's `openthread` (`EXTRA_COMPONENT_DIRS`). It holds symlinks to IDF's
-`components/openthread` (v6.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
+`components/openthread` (v6.1.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
 `p4/ot_port/mux_spinel_interface.cpp`, `mux_spinel_interface.hpp`, `mux_gone_answer.{c,h}` (the answers after GONE,
 host-tested in `p4/ot_port/test_host`), `esp_openthread_mux.h` and radio_mux's header-only
 `radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and three patched copies.
@@ -589,7 +589,7 @@ A build directory that this version or a later one has configured cannot build a
 `tools/cache_arbitration_patch.cmake` (P4 v3.x L1 D-cache livelock, 2026-11-25) generates
 `<build dir>/idf_patch_components/hal` at every configure in the same way, and that component overrides ESP-IDF's `hal`
 (`EXTRA_COMPONENT_DIRS`; the bootloader keeps IDF's own). It holds symlinks to every entry of IDF's `components/hal`
-(v6.1) and one patched copy. It applies to every P4 target; on `ESP32-P4-rev1.3` builds the setter it calls compiles to
+(v6.1.1) and one patched copy. It applies to every P4 target; on `ESP32-P4-rev1.3` builds the setter it calls compiles to
 nothing. The C6 projects don't include it.
 
 - `cache_hal.c`: in `cache_hal_init`, after IDF's
