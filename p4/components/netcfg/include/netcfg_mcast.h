@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 #define NETCFG_MCAST_MAC_LEN 6
-#define NETCFG_MCAST_GROUPS_MAX 16 /* above the EMAC's 7 free slots, so groups stay counted after the fallback */
+#define NETCFG_MCAST_GROUPS_MAX 16 /* above the EMAC's 8 filter slots, so groups stay counted after the fallback */
 
 typedef struct {
     esp_err_t (*add_filter)(void *ctx, const uint8_t mac[NETCFG_MCAST_MAC_LEN]);
