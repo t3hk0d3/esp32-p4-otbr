@@ -628,14 +628,19 @@ nothing. The C6 projects don't include it.
 
 Vendored from:
 
-- Component: `espressif/usb_host_cdc_acm` 2.4.1 (ESP Component Registry; esp-usb commit
-  `eb0f02163be96dfc753cf43d1207329e44f1ca60`, `host/class/cdc/usb_host_cdc_acm`), component hash
-  `5bc1372b46de79ccae1dd17de48e30dfa1e8ab75269c2ebf54da01370f9e42fb`.
-- Copied unchanged from the managed component the build resolved (every file matched the archive's `CHECKSUMS.json`;
-  that file and `.component_hash` are left out) to `p4/components/usb_host_cdc_acm`.
+- Component: `espressif/usb_host_cdc_acm` 2.5.0 (ESP Component Registry; esp-usb commit
+  `a3f09cbb6e789a9628b0f2cdac2e7a662db9dd98`, `host/class/cdc/usb_host_cdc_acm`), component hash
+  `adb13068187e723df8dbc2e42fcb15a765d4599a401e2e0385eff361d3fc5239`.
+- The registry's archive (its files give that component hash), copied to `p4/components/usb_host_cdc_acm`. First
+  vendored at 2.4.1; moved to 2.5.0 on 2026-12-26 with a three-way merge (2.4.1, 2.5.0, ours). None of the patches is
+  fixed upstream in 2.5.0. The difference to the archive is patches 30, 31, 32, 33, 46 and 53 and nothing else.
 - `override_path` in `p4/components/radio_mux/idf_component.yml` makes every user (radio_mux, `usb_host_ch34x_vcp`
   2.2.1, `usb_host_cp210x_vcp` 2.2.0, `esp-serial-flasher`) build this copy; `p4/dependencies.lock` lists it as a
   `local` source and no `espressif__usb_host_cdc_acm` is downloaded.
+- `CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS` (new in `espressif/usb` 1.7.0, supported by the driver since
+  2.5.0) must stay off, its default: with it the driver has no task of its own and nothing here calls
+  `usb_host_common_clients_handle_events`; `usb_port` and `usbip` handle their own clients too. Patches 32 and 33
+  rely on the driver's task.
 
 Same rules as above: upstream formatting, excluded from pre-commit, every change listed here. Patch numbers continue
 the sequence above.
@@ -657,30 +662,28 @@ the sequence above.
 
 31. Applied (CH34x late answers, 2026-11-07). `usb_host_cdc_acm`: the bulk IN transfer keeps the length asked for at
    open. `include/esp_private/cdc_host_common.h`: new field `data.in_xfer_len`; `cdc_acm_host.c`
-   `cdc_acm_transfers_allocate` sets it to the asked length rounded down to whole max packets (below one packet:
-   upstream's length from the allocated buffer) and uses it for the first submit; `cdc_acm_reset_in_transfer` uses it
-   instead of the allocated `data_buffer_size`. Reason: `urb_alloc` rounds transfer buffers up to the cache line (at
-   least 64 bytes on the P4), so a one-packet (32-byte) CH340 IN transfer became two packets after the first
-   completion. A bulk IN transfer completes only on a short packet or when full, and USB serial bridges send no ZLP:
-   a received burst ending on a packet boundary stayed in the transfer until the device sent again, which showed as
-   ~2 s late answers on the OllyZig (CH340) under Zigbee and rcp-proxy load. radio_mux's `usb_transport.c` asks for
-   one max packet (`in_buffer_size` 0). Linux's usb-serial also reads one max packet per URB, but keeps two read URBs
+   `cdc_acm_transfers_allocate` sets it to the asked length rounded up to whole max packets (since 2.5.0 upstream's
+   own `rounded_len`; before, this patch rounded down) and uses it for the first submit; `cdc_acm_reset_in_transfer`
+   uses it instead of the allocated `data_buffer_size`, which upstream still takes after the first completion.
+   Reason: `urb_alloc` rounds transfer buffers up to the cache line (at least 64 bytes on the P4), so a one-packet
+   (32-byte) CH340 IN transfer became two packets after the first completion. A bulk IN transfer completes only on a
+   short packet or when full, and USB serial bridges send no ZLP: a received burst ending on a packet boundary stayed
+   in the transfer until the device sent again, which showed as ~2 s late answers on the OllyZig (CH340) under Zigbee
+   and rcp-proxy load. radio_mux's `usb_transport.c` asks for one max packet (`in_buffer_size` 0).
+   Linux's usb-serial also reads one max packet per URB, but keeps two read URBs
    in flight, so the bridge always has a transfer to complete into; this driver has one IN transfer in flight, so
    every packet now waits for a software turnaround (completion, `data_cb`, resubmit) that the bridge's receive FIFO
    must cover. Not measured under a sustained stream yet (docs/radios.md, "Verifying on a board"); if `uart_errors`
    or `drops` move there, the fallback is a longer transfer only for devices known to send ZLPs, or a second IN
-   transfer here. Below one packet (`0 < in_buf_len < MPS` with a buffer still under one MPS after the cache-line
-   rounding, for example an HS device with MPS 512 asked for 100 bytes) `in_xfer_len` comes out 0 and a zero-length
-   IN is submitted, as upstream also did; this project never asks for that (it passes 0). Upstream's `host_test` that
-   opens with `in_buffer_size = 100` (`test_device_interaction.cpp`) would now expect a first submit of 64 bytes, not
-   100: adjust it if that test is ever revived here. Host test: none (no USB host mocks, see patch 30).
+   transfer here. The rounding matters only for a length that is not a multiple of the max packet: radio_mux passes 0
+   (one packet) and `esp-serial-flasher` 512. Host test: none (no USB host mocks, see patch 30).
    (docs/superpowers/specs/2026-11-06-radio-channel-mux-design.md)
 
 32. Applied (CH34x UART overrun, 2026-11-07). `usb_host_cdc_acm`: `CDC_ACM_IN_XFERS` (8) bulk IN transfers in flight
    per device. `include/esp_private/cdc_host_common.h`: new `CDC_ACM_IN_XFERS`; `data.in_xfer`,
    `data.in_data_buffer_base` and `data.in_polling` become arrays of that size (`in_xfer_len` and `in_mps` stay shared:
    the transfers are allocated alike). `cdc_acm_host.c`: `cdc_acm_transfers_allocate` allocates each transfer (patch
-   28's length for all; a failed allocation frees the ones before it); `cdc_acm_transfers_free` frees each;
+   31's length for all; a failed allocation frees the ones before it); `cdc_acm_transfers_free` frees each;
    `cdc_acm_reset_in_transfer` takes the transfer's index; the new `cdc_acm_submit_in_polls` submits every transfer not
    already polling, in index order, from `cdc_acm_start` and `cdc_acm_resume`; `cdc_acm_suspend_polling` and
    `cdc_acm_host_close` clear every `in_polling` flag, and close halts, flushes and clears the shared endpoint once
@@ -691,9 +694,10 @@ the sequence above.
    `usb_host.c` `_handle_pending_ep` dequeues them in that order and runs each callback to its end on the CDC driver
    task (`usb_host_client_handle_events`), so `data_cb` sees the data in arrival order, one call at a time; the
    resubmit inside the callback goes behind the transfer still in flight. "Data not processed" (`data_cb` returning
-   false): upstream appends the next data into the same buffer (not on the P4: `SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE`
-   only warns there); with more than one transfer the next data already lands in another transfer, so it is treated
-   as processed, with one `ESP_LOGW` per boot; with `CDC_ACM_IN_XFERS` 1 the upstream code is compiled unchanged.
+   false): upstream appends the next data into the same buffer (not on the P4, `SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE`,
+   and the ESP32-S31: it only warns there); with more than one transfer the next data already lands in another
+   transfer, so it is treated as processed, with one `ESP_LOGW` per boot; with `CDC_ACM_IN_XFERS` 1 the upstream
+   code is compiled unchanged.
    radio_mux's `data_cb` always returns true; the ch34x and cp210x VCP drivers pass the user's callback through.
    Memory: seven more transfers per open device (one max packet each, a 64-byte DMA buffer after the cache-line
    rounding: 448 bytes).

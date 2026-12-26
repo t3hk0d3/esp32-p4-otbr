@@ -31,8 +31,8 @@ p4/components/esp_ot_br_server, p4/components/esp_br_http_ota
     each directory). Modified; every change is listed in p4/components/PATCHES.md.
 
 p4/components/usb_host_cdc_acm
-    espressif/usb_host_cdc_acm 2.4.1 from the ESP Component Registry (esp-usb, https://github.com/espressif/esp-usb,
-    commit eb0f02163be96dfc753cf43d1207329e44f1ca60). Copyright Espressif Systems (Shanghai) CO LTD. Licensed under
+    espressif/usb_host_cdc_acm 2.5.0 from the ESP Component Registry (esp-usb, https://github.com/espressif/esp-usb,
+    commit a3f09cbb6e789a9628b0f2cdac2e7a662db9dd98). Copyright Espressif Systems (Shanghai) CO LTD. Licensed under
     the Apache License 2.0 (see its LICENSE file). Modified; every change is listed in p4/components/PATCHES.md.
 
 p4/components/zigbee/ziggurat
