@@ -24,8 +24,8 @@ SIZES_BASE ?=
 SIZES_BASE_LABEL ?=
 MKDOCS ?= uvx --with mkdocs-material mkdocs
 SITE ?= site
-CASE_PY ?= PYTHONPATH=case uv run --quiet --python 3.12 --no-project --with build123d==0.13.0 --with trimesh==5.1.1 \
-	--with numpy==2.5.4 --with matplotlib==3.11.2 --with rtree==1.4.1 --with scipy==1.18.1 --with shapely==2.2.0 --with networkx==3.7 --with pytest==9.1.1 python
+CASE_PY ?= PYTHONPATH=case uv run --quiet --python 3.12 --no-project --with build123d==0.15.0 --with trimesh==5.2.6 \
+	--with numpy==2.5.5 --with matplotlib==3.11.2 --with rtree==1.4.1 --with scipy==1.18.1 --with shapely==2.2.0 --with networkx==3.7 --with pytest==9.2.0 python
 BOARD_STEP := .artifacts/board/board.stp
 
 IDF := $(if $(shell command -v idf.py),,. "$(IDF_EXPORT)" >/dev/null &&)
@@ -218,7 +218,7 @@ docs-screenshots: ## Retake the docs' web UI screenshots into docs/images/ from 
 	cd p4/web && OTBR_DOCS_SHOTS=$(CURDIR)/docs/images OTBR_DOCS_IMAGE=$(IMAGE) npm run e2e -- docs_shots
 
 routing-vectors: ## Regenerate the routing host-test vectors (vectors.h) with scapy
-	uv run --no-project --with scapy==2.6.1 python tools/routing_vectors.py \
+	uv run --no-project --with scapy==2.8.0 python tools/routing_vectors.py \
 		p4/components/routing/test_host/main/vectors.h
 
 ip6-vectors: ## Regenerate netcfg's IPv6 address vectors (ip6_vectors.h) from ip6_vectors.json
