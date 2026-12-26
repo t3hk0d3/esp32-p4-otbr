@@ -50,7 +50,7 @@ From reading the upstream sources on 2026-12-24 and 25. Nothing has been built y
 | Patch | Verdict |
 |---|---|
 | esptool-js `runStub` wrapper (`docs/assets/flasher.js`) | **Remove** (PR 1): 0.8.0 runs `postConnect` in the recovery path (upstream PR #276). |
-| All-nodes join (`netcfg_mcast_glue_join_all_nodes`, issue 88) | **Remove** (PR 2): v6.1.1's `esp_netif_lwip.c` adds and removes `ff02::1` per netif through `driver_set_mac_filter`. |
+| All-nodes join (`netcfg_mcast_glue_join_all_nodes`, issue 88) | Keep (corrected 2026-12-26, first verdict was "remove"): v6.1.1's `esp_netif_lwip.c` adds `ff02::1` itself, but before it stores the netif's `esp_netif` pointer. With `CONFIG_LWIP_PPP_SUPPORT=y`, which our `struct netif` layout needs, the add is lost without a message. |
 | Multicast group table and pass-all fallback (`mcast_table.c`) | Keep: the EMAC driver is unchanged, 8 slots and no deduplication, and two VLAN netifs share it. |
 | `tools/cache_arbitration_patch.cmake` (esp-idf#19369) | Keep: open, no fix in v6.1.1 or on `release/v6.1`. |
 | `tools/ot_radio_port.cmake` | Keep: radio mux and router ban list are ours. Every replaced text occurs once in v6.1.1. |

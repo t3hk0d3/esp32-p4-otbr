@@ -4,7 +4,7 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** every upstream dependency at the version in the spec's table, and the two workarounds upstream has made
-unnecessary removed.
+unnecessary removed (one of them stays after all, see Task 4).
 
 **Architecture:** five parts, one branch and one PR each, in order. Vendored code is updated by a three-way merge (old
 upstream, new upstream, ours), never by re-typing patches. Behaviour changes are limited to three places: the all-nodes
@@ -166,7 +166,12 @@ rom_flash (ROM recovery, checked on the board)
   `base-968d7b11`, the `struct netif` offsets equal the baseline, no new warnings. Report `make sizes-report` against the baseline.
 - [ ] Commit, locks included.
 
-### Task 4: remove the all-nodes join
+### Task 4: the all-nodes join
+
+**Changed 2026-12-26: the join stays.** ESP-IDF v6.1.1 joins all-nodes before it stores the netif's `esp_netif` pointer
+(`esp_netif_lwip.c:1058` and `:1070`). With `CONFIG_LWIP_PPP_SUPPORT=y` the filter callback then finds no `esp_netif` and
+returns without a message, so removing ours would bring issue 88 back. The task is now comments only: `mcast_glue.c`,
+`ifaces.c` and `netcfg_glue.h` state the v6.1.1 facts. The original steps follow for the record.
 
 **Files:** `p4/components/netcfg/ifaces.c`, `mcast_glue.c`, `netcfg_glue.h`, `test_host/main/test_mcast.c`.
 
