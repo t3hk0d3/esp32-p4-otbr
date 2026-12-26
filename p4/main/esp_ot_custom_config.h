@@ -2,6 +2,11 @@
 
 // Raw link API: needed by the sniffer (spec 5.5) and on the RCP side.
 #define OPENTHREAD_CONFIG_LINK_RAW_ENABLE 1
+// With the raw link on, the OpenThread of IDF v6.1.1 uses OPENTHREAD_RADIO as a value (core/mac/sub_mac.hpp), which an
+// FTD build does not define. 0 is what OpenThread's own ncp_config.h defaults it to.
+#ifndef OPENTHREAD_RADIO
+#define OPENTHREAD_RADIO 0
+#endif
 
 // This file is included before ESP-IDF's FTD defaults, so what is defined here wins.
 
