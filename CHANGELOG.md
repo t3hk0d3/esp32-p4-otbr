@@ -87,6 +87,10 @@ release's `versions.txt`.
   filter is full, it falls back to receiving all multicast.
 - A board whose settings storage is full no longer restarts in a loop, unreachable over the network. It runs without
   Thread and says why (`fault_reason` is `storage full`). See `docs/troubleshooting.md`.
+- Updated USB host library: a device behind an external hub gets its recovery time after a port reset, and USB/IP no
+  longer reports more data than arrived for an interrupt IN transfer.
+- An RCP proxy target given as a `.local` name that only has an IPv6 link-local address is addressed on the network
+  that answered.
 
 ## [0.8.0] - 2026-12-08
 

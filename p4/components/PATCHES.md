@@ -144,7 +144,7 @@ reason, spec reference.
    whether that exposure is acceptable). `tests/run_host_tests.py` (`tools/run_vendored_rest_tests.sh`) takes the route-slot defines and
    the `NETCFG_GATE` macro from the source and stubs `xTaskCreatePinnedToCore` and `netcfg_request_allowed`; `test_rest.c` checks the
    gate (method -> service class, a refusal never reaches the dispatcher). (spec 5.8, 5.13)
-13. Applied (Task 19B). `espressif/mdns` 1.14.1 (managed component, not vendored, **no source change**): link-time interposition
+13. Applied (Task 19B). `espressif/mdns` 1.16.1 (managed component, not vendored, **no source change**): link-time interposition
    instead of a patch. The library has no hook for received packets and lwIP has no IPv4 input hook, so `netcfg` links with
    `-Wl,--wrap=udp_recv` (`-Wl,-u,__wrap_udp_recv` keeps the archive member) and `p4/components/netcfg/mdns_filter.c` puts a
    filter in front of the receive callback the library installs on its port-5353 PCB: a datagram whose source is an address of
@@ -184,22 +184,40 @@ reason, spec reference.
    out get the original bytes. A re-written packet has no name compression, so no pointer can lead into a removed record; it
    can be larger than the original, and records that no longer fit in the library's 1460 bytes are left out, additional
    records first.
-   Third interposition: `-Wl,--wrap=mdns_priv_pcb_set_duplicate`, an empty function in `mdns_filter.c`. The library compares an A or
-   AAAA record under one of its names with the address of the interface's "other" one and, on a match, switches the interface
-   off as a second one in the same network, until the other goes down. It sets that pair for the predefined Wi-Fi and Ethernet
-   interfaces only; for one registered with `mdns_register_netif` the field stays 0 (`s_esp_netifs[].duplicate` in
-   `mdns_netif.c`), which is the first registered interface. So one record with the first VLAN's IPv4 address, when that is the
-   higher one, silenced the second VLAN. The receive rules above do not catch every such record: a packet that does not parse
-   is handed on, and they look at the hostname only, while the library also takes a record under one of its services. With the
-   empty function the library ignores the rest of the packet. Check before a new version whether the field is initialised.
-   The three use four private symbols of 1.14.1: `mdns_priv_if_write` and `mdns_priv_pcb_set_duplicate` (wrapped),
-   `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
-   signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
+   Third and fourth interposition, both in `mdns_filter.c`: `-Wl,--wrap=mdns_priv_netif_get_other_interface` and
+   `-Wl,--wrap=mdns_priv_pcb_set_duplicate`. The library compares an A or AAAA record under one of its names with the address
+   of the interface's "other" one and, on a match, switches the interface off as a second one in the same network, until the
+   other goes down. It sets that pair for the predefined Wi-Fi and Ethernet interfaces only, never for one registered with
+   `mdns_register_netif`. So one record with the other VLAN's address could silence a VLAN. The receive rules above do not
+   catch every such record: a packet that does not parse is handed on, and they look at the hostname only, while the library
+   also takes a record under one of its services. The set_duplicate wrapper is empty, so the library only ignores the rest of
+   the packet. The get_other_interface wrapper returns the other of the two slots (`tcpip_if ^ 1`, hence the compile-time
+   check that `CONFIG_MDNS_MAX_INTERFACES` is 2; an invalid index gives `CONFIG_MDNS_MAX_INTERFACES`): up to 1.14.1 the
+   unset field read 0, the first slot, and since 1.16.1 it reads "none", which the library takes as a name conflict before it
+   ever calls set_duplicate. Both VLANs ignore such a record; with 1.14.1 the first VLAN took it as a conflict. Nothing else
+   follows from the pair: the library's other users of it (`mdns_pcb.c`, the A and AAAA append in `mdns_send.c`) act only on
+   an interface in the duplicate state, which the empty set_duplicate never sets.
+   The four use five private symbols of 1.16.1: `mdns_priv_if_write`, `mdns_priv_netif_get_other_interface` and
+   `mdns_priv_pcb_set_duplicate` (wrapped), `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version
+   pin (`tools/tests/test_mdns_config.py`) keeps them valid. Before a new version, check their signatures, the callers of the
+   wrapped ones, the packet size (`MDNS_MAX_PACKET_SIZE`) and that `mdns_ip_addr_t` only grows at its end (below), and check
+   in the linked image that every call goes to the wrappers. Checked for 1.16.1: the signatures and the packet size are
+   those of 1.14.1, the write still runs under the service lock, and `receive()` still reads the IP header in front of the
+   data.
+   Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
    hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
    the supervisor rebooted the board every 160 s; `mdns_priv_get_global_hostname()` takes no lock. Why not a source patch: the
    spike showed that the wrapped function sees every packet the library sends, as finished bytes, so the managed component stays
    unmodified; a patched copy would have to be generated and carried through every version.
+   Prebuilt border router library and `mdns_ip_addr_t`: 1.16.1 appended `uint32_t ttl` (28 to 32 bytes) and
+   `libopenthread_br.a` is built against the old size. Its only nodes that reach the component are 28-byte `malloc` blocks
+   (`handle_host_update` in `esp_openthread_srp_server.c.obj`, which frees them itself). `mdns_delegate_hostname_add` and
+   `_set_address` copy the list before they return (`mdns_utils_copy_address_list`), so they read 4 bytes past each block:
+   the next TLSF block header, which exists also after the last block of a pool, so the read stays in the heap. The copied
+   `ttl` is garbage that nothing reads for a delegated host: the component sends its records with fixed TTLs
+   (`append_host_answer`), and the library reads only `addr` and `next` of the nodes it gets back. Nodes that come from the
+   component are the longer ones, with the same start.
 14. Applied. `esp_ot_br_server/src/esp_br_web_api.c` `rest_dataset`: `PUT /node/dataset/active` is accepted while Thread runs
    (ot-br-posix and upstream answer 409 unless the role is `disabled`). With Thread running, a request that is not a whole
    network (Active Timestamp, Network Key, Network Name, Ext PAN ID, Mesh-Local Prefix, PAN ID and Channel all present in
@@ -935,7 +953,7 @@ the sequence above.
 - `CONFIG_OPENTHREAD_CLI_OTA=n` in `p4/sdkconfig.defaults`: the Kconfig option of
   `espressif/esp_ot_cli_extension` that enables its OTA command (which uses `esp_br_http_ota` and
   would bypass the bundle format). Its default is already `n`; it is set explicitly.
-- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.0.0`, `mdns ^1.0.0`,
+- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patch 13),
   `esp-serial-flasher ==1.11.0` (the version proven in Phase 0), and `protocol_examples_common` from
   `${IDF_PATH}/examples/common_components` (`esp_br_web.c` includes `protocol_examples_common.h`).
 - R14 (2026-10-31): the RCP firmware is distributed and updated separately from the P4 image. There is no

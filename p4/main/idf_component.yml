@@ -1,7 +1,7 @@
 dependencies:
-  espressif/esp_ot_cli_extension: "~2.0.0"
-  # Exactly 1.14.1: patch 13 (--wrap=udp_recv) and the netcfg split-mode behaviour (R31) depend on its internals, see
+  espressif/esp_ot_cli_extension: "~2.1.0"
+  # Exactly 1.16.1: patch 13 (--wrap=udp_recv) and the netcfg split-mode behaviour (R31) depend on its internals, see
   # p4/components/PATCHES.md patch 13. Re-verify both before changing this pin.
-  espressif/mdns: "==1.14.1"
+  espressif/mdns: "==1.16.1"
   # 1.11.0 is the version proven in Phase 0.
   espressif/esp-serial-flasher: "==1.11.0"

@@ -403,7 +403,7 @@ slots are untouched). `tools/make_bundle.py --inspect` prints the descriptor.
 With Full-Speed set, the firmware installs the USB host with the root port unpowered, sets the DWC core's HCFG.FSLSSupp
 bit through the ESP-IDF LL call `usb_dwc_ll_hcfg_set_fsls_supp_only`, then powers the root port. The core then never
 negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behind it enumerate. Without it, the USB host
-(espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
+(espressif/usb 1.7.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
 translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
 speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
 power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub.
