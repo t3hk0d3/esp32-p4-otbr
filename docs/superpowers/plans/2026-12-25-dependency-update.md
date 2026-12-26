@@ -138,7 +138,9 @@ rom_flash (ROM recovery, checked on the board)
   library's own after `connect`. Make the harness behave as 0.8.0 does: `postConnect` before `runStub` in the recovery.
 - [ ] Run `make test-tools`; expected: the two changed tests fail.
 - [ ] Bump the URL and delete the wrapper with its comment. Run `make test-tools`; expected: pass. Commit.
-- [ ] **Board:** on the rev 3.2 board, install from the Flash page in Chrome (`make docs-firmware docs-serve`), then the radio step.
+- [ ] **Board, separate from the PR** (it does not hold up the merge): on the rev 3.2 board, install from the Flash page in
+  Chrome, then the radio step. Serve the built site, because `make docs-serve` has no firmware: `make docs`, then
+  `make docs-firmware` (the site build empties the directory), then `python3 -m http.server -d site 8000`.
   Expected: the install completes, and the board starts by itself afterwards (0.8.0 changed its hard reset).
 - [ ] Review the part, open the PR.
 
@@ -154,16 +156,19 @@ rom_flash (ROM recovery, checked on the board)
 
 - [x] Install v6.1.1 (done 2026-12-25 with `idf_tools.py install`, not `install.sh`: the shared Python environment already
   satisfies it and was not changed; v6.1 and v6.1.1 both activate).
-- [ ] Baseline on v6.1: `make test`, `make build-release`, `make sizes`. Keep `build/sizes.json` and the `struct netif`
-  offsets of the P4 build.
+- [ ] Baseline on v6.1: `make test`, `make build-release`, `make sizes`. Copy `build/sizes.json` out of the repository
+  (`make clean` deletes it) and note the `struct netif` offsets of the P4 build.
 - [ ] Add the three `base_version.cmake` tests of the skeleton to `test_base_version.py`; run them; the first and third fail.
+  Take `IDF_VERSION` out of the parameters of `test_changing_an_input_changes_the_version`: it writes `changed`, which the
+  third test now expects to be refused.
 - [ ] In `tools/base_version.cmake`, replace the `IDF_VERSION` file hash in the manifest by the SHA-1 of the text
   `v<major>.<minor>` plus a newline, under the same manifest name `IDF_VERSION`. The file stays a configure dependency.
   Update the header comment and `docs/reference/internals.md`. Tests pass.
 - [ ] Set `IDF_VERSION` to `v6.1.1` and update the other files. In code comments that state "IDF v6.1 facts", change the
   version only where the fact was compared with v6.1.1; those not compared keep v6.1.
 - [ ] `make clean build-release test`. Expected: both IDF override scripts apply, the bases are `base-c697b63d` and
-  `base-968d7b11`, the `struct netif` offsets equal the baseline, no new warnings. Report `make sizes-report` against the baseline.
+  `base-968d7b11`, the `struct netif` offsets equal the baseline, no new warnings. Then
+  `make sizes SIZES_BASE=<the saved baseline>`, which collects the new sizes and reports them against it.
 - [ ] Commit, locks included.
 
 ### Task 4: the all-nodes join
