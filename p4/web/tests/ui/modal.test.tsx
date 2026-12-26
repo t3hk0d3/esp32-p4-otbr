@@ -7,7 +7,8 @@ import { stubDialog } from './dialog_stub';
 
 beforeEach(stubDialog);
 afterEach(() => {
-  cleanup();
+  // In act(), so the unmounted modal's effect cleanup runs now: it moves focus, and would do so in a later test.
+  act(() => cleanup());
   locked.value = false;
 });
 
@@ -168,15 +169,13 @@ describe('Modal', () => {
         fireEvent(dialog, new Event('cancel', { cancelable: true }));
         fireEvent.click(dialog);
         expect(onClose).toHaveBeenCalledTimes(2);
-        cleanup();
+        act(() => cleanup());
       }
     });
   });
 
   describe('on unmounting while open', () => {
-    it('gives focus back to the element that opened it', async () => {
-      // Effects the earlier tests scheduled run first, so they cannot move focus later.
-      await act(async () => {});
+    it('gives focus back to the element that opened it', () => {
       function Host() {
         const [show, setShow] = useState(false);
         return (
