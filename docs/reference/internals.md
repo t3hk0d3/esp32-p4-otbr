@@ -286,7 +286,8 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
 
 - The embedded base image version is content-addressed (`base-<8 hex>`, `tools/base_version.cmake`: a hash of the
   updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults` (and the chip's
-  `sdkconfig.defaults.<target>`), the radio partition table and the IDF version), so an ordinary P4 update does not
+  `sdkconfig.defaults.<target>`), the radio partition table and the IDF minor release, `v<major>.<minor>` of
+  `IDF_VERSION`), so an ordinary P4 update or an IDF patch release does not
   touch the radio. **A base version is per radio chip**: the C6 and the C5 each have their own, since the C5's
   `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
   changes once with the release that adds the C5 (`base-d0c56989` up to v0.7.0, `base-c697b63d` after: the rename to
