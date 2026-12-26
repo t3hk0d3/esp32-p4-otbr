@@ -16,9 +16,11 @@ idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isol
 
 # --wrap=udp_recv puts mdns_filter.c in front of the receive callback of the mDNS library (own announcements, spec 5.13); -u pulls
 # its archive member in, nothing else references it.
+# --wrap=mdns_priv_pcb_set_duplicate (mdns_filter.c) keeps the library from switching a VLAN off as a duplicate of the other one.
 # --wrap=mdns_priv_if_write puts mdns_tx_filter.c in front of the mDNS library's send function (records per VLAN), -u as above.
 # --wrap=esp_netif_get_dns_info keeps an advertised DNS server a fallback for lookups of Thread devices (dns_glue.c).
 # The prebuilt libopenthread_br.a defines lwip_hook_ip6_input and lwip_hook_ip6_route; ip6_hooks.c chains them (spec 5.13).
 # INTERFACE link options reach the final link; idf_build_set_property(LINK_OPTIONS) after project() would not.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lwip_hook_ip6_input" "-Wl,--wrap=lwip_hook_ip6_route" "-Wl,--wrap=udp_recv" "-Wl,-u,__wrap_udp_recv"
+                      "-Wl,--wrap=mdns_priv_pcb_set_duplicate"
                       "-Wl,--wrap=mdns_priv_if_write" "-Wl,-u,__wrap_mdns_priv_if_write" "-Wl,--wrap=esp_netif_get_dns_info")

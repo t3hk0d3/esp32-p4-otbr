@@ -1080,6 +1080,28 @@ def control_answer(announce_on, ask_on):
         responder.wait()
 
 
+# One A record that gives a name of the board the board's own address on its other VLAN. Usage: shape host address
+OTHER_VLAN_RECORD_SNIPPET = textwrap.dedent("""
+    import socket, struct, sys, time
+    shape, host, address = sys.argv[1:4]
+    def wire(name):
+        return b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\\0"
+    def record(name):
+        return wire(name) + struct.pack(">HHIH", 1, 0x8001, 120, 4) + socket.inet_aton(address)
+    if shape == "service":  # well-formed, a record of a service instead of the host
+        count, records = 1, record("_trel._udp.local")
+    else:  # "cut": the second record ends early, so the packet does not parse as a whole
+        count, records = 2, record(host) + record(host)[:-6]
+    packet = struct.pack(">HHHHHH", 0, 0x8400, 0, count, 0, 0) + records
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    sock.bind(("::", 5353))
+    time.sleep(2)  # a new container's address is tentative for a second
+    for _ in range(5):
+        sock.sendto(packet, ("ff02::fb", 5353, 0, socket.if_nametoindex("eth0")))
+        time.sleep(0.3)
+""")
+
+
 def spoof_announcement(side, source, host):
     """Send a response that gives `host` an IPv4 and IPv6 address bigger than the board's, from the IPv6 `source`, then wait for it to act."""
     result = docker_run(
@@ -1883,6 +1905,40 @@ class TestRolesIssue83Mdns:
             ),
         ]
         check_effects(effects)
+
+    @pytest.mark.parametrize("shape", ["service", "cut"])
+    def test_b_keeps_answering_after_a_record_with_an_address_of_a(
+        self, roles_board, rig, send, shape
+    ):
+        # On B, a record that gives a name of the board A's address and that the receive filter leaves in: B still
+        # answers. The library shows the fault only when A's address is the higher one of the two.
+        roles_board(roles_config(rig))
+        state = net_show_with_ipv4(send)
+        host = f"{hostname_of(state)}.local"
+        address = {
+            i["name"]: ipaddress.ip_address(i["ipv4"]) for i in state["interfaces"]
+        }
+        if address["mgmt"] < address["thread_bb"]:
+            pytest.skip("needs a higher IPv4 address on A than on B")
+        own = board_addresses(state, "thread_bb")
+
+        def silent():
+            # a reflector or another border router can answer too: only the board's own packets count
+            return [
+                qname
+                for qname, qtype in ((host, 28), (TREL, 12))
+                if not from_board(
+                    mdns_packets("thread", qname, qtype, full_window=True), own
+                )
+            ]
+
+        assert eventually(silent, holds=lambda got: not got) == []
+        result = docker_run(
+            "thread", sh(OTHER_VLAN_RECORD_SNIPPET, shape, host, address["mgmt"])
+        )
+        assert result.returncode == 0, result.stderr
+        time.sleep(4)
+        assert silent() == []
 
 
 class TestRolesIssue83Services:

@@ -11,7 +11,9 @@
 //    own address, so rule 1 does not see them. Without this rule the spike's backbone VLAN went silent 15 s after boot; the
 //    reflected queries (the board's own name probes) had to go as well as the responses.
 //
-// Everything runs in lwIP's thread, like the callback it guards: the work buffers are static and have no lock. The library
+// __wrap_mdns_priv_pcb_set_duplicate() at the end keeps a record that still gets through from switching a VLAN off.
+//
+// Everything else runs in lwIP's thread, like the callback it guards: the work buffers are static and have no lock. The library
 // calls lwIP's thread and waits for it with its service lock held, so nothing here may call a public mdns_* function or wait
 // for that lock.
 #include <string.h>
@@ -262,6 +264,16 @@ static void mdns_input_filter(void *arg, struct udp_pcb *pcb, struct pbuf *p, co
         }
     }
     s_recv(arg, pcb, p, addr, port);
+}
+
+// The library calls this when a record gives a name of the board the address of the interface's "other" one: it takes the two
+// for one network and switches this one off until the other goes down. It never sets the "other" of an interface registered
+// with mdns_register_netif(), and the 0 left there means the first one. So one record with the first VLAN's address, under a
+// name rule 3 does not cover or in a packet that does not parse, silenced the second VLAN. Two VLANs are never one network:
+// do nothing. The library then ignores the rest of the packet. Runs in the library's task.
+void __wrap_mdns_priv_pcb_set_duplicate(size_t tcpip_if)
+{
+    (void)tcpip_if;
 }
 
 void __wrap_udp_recv(struct udp_pcb *pcb, udp_recv_fn recv, void *recv_arg)

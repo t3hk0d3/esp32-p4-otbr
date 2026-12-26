@@ -184,8 +184,16 @@ reason, spec reference.
    out get the original bytes. A re-written packet has no name compression, so no pointer can lead into a removed record; it
    can be larger than the original, and records that no longer fit in the library's 1460 bytes are left out, additional
    records first.
-   The two use three private symbols of 1.14.1: `mdns_priv_if_write` (wrapped), `mdns_priv_get_esp_netif` and
-   `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
+   Third interposition: `-Wl,--wrap=mdns_priv_pcb_set_duplicate`, an empty function in `mdns_filter.c`. The library compares an A or
+   AAAA record under one of its names with the address of the interface's "other" one and, on a match, switches the interface
+   off as a second one in the same network, until the other goes down. It sets that pair for the predefined Wi-Fi and Ethernet
+   interfaces only; for one registered with `mdns_register_netif` the field stays 0 (`s_esp_netifs[].duplicate` in
+   `mdns_netif.c`), which is the first registered interface. So one record with the first VLAN's IPv4 address, when that is the
+   higher one, silenced the second VLAN. The receive rules above do not catch every such record: a packet that does not parse
+   is handed on, and they look at the hostname only, while the library also takes a record under one of its services. With the
+   empty function the library ignores the rest of the packet. Check before a new version whether the field is initialised.
+   The three use four private symbols of 1.14.1: `mdns_priv_if_write` and `mdns_priv_pcb_set_duplicate` (wrapped),
+   `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
    signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
    hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
