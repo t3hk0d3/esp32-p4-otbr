@@ -3,10 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The chip temperature sensor's conversion, as ESP-IDF v6.1 does it (temperature_sensor_hal.c and the driver's
+// The chip temperature sensor's conversion, as ESP-IDF v6.1.1 does it (temperature_sensor_hal.c and the driver's
 // parse_temp_sensor_raw_value), for the one fixed range the sampler uses. Pure: host-tested.
 
-// ESP-IDF v6.1's ESP32-P4 factors (esp_hal_ana_conv/esp32p4/include/hal/temperature_sensor_ll.h); sampler.c checks
+// ESP-IDF v6.1.1's ESP32-P4 factors (esp_hal_ana_conv/esp32p4/include/hal/temperature_sensor_ll.h); sampler.c checks
 // them against the HAL at build time.
 #define DIAG_TSENS_ADC_FACTOR_INT 4386
 #define DIAG_TSENS_DAC_FACTOR_INT 278800

@@ -2,8 +2,9 @@
 
 ## Prerequisites
 
-- ESP-IDF at the version in `IDF_VERSION` (v6.1). The Makefile activates it by itself from `~/esp/esp-idf-v6.1/export.sh`
-  when `idf.py` is not on `PATH`; point `IDF_EXPORT` at another `export.sh` if yours lives elsewhere.
+- ESP-IDF at the version in `IDF_VERSION` (v6.1.1). The Makefile activates it by itself from
+  `~/esp/esp-idf-v6.1.1/export.sh` when `idf.py` is not on `PATH`; point `IDF_EXPORT` at another `export.sh` if yours
+  lives elsewhere.
 - The ziggurat submodule (`git clone --recurse-submodules`, or `git submodule update --init` in an existing clone): the P4
   build compiles its Zigbee stack from source.
 - Rust for that build, either of:

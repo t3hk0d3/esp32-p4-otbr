@@ -20,10 +20,10 @@ after about half of the writes), so a board that took one update can still fail 
 - **After a USB flash that panics** the board works after its automatic restart.
 
 **Cause:** a flaw of the P4 chip that Espressif confirmed
-([esp-idf#19369](https://github.com/espressif/esp-idf/issues/19369)). ESP-IDF v6.1 sets the chip's data cache to
-choose at random which core it serves first. On these chips, while one core waits in a tight loop, the other core's
-memory access can then wait forever. On the first boot after a write the second core waits like that while the first
-starts FreeRTOS, and the first core's stalled access ends in the panic.
+([esp-idf#19369](https://github.com/espressif/esp-idf/issues/19369)). ESP-IDF (v6.1, and still v6.1.1) sets the chip's
+data cache to choose at random which core it serves first. On these chips, while one core waits in a tight loop, the
+other core's memory access can then wait forever. On the first boot after a write the second core waits like that while
+the first starts FreeRTOS, and the first core's stalled access ends in the panic.
 
 **Also while running:** other users report that the same thing rarely crashes a running board, which then restarts.
 We have not seen this on our boards.

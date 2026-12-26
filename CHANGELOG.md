@@ -42,6 +42,8 @@ release's `versions.txt`.
 
 ### Changed
 
+- The firmware is built with ESP-IDF v6.1.1 (v6.1 before). The C6 and C5 base images keep their names, so a board with
+  the maintenance jumper does not rewrite its radio's bootloader because of this.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
   `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or

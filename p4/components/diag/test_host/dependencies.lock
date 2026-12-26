@@ -12,7 +12,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.1.0
+    version: 6.1.1
 direct_dependencies:
 - espressif/cjson
 manifest_hash: 1948741fda8f801314fd27b26e0a476aca676b55fab53240b9a7ace6c66fd0bb

@@ -2,7 +2,7 @@
 // tag on transmit, and one Ethernet input path demultiplexes by VLAN ID. lwIP never sees a VLAN header and no lwIP VLAN
 // hook or option is used (they change struct netif / PBUF_LINK_HLEN, which the prebuilt libopenthread_br.a depends on).
 //
-// IDF v6.1 facts this relies on (read from ~/esp/esp-idf-v6.1/components):
+// IDF v6.1.1 facts this relies on (read from ~/esp/esp-idf-v6.1.1/components):
 // - esp_eth/src/esp_eth_mac_esp.c:630 hands each received frame (a malloc'ed buffer) to stack_input_info and never frees it
 //   afterwards: the input path owns the buffer, also when it drops the frame.
 // - esp_eth/src/esp_eth.c:101-125 and :362-373: esp_eth_update_input_path_info() replaces the stack input; the stock glue

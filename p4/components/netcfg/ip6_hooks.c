@@ -8,7 +8,7 @@
 // VLAN, and the address of a static one. The hooks and everything named on_lwip_* run on the lwIP thread: no netcfg lock,
 // no waiting.
 //
-// ESP-IDF v6.1 facts this relies on (components/lwip/lwip/src/core):
+// ESP-IDF v6.1.1 facts this relies on (components/lwip/lwip/src/core):
 // - ipv6/ip6.c ip6_input: the input hook runs right after the version check, before the packet is looked at any further.
 // - ipv6/ip6.c, ip6_frag.c, nd6.c: every IPv6 packet leaves through netif->output_ip6, and the caller keeps the pbuf.
 // - netif.c netif_add (every interface start) sets output_ip6 again.

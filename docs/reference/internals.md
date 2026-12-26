@@ -423,8 +423,9 @@ recovery`; it is skipped (logged) when the stuck device left the list or esp-usb
 own recovery of the port runs: powering the port off then would make it abort). It keeps the port off at least 200 ms
 and until the USB host knows no device, and powers it on with the bit set; at most one cycle per 10 s. The port owner
 (USB/IP's device reset, `usb_port_root_port_power`) and the watcher each hold the port off on their own: it is powered
-off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF HAL
-versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
+off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF's HAL,
+as of v6.1.1, has no support for `fsls_only` in the host config; the LL call is a stopgap until the project moves to a
+version that has it.
 
 ## Self-update
 

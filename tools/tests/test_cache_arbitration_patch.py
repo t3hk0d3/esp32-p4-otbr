@@ -1,6 +1,6 @@
 """tools/cache_arbitration_patch.cmake: the generated hal component with round-robin L1 D-cache arbitration.
 
-Uses a throwaway CMake project and a fake IDF tree (IDF_PATH) with a small cache_hal.c that holds the v6.1 line the
+Uses a throwaway CMake project and a fake IDF tree (IDF_PATH) with a small cache_hal.c that holds the v6.1.1 line the
 script patches.
 """
 

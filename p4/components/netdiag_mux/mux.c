@@ -1,7 +1,7 @@
 // Listener table and answer dispatch of the network-diagnostics mux (spec 2026-11-02, section 3.5).
 //
 // Peer filter. A unicast Get is a CoAP request (kUriDiagnosticGetRequest) and its answer is the CoAP response. OpenThread
-// (IDF v6.1, openthread/src/core/coap/coap.cpp:1595, CoapBase::PendingRequests::FindRelatedRequest) matches a
+// (IDF v6.1.1, openthread/src/core/coap/coap.cpp:1595, CoapBase::PendingRequests::FindRelatedRequest) matches a
 // response to its request only when the response's peer address and port equal the request's destination
 // (HasSamePeerAddrAndPort, coap.cpp:1506), unless the destination is multicast or an anycast locator. The server side
 // answers with the request's own message info (thread/net_diag.cpp:708), so its source is the address the request

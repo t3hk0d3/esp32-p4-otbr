@@ -14,7 +14,7 @@ packages are replaced by `main/light.c` and a retry timer in `main/zigbee_node.c
 make zigbee-test-device
 ```
 
-ESP-IDF v6.1 (`IDF_VERSION`) builds it; no Docker image is needed. Components (pinned in `main/idf_component.yml`,
+ESP-IDF v6.1.1 (`IDF_VERSION`) builds it; no Docker image is needed. Components (pinned in `main/idf_component.yml`,
 locked in `dependencies.lock`): `espressif/esp-zigbee-lib` 2.1.0 and `espressif/led_strip` 3.1.1. esp-zigbee-lib 2.x carries the
 ZBOSS stack in its own libraries, so there is no `espressif/esp-zboss-lib` dependency (that component belongs to the 1.x line).
 

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import targets
 
-IDF_PATH = os.environ.get("IDF_PATH") or str(Path.home() / "esp" / "esp-idf-v6.1")
+IDF_PATH = os.environ.get("IDF_PATH") or str(Path.home() / "esp" / "esp-idf-v6.1.1")
 GEN = Path(IDF_PATH) / "components" / "partition_table" / "gen_esp32part.py"
 CHECKED = ("nvs", "otadata", "coredump", "ota_0", "ota_1", "web_0", "web_1")
 MB = 1 << 20

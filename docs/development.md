@@ -568,7 +568,7 @@ two networks (stage 2), also: a `thread-mgmt` network with IPv6 `off` has IPv4-o
 does not start mDNS over IPv6 early. Nor the RCP proxy over IPv6 with two networks: a UDP source with an address in the
 other network's /64 must get the backbone's roles (`netcfg_client_allowed` is for TCP clients only).
 
-**How it works** (ESP-IDF v6.1 facts the code rests on):
+**How it works** (ESP-IDF v6.1.1 facts the code rests on):
 
 - **DNS slots** (3, lwIP's global list): 0 and 1 are the IPv4 servers, 2 the advertised one. lwIP's one DNS callback
   (`netcfg/dns_glue.c`) applies `netcfg_dns_target_slot`: an IPv4 server goes into its slot; the first server of an
