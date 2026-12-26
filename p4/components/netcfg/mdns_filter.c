@@ -267,13 +267,15 @@ static void mdns_input_filter(void *arg, struct udp_pcb *pcb, struct pbuf *p, co
     s_recv(arg, pcb, p, addr, port);
 }
 
-// The library takes two interfaces for one network when a record that arrives on one gives a name of the board the address of
-// the "other" one, and then switches one off until the other goes down. Two VLANs are never one network, but such a record
-// must not count as a name conflict either: the library has to ignore the rest of the packet. So it needs the right "other"
-// interface, and a set_duplicate() that does nothing.
+// A record that gives a name of the board another address is a name conflict. If the address is lower than the interface's own,
+// the board wins and the library looks no further. If it is higher, the library asks for the "other" interface: with the
+// address of that one it takes the two for one network and switches one off until the other goes down. Two VLANs are never
+// one network, and such a record is no conflict either: the library has to ignore the rest of the packet. So it needs the
+// right "other" interface, and a set_duplicate() that does nothing.
 //
 // The library never sets the "other" of an interface registered with mdns_register_netif(), and then answers "none", which
-// makes the record a conflict. With two interfaces the other one is the other slot: a free slot has no netif, and no address.
+// makes every higher address a conflict. With two interfaces the other one is the other slot: a free slot has no netif, and no
+// address.
 // Runs in the library's task, also under its lock: takes no lock and calls nothing.
 _Static_assert(CONFIG_MDNS_MAX_INTERFACES == 2, "the other of two interfaces is tcpip_if ^ 1");
 

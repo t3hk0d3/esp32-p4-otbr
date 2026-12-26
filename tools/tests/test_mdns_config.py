@@ -29,6 +29,25 @@ def test_own_source_check_is_not_disabled_in_the_generated_sdkconfig():
 # mdns_priv_if_write, mdns_priv_netif_get_other_interface, mdns_priv_pcb_set_duplicate, mdns_priv_get_esp_netif and
 # mdns_priv_get_global_hostname.
 PINNED_VERSION = "1.16.1"
+# The link options for the interpositions above. -u pulls in the archive member that nothing else references.
+MDNS_LINK_OPTIONS = {
+    "-Wl,--wrap=udp_recv",
+    "-Wl,-u,__wrap_udp_recv",
+    "-Wl,--wrap=mdns_priv_if_write",
+    "-Wl,-u,__wrap_mdns_priv_if_write",
+    "-Wl,--wrap=mdns_priv_netif_get_other_interface",
+    "-Wl,--wrap=mdns_priv_pcb_set_duplicate",
+}
+
+
+def test_netcfg_links_every_mdns_interposition():
+    """A lost flag still builds and passes the host tests: the library's own function is linked instead."""
+    cmake = (ROOT / "p4/components/netcfg/CMakeLists.txt").read_text()
+    code = "\n".join(
+        line for line in cmake.splitlines() if not line.lstrip().startswith("#")
+    )
+    options = set(re.findall(r'"(-Wl,[^"]+)"', code))
+    assert {o for o in options if "udp_recv" in o or "mdns_" in o} == MDNS_LINK_OPTIONS
 
 
 def test_mdns_is_pinned_to_the_exact_version_in_the_manifest():

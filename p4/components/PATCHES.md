@@ -194,7 +194,9 @@ reason, spec reference.
    the packet. The get_other_interface wrapper returns the other of the two slots (`tcpip_if ^ 1`, hence the compile-time
    check that `CONFIG_MDNS_MAX_INTERFACES` is 2; an invalid index gives `CONFIG_MDNS_MAX_INTERFACES`): up to 1.14.1 the
    unset field read 0, the first slot, and since 1.16.1 it reads "none", which the library takes as a name conflict before it
-   ever calls set_duplicate. Both VLANs ignore such a record; with 1.14.1 the first VLAN took it as a conflict. Nothing else
+   ever calls set_duplicate. The library looks at the other interface only when the record's address is higher than its own on
+   the VLAN it arrived on: there the board now ignores such a record on both VLANs (with 1.14.1 the first VLAN took it as a
+   conflict); with a lower address the board wins, as before, and the pair is not read. Nothing else
    follows from the pair: the library's other users of it (`mdns_pcb.c`, the A and AAAA append in `mdns_send.c`) act only on
    an interface in the duplicate state, which the empty set_duplicate never sets.
    The four use five private symbols of 1.16.1: `mdns_priv_if_write`, `mdns_priv_netif_get_other_interface` and
@@ -204,6 +206,13 @@ reason, spec reference.
    in the linked image that every call goes to the wrappers. Checked for 1.16.1: the signatures and the packet size are
    those of 1.14.1, the write still runs under the service lock, and `receive()` still reads the IP header in front of the
    data.
+   Also check the browse path: with TREL on (`CONFIG_OPENTHREAD_RADIO_TREL=y`) ESP-IDF's `esp_openthread_trel.c` browses
+   for `_trel._udp` (`mdns_browse_new`). Since 1.16.1 a browse query carries the cached answers and can go out as several
+   datagrams, all but the first without a question; cached records of the peers are asked for again from 80 % of their TTL
+   (1.14.1 only let them expire); and the notifier runs without the service lock. All of it leaves through the wrapped
+   write. The send filter counts answers as well as questions: a continuation is sent unchanged on a VLAN with
+   `thread-backbone`, and on a VLAN without it every `_trel` record is taken out, so nothing is sent. The notifier takes only
+   the OpenThread lock.
    Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
    hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and

@@ -42,6 +42,10 @@ release's `versions.txt`.
 
 ### Changed
 
+- With TREL, the board asks for the mDNS records of TREL peers again before they expire, so a peer that is still there does
+  not age out. Expect a few more mDNS queries on the Thread backbone network.
+- USB: a High-Speed device with an interrupt endpoint whose interval (`bInterval`) is outside 1 to 16 is now refused, so
+  claiming that interface over USB/IP fails.
 - The firmware is built with ESP-IDF v6.1.1 (v6.1 before). The C6 and C5 base images keep their names, so a board with
   the maintenance jumper does not rewrite its radio's bootloader because of this.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
