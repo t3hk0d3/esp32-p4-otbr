@@ -42,6 +42,8 @@ release's `versions.txt`.
 
 ### Changed
 
+- Browser flasher: updated to esptool-js 0.8.0, which itself runs the flash power-on fix of P4 chips of revision
+  v3.1 and later after its reset on the baud rate change, so the flasher's own workaround is gone.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
   `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or
