@@ -58,8 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1 # keep in step with IDF_VERSION
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4 # the flasher page tests run docs/assets/flasher.js under node
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7 # the flasher page tests run docs/assets/flasher.js under node
         with:
           node-version: 22
       - name: Component host tests
@@ -79,11 +79,11 @@ jobs:
     if: needs.changes.outputs.firmware == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5 # the preview server of the end-to-end tests
+      - uses: actions/setup-python@v7 # the preview server of the end-to-end tests
         with:
           python-version: "3.x"
       - name: Lint, unit tests, build and size budget
@@ -99,10 +99,10 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1 # keep in step with IDF_VERSION
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true # ziggurat, built from source by the P4 build
-      - uses: actions/setup-node@v4 # the P4 build compiles the web UI (p4/web)
+      - uses: actions/setup-node@v7 # the P4 build compiles the web UI (p4/web)
         with:
           node-version: 22
       - name: Install packaging and test tools
@@ -136,14 +136,14 @@ jobs:
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: make package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: dist/
           if-no-files-found: error
       - name: Image sizes
         run: make -s sizes SIZES=sizes/sizes.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sizes # master runs keep it as the base of the pull request size reports
           path: sizes/sizes.json
@@ -159,8 +159,8 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: sizes
           path: head
@@ -211,11 +211,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: CHANGELOG.md
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware
           path: dist
