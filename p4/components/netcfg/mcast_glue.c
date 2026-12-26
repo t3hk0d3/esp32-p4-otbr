@@ -18,8 +18,8 @@
 // fixes the order, every netif adds a reference of its own and takes it back, and the count stays balanced. The join
 // here can go once the IDF in use calls lwip_set_esp_netif before that add.
 //
-// Read in the code, not checked on a board: the IGMP replay is lost the same way, so 224.0.0.1 is probably not in the
-// filter.
+// Read in the code, not checked on a board: the replays of the MLD and IGMP groups are lost the same way, so a group that
+// lwIP joined before the callbacks were registered (224.0.0.1, by igmp_start) is not in the filter.
 #include "esp_check.h"
 #include "esp_eth_driver.h"
 #include "esp_log.h"
@@ -99,7 +99,8 @@ esp_err_t netcfg_mcast_set_mac_filter(void *handle, const uint8_t *mac, size_t m
     const esp_err_t err = netcfg_mcast_leave(&s_mcast.table, mac);
 
     xSemaphoreGive(s_mcast.lock);
-    // Not counted: a MAC beyond the table, or all-nodes already taken by another netif's removal (see the file header).
+    // Not counted: a MAC beyond the table, a group whose add was lost, or all-nodes already taken by another netif's
+    // removal (see the file header for both).
     return err == ESP_ERR_NOT_FOUND ? ESP_OK : err;
 }
 

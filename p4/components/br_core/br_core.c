@@ -403,10 +403,11 @@ static void note_address(void)
     xSemaphoreGive(g_core.mutex);
 }
 
-// The IDF port browses for TREL peers with a single query, sent when TREL is enabled. That is before the backbone has an
-// address, or before the switch port forwards, so the query is lost; esp mdns repeats browses on a new address only
-// for its predefined netifs, which netcfg does not use. Peers already on the link would never be found. A PTR query
-// once an address shows the link works makes them answer, and the browse takes the answers.
+// The IDF port browses for TREL peers: mdns sends the query when TREL is enabled and repeats it twice, 1 s apart. That
+// can all be over before the backbone has an address (without one mdns sends nothing there, repeats included) or before
+// the switch port forwards. esp mdns sends a browse again on a new address only for its predefined netifs, which netcfg
+// does not use. Peers already on the link would never be found. A PTR query once an address shows the link works makes
+// them answer, and the browse takes the answers.
 #if CONFIG_OPENTHREAD_RADIO_TREL
 // A query still running may have sent its last packet before the address came: start a new one once it has ended.
 static void send_trel_query(void *arg)

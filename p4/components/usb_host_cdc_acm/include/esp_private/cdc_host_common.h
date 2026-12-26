@@ -52,7 +52,7 @@ struct cdc_dev_s {
         cdc_acm_data_callback_t in_cb;    // User's callback for async (non-blocking) data IN
         uint16_t in_mps;                  // IN endpoint Maximum Packet Size
         uint8_t *in_data_buffer_base[CDC_ACM_IN_XFERS]; // Pointer to each IN transfer's data buffer [patch 32]
-        size_t in_xfer_len;               // IN transfer length asked for (the buffer may be larger: cache alignment) [patch 31]
+        size_t in_xfer_len;               // IN transfer length asked for, rounded up to whole packets (the buffer may be larger) [patch 31]
         const usb_intf_desc_t *intf_desc; // Pointer to data interface descriptor
         SemaphoreHandle_t out_mux;        // OUT mutex
         bool in_polling[CDC_ACM_IN_XFERS]; // Each BULK IN poll transfer is submitted [patch 32]

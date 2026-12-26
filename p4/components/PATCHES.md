@@ -671,7 +671,7 @@ the sequence above.
    CH34x status decision is host-tested in radio_mux (`radio_mux_ch34x_uart_error`).
    (docs/superpowers/specs/2026-11-06-radio-channel-mux-design.md; docs/radios.md, counter `uart_errors`)
 
-31. Applied (CH34x late answers, 2026-11-07). `usb_host_cdc_acm`: the bulk IN transfer keeps the length asked for at
+31. Applied (CH34x late answers, 2026-11-07). `usb_host_cdc_acm`: the bulk IN transfer keeps the length set at
    open. `include/esp_private/cdc_host_common.h`: new field `data.in_xfer_len`; `cdc_acm_host.c`
    `cdc_acm_transfers_allocate` sets it to the asked length rounded up to whole max packets (since 2.5.0 upstream's
    own `rounded_len`; before, this patch rounded down) and uses it for the first submit; `cdc_acm_reset_in_transfer`
@@ -680,14 +680,11 @@ the sequence above.
    (32-byte) CH340 IN transfer became two packets after the first completion. A bulk IN transfer completes only on a
    short packet or when full, and USB serial bridges send no ZLP: a received burst ending on a packet boundary stayed
    in the transfer until the device sent again, which showed as ~2 s late answers on the OllyZig (CH340) under Zigbee
-   and rcp-proxy load. radio_mux's `usb_transport.c` asks for one max packet (`in_buffer_size` 0).
-   Linux's usb-serial also reads one max packet per URB, but keeps two read URBs
-   in flight, so the bridge always has a transfer to complete into; this driver has one IN transfer in flight, so
-   every packet now waits for a software turnaround (completion, `data_cb`, resubmit) that the bridge's receive FIFO
-   must cover. Not measured under a sustained stream yet (docs/radios.md, "Verifying on a board"); if `uart_errors`
-   or `drops` move there, the fallback is a longer transfer only for devices known to send ZLPs, or a second IN
-   transfer here. The rounding matters only for a length that is not a multiple of the max packet: radio_mux passes 0
-   (one packet) and `esp-serial-flasher` 512. Host test: none (no USB host mocks, see patch 30).
+   and rcp-proxy load. Open a bridge that sends no ZLP with `in_buffer_size` 0 or exactly one max packet: rounding up
+   makes 100 at a max packet of 64 two packets, which brings the late answers back. radio_mux's `usb_transport.c`
+   passes 0; `esp-serial-flasher` passes 512, a multiple of the max packet, which the rounding leaves alone.
+   Linux's usb-serial also reads one max packet per URB, with two read URBs in flight; the number in flight here, and
+   the measurements under a sustained stream, are patch 32's. Host test: none (no USB host mocks, see patch 30).
    (docs/superpowers/specs/2026-11-06-radio-channel-mux-design.md)
 
 32. Applied (CH34x UART overrun, 2026-11-07). `usb_host_cdc_acm`: `CDC_ACM_IN_XFERS` (8) bulk IN transfers in flight

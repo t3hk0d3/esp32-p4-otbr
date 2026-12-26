@@ -130,9 +130,9 @@ static void cdc_acm_reset_in_transfer(cdc_dev_t *cdc_dev, int idx)
     usb_transfer_t *transfer = cdc_dev->data.in_xfer[idx];
     uint8_t **ptr = (uint8_t **)(&(transfer->data_buffer));
     *ptr = cdc_dev->data.in_data_buffer_base[idx];
-    // [patch 31] The length asked for at open, not the allocated buffer: urb_alloc rounds the buffer up to the cache
-    // line, and a longer transfer waits for more packets (a bridge sends no ZLP), holding a burst that ended on a
-    // packet boundary until the device sends again.
+    // [patch 31] The length asked for at open, rounded up to whole packets, not the allocated buffer: urb_alloc rounds
+    // the buffer up to the cache line, and a longer transfer waits for more packets (a bridge sends no ZLP), holding a
+    // burst that ended on a packet boundary until the device sends again.
     transfer->num_bytes = cdc_dev->data.in_xfer_len;
 }
 

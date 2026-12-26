@@ -1,4 +1,4 @@
-# Derived from ESP-IDF v6.1 examples/openthread/ot_rcp (IDF_VERSION v6.1).
+# Derived from ESP-IDF v6.1.1 examples/openthread/ot_rcp (IDF_VERSION v6.1.1).
 # Changes against the example: SPI host link and pins from common/radio_board, custom 4 MB
 # partition table, project versioning (PROJECT_VER becomes the app descriptor version).
 cmake_minimum_required(VERSION 3.22)

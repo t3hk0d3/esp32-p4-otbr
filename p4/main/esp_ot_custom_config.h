@@ -11,7 +11,7 @@
 // This file is included before ESP-IDF's FTD defaults, so what is defined here wins.
 
 // Not a Thread Test Harness reference device. With the flag on, the vendor name has to start with "RD:", and the
-// Network Diagnostic reply would carry that. Turning it off also changes (checked against OpenThread v6.1 sources):
+// Network Diagnostic reply would carry that. Turning it off also changes (checked against the OpenThread of IDF v6.1.1):
 //  - the SRP client buffer limits fall to 2 host addresses (pinned below; the service pool is sized by ESP-IDF's
 //    Kconfig CONFIG_OPENTHREAD_SRP_CLIENT_MAX_SERVICES, which does not depend on the flag);
 //  - the TMF origin filter becomes unconditional;
