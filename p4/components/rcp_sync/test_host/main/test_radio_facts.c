@@ -50,7 +50,6 @@ TEST_CASE("On an esp32c5 board: gives the chip ids and the flash facts", "[rcp_s
     TEST_ASSERT_EQUAL_INT(0, RADIO_ROM_BAUD_CHANGE);
 }
 
-
 #else
 
 TEST_CASE("On an esp32c6 board: names the chip", "[rcp_sync][radio_board]")
@@ -83,6 +82,5 @@ TEST_CASE("On an esp32c6 board: gives the chip ids and the flash facts", "[rcp_s
     TEST_ASSERT_EQUAL_HEX32(0x0, RADIO_FLASH_BOOTLOADER_OFFSET);
     TEST_ASSERT_EQUAL_INT(1, RADIO_ROM_BAUD_CHANGE);
 }
-
 
 #endif

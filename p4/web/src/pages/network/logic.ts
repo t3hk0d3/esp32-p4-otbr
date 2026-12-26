@@ -15,9 +15,7 @@ export type LabelValue = { label: string; value: string };
 
 /** The network the board is on, `unknown` when it could not be read, null when it is on none. */
 export type CurrentNetwork =
-  | { name: string; channel: number; panId: string }
-  | { unknown: true }
-  | null;
+  { name: string; channel: number; panId: string } | { unknown: true } | null;
 
 /** The current network from the board store's status: no dataset (with its key) is fetched for it. */
 export function currentNetwork(status: DeviceStatus | null): CurrentNetwork {

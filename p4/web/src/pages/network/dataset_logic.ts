@@ -23,8 +23,7 @@ const REQUIRED: [number, string, number, number][] = [
 
 export type DatasetNetwork = { name: string; channel: number; panId: string; extPanId: string };
 export type ParsedDataset =
-  | { ok: true; hex: string; network: DatasetNetwork }
-  | { ok: false; problem: string };
+  { ok: true; hex: string; network: DatasetNetwork } | { ok: false; problem: string };
 
 const hexOf = (bytes: number[]) => bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
 

@@ -16,14 +16,7 @@ import { preferenceParts, radioPref } from '../../lib/radio_pref';
 /* ---- IPv6 ---- */
 
 export type AddressClass =
-  | 'global'
-  | 'ula'
-  | 'mleid'
-  | 'rloc'
-  | 'aloc'
-  | 'linklocal'
-  | 'multicast'
-  | 'other';
+  'global' | 'ula' | 'mleid' | 'rloc' | 'aloc' | 'linklocal' | 'multicast' | 'other';
 
 const GROUP = /^[0-9a-fA-F]{1,4}$/;
 

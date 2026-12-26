@@ -211,9 +211,7 @@ def test_changing_another_chips_defaults_keeps_the_version(repo):
 @pytest.mark.parametrize(
     ("radio_chip", "other"), [("esp32c6", "esp32c5"), ("esp32c5", "esp32c6")]
 )
-def test_changing_another_chips_facts_header_keeps_the_version(
-    repo, radio_chip, other
-):
+def test_changing_another_chips_facts_header_keeps_the_version(repo, radio_chip, other):
     first = configure(repo, radio_chip)
     write(repo, f"common/radio_board/radio_{other}.h", "int other_changed;\n")
     assert configure(repo, radio_chip) == first

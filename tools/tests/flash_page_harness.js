@@ -269,8 +269,8 @@ function makeBoard(b, t, log) {
  * cancelPicker, failConnect, failRevision, failErase, failWrite (Error text, thrown half way through the second part),
  * failDownload (a file name), failDisconnect, console (chunks the board prints after the install, then the stream
  * ends), holdConsole (the board stays silent until the read is cancelled), failConsoleOpen, hangConsoleOpen,
- * hangConsoleClose, baudRecovery (main() uploads the stub a second time, as esptool-js does when the board resets on
- * the baud change), noPostConnect (the chip has no postConnect), radio (publish radio.json and the C6 images; an
+ * hangConsoleClose, baudRecovery (main() runs postConnect and uploads the stub a second time, as esptool-js does when
+ * the board resets on the baud change), radio (publish radio.json and the C6 images; an
  * object overrides radio.json fields, {installer: null} leaves the installer out), installerVersion (of the published
  * c6_installer.bin), board (the console is a P4 running radio-fw, see makeBoard), addressTimesOut (with board: the
  * wait for the address runs out), failBody (a file name: its body fails after the headers).
@@ -355,28 +355,29 @@ function makeFlow(options) {
         },
         readMac: async () => o.mac,
       };
-      /* as esptool-js 0.7: the flash size read from the flash ID as text ("16MB"), undefined when it is not known */
+      /* as esptool-js 0.8: the flash size read from the flash ID as text ("16MB"), undefined when it is not known */
       this.detectFlashSize = async () => {
         log('flash-size');
         if (o.failFlashId)
           throw new Error('Read timeout');
         return o.flashSize === null ? undefined : (o.flashSize || 32) + 'MB';
       };
-      if (!o.noPostConnect)
-        this.chip.postConnect = async (loader) => { log(loader === this ? 'postConnect' : 'postConnect:other-loader'); };
+      this.chip.postConnect = async (loader) => { log(loader === this ? 'postConnect' : 'postConnect:other-loader'); };
+      t.loader = this;
     }
-    /* as esptool-js 0.7: connect, chip.postConnect, runStub, then changeBaud, whose recovery runs runStub alone */
+    /* as esptool-js 0.8: connect, chip.postConnect, runStub, then changeBaud, whose recovery runs both again */
     async main() {
       log('main');
       this.transport.port.isOpen = true;
       this.terminal.writeLine('Chip is ' + o.chipName);
       if (o.failConnect)
         throw new Error('Failed to connect with the device');
-      if (this.chip.postConnect)
-        await this.chip.postConnect(this);
+      await this.chip.postConnect(this);
       await this.runStub();
-      if (o.baudRecovery)
+      if (o.baudRecovery) {
+        await this.chip.postConnect(this);
         await this.runStub();
+      }
       return o.chipName;
     }
     async runStub() { log('stub'); }
@@ -406,7 +407,13 @@ function makeFlow(options) {
         }
       }
     }
-    async after() { log('after'); }
+    /* as esptool-js 0.8's hard reset behind a USB-UART bridge: DTR cleared, then a pulse on RTS */
+    async after() {
+      log('after');
+      await this.transport.setDTR(false);
+      await this.transport.setRTS(true);
+      await this.transport.setRTS(false);
+    }
   }
 
   const routes = {};
@@ -504,6 +511,7 @@ function makeFlow(options) {
   };
   t.result = () => ({view: t.flow.view(), events: t.events, portOpen: t.port.isOpen, written: t.written, progress: t.progress,
                      warned: t.warned, errors: t.errors, viewWhileErasing: t.viewWhileErasing, viewWhilePicking: t.viewWhilePicking,
+                     ownRunStub: t.loader ? !Object.prototype.hasOwnProperty.call(t.loader, 'runStub') : null,
                      radio: t.radio || null, state: {radioPlan: t.flow.state.radioPlan, radioPhase: t.flow.state.radioPhase}});
   return t;
 }

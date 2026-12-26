@@ -48,7 +48,9 @@ static usbip_status_t full(void)
         .submits = 12000, .completed = 11950, .errors = 2, .unlinks = 48, .overload_ends = 0,
         .bytes_in = 1048576, .bytes_out = 65536,
     };
-    st.mem = (usbip_mem_stats_t) {.inflight = 4096, .inflight_peak = 16384, .waiting = 0, .waiting_peak = 2048};
+    st.mem = (usbip_mem_stats_t) {
+        .inflight = 4096, .inflight_peak = 16384, .waiting = 0, .waiting_peak = 2048
+    };
     return st;
 }
 

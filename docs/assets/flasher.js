@@ -219,17 +219,11 @@
       }
     }
 
-    /*
-     * Starts the firmware, then lets go of the port. DTR is cleared first: esptool-js's connect sequence leaves its
-     * remembered DTR true, and setRTS resends that, so with both lines asserted the pulse would not reset the chip.
-     */
+    /* Starts the firmware (esptool-js's hard reset), then lets go of the port. */
     async function resetAndRelease() {
       if (!session)
         return;
       try {
-        await session.transport.setDTR(false);
-        await session.transport.setRTS(true);
-        await deps.sleep(100);
         await session.loader.after();
       } catch (e) {
         /* the board or the cable is gone; nothing left to reset */
@@ -262,21 +256,6 @@
         },
       };
       const loader = new esptool.ESPLoader({transport, baudrate: BAUD, terminal});
-      /*
-       * Workaround for an esptool-js bug (0.7.0 and 0.7.1): when the board resets on the switch to BAUD, the recovery
-       * in ESPLoader.changeBaud reconnects and calls runStub() but skips chip.postConnect(). For the ESP32-P4 ECO7
-       * (rev 3.01/3.02) that call holds powerOnFlash(), the fix for a ROM bug that fails the flash attach in a second
-       * download session, so the stub never answers FLASH_DEFL_BEGIN and nothing is written. main() already runs
-       * postConnect before the first upload; this runs it again before every later one. Remove once esptool-js runs
-       * postConnect in that recovery path.
-       */
-      const runStub = loader.runStub.bind(loader);
-      let stubUploads = 0;
-      loader.runStub = async (...args) => {
-        if (stubUploads++ > 0 && loader.chip && typeof loader.chip.postConnect === 'function')
-          await loader.chip.postConnect(loader);
-        return runStub(...args);
-      };
       session = {port, transport, loader};
       try {
         await loader.main();
