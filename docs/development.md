@@ -22,7 +22,8 @@ no-wires first install through ESP-Hosted).
   `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver), `dataset_tlvs.py` (compares Thread datasets for
   it) and `tools/tests/` (tool tests).
 - `tools/zigbee_test_device/`: the rig's Zigbee test device, an on/off light router for the aux C6 devkit
-  (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`).
+  (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`). Its esp-zigbee-lib is held at 2.1.0
+  ([esp-zigbee-sdk#960](https://github.com/espressif/esp-zigbee-sdk/issues/960)).
 - `case/`: the parametric 3D-printable case (`p4_case/` package, `tests/`, throwaway `sketches/`); see
   [case.md](case.md).
 - `docs/`: this documentation, the design spec and plan, Phase 0 results (hardware facts).
