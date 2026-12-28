@@ -302,8 +302,9 @@ Ziggurat `86662bd` with zigpy-ziggurat 1.3.0, on p4-otbr-a (P4 with C6 radio), t
 nano-db-a (P4 rev 3.2, C5 radio), 20261228T140003Z-4665ab8, both with the radio firmware of the same commit.
 
 - **Tests on p4-otbr-a:** `test_zigbee.py` without a device 9 passed, 1 skipped, 1 failed:
-  `test_internal_heap_not_lower_than_idle` got `radio_error` from a lost request (below) and was not repeated. With
-  `-m zigbee_device` 2 passed, 4 skipped: the board has no dongle, and the test device has no toggle command.
+  `test_internal_heap_not_lower_than_idle` got `radio_error` from a lost request (below). Repeated alone, with the
+  C6 on the v0.8.0 radio firmware, it passed. With `-m zigbee_device` 2 passed, 4 skipped: the board has no dongle, and
+  the test device has no toggle command.
 - **Sleepy end device:** a variant of the test device (not in the repository) with its receiver off when idle and a poll
   every 3 s got on/off commands while it slept. All arrived, so the radio's frame-pending flag reaches the stack on all
   three radios:
