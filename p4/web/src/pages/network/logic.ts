@@ -114,7 +114,10 @@ export function validateJoinKey(text: string): string | null {
   return /^[0-9a-fA-F]{32}$/.test(text.trim()) ? null : 'The network key has 32 hex characters.';
 }
 
-/** The body of POST /join_network. The board refuses a body without the `pskd` key. */
+/**
+ * The body of POST /join_network. The board reads the network key only; firmware up to 0.8.0 refuses a body without
+ * `pskd`.
+ */
 export function joinBody(index: number, key: string) {
   return { index, credentialType: 'networkKeyType', networkKey: key.trim(), pskd: '' };
 }

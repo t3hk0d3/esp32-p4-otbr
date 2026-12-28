@@ -55,6 +55,10 @@ release's `versions.txt`.
   an interval (`bInterval`) outside 1 to 16. Only that interface is affected.
 - The firmware is built with ESP-IDF v6.1.1 (v6.1 before). The C6 and C5 base images keep their names, so a board with
   the maintenance jumper does not rewrite its radio's bootloader because of this.
+- Updated Thread web GUI and REST code (esp-thread-br `6a8c55f`). `POST /form_network` derives the network's PSKc from
+  `passphrase` when a script sends one, and refuses one that is not 6 to 255 characters long (before, it was ignored).
+  `POST /join_network` needs only the credential of its `credentialType` and refuses an unknown type. See `docs/api.md`.
+- The Topology page needs less memory on the board in a large network: it is sent one router at a time.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
   `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or
