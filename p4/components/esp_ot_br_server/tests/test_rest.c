@@ -2,6 +2,36 @@
  * SPDX-License-Identifier: Apache-2.0 */
 #include "host_platform.h"
 #define ESP_OT_REST_API_VERSION "2.0.0"
+
+/* Low heap: after `allocs_left` more allocations of cJSON and calloc() one fails, or with `heap_stays_low` every one
+ * from there on. UINT_MAX: none fails. */
+static unsigned allocs_left = UINT_MAX;
+static bool heap_stays_low;
+static bool alloc_failed;
+static bool alloc_fails(void)
+{
+    if (allocs_left == UINT_MAX) {
+        return false;
+    }
+    if (allocs_left) {
+        allocs_left--;
+        return false;
+    }
+    alloc_failed = true;
+    if (!heap_stays_low) {
+        allocs_left = UINT_MAX;
+    }
+    return true;
+}
+static void *test_malloc(size_t size)
+{
+    return alloc_fails() ? NULL : malloc(size);
+}
+static void *test_calloc(size_t count, size_t size)
+{
+    return alloc_fails() ? NULL : calloc(count, size);
+}
+#define calloc(count, size) test_calloc(count, size)
 #include "rest_api.inc"
 #include "rest_web.inc"
 
@@ -590,6 +620,11 @@ static void rest_forget_worker(void)
     s_rest_self_read = false;
 }
 
+static void own_data_not_read_yet(void)
+{
+    assert(!s_rest_devices);
+}
+
 /* 70b8bef and patch 11: the own data is read by the worker, once, under the lock, and only when OpenThread is ready. */
 static void test_worker_reads_its_own_data_once_ready(void)
 {
@@ -599,14 +634,59 @@ static void test_worker_reads_its_own_data_once_ready(void)
     assert(esp_br_thread_rest_init() == ESP_OK);
     rest_process_once();
     assert(mock_lock_acquires == before && !s_rest_devices);
+    /* A capture starts while the worker waits for the lock: nothing is read. */
     guard_enter_mode(BR_MODE_BR_RUNNING, true);
+    mock_on_lock = guard_flip_to_sniffer;
     rest_process_once();
-    assert(mock_lock_acquires == before + 1 && mock_sessions_open == 0);
+    assert(mock_mode == BR_MODE_SNIFFER && !s_rest_devices && !s_rest_self_read);
+    guard_enter_mode(BR_MODE_BR_RUNNING, true);
+    before = mock_lock_acquires;
+    mock_on_lock = own_data_not_read_yet;
+    rest_process_once();
+    assert(!mock_on_lock && mock_lock_acquires == before + 1 && mock_sessions_open == 0);
     assert(rest_count(s_rest_devices) == 1 && !strcmp(s_rest_devices->type, "threadBorderRouter"));
     /* Once: an item deleted through the API stays deleted. */
     rest_collection_delete(&s_rest_devices, NULL, esp_openthread_get_instance());
     rest_process_once();
     assert(rest_count(s_rest_devices) == 0);
+}
+
+/* Patch 11: whichever allocation of the first read fails, the next one has the board's own item, once; the sanitizers
+ * find what a failed read leaves behind. */
+static void own_data_survives_low_heap(bool stays_low)
+{
+    cJSON_Hooks hooks = {.malloc_fn = test_malloc, .free_fn = free};
+    cJSON_InitHooks(&hooks);
+    heap_stays_low = stays_low;
+    unsigned without_item = 0;
+    unsigned failures = 0;
+    for (;; failures++) {
+        rest_forget_worker();
+        guard_enter_mode(BR_MODE_BR_RUNNING, true);
+        alloc_failed = false;
+        allocs_left = failures;
+        rest_process_once();
+        allocs_left = UINT_MAX;
+        assert(s_rest_self_read == (rest_count(s_rest_devices) == 1));
+        without_item += !s_rest_devices;
+        rest_process_once();
+        assert(s_rest_self_read && rest_count(s_rest_devices) == 1);
+        httpd_req_t req = request(HTTP_GET, "/api/node", NULL, "application/json", NULL);
+        release(&req, run_request(&req, 200));
+        if (!alloc_failed) {
+            break;
+        }
+    }
+    assert(failures > 20 && without_item >= 2);
+    cJSON_InitHooks(NULL);
+}
+static void test_own_data_survives_one_failed_allocation(void)
+{
+    own_data_survives_low_heap(false);
+}
+static void test_own_data_survives_low_heap(void)
+{
+    own_data_survives_low_heap(true);
 }
 
 /* Patch 9 creates the worker on the first request, which must not have to wait for the worker's first cycle. */
@@ -819,6 +899,8 @@ int main(void)
     run_case("guard_background_poll", test_guard_background_poll);
     run_case("worker_does_not_touch_the_lock_when_not_ready", test_worker_does_not_touch_the_lock_when_not_ready);
     run_case("worker_reads_its_own_data_once_ready", test_worker_reads_its_own_data_once_ready);
+    run_case("own_data_survives_one_failed_allocation", test_own_data_survives_one_failed_allocation);
+    run_case("own_data_survives_low_heap", test_own_data_survives_low_heap);
     run_case("first_request_finds_the_own_device", test_first_request_finds_the_own_device);
     run_case("worker_polls_under_the_lock_when_ready", test_worker_polls_under_the_lock_when_ready);
     run_case("no_openthread_without_a_session", test_no_openthread_without_a_session);

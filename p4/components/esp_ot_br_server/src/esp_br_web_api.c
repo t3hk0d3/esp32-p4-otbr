@@ -1761,7 +1761,7 @@ static SemaphoreHandle_t s_rest_pending_done;
 static otError s_rest_pending_result;
 static bool s_rest_pending_busy;
 static TaskHandle_t s_rest_task;
-static bool s_rest_self_read; /* patch 11: rest_self() has run; under the OpenThread lock */
+static bool s_rest_self_read; /* patch 11: the own item has been made; under the OpenThread lock */
 
 static const char *const s_rest_diag_names[35] = {
     [0] = "extAddress",
@@ -1893,6 +1893,14 @@ static unsigned rest_router_count(otInstance *instance)
     return count;
 }
 
+/* Patch 11: cJSON_AddItemToObject() that frees `value` when it cannot be added (no memory for `json` or the key). */
+static void rest_put(cJSON *json, const char *key, cJSON *value)
+{
+    if (!cJSON_AddItemToObject(json, key, value)) {
+        cJSON_Delete(value);
+    }
+}
+
 static cJSON *rest_node(otInstance *instance)
 {
     otBorderAgentId ba;
@@ -1903,19 +1911,19 @@ static cJSON *rest_node(otInstance *instance)
     otThreadGetLeaderData(instance, &leader);
     cJSON *json = cJSON_CreateObject();
     uint16_t rloc = otThreadGetRloc16(instance);
-    cJSON_AddItemToObject(json, "baId", rest_hex(ba.mId, sizeof(ba.mId)));
+    rest_put(json, "baId", rest_hex(ba.mId, sizeof(ba.mId)));
     cJSON_AddStringToObject(json, "baState", "");
     cJSON_AddStringToObject(json, "state", s_ot_state[otThreadGetDeviceRole(instance)]);
     cJSON_AddNumberToObject(json, "routerCount", rest_router_count(instance));
-    cJSON_AddItemToObject(json, "rlocAddress", rest_address(otThreadGetRloc(instance)));
-    cJSON_AddItemToObject(json, "extAddress", rest_hex(otLinkGetExtendedAddress(instance)->m8, 8));
+    rest_put(json, "rlocAddress", rest_address(otThreadGetRloc(instance)));
+    rest_put(json, "extAddress", rest_hex(otLinkGetExtendedAddress(instance)->m8, 8));
     cJSON_AddStringToObject(json, "networkName", otThreadGetNetworkName(instance));
-    cJSON_AddItemToObject(json, "rloc16", rest_rloc16(rloc));
+    rest_put(json, "rloc16", rest_rloc16(rloc));
     if (!(rloc & 0x3ff)) {
         cJSON_AddNumberToObject(json, "routerId", rloc >> 10);
     }
-    cJSON_AddItemToObject(json, "leaderData", rest_leader(&leader));
-    cJSON_AddItemToObject(json, "extPanId", rest_hex(otThreadGetExtendedPanId(instance)->m8, 8));
+    rest_put(json, "leaderData", rest_leader(&leader));
+    rest_put(json, "extPanId", rest_hex(otThreadGetExtendedPanId(instance)->m8, 8));
     return json;
 }
 
@@ -2521,39 +2529,40 @@ static void rest_result(thread_rest_item_t *action, const thread_rest_item_t *re
     cJSON_AddStringToObject(data, "id", result->id);
 }
 
-static void rest_self(otInstance *instance)
+/* Patch 11: returns whether the item exists; false when there was no memory for it. */
+static bool rest_self(otInstance *instance)
 {
     cJSON *hex = rest_hex(otLinkGetExtendedAddress(instance)->m8, 8);
     if (!hex) {
-        return;
+        return false;
     }
     thread_rest_item_t *self = rest_find(s_rest_devices, hex->valuestring);
     if (!self) {
         cJSON *attributes = rest_node(instance);
         if (!attributes) {
             cJSON_Delete(hex);
-            return;
+            return false;
         }
         uint8_t zero[8] = {0};
         otIp6Address zero_address = {0};
-        cJSON_AddItemToObject(attributes, "mlEidIid", rest_hex(zero, 8));
-        cJSON_AddItemToObject(attributes, "omrIpv6Address", rest_address(&zero_address));
+        rest_put(attributes, "mlEidIid", rest_hex(zero, 8));
+        rest_put(attributes, "omrIpv6Address", rest_address(&zero_address));
         cJSON_AddStringToObject(attributes, "hostname", "");
         cJSON_AddStringToObject(attributes, "role", "");
         otLinkModeConfig mode = {0};
-        cJSON_AddItemToObject(attributes, "mode", rest_mode(mode));
-        rest_new(&s_rest_devices, "threadBorderRouter", hex->valuestring, attributes);
+        rest_put(attributes, "mode", rest_mode(mode));
+        self = rest_new(&s_rest_devices, "threadBorderRouter", hex->valuestring, attributes);
     }
     cJSON_Delete(hex);
+    return self != NULL;
 }
 
 /* Patch 11: the worker's first read of its own data (upstream does it once at the start of rest_process_task), only
- * with the OpenThread lock held and OpenThread ready. */
+ * with the OpenThread lock held and OpenThread ready. Without memory for the item the next call tries again. */
 static void rest_self_once(otInstance *instance)
 {
     if (!s_rest_self_read) {
-        rest_self(instance);
-        s_rest_self_read = true;
+        s_rest_self_read = rest_self(instance);
     }
 }
 

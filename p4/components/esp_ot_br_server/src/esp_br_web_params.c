@@ -165,7 +165,7 @@ esp_err_t network_join_param_json_convert2_struct(const cJSON *root, cJSON *log,
     }
 
     temp = cJSON_GetObjectItem(root, "credentialType");
-    if (temp && temp->valuestring && strlen(temp->valuestring) < sizeof(param->credentialType)) {
+    if (cJSON_IsString(temp) && strlen(temp->valuestring) < sizeof(param->credentialType)) { /* patch 55 */
         memcpy(param->credentialType, temp->valuestring, strlen(temp->valuestring) + 1);
     } else {
         ESP_LOGW(BASE_TAG, "Error: Invalid Credential Type");
@@ -199,7 +199,7 @@ esp_err_t network_join_param_json_convert2_struct(const cJSON *root, cJSON *log,
     }
 
     temp = cJSON_GetObjectItem(root, "prefix");
-    if (temp && temp->valuestring && strlen(temp->valuestring) > 0 &&
+    if (cJSON_IsString(temp) && strlen(temp->valuestring) > 0 && /* patch 55 */
         strlen(temp->valuestring) + 1 < OT_IP6_PREFIX_STRING_SIZE) {
         if (!strstr(temp->valuestring, "/")) {
             memcpy(param->prefix, temp->valuestring, strlen(temp->valuestring) + 1);

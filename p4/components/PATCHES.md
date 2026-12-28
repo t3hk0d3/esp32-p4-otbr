@@ -139,8 +139,11 @@ reason, spec reference.
    `rest_poll_guarded()`, after the guard and before the first poll, with the lock that cycle holds. As the first request
    creates the worker (patch 9), `esp_br_thread_rest_request` calls it too for `/api/` paths, under the lock it holds
    anyway: without that the first `GET /api/node` after a boot answers 404. `esp_br_thread_rest_init` no longer takes the
-   lock. Host tests: `tests/test_rest.c` `test_worker_reads_its_own_data_once_ready`,
-   `test_first_request_finds_the_own_device`.
+   lock. The read counts as done only when the entry exists (`rest_self()` returns that): without memory for it the next
+   cycle or request tries again. `rest_put()` replaces `cJSON_AddItemToObject` in `rest_self()` and `rest_node()` and
+   frees a value that could not be added, so a failed attempt leaks nothing. Host tests: `tests/test_rest.c`
+   `test_worker_reads_its_own_data_once_ready`, `test_own_data_survives_one_failed_allocation`,
+   `test_own_data_survives_low_heap`, `test_first_request_finds_the_own_device`.
 12. Applied (Task 19). `esp_ot_br_server`: per-interface policy (spec 5.13). `src/esp_br_web.c` includes `netcfg.h` and defines
    `NETCFG_GATE(req, svc)`, which calls `netcfg_request_allowed(req, svc)` and fails the handler (`ESP_FAIL`: the server closes the
    connection after the 403 that netcfg sent) when the service is not served on the interface the request arrived on. First line of:
@@ -865,10 +868,9 @@ the sequence above.
      `prefix` and `defaultRoute` are gone (ignored when sent), and its `passphrase` gives the PSKc (patch 64): 6 to 255
      characters, another length is refused, empty or missing means a random PSKc. `b7e8cee`: a join request needs only the
      credential of its `credentialType`, an empty PSKd or an unknown type is refused. Upstream tests the join's
-     credentials for a NULL `valuestring`; here they are checked with `cJSON_IsString`.
+     `credentialType`, credentials and `prefix` for a NULL `valuestring`; here they are checked with `cJSON_IsString`.
    - Not changed, checked: the join request parser's own `strcat(param->prefix, "/64")` is bounded
-     (`param->prefix` is `OT_IP6_PREFIX_STRING_SIZE + 3` = 48 bytes, at most 43 + 3 characters are stored), and it
-     already tests `valuestring` for NULL.
+     (`param->prefix` is `OT_IP6_PREFIX_STRING_SIZE + 3` = 48 bytes, at most 43 + 3 characters are stored).
    - `CMakeLists.txt`: the `linux` branch also builds `src/esp_br_web_params.c` and adds OpenThread's public include
      directory (types only; the openthread component is not built for linux).
    - Host tests: `test_host/main/test_web_params.c` (`[web_params]`; `test_host/main/CMakeLists.txt` gets
