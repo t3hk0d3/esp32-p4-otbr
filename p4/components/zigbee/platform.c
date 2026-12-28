@@ -148,12 +148,22 @@ bool ziggurat_platform_host_send(const uint8_t *data, size_t len)
 
 /* ---- the radio, through the spinel client ---- */
 
+static int set_tx_power(int8_t dbm)
+{
+    const int rc = zigbee_spinel_set_tx_power(g_zigbee.spinel, dbm);
+
+    if (rc <= 0) { // the client holds it: the radio has it now, or gets it with the next attach
+        ZIGBEE_STATUS(g_zigbee_status.tx_power_dbm = dbm);
+    }
+    ESP_LOGI(TAG, "radio: %d dBm: %d", dbm, rc);
+    return rc;
+}
+
 int32_t ziggurat_platform_radio_configure(const struct ziggurat_radio_config_t *config)
 {
     // rx_on_when_idle is not passed on: the client always asks for it (a coordinator always receives).
     zigbee_radio_config_t c = {
         .channel = config->channel,
-        .tx_power_dbm = config->tx_power_dbm,
         .pan_id = config->pan_id,
         .short_addr = config->short_address,
         .promiscuous = config->promiscuous,
@@ -163,9 +173,8 @@ int32_t ziggurat_platform_radio_configure(const struct ziggurat_radio_config_t *
     ZIGBEE_STATUS(g_zigbee_status.has_radio_config = true, g_zigbee_status.radio = c);
     const int rc = zigbee_spinel_configure(g_zigbee.spinel, &c);
 
-    ESP_LOGI(TAG, "radio: channel %u, PAN 0x%04x, short 0x%04x, %d dBm: %d", c.channel, c.pan_id, c.short_addr,
-             c.tx_power_dbm, rc);
-    return rc;
+    ESP_LOGI(TAG, "radio: channel %u, PAN 0x%04x, short 0x%04x: %d", c.channel, c.pan_id, c.short_addr, rc);
+    return rc != 0 ? rc : set_tx_power(config->tx_power_dbm);
 }
 
 int32_t ziggurat_platform_radio_set_channel(uint8_t channel)

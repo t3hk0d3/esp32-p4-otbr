@@ -248,7 +248,7 @@ static void sink_ready(void *ctx, bool compatible, const char *reason)
 }
 
 static void sink_rx(void *ctx, const uint8_t *psdu, size_t len, uint8_t channel, int8_t rssi, uint8_t lqi,
-                    uint64_t time_us)
+                    uint64_t time_us, bool acked_frame_pending)
 {
     if (!g_zigbee.start_ran) {
         return;

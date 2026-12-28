@@ -74,7 +74,7 @@ static void write_radio(json_out_t *w, const zigbee_status_t *st)
     key(w, "extended_address");
     json_out_str(w, hex);
     key(w, "tx_power_dbm");
-    json_out_int(w, st->radio.tx_power_dbm);
+    json_out_int(w, st->tx_power_dbm);
     json_out_raw(w, "}");
 }
 

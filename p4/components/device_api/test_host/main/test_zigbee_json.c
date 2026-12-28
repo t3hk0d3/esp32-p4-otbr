@@ -16,9 +16,10 @@ static zigbee_status_t running(void)
     st.client_since = 1790000000;
     st.has_radio_config = true;
     st.radio = (zigbee_radio_config_t) {
-        .channel = 15, .tx_power_dbm = 8, .pan_id = 0x1a62, .short_addr = 0x0000,
+        .channel = 15, .pan_id = 0x1a62, .short_addr = 0x0000,
         .ext_addr = {0x00, 0x12, 0x4b, 0x00, 0xab, 0xcd, 0xef, 0x01},
     };
+    st.tx_power_dbm = 8;
     st.counters.rx = 10;
     st.counters.rx_dropped = 1;
     st.counters.tx = 9;
@@ -153,7 +154,7 @@ TEST_CASE("zigbee_json_status with a negative TX power: tx_power_dbm is negative
 {
     zigbee_status_t st = running();
 
-    st.radio.tx_power_dbm = -5;
+    st.tx_power_dbm = -5;
     render(&st);
     TEST_ASSERT_EQUAL_INT(-5, field(field(json, "radio"), "tx_power_dbm")->valueint);
 }
@@ -264,7 +265,7 @@ TEST_CASE("zigbee_json_status with the largest strings: fits the documented buff
     st.counters.rx = st.counters.tx = UINT32_MAX;
     st.heap.current = st.heap.peak = SIZE_MAX;
     st.client_since = st.last_client_left = st.started = INT64_MAX;
-    st.radio.tx_power_dbm = -128;
+    st.tx_power_dbm = -128;
     size_t len;
 
     TEST_ASSERT_EQUAL_INT(ESP_OK, zigbee_json_status(&st, big, sizeof(big), &len));

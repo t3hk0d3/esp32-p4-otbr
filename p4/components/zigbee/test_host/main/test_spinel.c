@@ -79,6 +79,7 @@ static struct {
     uint8_t channel, lqi;
     int8_t rssi;
     uint64_t time_us;
+    bool acked_frame_pending;
     int tx_count;
     zigbee_tx_result_t tx;
     int scan_count;
@@ -87,7 +88,6 @@ static struct {
 
 static const zigbee_radio_config_t CONFIG = {
     .channel = 15,
-    .tx_power_dbm = 8,
     .pan_id = 0x1a62,
     .short_addr = 0x0000,
     .ext_addr = {0x00, 0x12, 0x4b, 0x00, 0x01, 0x02, 0x03, 0x04},
@@ -299,7 +299,7 @@ static void sink_ready(void *ctx, bool compatible, const char *reason)
 }
 
 static void sink_rx(void *ctx, const uint8_t *psdu, size_t len, uint8_t channel, int8_t rssi, uint8_t lqi,
-                    uint64_t time_us)
+                    uint64_t time_us, bool acked_frame_pending)
 {
     (void)ctx;
     got.rx_count++;
@@ -310,6 +310,7 @@ static void sink_rx(void *ctx, const uint8_t *psdu, size_t len, uint8_t channel,
     got.rssi = rssi;
     got.lqi = lqi;
     got.time_us = time_us;
+    got.acked_frame_pending = acked_frame_pending;
 }
 
 static void sink_tx_done(void *ctx, zigbee_tx_result_t r)
@@ -522,13 +523,13 @@ TEST_CASE("attach after a configuration and source-match edits: replays them aft
     zigbee_spinel_attach(&client);
     assert_sent(7, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RAW_STREAM_ENABLED);
     assert_sent(8, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_CHAN);
-    assert_sent(15, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE);
-    assert_sent(16, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
-    assert_sent(17, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_EXTENDED_ADDRESSES);
-    assert_sent(18, SPINEL_CMD_PROP_VALUE_INSERT, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
-    assert_sent(19, SPINEL_CMD_PROP_VALUE_INSERT, SPINEL_PROP_MAC_SRC_MATCH_EXTENDED_ADDRESSES);
-    TEST_ASSERT_EQUAL(20, rcp.sent_count);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(EXT_A, sent(19).data, 8);
+    assert_sent(14, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE);
+    assert_sent(15, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
+    assert_sent(16, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_EXTENDED_ADDRESSES);
+    assert_sent(17, SPINEL_CMD_PROP_VALUE_INSERT, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
+    assert_sent(18, SPINEL_CMD_PROP_VALUE_INSERT, SPINEL_PROP_MAC_SRC_MATCH_EXTENDED_ADDRESSES);
+    TEST_ASSERT_EQUAL(19, rcp.sent_count);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(EXT_A, sent(18).data, 8);
     TEST_ASSERT_EQUAL(1, got.ready_count);
     TEST_ASSERT_TRUE(got.compatible);
 }
@@ -663,26 +664,31 @@ TEST_CASE("request ids: property requests use TIDs 1..15 and never 0", "[zigbee]
 
 /* ---- configure ---- */
 
-TEST_CASE("configure: sends PHY_CHAN, PHY_TX_POWER, MAC_15_4_PANID, MAC_15_4_SADDR, MAC_15_4_LADDR, "
-          "MAC_PROMISCUOUS_MODE, MAC_SRC_MATCH_ENABLED, MAC_RX_ON_WHEN_IDLE_MODE", "[zigbee]")
+TEST_CASE("configure: sends PHY_CHAN, MAC_15_4_PANID, MAC_15_4_SADDR, MAC_15_4_LADDR, MAC_PROMISCUOUS_MODE, "
+          "MAC_SRC_MATCH_ENABLED, MAC_RX_ON_WHEN_IDLE_MODE", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
     TEST_ASSERT_EQUAL(0, zigbee_spinel_configure(&client, &CONFIG));
-    TEST_ASSERT_EQUAL(8, rcp.sent_count);
+    TEST_ASSERT_EQUAL(7, rcp.sent_count);
     assert_sent(0, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_CHAN);
-    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER);
-    assert_sent(2, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
-    assert_sent(3, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_SADDR);
-    assert_sent(4, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_LADDR);
-    assert_sent(5, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_PROMISCUOUS_MODE);
-    assert_sent(6, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_ENABLED);
-    assert_sent(7, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE);
+    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
+    assert_sent(2, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_SADDR);
+    assert_sent(3, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_LADDR);
+    assert_sent(4, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_PROMISCUOUS_MODE);
+    assert_sent(5, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_ENABLED);
+    assert_sent(6, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE);
+}
+
+TEST_CASE("configure: sends no PHY_TX_POWER", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    TEST_ASSERT_EQUAL(0, zigbee_spinel_configure(&client, &CONFIG));
+    TEST_ASSERT_EQUAL(0, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER));
 }
 
 TEST_CASE("configure: encodes each value as RadioSpinel does", "[zigbee]")
 {
     uint8_t u8 = 0;
-    int8_t i8 = 0;
     uint16_t u16 = 0;
     bool b = false;
     spinel_eui64_t eui;
@@ -693,31 +699,27 @@ TEST_CASE("configure: encodes each value as RadioSpinel does", "[zigbee]")
     TEST_ASSERT_EQUAL(1, r.len);
     spinel_datatype_unpack(r.data, r.len, "C", &u8);
     TEST_ASSERT_EQUAL(15, u8);
-    r = sent(1); // SetTransmitPower: "c"
-    TEST_ASSERT_EQUAL(1, r.len);
-    spinel_datatype_unpack(r.data, r.len, "c", &i8);
-    TEST_ASSERT_EQUAL(8, i8);
-    r = sent(2); // SetPanId: "S"
+    r = sent(1); // SetPanId: "S"
     TEST_ASSERT_EQUAL(2, r.len);
     spinel_datatype_unpack(r.data, r.len, "S", &u16);
     TEST_ASSERT_EQUAL_HEX16(0x1a62, u16);
-    r = sent(3); // SetShortAddress: "S"
+    r = sent(2); // SetShortAddress: "S"
     TEST_ASSERT_EQUAL(2, r.len);
     spinel_datatype_unpack(r.data, r.len, "S", &u16);
     TEST_ASSERT_EQUAL_HEX16(0x0000, u16);
-    r = sent(4); // SetExtendedAddress: "E", little-endian (Radio::SetExtendedAddress reverses)
+    r = sent(3); // SetExtendedAddress: "E", little-endian (Radio::SetExtendedAddress reverses)
     TEST_ASSERT_EQUAL(8, r.len);
     spinel_datatype_unpack_in_place(r.data, r.len, "E", &eui);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(CONFIG_EXT_REVERSED, eui.bytes, 8);
-    r = sent(5); // SetPromiscuous: "C" OFF
+    r = sent(4); // SetPromiscuous: "C" OFF
     TEST_ASSERT_EQUAL(1, r.len);
     spinel_datatype_unpack(r.data, r.len, "C", &u8);
     TEST_ASSERT_EQUAL(SPINEL_MAC_PROMISCUOUS_MODE_OFF, u8);
-    r = sent(6); // EnableSrcMatch: "b"
+    r = sent(5); // EnableSrcMatch: "b"
     TEST_ASSERT_EQUAL(1, r.len);
     spinel_datatype_unpack(r.data, r.len, "b", &b);
     TEST_ASSERT_TRUE(b);
-    r = sent(7); // SetRxOnWhenIdle: "b"
+    r = sent(6); // SetRxOnWhenIdle: "b"
     TEST_ASSERT_EQUAL(1, r.len);
     spinel_datatype_unpack(r.data, r.len, "b", &b);
     TEST_ASSERT_TRUE(b);
@@ -731,7 +733,7 @@ TEST_CASE("configure promiscuous: sends MAC_PROMISCUOUS_MODE NETWORK", "[zigbee]
     attached(FRAMES_C6_RADIO_CAPS);
     config.promiscuous = true;
     zigbee_spinel_configure(&client, &config);
-    req_t r = sent(5);
+    req_t r = sent(4);
     spinel_datatype_unpack(r.data, r.len, "C", &mode);
     TEST_ASSERT_EQUAL(SPINEL_MAC_PROMISCUOUS_MODE_NETWORK, mode);
 }
@@ -740,7 +742,7 @@ TEST_CASE("configure on an RCP without rx-on-when-idle: leaves MAC_RX_ON_WHEN_ID
 {
     attached(FRAMES_CC2652P_RADIO_CAPS);
     TEST_ASSERT_EQUAL(0, zigbee_spinel_configure(&client, &CONFIG));
-    TEST_ASSERT_EQUAL(7, rcp.sent_count);
+    TEST_ASSERT_EQUAL(6, rcp.sent_count);
     TEST_ASSERT_EQUAL(0, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE));
 }
 
@@ -752,8 +754,8 @@ TEST_CASE("configure: stores the configuration for replay", "[zigbee]")
     zigbee_spinel_configure(&client, &CONFIG);
     rcp.sent_count = 0;
     zigbee_spinel_attach(&client);
-    assert_sent(10, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
-    req_t r = sent(10);
+    assert_sent(9, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
+    req_t r = sent(9);
     spinel_datatype_unpack(r.data, r.len, "S", &pan);
     TEST_ASSERT_EQUAL_HEX16(0x1a62, pan);
 }
@@ -761,7 +763,7 @@ TEST_CASE("configure: stores the configuration for replay", "[zigbee]")
 TEST_CASE("configure on an RCP error status: returns nonzero", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
     TEST_ASSERT_NOT_EQUAL(0, zigbee_spinel_configure(&client, &CONFIG));
 }
@@ -769,7 +771,7 @@ TEST_CASE("configure on an RCP error status: returns nonzero", "[zigbee]")
 TEST_CASE("configure on an RCP error status: stops at the refused property", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
     zigbee_spinel_configure(&client, &CONFIG);
     TEST_ASSERT_EQUAL(2, rcp.sent_count);
@@ -838,9 +840,154 @@ TEST_CASE("set_promiscuous: the stored configuration replays it", "[zigbee]")
     zigbee_spinel_set_promiscuous(&client, true);
     rcp.sent_count = 0;
     zigbee_spinel_attach(&client);
-    assert_sent(13, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_PROMISCUOUS_MODE);
-    spinel_datatype_unpack(sent(13).data, sent(13).len, "C", &mode);
+    assert_sent(12, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_PROMISCUOUS_MODE);
+    spinel_datatype_unpack(sent(12).data, sent(12).len, "C", &mode);
     TEST_ASSERT_EQUAL(SPINEL_MAC_PROMISCUOUS_MODE_NETWORK, mode);
+}
+
+/* ---- set_tx_power ---- */
+
+/* The power of request `i`, which must be a PHY_TX_POWER set (RadioSpinel::SetTransmitPower: "c"). */
+static int8_t sent_tx_power(size_t i)
+{
+    int8_t dbm = 0;
+
+    assert_sent(i, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER);
+    TEST_ASSERT_EQUAL(1, sent(i).len);
+    TEST_ASSERT_TRUE(spinel_datatype_unpack(sent(i).data, sent(i).len, "c", &dbm) > 0);
+    return dbm;
+}
+
+/* The power the next attach replays; fails the test when it replays none or more than one. */
+static int8_t replayed_tx_power(void)
+{
+    rcp.sent_count = 0;
+    zigbee_spinel_attach(&client);
+    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER));
+    for (size_t i = 1; i < rcp.sent_count; i++) { // request 0 is CMD_RESET
+        if (sent(i).key == SPINEL_PROP_PHY_TX_POWER) {
+            return sent_tx_power(i);
+        }
+    }
+    return 0;
+}
+
+TEST_CASE("set_tx_power: sends PHY_TX_POWER with the signed value", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, -7);
+    TEST_ASSERT_EQUAL(1, rcp.sent_count);
+    TEST_ASSERT_EQUAL_INT8(-7, sent_tx_power(0));
+}
+
+TEST_CASE("set_tx_power: returns 0", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    TEST_ASSERT_EQUAL(0, zigbee_spinel_set_tx_power(&client, 8));
+}
+
+TEST_CASE("set_tx_power on an RCP error status: returns nonzero", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
+    TEST_ASSERT_EQUAL(SPINEL_STATUS_INVALID_ARGUMENT, zigbee_spinel_set_tx_power(&client, 20));
+}
+
+TEST_CASE("set_tx_power on an RCP error status: does not store the value", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 8);
+    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
+    zigbee_spinel_set_tx_power(&client, 20);
+    rcp.fail_key = UINT32_MAX;
+    TEST_ASSERT_EQUAL_INT8(8, replayed_tx_power());
+}
+
+TEST_CASE("set_tx_power without a radio: stores the value and returns 0 without sending", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_on_gone(&client);
+    TEST_ASSERT_EQUAL(0, zigbee_spinel_set_tx_power(&client, 12));
+    TEST_ASSERT_EQUAL(0, rcp.sent_count);
+    TEST_ASSERT_EQUAL_INT8(12, replayed_tx_power());
+}
+
+TEST_CASE("set_tx_power aborted by a reset: returns ZIGBEE_SPINEL_ERR_ABORTED and the attach sends the value",
+          "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    rcp.event_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.event = EVENT_RESET;
+    TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_set_tx_power(&client, 5));
+    TEST_ASSERT_EQUAL(1, got.ready_count);
+    TEST_ASSERT_EQUAL(2, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER)); // aborted, then replayed
+    TEST_ASSERT_EQUAL_INT8(5, sent_tx_power(rcp.sent_count - 1));
+}
+
+TEST_CASE("set_tx_power timed out: returns ZIGBEE_SPINEL_ERR_TIMEOUT and the next attach sends the value", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    rcp.silent_key = SPINEL_PROP_PHY_TX_POWER;
+    TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_TIMEOUT, zigbee_spinel_set_tx_power(&client, 5));
+    TEST_ASSERT_EQUAL(1, rcp.resets_requested);
+    rcp.silent_key = UINT32_MAX;
+    TEST_ASSERT_EQUAL_INT8(5, replayed_tx_power());
+}
+
+TEST_CASE("attach after a transmit power was set: replays it after the stored configuration", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 20); // set before the configuration, replayed after it all the same
+    zigbee_spinel_configure(&client, &CONFIG);
+    rcp.sent_count = 0;
+    zigbee_spinel_attach(&client);
+    assert_sent(14, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE); // the configuration's last
+    TEST_ASSERT_EQUAL_INT8(20, sent_tx_power(15));
+    TEST_ASSERT_EQUAL(16, rcp.sent_count);
+}
+
+TEST_CASE("reset after a transmit power was set: replays it", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 20);
+    rcp.sent_count = 0;
+    zigbee_spinel_on_reset(&client);
+    TEST_ASSERT_EQUAL_INT8(20, sent_tx_power(rcp.sent_count - 1));
+    TEST_ASSERT_EQUAL(1, got.ready_count);
+}
+
+TEST_CASE("attach with a timeout replaying the transmit power: reports no ready", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 20);
+    rcp.silent_key = SPINEL_PROP_PHY_TX_POWER;
+    zigbee_spinel_attach(&client);
+    TEST_ASSERT_EQUAL(0, got.ready_count);
+    TEST_ASSERT_EQUAL(1, rcp.resets_requested);
+}
+
+TEST_CASE("attach when the RCP refuses the replayed transmit power: reports ready", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 20);
+    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
+    rcp.sent_count = 0;
+    zigbee_spinel_attach(&client);
+    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER));
+    TEST_ASSERT_EQUAL(1, got.ready_count);
+    TEST_ASSERT_TRUE(got.compatible);
+}
+
+TEST_CASE("attach when no transmit power was set: sends no PHY_TX_POWER", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_configure(&client, &CONFIG);
+    rcp.sent_count = 0;
+    zigbee_spinel_attach(&client);
+    TEST_ASSERT_EQUAL(0, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER));
 }
 
 /* ---- source match ---- */
@@ -1410,6 +1557,30 @@ TEST_CASE("received STREAM_RAW frame: delivers the RCP's timestamp", "[zigbee]")
     TEST_ASSERT_EQUAL_UINT64(999, got.time_us); // the radio's clock, which timed transmits use
 }
 
+static void deliver_rx_flags(uint16_t flags)
+{
+    uint8_t buf[200];
+    zigbee_spinel_on_frame(&client, buf, frames_stream_raw_rx_flags(buf, sizeof(buf), 0, RX_PSDU, sizeof(RX_PSDU),
+                                                                    -55, flags, 15, 180, 999, 0));
+}
+
+TEST_CASE("received STREAM_RAW frame with SPINEL_MD_FLAG_ACKED_FP: delivers acked_frame_pending true", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    deliver_rx_flags(SPINEL_MD_FLAG_ACKED_FP);
+    TEST_ASSERT_EQUAL(1, got.rx_count);
+    TEST_ASSERT_TRUE(got.acked_frame_pending);
+}
+
+TEST_CASE("received STREAM_RAW frame without SPINEL_MD_FLAG_ACKED_FP: delivers acked_frame_pending false", "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    got.acked_frame_pending = true;
+    deliver_rx_flags((uint16_t)~SPINEL_MD_FLAG_ACKED_FP); // every other flag is set
+    TEST_ASSERT_EQUAL(1, got.rx_count);
+    TEST_ASSERT_FALSE(got.acked_frame_pending);
+}
+
 TEST_CASE("received STREAM_RAW frame with a receive error: dropped", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
@@ -1592,7 +1763,7 @@ TEST_CASE("abort while waiting for the reset status: reports nothing and request
 TEST_CASE("abort during a configure wait: returns nonzero", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.abort_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.abort_key = SPINEL_PROP_MAC_15_4_PANID;
     TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_configure(&client, &CONFIG));
     TEST_ASSERT_EQUAL(0, rcp.resets_requested);
 }
@@ -1602,11 +1773,11 @@ TEST_CASE("abort during a configure wait: keeps the stored configuration", "[zig
     uint16_t pan = 0;
 
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.abort_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.abort_key = SPINEL_PROP_MAC_15_4_PANID;
     zigbee_spinel_configure(&client, &CONFIG);
     reattach_answering();
-    assert_sent(10, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
-    spinel_datatype_unpack(sent(10).data, sent(10).len, "S", &pan);
+    assert_sent(9, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
+    spinel_datatype_unpack(sent(9).data, sent(9).len, "S", &pan);
     TEST_ASSERT_EQUAL_HEX16(0x1a62, pan);
 }
 
@@ -1763,10 +1934,10 @@ TEST_CASE("gone while a property request waits: the request returns ZIGBEE_SPINE
 TEST_CASE("gone during a configure: the call sends nothing more", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.event_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.event_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.event = EVENT_GONE;
     TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_configure(&client, &CONFIG));
-    TEST_ASSERT_EQUAL(2, rcp.sent_count); // PHY_CHAN, PHY_TX_POWER
+    TEST_ASSERT_EQUAL(2, rcp.sent_count); // PHY_CHAN, MAC_15_4_PANID
 }
 
 TEST_CASE("gone during attach: reports no ready and sends nothing more", "[zigbee]")
@@ -1793,10 +1964,10 @@ TEST_CASE("gone while an energy scan starts: the call returns nonzero and no sca
 TEST_CASE("gone in the wait that delivers a reply: the call sends nothing more", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.event_reply_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.event_reply_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.event = EVENT_GONE;
     TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_configure(&client, &CONFIG));
-    TEST_ASSERT_EQUAL(2, rcp.sent_count); // PHY_CHAN, PHY_TX_POWER (answered)
+    TEST_ASSERT_EQUAL(2, rcp.sent_count); // PHY_CHAN, MAC_15_4_PANID (answered)
 }
 
 TEST_CASE("gone in the wait that delivers the scan's last reply: the call returns nonzero, no scan result",
@@ -2129,25 +2300,25 @@ TEST_CASE("reset while a property request waits: the attach runs once the call u
 TEST_CASE("reset during a configure: the call sends nothing more before the attach", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.event_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.event_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.event = EVENT_RESET;
     TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_configure(&client, &CONFIG));
     assert_sent(0, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_CHAN);
-    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER);
+    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
     TEST_ASSERT_TRUE(is_cmd_reset(2));
-    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID)); // the replay's
+    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_SADDR)); // the replay's
     TEST_ASSERT_EQUAL(1, got.ready_count);
 }
 
 TEST_CASE("reset in the wait that delivers a reply: the call sends nothing more before the attach", "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
-    rcp.event_reply_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.event_reply_key = SPINEL_PROP_MAC_15_4_PANID;
     rcp.event = EVENT_RESET;
     TEST_ASSERT_EQUAL(ZIGBEE_SPINEL_ERR_ABORTED, zigbee_spinel_configure(&client, &CONFIG));
-    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER);
+    assert_sent(1, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID);
     TEST_ASSERT_TRUE(is_cmd_reset(2));
-    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_PANID)); // the replay's
+    TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_15_4_SADDR)); // the replay's
     TEST_ASSERT_EQUAL(1, got.ready_count);
 }
 
