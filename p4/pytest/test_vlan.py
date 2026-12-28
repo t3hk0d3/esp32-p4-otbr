@@ -2024,24 +2024,26 @@ class TestRolesIssue83Zigbee:
         )
 
     def test_todays_split_roles_answer_on_mgmt_and_are_refused_on_thread_bb(
-        self, http, split_board
+        self, http, roles_board, rig
     ):
         # With today's split roles: /zigbee answers on mgmt and is refused on thread_bb, as today.
         if not zigbee_running(http):
             pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
+        # Only now: http asks the single-mode address.
+        state = roles_board(split_config(rig))
         check_effects(
             [
                 (
                     "mgmt: the upgrade succeeds",
                     lambda: ws_upgrade_from(
-                        "mgmt", link_local(split_board, "mgmt"), "/zigbee"
+                        "mgmt", link_local(state, "mgmt"), "/zigbee"
                     )["status"],
                     requests.codes.switching_protocols,
                 ),
                 (
                     "thread_bb: 403",
                     lambda: ws_upgrade_from(
-                        "thread", link_local(split_board, "thread_bb"), "/zigbee"
+                        "thread", link_local(state, "thread_bb"), "/zigbee"
                     )["status"],
                     requests.codes.forbidden,
                 ),
