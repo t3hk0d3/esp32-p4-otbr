@@ -37,6 +37,9 @@ STATUS_KEYS = {
     "trel",
     "otbr_channel",
     "zigbee_channel",
+    "radio_chip",
+    "thread",
+    "uptime_s",
 }
 CHANNEL = 15
 RCP_OFFSET_MID = 100_000
