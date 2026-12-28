@@ -238,14 +238,17 @@ internal heap is free than on master.
     `test_boot` 8/8, `test_rcp_push` 4/4, radio firmware through the device API 17/17, sniffer 8/8, `test_ota` 6/6,
     `test_trel` with a second border router 9/9, 40 OpenThread restarts in a row 40/40, a downgrade to v0.8.0 and the
     update back, 43 hours without a restart.
-  - The rest of `test_vlan.py`: 30 passed, 3 skipped, 3 failed for reasons in the tests (two fixed with this update; the
-    unknown-VLAN test needs root for its raw socket).
+  - The rest of `test_vlan.py`, first run: 30 passed, 3 skipped, 3 failed for reasons in the tests. The Home Assistant
+    dataset comparison and the split-roles Zigbee test are fixed with this update; the unknown-VLAN test needs root for
+    its raw socket.
 - **p4-otbr-a, merged build:**
   - Update over OTA with the C6 radio update OK, self-update 12/12, `test_ha_compat` 5 passed and 2 skipped,
     `test_device_api` 42 passed and 1 failed (the test read an address before its line was complete; fixed with this
     update).
   - Zigbee without pairing 10 passed and 1 skipped. Zigbee pairing (`test_device_joins_and_toggles`,
-    `test_latency_p50`) 2/2 with the test device on esp-zigbee-lib 2.1.0.
+    `test_latency_p50`) 2/2 with the test device on esp-zigbee-lib 2.1.0. The two Zigbee role tests of `test_vlan.py`
+    (`TestRolesIssue83Zigbee`, radio in `ziggurat` mode) 2/2.
+  - `test_boot` 6/6, `test_rcp_push` 4/4 and `test_ota` 6/6 again with the final tests.
   - In the first Zigbee run `test_reconnect_gets_hello_within_5s` failed once: the radio did not answer the configure
     request in 2 s right after a reset (`radio_configure failed`), the board reset the radio and recovered. It passed
     when repeated. Not explained.
@@ -533,9 +536,9 @@ Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
 
 Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-board tests are in
 `p4/pytest/test_vlan.py` (`-m vlan_switch`). They have run on p4-otbr-a; the last result is under
-[Dependency update](#dependency-update-2026-12-26-to-2026-12-28). They cover parts of the list below. Item 6 is still to
-check by hand, and `test_zigbee_on_b_is_upgraded_there_and_refused_on_a` has not run: it was skipped in every run. To
-check on one board with the VLAN rig:
+[Dependency update](#dependency-update-2026-12-26-to-2026-12-28). They cover parts of the list below; the Zigbee part of
+item 4 is covered by `test_zigbee_on_b_is_upgraded_there_and_refused_on_a`, which passed. Item 6 is still to check by
+hand. To check on one board with the VLAN rig:
 
 1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, the
    same names, and the same log lines plus one new line per network by design (`netcfg: <name> vlan <tag> roles
