@@ -171,14 +171,22 @@ TCP_SNIPPET = textwrap.dedent("""
     print(json.dumps({"outcome": outcome}))
 """)
 
-# Runs in a container: a WebSocket upgrade request; prints {"status": <HTTP status or None>, "closed": <bool>}.
+# Runs in a container: a WebSocket upgrade request; prints {"status": <HTTP status or None>, "closed": <bool>}, and
+# "error" when the request failed.
 WS_UPGRADE_SNIPPET = textwrap.dedent("""
     import json, socket, sys
     host, path = sys.argv[1:3]
     head = f"GET {path} HTTP/1.1\\r\\nHost: board\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n"
     head += "Sec-WebSocket-Version: 13\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n\\r\\n"
     try:
-        sock = socket.create_connection((host, 80), timeout=4)
+        # A fresh container has a tentative link-local address for a second: connect again instead of waiting.
+        for attempt in range(4):
+            try:
+                sock = socket.create_connection((host, 80), timeout=4)
+                break
+            except socket.timeout:
+                if attempt == 3:
+                    raise
         sock.sendall(head.encode())
         sock.settimeout(2)
         data, closed = b"", False
@@ -405,10 +413,13 @@ def tcp_outcome(side, host, port, payload_hex="", setup=""):
 
 
 def ws_upgrade_from(side, host, path):
-    """{"status", "closed"} of a WebSocket upgrade request from the segment `side` to `host` (address with zone)."""
+    """{"status", "closed"} of a WebSocket upgrade request from the segment `side` to `host` (address with zone).
+    A request that failed (no connection, a reset) is an assertion with its reason."""
     result = docker_run(side, sh(WS_UPGRADE_SNIPPET, host, path))
     assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout.strip().splitlines()[-1])
+    reply = json.loads(result.stdout.strip().splitlines()[-1])
+    assert "error" not in reply, reply["error"]
+    return reply
 
 
 def json_from(side, host, path):
