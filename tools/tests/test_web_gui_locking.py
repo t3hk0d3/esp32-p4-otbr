@@ -88,3 +88,27 @@ def test_guarded_handlers_take_the_lock_themselves():
         body = function_body(api, name)
         assert re.search(r"\besp_openthread_lock_acquire\b", body), name
         assert re.search(r"\besp_openthread_lock_release\b", body), name
+
+
+def test_form_network_computes_the_pskc_without_the_lock():
+    # On a form request with a passphrase: the PSKc (16384 rounds of CMAC) is computed before the lock is taken, so
+    # that OpenThread and the lwIP thread do not wait for it
+    api = strip_comments_and_strings(WEB_API.read_text())
+    body = function_body(api, "handle_openthread_form_network_request")
+    assert "otDatasetGeneratePskc" in body
+    assert body.index("otDatasetGeneratePskc") < body.index(
+        "esp_openthread_lock_acquire"
+    )
+
+
+def test_form_network_checks_the_mode_again_under_the_lock():
+    # On a form request: the mode is checked again right after the lock is taken, before Thread is stopped (a capture
+    # may have started while the PSKc was computed)
+    api = strip_comments_and_strings(WEB_API.read_text())
+    body = function_body(api, "handle_openthread_form_network_request")
+    lock = body.index("esp_openthread_lock_acquire")
+    assert (
+        lock
+        < body.index("GUARD_RECHECK_EXIT()", lock)
+        < body.index("otThreadSetEnabled")
+    )

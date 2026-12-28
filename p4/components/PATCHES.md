@@ -565,7 +565,7 @@ happens.
 | Thread REST `GET`/`HEAD` (`/node`, `/node/state`, `/node/dataset/*`, `/api/*` ...) | READ | 503 | 503 | n/a |
 | Thread REST `PUT`/`POST`/`DELETE` (`/node/state`, `/node/dataset/*`, commissioner, ePSKc, `/api/actions`, `DELETE /node` ...) | THREAD_OP | 409 | 503 | yes, under the lock in `esp_br_thread_rest_request` |
 | `GET /get_properties`, `/node_information`, `/ipaddr` | READ | 503 | 503 | n/a |
-| `POST /form_network`, `/add_prefix`, `/delete_prefix`, `/commission`, `/add_ipaddr`, `/delete_ipaddr` | THREAD_OP | 409 | 503 | no: `GUARD_CHECKED_CALL` checks under the lock and releases it before the `handle_*` call, which takes the lock itself (holding it across the call deadlocked Form network); a capture started in between is interrupted |
+| `POST /form_network` (checks again under its own lock, patch 64), `/add_prefix`, `/delete_prefix`, `/commission`, `/add_ipaddr`, `/delete_ipaddr` | THREAD_OP | 409 | 503 | no: `GUARD_CHECKED_CALL` checks under the lock and releases it before the `handle_*` call, which takes the lock itself (holding it across the call deadlocked Form network); a capture started in between is interrupted |
 | `POST /join_network` | THREAD_OP | 409 | 503 | yes for every state change: `handle_openthread_join_network_request` re-checks each time it takes the lock (a race ends in the generic failure reply, nothing changed) |
 | `GET /available_network` (scan), `/topology`, `/diagnostics` (mesh queries), `POST /ping` | THREAD_OP | 409 | 503 | check under the lock, then released: they wait with the lock released, so a mode change during the wait cannot be excluded; they change no Thread state |
 | Background poll task `rest_process_task` (starts queued `/api/actions`, cancels expired ones) | THREAD_OP | not run | not run | yes, `rest_poll_guarded` checks under the lock each cycle; outside BR_RUNNING the queue is left untouched and polling resumes on return (actions past their deadline are then cancelled) |
@@ -862,7 +862,7 @@ the sequence above.
      `extPanId` or `networkKey` is refused with the field's existing error; a non-string `prefix` or `passphrase` is
      ignored like a missing one.
    - Update to esp-thread-br `6a8c55f6` (2026-12-28): upstream's parser changes are applied here. `ecd94a1`: a form request's
-     `prefix` and `defaultRoute` are gone (ignored when sent), and its `passphrase` gives the PSKc: 6 to 255
+     `prefix` and `defaultRoute` are gone (ignored when sent), and its `passphrase` gives the PSKc (patch 64): 6 to 255
      characters, another length is refused, empty or missing means a random PSKc. `b7e8cee`: a join request needs only the
      credential of its `credentialType`, an empty PSKd or an unknown type is refused. Upstream tests the join's
      credentials for a NULL `valuestring`; here they are checked with `cJSON_IsString`.
@@ -986,6 +986,16 @@ the sequence above.
    the points of patch 13, and that `mdns_browse_delete` still removes a browse by service and protocol, whatever its
    notifier. It can go when `mdns_browse_delete` waits for a running notifier, or when ESP-IDF's TREL port does before
    `esp_openthread_deinit` deletes the lock.
+
+64. Applied (esp-thread-br `6a8c55f6` update, 2026-12-28; found by reading). `src/esp_br_web_api.c`
+   `handle_openthread_form_network_request`: the PSKc of a form request with a passphrase (`otDatasetGeneratePskc`, new in
+   upstream's `ecd94a1`) is computed before the OpenThread lock is taken, not under it with Thread already stopped.
+   Reason: it is 16384 rounds of AES-CMAC through PSA on the HTTP server task (10000 rounds of PBKDF2-HMAC through PSA
+   took 857 ms on the P4), and the OpenThread task and lwIP's thread would wait for the lock all that time. It takes no
+   OpenThread instance. A failure now leaves the running network alone. The guard's check (patch 2, `GUARD_CHECKED_CALL`)
+   would be that much older when the form takes the lock, so the form checks the mode again right after it
+   (`GUARD_RECHECK_EXIT`, moved up from the join); a refusal there ends in the generic failure reply, nothing changed. The
+   web UI sends no passphrase. Tests: `tools/tests/test_web_gui_locking.py`; the derivation itself needs a board.
 
 ## Known upstream behaviour (not patches)
 

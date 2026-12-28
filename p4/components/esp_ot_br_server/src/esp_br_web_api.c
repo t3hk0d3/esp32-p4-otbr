@@ -618,6 +618,17 @@ exit:
 /*----------------------------------------------------------------------
                        form thread network
 ----------------------------------------------------------------------*/
+/* Patch 2: the join takes the OpenThread lock more than once; every time it holds the lock again it must still be
+ * allowed to change Thread state (no dataset write or Thread start once the sniffer is on). Patch 64: so must the form,
+ * which computes the PSKc between the guard's check and its lock. */
+#define GUARD_RECHECK_EXIT()                                                                                      \
+    do {                                                                                                          \
+        if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {     \
+            ret = OT_ERROR_INVALID_STATE;                                                                         \
+            goto exit;                                                                                            \
+        }                                                                                                         \
+    } while (0)
+
 otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
 {
     otError ret = OT_ERROR_NONE;
@@ -629,8 +640,17 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
 
     otInstance *ins = esp_openthread_get_instance();
     otOperationalDataset dataset;
+    otPskc pskc;
+
+    /* Patch 64: before the lock (upstream: under it, with Thread stopped). The derivation is 16384 rounds of AES-CMAC,
+     * needs no OpenThread instance, and the OpenThread and lwIP tasks would wait for it. */
+    if (param.passphrase[0] != '\0') {
+        ERROR_EXIT(otDatasetGeneratePskc(param.passphrase, &param.network_name, &param.extended_panid, &pskc),
+                   exit_no_unlock, API_TAG, "Failed to generate PSKc from passphrase");
+    }
 
     esp_openthread_lock_acquire(portMAX_DELAY);
+    GUARD_RECHECK_EXIT();
     ret = OT_ERROR_FAILED;
     ERROR_EXIT(otThreadSetEnabled(ins, false), exit, API_TAG, "Failed to stop Thread");
     ESP_LOGI(API_TAG, "thread stop");
@@ -645,9 +665,7 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
     dataset.mExtendedPanId = param.extended_panid;
     dataset.mPanId = param.panid;
     if (param.passphrase[0] != '\0') {
-        ERROR_EXIT(
-            otDatasetGeneratePskc(param.passphrase, &dataset.mNetworkName, &dataset.mExtendedPanId, &dataset.mPskc),
-            exit, API_TAG, "Failed to generate PSKc from passphrase");
+        dataset.mPskc = pskc;
         dataset.mComponents.mIsPskcPresent = true;
     }
     ESP_LOGI(API_TAG, "dataset init new");
@@ -664,6 +682,7 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
     ret = OT_ERROR_NONE;
 exit:
     esp_openthread_lock_release();
+exit_no_unlock:
     if (ret == OT_ERROR_NONE)
         cJSON_SetValuestring(log, "Submit successful, forming...");
     else
@@ -708,16 +727,6 @@ static esp_err_t network_prefix_add(otBorderRouterConfig *config)
                         "Failed to add mesh prefix");
     return ESP_OK;
 }
-
-/* Patch 2: the join takes the OpenThread lock more than once; every time it holds the lock again it must still be
- * allowed to change Thread state (no dataset write or Thread start once the sniffer is on). */
-#define GUARD_RECHECK_EXIT()                                                                                      \
-    do {                                                                                                          \
-        if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {     \
-            ret = OT_ERROR_INVALID_STATE;                                                                         \
-            goto exit;                                                                                            \
-        }                                                                                                         \
-    } while (0)
 
 otError handle_openthread_join_network_request(const cJSON *request, cJSON *log)
 {
