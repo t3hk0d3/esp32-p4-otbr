@@ -115,11 +115,6 @@ esp_err_t network_formation_param_json_convert2_struct(const cJSON *root, cJSON 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "prefix")) && /* patch 55 */
-        strlen(temp->valuestring) + 1 < OT_IP6_PREFIX_STRING_SIZE) {
-        memcpy(param->on_mesh_prefix, temp->valuestring, strlen(temp->valuestring) + 1);
-    }
-
     if (!cJSON_IsString(temp = cJSON_GetObjectItem(root, "networkKey")) || /* patch 55 */
         strlen(temp->valuestring) != OT_NETWORK_KEY_SIZE * 2 ||
         string_to_hex(temp->valuestring, param->network_key.m8, OT_NETWORK_KEY_SIZE)) {
@@ -128,13 +123,18 @@ esp_err_t network_formation_param_json_convert2_struct(const cJSON *root, cJSON 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (cJSON_IsString(temp = cJSON_GetObjectItem(root, "passphrase")) && /* patch 55 */
-        strlen(temp->valuestring) + 1 < NETWORK_PASSPHRASE_MAX_SIZE) {
-        memcpy(param->passphrase, temp->valuestring, strlen(temp->valuestring) + 1);
+    temp = cJSON_GetObjectItem(root, "passphrase");
+    if (cJSON_IsString(temp) && temp->valuestring[0] != '\0') {
+        size_t passphrase_len = strlen(temp->valuestring);
+        if (passphrase_len < OT_COMMISSIONING_PASSPHRASE_MIN_SIZE ||
+            passphrase_len > OT_COMMISSIONING_PASSPHRASE_MAX_SIZE) {
+            ESP_LOGW(BASE_TAG, "Error: Passphrase length must be %d-%d", OT_COMMISSIONING_PASSPHRASE_MIN_SIZE,
+                     OT_COMMISSIONING_PASSPHRASE_MAX_SIZE);
+            cJSON_SetValuestring(log, "Error: Passphrase length must be 6-255");
+            return ESP_ERR_INVALID_ARG;
+        }
+        memcpy(param->passphrase, temp->valuestring, passphrase_len + 1);
     }
-
-    temp = cJSON_GetObjectItem(root, "defaultRoute");
-    param->default_route = cJSON_IsTrue(temp);
 
     return ret;
 }
@@ -173,21 +173,28 @@ esp_err_t network_join_param_json_convert2_struct(const cJSON *root, cJSON *log,
         return ESP_ERR_INVALID_ARG;
     }
 
-    temp = cJSON_GetObjectItem(root, "networkKey");
-    if (temp && temp->valuestring && strlen(temp->valuestring) == OT_NETWORK_KEY_SIZE * 2) {
-        string_to_hex(temp->valuestring, param->networkKey.m8, OT_NETWORK_KEY_SIZE);
+    if (strcmp((char *)param->credentialType, CREDENTIAL_TYPE_NETWORK_KEY) == 0) {
+        temp = cJSON_GetObjectItem(root, "networkKey");
+        if (cJSON_IsString(temp) && strlen(temp->valuestring) == OT_NETWORK_KEY_SIZE * 2) { /* patch 55 */
+            string_to_hex(temp->valuestring, param->networkKey.m8, OT_NETWORK_KEY_SIZE);
+        } else {
+            ESP_LOGW(BASE_TAG, "Error: Invalid Network Key");
+            cJSON_SetValuestring(log, "Error: Invalid Network Key");
+            return ESP_ERR_INVALID_ARG;
+        }
+    } else if (strcmp((char *)param->credentialType, CREDENTIAL_TYPE_PSKD) == 0) {
+        temp = cJSON_GetObjectItem(root, "pskd");
+        if (cJSON_IsString(temp) && strlen(temp->valuestring) > 0 && /* patch 55 */
+            strlen(temp->valuestring) + 1 < NETWORK_PSKD_MAX_SIZE) {
+            memcpy(param->pskd, temp->valuestring, strlen(temp->valuestring) + 1);
+        } else {
+            ESP_LOGW(BASE_TAG, "Error: Invalid PSKd");
+            cJSON_SetValuestring(log, "Error: Invalid PSKd");
+            return ESP_ERR_INVALID_ARG;
+        }
     } else {
-        ESP_LOGW(BASE_TAG, "Error: Invalid Network Key");
-        cJSON_SetValuestring(log, "Error: Invalid Network Key");
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    temp = cJSON_GetObjectItem(root, "pskd");
-    if (temp && temp->valuestring && strlen(temp->valuestring) + 1 < NETWORK_PSKD_MAX_SIZE) {
-        memcpy(param->pskd, temp->valuestring, strlen(temp->valuestring) + 1);
-    } else {
-        ESP_LOGW(BASE_TAG, "Error: Invalid PSKd");
-        cJSON_SetValuestring(log, "Error: Invalid PSKd");
+        ESP_LOGW(BASE_TAG, "Error: Invalid Credential Type");
+        cJSON_SetValuestring(log, "Error: Invalid Credential Type");
         return ESP_ERR_INVALID_ARG;
     }
 

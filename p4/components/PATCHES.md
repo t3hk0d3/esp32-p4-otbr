@@ -3,10 +3,13 @@
 Vendored from:
 
 - Repository: https://github.com/espressif/esp-thread-br
-- Commit: 1f5af46d0ccb22fe01465ba6d16a33b276c20c1b
+- Commit: 6a8c55f6d345902d8b00a80a0d1b9c7855c3419d (since 2026-12-28; before: 1f5af46d0ccb22fe01465ba6d16a33b276c20c1b)
 - Components: `components/esp_ot_br_server` -> `p4/components/esp_ot_br_server`,
   `components/esp_br_http_ota` -> `p4/components/esp_br_http_ota` (copied unchanged with
-  `git archive`, not from a working tree)
+  `git archive`, not from a working tree). An update is a three-way merge per file of the old upstream tree, the new
+  one and this one.
+- Upstream files that are not here: the pages of `frontend/` but `wifi_configuration.html` (patch 59), and
+  `tests/conftest.py` with `tests/pytest_br.py` (board tests of upstream's Wi-Fi example and its old pages).
 
 Vendored code keeps upstream formatting and is excluded from pre-commit. Every change to it is
 listed here. Numbering follows the spec (`docs/superpowers/specs/2026-10-30-esp32-p4-otbr-design.md`
@@ -130,6 +133,14 @@ reason, spec reference.
    down (which deletes the lock) for a radio push or recovery; the worker used to block on the freed lock every 100 ms.
    The guard is still re-checked under the lock in `rest_poll_guarded()` (patch 2). Host test: `tests/test_rest.c`
    `test_worker_does_not_touch_the_lock_when_not_ready` (counts lock acquisitions in `tests/host_platform.c`).
+   Update to esp-thread-br `6a8c55f6` (2026-12-28): upstream moved `rest_self()` (the board's own entry in `/api/node` and
+   `/api/devices`) from `esp_br_thread_rest_init` to the start of the worker task (`70b8bef`, a deadlock during
+   initialisation). Here the worker may start while OpenThread is not ready, so `rest_self_once()` runs it in
+   `rest_poll_guarded()`, after the guard and before the first poll, with the lock that cycle holds. As the first request
+   creates the worker (patch 9), `esp_br_thread_rest_request` calls it too for `/api/` paths, under the lock it holds
+   anyway: without that the first `GET /api/node` after a boot answers 404. `esp_br_thread_rest_init` no longer takes the
+   lock. Host tests: `tests/test_rest.c` `test_worker_reads_its_own_data_once_ready`,
+   `test_first_request_finds_the_own_device`.
 12. Applied (Task 19). `esp_ot_br_server`: per-interface policy (spec 5.13). `src/esp_br_web.c` includes `netcfg.h` and defines
    `NETCFG_GATE(req, svc)`, which calls `netcfg_request_allowed(req, svc)` and fails the handler (`ESP_FAIL`: the server closes the
    connection after the 403 that netcfg sent) when the service is not served on the interface the request arrived on. First line of:
@@ -380,13 +391,15 @@ reason, spec reference.
    comments in `src/` said "patch 16".)
 
 23. Applied. Architecture review follow-ups (2026-11). `src/esp_br_web_api.c`: the `/topology` and diagnostics
-   collection (`handle_ot_resource_network_diagnostics_request`) releases its `netdiag_mux` listener when it ends
-   (`netdiag_mux_release`), so late answers to its multicast Get no longer reach `diagnosticTlv_result_handler`; the
+   collection (`handle_ot_resource_network_diagnostics_collect`, `..._request` before esp-thread-br `6a8c55f6`)
+   releases its `netdiag_mux` listener when it ends (`netdiag_mux_release`), so late answers to its multicast Get no longer reach `diagnosticTlv_result_handler`; the
    callback returns at once while no collection runs instead of waiting up to 1 s for `s_diagnostic_semaphore` on the
-   OpenThread task, and the result set is taken out under the semaphore and converted after it. `src/esp_br_web.c`: the
+   OpenThread task, and the result set is taken out under the semaphore. The HTTP handlers convert and send it one router
+   at a time after that (upstream since `76ff959`), with no lock held. `src/esp_br_web.c`: the
    Thread REST reset (`DELETE /node`) reboots through `reboot_gate_restart`, so a running update or radio push is not
    cut off (`CMakeLists.txt`: `reboot_gate` in `PRIV_REQUIRES`). Host tests: `tests/test_rest.c`
-   `test_topology_collector` (release count, late answer dropped), stubs in `tests/host_platform.c`.
+   `test_topology_collector` (release count, late answer dropped), `test_diagnostic_stream` (upstream's sender: separators,
+   a router without TLVs, a client that is gone), stubs in `tests/host_platform.c`.
 24. Applied (Thread console, Task 3). `esp_ot_br_server/src/esp_br_web.c`: `EXTRA_HANDLER_SLOTS` 24 -> 27. `device_api`
    adds `GET`/`PUT /device/console` and the WebSocket `GET /device/console/ws`: 25 routes plus the catch-all, one slot
    of headroom. (docs/superpowers/specs/2026-11-04-thread-console-design.md)
@@ -835,8 +848,8 @@ the sequence above.
      that the linux host build compiles them: `string_to_hex`, `network_formation_param_reset`,
      `network_formation_param_json_convert2_struct`, `network_join_param_reset` and
      `network_join_param_json_convert2_struct` (from `src/esp_br_web_base.c`), and `thread_network_formation_param_t`,
-     `thread_network_join_param_t`, `NETWORK_PASSPHRASE_MAX_SIZE`, `NETWORK_PSKD_MAX_SIZE` and those functions'
-     declarations (from `private_include/esp_br_web_base.h`, which now includes the new header).
+     `thread_network_join_param_t`, `NETWORK_PASSPHRASE_MAX_SIZE`, `NETWORK_PSKD_MAX_SIZE`, `CREDENTIAL_TYPE_*` and those
+     functions' declarations (from `private_include/esp_br_web_base.h`, which now includes the new header).
    - New `esp_err_t esp_br_web_prefix_normalize(const char *prefix, char *out, size_t out_size)` in the same files:
      copies the prefix and appends `"/64"` when it has no `/`, `ESP_ERR_INVALID_SIZE` when the result with its
      terminator does not fit `out_size`, `ESP_ERR_INVALID_ARG` without a prefix or a buffer.
@@ -844,10 +857,15 @@ the sequence above.
      answer `OT_ERROR_INVALID_ARGS` when it fails. So a prefix that does not fit with its `/64` is refused; one that
      already has a `/` may now be 44 characters (was 43), which still fits. `add_prefix_field` is removed, with its
      calls in `parse_ipv6_prefix_from_string` (every caller now passes a prefix that has its length) and in
-     `handle_openthread_form_network_request` (on a field nothing reads afterwards).
+     `handle_openthread_form_network_request` (upstream dropped that one too, `ecd94a1`).
    - `src/esp_br_web_params.c`, form request parser: the four fields are checked with `cJSON_IsString`. A non-string
      `extPanId` or `networkKey` is refused with the field's existing error; a non-string `prefix` or `passphrase` is
-     ignored like a missing or too long one (both are optional and nothing reads them after the parser).
+     ignored like a missing one.
+   - Update to esp-thread-br `6a8c55f6` (2026-12-28): upstream's parser changes are applied here. `ecd94a1`: a form request's
+     `prefix` and `defaultRoute` are gone (ignored when sent), and its `passphrase` gives the PSKc: 6 to 255
+     characters, another length is refused, empty or missing means a random PSKc. `b7e8cee`: a join request needs only the
+     credential of its `credentialType`, an empty PSKd or an unknown type is refused. Upstream tests the join's
+     credentials for a NULL `valuestring`; here they are checked with `cJSON_IsString`.
    - Not changed, checked: the join request parser's own `strcat(param->prefix, "/64")` is bounded
      (`param->prefix` is `OT_IP6_PREFIX_STRING_SIZE + 3` = 48 bytes, at most 43 + 3 characters are stored), and it
      already tests `valuestring` for NULL.
@@ -972,12 +990,12 @@ the sequence above.
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,
-  `rloc16: 0xfffe`) while `GET /node` and `/node/state` say `leader` (found in Task 22). Cause, in upstream `1f5af46`
-  as well: `rest_self` (called once from `esp_br_thread_rest_init`) builds the border router's own collection item
+  `rloc16: 0xfffe`) while `GET /node` and `/node/state` say `leader` (found in Task 22). Cause, in upstream `6a8c55f6`
+  as well: `rest_self` (called once, by the REST worker) builds the border router's own collection item
   from `rest_node()` once and state changes never refresh it (only a network-diagnostics action can merge attributes into it); `/node` calls `rest_node()` on every request. Upstream
   initialises the REST worker at web server start, before Thread is configured, so the snapshot is "disabled" there too;
   with patch 11's lazy worker (created on the first request after the ready flag) the snapshot is taken at the first
-  Thread REST request instead. Not a regression of patches 2, 9 or 11, and nothing in our code reads that item. Home
+  Thread REST request for `/api/` or in the worker's first cycle instead. Not a regression of patches 2, 9 or 11, and nothing in our code reads that item. Home
   Assistant (python-otbr-api) uses only `/node` and `/node/dataset/active`, which are live. Left as it is; use
   `/node`, `/node/state` or `/node/dataset/active` for the current state.
 

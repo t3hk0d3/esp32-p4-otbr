@@ -401,10 +401,13 @@ static esp_err_t get_openthread_ipv6_properties(otInstance *ins, thread_ipv6_sta
 {
     ESP_RETURN_ON_FALSE(ins && ipv6, ESP_FAIL, API_TAG, "Invalid instance or ipv6 information");
     memcpy(&ipv6->link_local_address, otThreadGetLinkLocalIp6Address(ins),
-           sizeof(otIp6Address));                                                           /* 1. linkLocalAddress */
-    memcpy(&ipv6->routing_local_address, otThreadGetRloc(ins), sizeof(otIp6Address));       /* 2. routingLocalAddress */
-    memcpy(&ipv6->mesh_local_address, otThreadGetMeshLocalEid(ins), sizeof(otIp6Address));  /* 3. meshLocalAddress */
-    memcpy(&ipv6->mesh_local_prefix, otThreadGetMeshLocalPrefix(ins), sizeof(otIp6Prefix)); /* 4. meshLocalPrefix */
+           sizeof(otIp6Address));                                                          /* 1. linkLocalAddress */
+    memcpy(&ipv6->routing_local_address, otThreadGetRloc(ins), sizeof(otIp6Address));      /* 2. routingLocalAddress */
+    memcpy(&ipv6->mesh_local_address, otThreadGetMeshLocalEid(ins), sizeof(otIp6Address)); /* 3. meshLocalAddress */
+    /* The Mesh Local Prefix contains only the most significant 64 bits. */
+    memset(&ipv6->mesh_local_prefix, 0, sizeof(ipv6->mesh_local_prefix));
+    memcpy(ipv6->mesh_local_prefix.mPrefix.mFields.m8, otThreadGetMeshLocalPrefix(ins), sizeof(otMeshLocalPrefix));
+    ipv6->mesh_local_prefix.mLength = OT_IP6_PREFIX_SIZE * 8; /* 4. meshLocalPrefix */
 
     return ESP_OK;
 }
@@ -641,6 +644,12 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
     dataset.mChannel = param.channel;
     dataset.mExtendedPanId = param.extended_panid;
     dataset.mPanId = param.panid;
+    if (param.passphrase[0] != '\0') {
+        ERROR_EXIT(
+            otDatasetGeneratePskc(param.passphrase, &dataset.mNetworkName, &dataset.mExtendedPanId, &dataset.mPskc),
+            exit, API_TAG, "Failed to generate PSKc from passphrase");
+        dataset.mComponents.mIsPskcPresent = true;
+    }
     ESP_LOGI(API_TAG, "dataset init new");
 
     ERROR_EXIT(otDatasetSetActive(ins, &dataset), exit, API_TAG, "Failed to set active dataset");
@@ -768,8 +777,8 @@ otError handle_openthread_join_network_request(const cJSON *request, cJSON *log)
         ERROR_EXIT(otIp6SetEnabled(ins, true), exit, API_TAG, "Failed to set ifconfig up");
 
         s_join_state = OT_ERROR_GENERIC;
-        ERROR_EXIT(otJoinerStart(ins, param.pskd, NULL, "openthread-esp32s3", CONFIG_IDF_TARGET, "a17d2505a0-091f68ed7",
-                                 NULL, &join_network_handler, NULL),
+        ERROR_EXIT(otJoinerStart(ins, param.pskd, NULL, otThreadGetVendorName(ins), otThreadGetVendorModel(ins),
+                                 otThreadGetVendorSwVersion(ins), NULL, &join_network_handler, NULL),
                    exit, API_TAG, "Failed to start joiner");
 
         /* Release lock while waiting for joiner callback to avoid blocking other requests */
@@ -1150,7 +1159,7 @@ exit:
     return ret;
 }
 
-cJSON *handle_ot_resource_network_diagnostics_request()
+thread_diagnosticTlv_set_t *handle_ot_resource_network_diagnostics_collect(void)
 {
     /* Stop accepting any late callbacks from a previous collection */
     xSemaphoreTake(s_diagnostic_semaphore, portMAX_DELAY);
@@ -1217,11 +1226,9 @@ cJSON *handle_ot_resource_network_diagnostics_request()
         }
     }
 
-    /* Stop accepting new responses and serialize the result.
-       Free the diagnostic set immediately after conversion so the
-       JSON string serialization in the HTTP handler has more heap.
-       Patch 23: the set is taken out under the semaphore and converted after it, so a late answer never waits on the
-       conversion; the listener is released so that late answers stop reaching the callback at all. */
+    /* Stop accepting new responses and return the set to the caller.
+       Patch 23: the set is taken out under the semaphore, and the listener is released so that late answers stop
+       reaching the callback at all. */
     xSemaphoreTake(s_diagnostic_semaphore, portMAX_DELAY);
     s_diag_collecting = false;
     thread_diagnosticTlv_set_t *set = s_diagnosticTlv_set;
@@ -1232,10 +1239,7 @@ cJSON *handle_ot_resource_network_diagnostics_request()
     netdiag_mux_release(&diagnosticTlv_result_handler);
     esp_openthread_lock_release();
 
-    cJSON *result = diagnosticTlv_set_convert2_json(set);
-    destroy_thread_diagnosticTlv_set(set);
-
-    return result;
+    return set;
 }
 
 /*----------------------------------------------------------------------
@@ -1748,6 +1752,7 @@ static SemaphoreHandle_t s_rest_pending_done;
 static otError s_rest_pending_result;
 static bool s_rest_pending_busy;
 static TaskHandle_t s_rest_task;
+static bool s_rest_self_read; /* patch 11: rest_self() has run; under the OpenThread lock */
 
 static const char *const s_rest_diag_names[35] = {
     [0] = "extAddress",
@@ -2531,6 +2536,16 @@ static void rest_self(otInstance *instance)
         rest_new(&s_rest_devices, "threadBorderRouter", hex->valuestring, attributes);
     }
     cJSON_Delete(hex);
+}
+
+/* Patch 11: the worker's first read of its own data (upstream does it once at the start of rest_process_task), only
+ * with the OpenThread lock held and OpenThread ready. */
+static void rest_self_once(otInstance *instance)
+{
+    if (!s_rest_self_read) {
+        rest_self(instance);
+        s_rest_self_read = true;
+    }
 }
 
 static bool rest_destination_valid(const cJSON *attributes)
@@ -3419,6 +3434,7 @@ static void rest_poll_guarded(void)
     if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {
         return;
     }
+    rest_self_once(esp_openthread_get_instance());
     rest_poll(esp_openthread_get_instance());
 }
 
@@ -3439,6 +3455,7 @@ static void rest_process_once(void)
 static void rest_process_task(void *argument)
 {
     (void)argument;
+    /* Patch 11: upstream takes the lock here for rest_self(); rest_process_once() does it once OpenThread is ready. */
     while (true) {
         rest_process_once();
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -3456,9 +3473,6 @@ esp_err_t esp_br_thread_rest_init(void)
     if (!s_rest_pending_done) {
         return ESP_ERR_NO_MEM;
     }
-    esp_openthread_lock_acquire(portMAX_DELAY);
-    rest_self(esp_openthread_get_instance());
-    esp_openthread_lock_release();
     /* patch 11: management core (core 0 runs the network path, spec 5.11) */
     return xTaskCreatePinnedToCore(rest_process_task, "thread_rest", 8192, NULL, 4, &s_rest_task, 1) == pdPASS
                ? ESP_OK
@@ -3817,6 +3831,7 @@ void esp_br_thread_rest_request(const esp_br_thread_rest_request_t *request, esp
     otInstance *instance = esp_openthread_get_instance();
     const char *path = request->path;
     if (!strncmp(path, "/api/", 5)) {
+        rest_self_once(instance); /* patch 11: the request that creates the worker comes before its first cycle */
         rest_collection(request, response, instance);
         goto exit;
     }

@@ -25,6 +25,27 @@ def functions(node, result):
         functions(child, result)
 
 
+def use_cjson(path):
+    print(f'Using cJSON sources: {path}', flush=True)
+    return path
+
+
+def cjson_dir():
+    candidates = [IDF / 'components/json/cJSON']
+    managed = ROOT.parents[1] / 'examples/basic_thread_border_router/managed_components'
+    candidates.extend(sorted(managed.glob('*cjson/cJSON')))
+    if os.environ.get('CJSON_PATH'):
+        candidates.append(Path(os.environ['CJSON_PATH']))
+    for path in candidates:
+        if (path / 'cJSON.c').is_file():
+            return use_cjson(path)
+    raise SystemExit(
+        'cJSON sources not found. Use ESP-IDF components/json/cJSON, build '
+        'examples/basic_thread_border_router so managed_components is populated, or set '
+        'CJSON_PATH to the directory that contains cJSON.c.'
+    )
+
+
 def main():
     api = (ROOT / 'src/esp_br_web_api.c').read_text()
     web = (ROOT / 'src/esp_br_web.c').read_text()
@@ -35,7 +56,7 @@ def main():
     epskc = api[api.index('static const char *epskc_state_to_string'):api.index('/**', api.index('static const char *epskc_state_to_string'))]
     # The /topology collector too (patch 17): the TLV-1 guard of its answer callback is tested through it.
     collector = api[api.index('static thread_diagnosticTlv_set_t *s_diagnosticTlv_set'):api.index('static thread_node_information_t get_openthread_node_information')]
-    collect_start = api.index('cJSON *handle_ot_resource_network_diagnostics_request()')
+    collect_start = api.index('thread_diagnosticTlv_set_t *handle_ot_resource_network_diagnostics_collect(void)')
     collector += api[collect_start:api.index('/*------', collect_start)]
     api = state + epskc + 'static SemaphoreHandle_t s_diagnostic_semaphore;\n' + collector + api[api.index('#define THREAD_REST_COLLECTION_LIMIT'):]
     web = web[web.index('#define THREAD_REST_MAX_BODY'):web.index('/*-----------------------------------------------------\nNote: Http Server WEB-GUI API')]
@@ -46,9 +67,6 @@ def main():
     base_header = (ROOT / 'private_include/esp_br_web_base.h').read_text()
     topology_types = '#define RLOC_STRING_MAX_SIZE 7\n' + base_header[base_header.index('typedef struct thread_diagnosticTlv_list {'):base_header.index('} thread_node_information_t;') + len('} thread_node_information_t;')]
     headers = set(re.findall(r'#include [<"](openthread/[^">]+)[">]', (ROOT / 'tests/host_platform.h').read_text()))
-    cjson = IDF / 'components/json/cJSON'
-    if not cjson.exists():
-        cjson = next((ROOT.parents[1] / 'examples/basic_thread_border_router/managed_components').glob('*cjson/cJSON'))
     with tempfile.TemporaryDirectory(prefix='esp-native-rest-tests-') as directory:
         directory = Path(directory)
         declarations = directory / 'declarations.cpp'
@@ -88,7 +106,10 @@ def main():
         gate = re.search(r'#define NETCFG_GATE\(.*?while \(0\)', web_full, re.S).group(0)
         # The server's close hook (patch 61) stands before the slice too.
         close_hook = re.search(r'static void close_socket\(.*?^}', web_full, re.M | re.S).group(0)
-        (directory / 'rest_web.inc').write_text('\n'.join([*slot_defines, gate, close_hook, web]))
+        # The sender of /topology and /diagnostics stands behind it.
+        stream = re.search(r'static esp_err_t stream_diagnostic_set\(.*?^}', web_full, re.M | re.S).group(0)
+        (directory / 'rest_web.inc').write_text('\n'.join([*slot_defines, gate, close_hook, web, stream]))
+        cjson = cjson_dir()
         flags = ['-std=gnu11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                  '-I', ROOT / 'tests', '-I', directory, '-I', OT, '-I', cjson,
                  '-I', ROOT / 'private_include', '-I', ROOT.parent / 'br_core/include']

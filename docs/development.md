@@ -31,7 +31,7 @@ no-wires first install through ESP-Hosted).
 
 ## Vendored code
 
-`esp_ot_br_server` and `esp_br_http_ota` come from esp-thread-br commit `1f5af46d0ccb22fe01465ba6d16a33b276c20c1b`. Every
+`esp_ot_br_server` and `esp_br_http_ota` come from esp-thread-br commit `6a8c55f6d345902d8b00a80a0d1b9c7855c3419d`. Every
 change to them and the link-time mDNS filter for `espressif/mdns` is listed in
 [`p4/components/PATCHES.md`](../p4/components/PATCHES.md) (patches 1 to 21; 4 and 6 were not applied, 13 is the mDNS
 filter), together with the REST guard table (which endpoint answers 409 or 503 in which mode). They stay under Apache-2.0.
