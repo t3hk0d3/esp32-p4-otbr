@@ -1162,9 +1162,9 @@ void core_teardown_openthread(void)
     // esp_openthread_deinit takes the lock itself and deletes it, so it is called without it. Never add an outer
     // acquire: the lock is recursive, and the platform callbacks that give it up while they wait (TREL, UDP) would
     // still hold it, which hangs against lwIP's thread: they wait for it, and it takes the lock to send into Thread.
-    // (Up to mdns 1.14.1 the mDNS task was a second such partner; since 1.16.1 it holds none of its own locks while it
-    // waits for this one.) After an initialisation that was abandoned (an incompatible RCP parks the task inside
-    // esp_openthread_init) there is nothing safe to deinit.
+    // (The mDNS task can be a second such partner. Since 1.16.1 its browse notifiers run without the mDNS service lock,
+    // but one-shot query notifiers still run with it held.) After an initialisation that was abandoned (an incompatible
+    // RCP parks the task inside esp_openthread_init) there is nothing safe to deinit.
     if (g_core.ot_initialised) {
         void (*cli_hook)(bool) = atomic_load(&s_ot_cli_hook);
 
