@@ -19,7 +19,8 @@ no-wires first install through ESP-Hosted).
 - `common/`: code shared by the projects (`radio_board` per-chip radio facts and the radio flash layout, `rcp_sync_proto`, `board_cores`).
 - `tools/`: the scripts behind the Makefile (`build_all.sh`, `run_host_tests.sh`, `run_vendored_rest_tests.sh`,
   `package_release.sh`, `make_bundle.py`), `version.cmake`, `base_version.cmake`, `test_build.cmake`,
-  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
+  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver), `dataset_tlvs.py` (compares Thread datasets for
+  it) and `tools/tests/` (tool tests).
 - `tools/zigbee_test_device/`: the rig's Zigbee test device, an on/off light router for the aux C6 devkit
   (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`).
 - `case/`: the parametric 3D-printable case (`p4_case/` package, `tests/`, throwaway `sketches/`); see
