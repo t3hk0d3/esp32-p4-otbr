@@ -12,6 +12,14 @@ import pytest
 import requests
 from conftest import ot, wait_ot_state
 
+TOP_KEYS = [
+    "available_modes",
+    "channels",
+    "usbip",
+    "usb_open_max",
+    "uart_max",
+    "modes",
+]
 CHANNEL_KEYS = [
     "id",
     "kind",
@@ -22,6 +30,7 @@ CHANNEL_KEYS = [
     "error",
     "line",
     "usb",
+    "uart",
     "caps",
     "rcp_proxy",
     "firmware",
@@ -30,6 +39,8 @@ CHANNEL_KEYS = [
     "channel_reason",
     "mode_state",
     "mode_reason",
+    "open",
+    "usb_owner",
 ]
 MODE_KEYS = ["mode", "channel", "state", "reason", "reboot_on_change"]
 COUNTER_KEYS = [
@@ -197,6 +208,7 @@ def test_c6_listed_in_otbr(base_url, board_ip):
     assert channel["state"] == "running"
     assert channel["error"] is None
     assert channel["usb"] is None
+    assert channel["uart"] is None
     assert channel["caps"]["hw_reset"] is True
     assert channel["caps"]["firmware_update"] is True
     assert channel["firmware"]["type"] == "spinel"
@@ -212,6 +224,8 @@ def test_c6_listed_in_otbr(base_url, board_ip):
     assert channel["channel_reason"] is None
     assert channel["mode_state"] == "running"
     assert channel["mode_reason"] is None
+    assert channel["open"] is True  # the built-in radio is there
+    assert channel["usb_owner"] is None
     thread = [m for m in body["modes"] if m["mode"] == "otbr"]
     assert len(thread) == 1, body["modes"]
     assert list(thread[0]) == MODE_KEYS
@@ -233,10 +247,10 @@ def test_old_c6_id_is_unknown(base_url):
 
 
 def test_available_modes(base_url):
-    # GET /device/channels: available_modes comes first (then the channels and the modes list) and offers the registered
-    # modes: off, otbr, rcp-proxy and ziggurat, never unavailable.
+    # GET /device/channels: available_modes comes first (then the channels, the USB and UART fields and the modes list)
+    # and offers the registered modes: off, otbr, rcp-proxy and ziggurat, never unavailable.
     body = get_channels(base_url)
-    assert list(body) == ["available_modes", "channels", "modes"]
+    assert list(body) == TOP_KEYS
     assert set(body["available_modes"]) == OFFERED_MODES
     assert len(body["available_modes"]) == len(OFFERED_MODES)
     for channel in body["channels"]:
