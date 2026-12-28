@@ -532,7 +532,10 @@ Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
 ### Networks and roles
 
 Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-board tests are in
-`p4/pytest/test_vlan.py` (`-m vlan_switch`), written and not run yet. To check on one board with the VLAN rig:
+`p4/pytest/test_vlan.py` (`-m vlan_switch`). They have run on p4-otbr-a; the last result is under
+[Dependency update](#dependency-update-2026-12-26-to-2026-12-28). They cover parts of the list below. Item 6 is still to
+check by hand, and `test_zigbee_on_b_is_upgraded_there_and_refused_on_a` has not run: it was skipped in every run. To
+check on one board with the VLAN rig:
 
 1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, the
    same names, and the same log lines plus one new line per network by design (`netcfg: <name> vlan <tag> roles
@@ -549,7 +552,8 @@ Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-b
 
 ### mDNS per network
 
-Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, section 6.3 (stage 2). Not run on a board yet. To check
+Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, section 6.3 (stage 2). For item 1, the mDNS tests on two
+VLANs passed 6/6 on p4-otbr-a on 2026-12-26; items 2 to 6 have no recorded result here and are still to check. To check
 on one board with the VLAN rig and the Thread test peer, with Admin and Thread management on one network and the
 Thread backbone only on the other:
 
