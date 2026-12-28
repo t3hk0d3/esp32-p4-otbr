@@ -997,7 +997,8 @@ the sequence above.
    OpenThread instance. A failure now leaves the running network alone. The guard's check (patch 2, `GUARD_CHECKED_CALL`)
    would be that much older when the form takes the lock, so the form checks the mode again right after it
    (`GUARD_RECHECK_EXIT`, moved up from the join); a refusal there ends in the generic failure reply, nothing changed. The
-   web UI sends no passphrase. Tests: `tools/tests/test_web_gui_locking.py`; the derivation itself needs a board.
+   web UI sends no passphrase. Test: `tools/tests/test_web_gui_locking.py`. On a board (2026-12-28): the PSKc is right,
+   the whole form request took 1.35 s, and the longest lock hold around it was 340 ms, by the OpenThread task.
 
 ## Known upstream behaviour (not patches)
 
