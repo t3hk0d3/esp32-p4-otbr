@@ -936,16 +936,22 @@ TEST_CASE("set_tx_power timed out: returns ZIGBEE_SPINEL_ERR_TIMEOUT and the nex
     TEST_ASSERT_EQUAL_INT8(5, replayed_tx_power());
 }
 
-TEST_CASE("attach after a transmit power was set: replays it after the stored configuration", "[zigbee]")
+TEST_CASE("attach after a transmit power was set: replays it after the stored configuration, before source match",
+          "[zigbee]")
 {
     attached(FRAMES_C6_RADIO_CAPS);
     zigbee_spinel_set_tx_power(&client, 20); // set before the configuration, replayed after it all the same
     zigbee_spinel_configure(&client, &CONFIG);
+    zigbee_spinel_src_match_add_short(&client, 0x1234);
     rcp.sent_count = 0;
     zigbee_spinel_attach(&client);
     assert_sent(14, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE); // the configuration's last
     TEST_ASSERT_EQUAL_INT8(20, sent_tx_power(15));
-    TEST_ASSERT_EQUAL(16, rcp.sent_count);
+    assert_sent(16, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
+    assert_sent(17, SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_MAC_SRC_MATCH_EXTENDED_ADDRESSES);
+    assert_sent(18, SPINEL_CMD_PROP_VALUE_INSERT, SPINEL_PROP_MAC_SRC_MATCH_SHORT_ADDRESSES);
+    TEST_ASSERT_EQUAL(19, rcp.sent_count);
+    TEST_ASSERT_EQUAL_STRING("", got.reason); // the RCP took everything: nothing to report
 }
 
 TEST_CASE("reset after a transmit power was set: replays it", "[zigbee]")
@@ -979,6 +985,34 @@ TEST_CASE("attach when the RCP refuses the replayed transmit power: reports read
     TEST_ASSERT_EQUAL(1, count_sent(SPINEL_CMD_PROP_VALUE_SET, SPINEL_PROP_PHY_TX_POWER));
     TEST_ASSERT_EQUAL(1, got.ready_count);
     TEST_ASSERT_TRUE(got.compatible);
+}
+
+TEST_CASE("attach when the RCP refuses the replayed transmit power: ready's reason has the value and the status",
+          "[zigbee]")
+{
+    char status[24];
+
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, -20);
+    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
+    zigbee_spinel_attach(&client);
+    snprintf(status, sizeof(status), "status %d", SPINEL_STATUS_INVALID_ARGUMENT);
+    TEST_ASSERT_NOT_NULL(strstr(got.reason, "-20 dBm"));
+    TEST_ASSERT_NOT_NULL(strstr(got.reason, status));
+}
+
+TEST_CASE("attach when the RCP refuses the replayed transmit power: the next attach replays the same value",
+          "[zigbee]")
+{
+    attached(FRAMES_C6_RADIO_CAPS);
+    zigbee_spinel_set_tx_power(&client, 20);
+    rcp.fail_key = SPINEL_PROP_PHY_TX_POWER;
+    rcp.fail_status = SPINEL_STATUS_INVALID_ARGUMENT;
+    zigbee_spinel_attach(&client);
+    rcp.fail_key = UINT32_MAX;
+    TEST_ASSERT_EQUAL_INT8(20, replayed_tx_power());
+    TEST_ASSERT_EQUAL_STRING("", got.reason);
 }
 
 TEST_CASE("attach when no transmit power was set: sends no PHY_TX_POWER", "[zigbee]")

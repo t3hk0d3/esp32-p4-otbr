@@ -37,7 +37,9 @@ typedef struct {
     int64_t last_client_left; // seconds since the epoch; 0 when the board clock was not set
     bool has_radio_config;
     zigbee_radio_config_t radio; // the radio as the stack last configured it
-    int8_t tx_power_dbm;         // the transmit power the stack last set and the radio did not refuse
+    // The transmit power last accepted (or stored while there was no radio). Not proof of what the radio uses: one that
+    // replaced the radio that took it may refuse it in the replay and run at its default (logged as a warning).
+    int8_t tx_power_dbm;
     struct {
         uint32_t rx;           // frames received from the radio and handed to the stack
         uint32_t rx_dropped;   // frames the mux dropped on the channel (pool or event queue full)

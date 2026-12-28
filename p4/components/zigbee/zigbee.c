@@ -239,6 +239,9 @@ static void sink_ready(void *ctx, bool compatible, const char *reason)
         return;
     }
     ESP_LOGI(TAG, "radio ready");
+    if (reason) {
+        ESP_LOGW(TAG, "the radio runs at its own default: %s", reason);
+    }
     zigbee_status_set_state(ZIGBEE_STATE_RUNNING, NULL);
     // ready may come from the end of any client call, inside a ziggurat call too: ziggurat_start runs at the top of
     // the loop, and only for the first ready of the boot.

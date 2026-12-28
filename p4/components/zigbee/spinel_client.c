@@ -457,6 +457,7 @@ static void drop_open(zigbee_spinel_t *s)
 static void attach_sequence(zigbee_spinel_t *s)
 {
     unsigned major = 0, minor = 0, radio_caps = 0;
+    const char *note = NULL;
     int rc;
 
     s->attached = false;
@@ -548,13 +549,18 @@ static void attach_sequence(zigbee_spinel_t *s)
     if (s->have_config && (rc = send_config(s, &s->config)) < 0) {
         return;
     }
-    if (s->have_tx_power && send_tx_power(s, s->tx_power_dbm) < 0) {
-        return;
+    if (s->have_tx_power && (rc = send_tx_power(s, s->tx_power_dbm)) != 0) {
+        if (rc < 0) {
+            return;
+        }
+        // Probably not the radio that took this power (a replaced dongle). It runs at its own; only this report says so.
+        snprintf(s->reason, sizeof(s->reason), "transmit power %d dBm refused (status %d)", s->tx_power_dbm, rc);
+        note = s->reason;
     }
     if ((s->src_short_count > 0 || s->src_ext_count > 0) && replay_src_match(s) < 0) {
         return;
     }
-    s->sink.ready(s->sink.ctx, true, NULL);
+    s->sink.ready(s->sink.ctx, true, note);
 }
 
 /*

@@ -60,9 +60,9 @@ release's `versions.txt`.
   `POST /join_network` takes a request with only the credential of its `credentialType` (`index` is still needed) and
   refuses an unknown type. See `docs/api.md`.
 - Zigbee stack (Ziggurat) updated to upstream `86662bd`. A message that waits for a sleepy (battery) device is sent
-  on the device's poll only when the radio told it to stay awake, so it no longer goes to a device that sleeps again. A
-  request to remove a device counts only when it is encrypted with the trust center's own link key, and radio frames
-  longer than the standard allows are ignored. The protocol to ZHA and zigpy keeps its version.
+  on the device's poll only when the radio told it to stay awake, so it no longer goes to a device that sleeps again.
+  Radio frames longer than the standard allows are ignored. A packet capture through zigpy is refused while a Zigbee
+  network runs; the board's own packet capture is not affected. The protocol to ZHA and zigpy keeps its version.
 - The Topology page needs less memory on the board in a large network: it is sent one router at a time.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).

@@ -181,8 +181,9 @@ int32_t ziggurat_platform_radio_set_tx_power(int8_t dbm)
     }
     ESP_LOGI(TAG, "radio: %d dBm: %d", dbm, rc);
     // The stack sets its default power while it starts, before its hello, and panics on an error there: an RCP that
-    // refuses that power, or a radio reset at that moment, would reboot the board, in a loop with such an RCP. No network
-    // runs yet, and starting one sets its own power, with the result reported to the client.
+    // refuses that power, or a radio reset at that moment, would reboot the board, in a loop with such an RCP. After
+    // the hello errors go back as they are: the client's Configure is a factory reset that sets the default power
+    // again, so with such an RCP the board runs, but every Configure fails with RADIO_ERROR and no network can start.
     return g_zigbee.link.have_hello ? rc : 0;
 }
 

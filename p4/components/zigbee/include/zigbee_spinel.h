@@ -15,14 +15,14 @@ extern "C" {
  * Threading: not thread-safe. Every call, and every on_frame / on_tick, comes from one task (the zigbee task).
  *
  * Property requests (attach, configure, set_channel, set_promiscuous, set_tx_power, src_match_*) are synchronous, as in
- * RadioSpinel: the client sends one request, then calls ops->wait until its reply has been passed to zigbee_spinel_on_frame or the
- * request timed out, and returns the RCP's status: 0 on success as RadioSpinel's HandleWaitingResponse defines it
- * (LAST_STATUS OK, or the property's value with the expected command), the RCP's spinel status (> 0) when it refused,
- * SPINEL_STATUS_FAILURE (1) for any other reply, or a negative ZIGBEE_SPINEL_ERR_*: a local refusal, a timeout (which
- * also requests a channel reset), or an abort through zigbee_spinel_abort_wait (no reset requested). Only a refusal
- * (> 0) is the RCP's answer; after a negative code a call stops and changes no stored state it has not already
- * committed (except a transmit power and a source-match add, which are stored: zigbee_spinel_set_tx_power,
- * zigbee_spinel_src_match_add_short). One property request runs at a time.
+ * RadioSpinel: the client sends one request, then calls ops->wait until its reply has been passed to
+ * zigbee_spinel_on_frame or the request timed out, and returns the RCP's status: 0 on success as RadioSpinel's
+ * HandleWaitingResponse defines it (LAST_STATUS OK, or the property's value with the expected command), the RCP's
+ * spinel status (> 0) when it refused, SPINEL_STATUS_FAILURE (1) for any other reply, or a negative
+ * ZIGBEE_SPINEL_ERR_*: a local refusal, a timeout (which also requests a channel reset), or an abort through
+ * zigbee_spinel_abort_wait (no reset requested). Only a refusal (> 0) is the RCP's answer; after a negative code a call
+ * stops and changes no stored state it has not already committed (except a transmit power and a source-match add, which
+ * are stored: zigbee_spinel_set_tx_power, zigbee_spinel_src_match_add_short). One property request runs at a time.
  *
  * Transmit returns at once; its answer comes through the sink. An energy scan's three property requests are
  * synchronous like the others; only its result comes through the sink. One transmit may be in flight while a property
@@ -40,7 +40,8 @@ extern "C" {
  *    attach sequence runs again and replays the stored configuration, transmit power and source-match table.
  *  - GONE (zigbee_spinel_on_gone): the open operations fail the same way and the client has no radio: transmit and
  *    energy_scan return nonzero at once, configuration, transmit power and source-match edits are stored (for the
- *    replay) and return 0 without sending. The next zigbee_spinel_attach is the radio coming back: attach sequence and replay.
+ *    replay) and return 0 without sending. The next zigbee_spinel_attach is the radio coming back: attach sequence and
+ *    replay.
  *  - An event that arrives inside ops->wait ends that wait (the call returns ZIGBEE_SPINEL_ERR_ABORTED, no channel
  *    reset requested), and every later request of that call fails the same way without sending, so the call unwinds.
  *    The attach sequence then runs once that outermost client call has unwound, before it returns (so sink.ready may
@@ -99,7 +100,10 @@ typedef struct {
 } zigbee_spinel_ops_t;
 
 typedef struct {
-    /** Attach finished. `compatible` false with `reason` (owned by the client) when the RCP cannot serve; NULL else. */
+    /**
+     * Attach finished. `compatible` false with `reason` when the RCP cannot serve. `compatible` true: `reason` is NULL,
+     * or says which stored transmit power the RCP refused in the replay. `reason` is owned by the client.
+     */
     void (*ready)(void *ctx, bool compatible, const char *reason);
     /**
      * A received frame: PSDU without FCS, with the RCP's receive timestamp (radio time, the base of a timed transmit).
@@ -194,8 +198,10 @@ void zigbee_spinel_init(zigbee_spinel_t *s, const zigbee_spinel_ops_t *ops, cons
  * CMD_RESET, then PROTOCOL_VERSION, NCP_VERSION, CAPS, RADIO_CAPS, HWADDR; PHY_ENABLED and MAC_RAW_STREAM_ENABLED;
  * then replays the stored configuration, the transmit power (when one was set) and the source-match table. Ends with
  * sink.ready, unless a request timed out (then the channel reset is requested) or was aborted: then the sequence stops
- * there, ready is not reported and the stored configuration, power and table are kept as they were. A transmit or energy scan still open from before completes as
- * failed first. Called from inside ops->wait, it ends that wait and runs once the outermost call has unwound.
+ * there, ready is not reported and the stored configuration, power and table are kept as they were. A power the RCP
+ * refuses in the replay stays stored and is reported in ready's reason. A transmit or energy scan still open from
+ * before completes as failed first. Called from inside ops->wait, it ends that wait and runs once the outermost call has
+ * unwound.
  */
 void zigbee_spinel_attach(zigbee_spinel_t *s);
 

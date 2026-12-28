@@ -121,8 +121,9 @@ static inline size_t frames_hwaddr(uint8_t *buf, size_t size, uint8_t tid, const
 
 /*
  * NcpBase::LinkRawReceiveDone + PackRadioFrame: STREAM_RAW notification "d c c S t(C C X) t(i) t(C L)" (frame with
- * its FCS, RSSI, noise floor -128, `flags` (SPINEL_MD_FLAG_*), PHY data, vendor data with the receive error, MAC data), parsed by
- * RadioSpinel::ParseRadioFrame. `psdu_len` includes the FCS. With rx_error != 0 the RCP sends a zero-length frame.
+ * its FCS, RSSI, noise floor -128, `flags` (SPINEL_MD_FLAG_*), PHY data, vendor data with the receive error, MAC data),
+ * parsed by RadioSpinel::ParseRadioFrame. `psdu_len` includes the FCS. With rx_error != 0 the RCP sends a zero-length
+ * frame.
  */
 static inline size_t frames_stream_raw_rx_flags(uint8_t *buf, size_t size, uint8_t iid, const uint8_t *psdu,
                                                 size_t psdu_len, int8_t rssi, uint16_t flags, uint8_t channel,
