@@ -16,12 +16,12 @@ import pytest
 import requests
 import serial
 from board_auth import LOGIN_OFF_ACK, OWN_TOKEN, BoardAuth, Interruptions
+from console_patterns import GOT_IP
 from pytest_embedded_serial_esp.serial import EspSerial
 
 INTERRUPTIONS = pytest.StashKey[Interruptions]()  # of the test that uses board_auth
 
 SPIFFSGEN = Path(os.environ.get("IDF_PATH", "")) / "components/spiffs/spiffsgen.py"
-GOT_IP = re.compile(rb"eth: got ip (\d+\.\d+\.\d+\.\d+)")
 BOOT_TIMEOUT_S = 60
 THREAD_TEST_CHANNEL = (
     26  # a fresh test network: never 11 (home Zigbee), 15 (home Thread) or 25 (testbed)

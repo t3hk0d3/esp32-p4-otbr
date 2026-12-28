@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from conftest import CONSOLE_READY, GOT_IP, send_until_ack, wait_reachable
+from console_patterns import OTA_RESULT, WEB_SLOT
 
 REPO = Path(__file__).resolve().parents[2]
 MARKER_PREFIX = "ota-bundle-marker"
@@ -23,7 +24,6 @@ CONSOLE_TIMEOUT_S = 10
 OTA_TIMEOUT_S = 240
 BOOT_TIMEOUT_S = 60
 OTA_BOOT = rb"ota_boot: boot=(-?\d) running=(\d)"
-OTA_RESULT = rb"ota_url: (\w+)"
 HEADER_LEN = 44
 SHA_OFFSET = 12
 
@@ -145,9 +145,7 @@ def ota_result(dut, timeout=OTA_TIMEOUT_S):
 
 def serves_marker(dut, marker):
     dut.write("cat /web/slot.txt")
-    match = dut.expect(
-        rb"cat: /web/slot.txt: (not found|[^\r\n]*)", timeout=CONSOLE_TIMEOUT_S
-    )
+    match = dut.expect(WEB_SLOT, timeout=CONSOLE_TIMEOUT_S)
     return match.group(1).decode().startswith(marker)
 
 
