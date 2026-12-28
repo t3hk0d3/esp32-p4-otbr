@@ -71,7 +71,8 @@ static esp_err_t op_connect(uint32_t baud)
     }
     // Clears the loader's state. esp_loader_connect does not: after a reconnect it would still take the flash as attached,
     // which the reset has undone, and every retry would fail.
-    esp_loader_init_serial(&s_fl.loader, &s_fl.port.port);
+    ESP_RETURN_ON_FALSE(esp_loader_init_serial(&s_fl.loader, &s_fl.port.port) == ESP_LOADER_SUCCESS, ESP_FAIL, TAG,
+                        "flasher init failed");
     esp_loader_error_t err = esp_loader_connect(&s_fl.loader, &args);
 
     ESP_RETURN_ON_FALSE(err == ESP_LOADER_SUCCESS, ESP_FAIL, TAG, "no ROM download mode on the " RADIO_CHIP_NAME " (%d)", err);
@@ -82,8 +83,8 @@ static esp_err_t op_connect(uint32_t baud)
         return ESP_OK;
     }
     err = esp_loader_change_transmission_rate(&s_fl.loader, baud); // both ends: the C6, then the UART
-    // The C6 has switched but the UART has not (the port's only error for it): nothing is understood any more.
-    ESP_RETURN_ON_FALSE(err != ESP_LOADER_ERROR_FAIL, ESP_FAIL, TAG, "switching the UART to %u baud failed", (unsigned)baud);
+    // ERROR_FAIL is a UART driver error, before or after the C6 has switched: the two ends may be at different rates.
+    ESP_RETURN_ON_FALSE(err != ESP_LOADER_ERROR_FAIL, ESP_FAIL, TAG, "UART error on the change to %u baud", (unsigned)baud);
     if (err == ESP_LOADER_SUCCESS) {
         ESP_LOGI(TAG, "ROM loader link at %u baud", (unsigned)baud);
     } else {
