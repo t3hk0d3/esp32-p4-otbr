@@ -254,7 +254,7 @@ static void sink_rx(void *ctx, const uint8_t *psdu, size_t len, uint8_t channel,
         return;
     }
     ZIGBEE_STATUS(g_zigbee_status.counters.rx++);
-    ziggurat_radio_rx(psdu, len, channel, rssi, lqi, time_us);
+    ziggurat_radio_rx(psdu, len, channel, rssi, lqi, time_us, acked_frame_pending);
 }
 
 static void sink_tx_done(void *ctx, zigbee_tx_result_t r)
