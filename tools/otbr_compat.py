@@ -23,6 +23,7 @@ import time
 
 import aiohttp
 import python_otbr_api as api
+from dataset_tlvs import same_tlvs
 
 ATTACHED = {"leader", "router", "child"}
 ATTACH_TIMEOUT_S = 120
@@ -161,7 +162,7 @@ async def dataset_calls(session, url, otbr, tlvs, dataset):
     )
     check(
         "original dataset is back",
-        restored == tlvs,
+        same_tlvs(restored, tlvs),
         f"{restored.hex()} != {tlvs.hex()}",
     )
     await call("set_enabled(True)", otbr.set_enabled(True))
@@ -218,7 +219,7 @@ async def factory_reset_and_reprovision(session, url, otbr, tlvs):
     )
     check(
         "original dataset is back after the reset",
-        again == tlvs,
+        same_tlvs(again, tlvs),
         f"{again.hex()} != {tlvs.hex()}",
     )
 
