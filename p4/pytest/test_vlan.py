@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 import requests
 from conftest import BOOT_TIMEOUT_S, CONSOLE_READY, ROM_BANNER, ot, wait_ot_state
+from console_patterns import MODE_LOG
 from test_br_boot import MDNS_IMAGE
 from test_latency import thread_peer_address  # noqa: F401  (fixture)
 from test_pd import (
@@ -103,7 +104,6 @@ ROLES_MDNS_LOG = (
     "mDNS active on thread_bb",
     "mDNS on thread_bb: without _meshcop._udp",
 )
-MODE_LOG = r"netcfg: mode (single|split)( \(trial\))?"
 
 # Runs in a container: one raw HTTP request, so that a closed connection is seen as EOF. Prints one JSON line.
 HTTP_SNIPPET = textwrap.dedent("""
@@ -558,7 +558,7 @@ def same_addr(a, b):
 
 def wait_mode(dut, mode, trial):
     """Wait for the boot log of `mode`; `trial` is whether the trial marker must be there."""
-    match = dut.expect(re.compile(MODE_LOG.encode()), timeout=BOOT_TIMEOUT_S)
+    match = dut.expect(MODE_LOG, timeout=BOOT_TIMEOUT_S)
     assert match.group(1).decode() == mode
     assert bool(match.group(2)) == trial
 
