@@ -29,7 +29,7 @@ ATTACHED = {"leader", "router", "child"}
 ATTACH_TIMEOUT_S = 120
 CHANNEL_TIMEOUT_S = 150
 RESTART_TIMEOUT_S = 180
-ALTERNATE_CHANNEL = 15
+ALTERNATE_CHANNEL = 26  # never 11, 15 or 25: networks of the bench
 FALLBACK_CHANNEL = 20
 SHORT_DELAY_MS = 20  # the leader raises it to its minimum delay timer
 
