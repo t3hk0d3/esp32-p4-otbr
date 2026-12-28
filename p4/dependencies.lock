@@ -10,36 +10,30 @@ dependencies:
       type: service
     version: 1.7.19~2
   espressif/esp-serial-flasher:
-    component_hash: 6f5d6859ce5b4a2d1a9eb42fa50aa1101096cb775cfea54440aab209bcb17c53
+    component_hash: 08ffce4a622796eb30d03b736b8bb8b206ea84356f8e36ef3eee406ae53d327d
     dependencies:
-    - name: idf
-      require: private
-      version: '>=4.3'
     - name: espressif/usb_host_cdc_acm
       registry_url: https://components.espressif.com
       require: private
       rules:
-      - if: idf_version >=4.4
-      - if: target in [esp32s2, esp32s3, esp32p4]
+      - if: target in [esp32s2, esp32s3, esp32p4, esp32s31]
       version: ^2
     - name: espressif/usb_host_ch34x_vcp
       registry_url: https://components.espressif.com
       require: private
       rules:
-      - if: idf_version >=4.4
-      - if: target in [esp32s2, esp32s3, esp32p4]
-      version: ^2.2
+      - if: target in [esp32s2, esp32s3, esp32p4, esp32s31]
+      version: ^2.2.1
     - name: espressif/usb_host_cp210x_vcp
       registry_url: https://components.espressif.com
       require: private
       rules:
-      - if: idf_version >=4.4
-      - if: target in [esp32s2, esp32s3, esp32p4]
+      - if: target in [esp32s2, esp32s3, esp32p4, esp32s31]
       version: ^2.2
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.11.0
+    version: 2.2.0
   espressif/esp_ot_cli_extension:
     component_hash: ab2d719adff3a9e0b69d372bb43d617eeb829fbae41d628391c3bff535611bf0
     dependencies:
@@ -302,6 +296,6 @@ direct_dependencies:
 - espressif/usb_host_ch34x_vcp
 - espressif/usb_host_cp210x_vcp
 - idf
-manifest_hash: 1d80bacac5c8fb99bc8d03199f1275f373ff96e8114dbb35d76ede242e3c9f57
+manifest_hash: 81eba71f72ff27084664ffd438858486628afd0f5074dfd67135c054bc34fc65
 target: esp32p4
 version: 3.0.0
