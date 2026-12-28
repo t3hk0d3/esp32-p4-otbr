@@ -200,8 +200,8 @@ void zigbee_spinel_init(zigbee_spinel_t *s, const zigbee_spinel_ops_t *ops, cons
  * sink.ready, unless a request timed out (then the channel reset is requested) or was aborted: then the sequence stops
  * there, ready is not reported and the stored configuration, power and table are kept as they were. A power the RCP
  * refuses in the replay stays stored and is reported in ready's reason. A transmit or energy scan still open from
- * before completes as failed first. Called from inside ops->wait, it ends that wait and runs once the outermost call has
- * unwound.
+ * before completes as failed first. Called from inside ops->wait, it ends that wait and runs once the outermost call
+ * has unwound.
  */
 void zigbee_spinel_attach(zigbee_spinel_t *s);
 
@@ -214,8 +214,8 @@ int zigbee_spinel_configure(zigbee_spinel_t *s, const zigbee_radio_config_t *con
 int zigbee_spinel_set_channel(zigbee_spinel_t *s, uint8_t channel);
 int zigbee_spinel_set_promiscuous(zigbee_spinel_t *s, bool promiscuous);
 /**
- * Sends PHY_TX_POWER. A power the RCP refuses (> 0) is not stored: the one before it stays in force and is replayed. One
- * without the RCP's answer (a negative code) is stored, so the next attach sends it. Not attached: stores it and
+ * Sends PHY_TX_POWER. A power the RCP refuses (> 0) is not stored: the one before it stays in force and is replayed.
+ * One without the RCP's answer (a negative code) is stored, so the next attach sends it. Not attached: stores it and
  * returns 0. Until the first call the radio keeps its own default.
  */
 int zigbee_spinel_set_tx_power(zigbee_spinel_t *s, int8_t dbm);

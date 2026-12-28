@@ -553,7 +553,8 @@ static void attach_sequence(zigbee_spinel_t *s)
         if (rc < 0) {
             return;
         }
-        // Probably not the radio that took this power (a replaced dongle). It runs at its own; only this report says so.
+        // Probably not the radio that took this power (a replaced dongle). It runs at its own default; only this report
+        // says so.
         snprintf(s->reason, sizeof(s->reason), "transmit power %d dBm refused (status %d)", s->tx_power_dbm, rc);
         note = s->reason;
     }
