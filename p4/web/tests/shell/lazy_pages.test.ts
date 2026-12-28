@@ -23,8 +23,9 @@ afterEach(() => {
 describe('lazy_pages', () => {
   describe('LAZY_PAGE_IDS', () => {
     describe('On the list', () => {
-      it('holds the six ids of the first chunk and "topology"', () => {
+      it('holds the six ids of the first chunk, "topology" and "capture"', () => {
         expect([...LAZY_PAGE_IDS].sort()).toEqual([
+          'capture',
           'console',
           'mesh-tools',
           'routing',
@@ -37,12 +38,20 @@ describe('lazy_pages', () => {
     });
   });
 
-  // In file order: "topology" is loaded before anything has loaded the Thread chunk.
+  // In file order: "topology" and "capture" are loaded before anything has loaded the Thread chunk.
   describe('loadLazyPages', () => {
     describe('On "topology"', () => {
       it('gives a page map with "topology" and loads nothing of the Thread chunk', async () => {
         const pages = await loadLazyPages('topology');
         expect(Object.keys(pages)).toEqual(['topology']);
+        expect(threadChunk.loads).toBe(0);
+      });
+    });
+
+    describe('On "capture"', () => {
+      it('gives a page map with "capture" only and loads nothing of the Thread chunk', async () => {
+        const pages = await loadLazyPages('capture');
+        expect(Object.keys(pages)).toEqual(['capture']);
         expect(threadChunk.loads).toBe(0);
       });
     });

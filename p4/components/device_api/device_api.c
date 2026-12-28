@@ -89,6 +89,10 @@ static const char *TAG = "device_api";
 #define DRAIN_RECV_TIMEOUT_S 2
 #define DRAIN_MAX_BYTES (8 * 1024 * 1024)
 #define PCAP_READ_MS 250 // sniffer_read timeout: the loop looks at disconnects and the end of the capture this often
+// A client that vanished (a phone that left the Wi-Fi) is noticed within about 16 s, also when no frames are sent to it.
+#define PCAP_CLIENT_IDLE_S 10
+#define PCAP_CLIENT_INTVL_S 2
+#define PCAP_CLIENT_PROBES 3
 #define PCAP_KEEPALIVE_US 1000000 // idle-capture liveness probe of the RCP, at most this often
 #define PCAP_DEFAULT_DURATION_S 600
 #define PCAP_MAX_DURATION_S 3600
@@ -626,10 +630,24 @@ static bool peer_gone(int fd)
     return got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
 }
 
-// Streams the capture until it ends (duration, DELETE, fault), its login or token ends, the client leaves, or a send
-// fails. A failed send and a disconnect stop the capture (back to BR_RUNNING); a fault and an ended login end the
-// response cleanly with the terminating chunk. The server leaves the socket alone until finish_request(), so its number
-// is this capture's until then.
+// TCP keepalive on the capture's connection. The server's other connections have none.
+static void watch_client(int fd, bool on)
+{
+    const int enable = on;
+    const int idle = PCAP_CLIENT_IDLE_S;
+    const int intvl = PCAP_CLIENT_INTVL_S;
+    const int probes = PCAP_CLIENT_PROBES;
+
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &probes, sizeof(probes));
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &enable, sizeof(enable));
+}
+
+// Streams the capture until it ends (duration, DELETE, fault), its login or token ends, the client leaves or vanishes,
+// or a send fails. A failed send and a client that is gone stop the capture (back to BR_RUNNING) and close the
+// connection; a fault and an ended login end the response cleanly with the terminating chunk. The server leaves the
+// socket alone until finish_request(), so its number is this capture's until then.
 static void pcap_task(void *arg)
 {
     pcap_job_t *job = arg;
@@ -642,6 +660,7 @@ static void pcap_task(void *arg)
     sock_timeouts_t saved;
 
     set_socket_timeouts(req, LONG_RECV_TIMEOUT_S, SEND_TIMEOUT_S, &saved);
+    watch_client(fd, true);
     if (!buf) {
         send_error(req, 500, "no_memory", "out of memory", false);
         goto done;
@@ -694,10 +713,15 @@ static void pcap_task(void *arg)
     }
     if (send_ok) {
         httpd_resp_send_chunk(req, NULL, 0);
+    } else {
+        // The response is cut off, so no other request may follow it. The server sees the closed connection and ends the
+        // session; closing it by its number from here could hit a new client.
+        shutdown(fd, SHUT_RDWR);
     }
 done:
     free(buf);
     free(job);
+    watch_client(fd, false);
     auth_conn_closed(fd); // the connection may stay open for other requests
     finish_request(req, &saved);
     device_api_op_end(DEVICE_API_OP_PCAP);

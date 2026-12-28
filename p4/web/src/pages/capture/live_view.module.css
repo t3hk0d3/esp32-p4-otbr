@@ -1,0 +1,270 @@
+.live {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.panel,
+.stopped {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+
+.panel {
+  padding-top: 0;
+}
+
+.panel p,
+.stopped p {
+  margin: 0;
+}
+
+/* On a phone it lies over the list; here it only holds its parts. */
+.over {
+  display: contents;
+}
+
+/* No gap for the line of messages while it is empty. */
+.panel > :not(:first-child, :empty),
+.over > :not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.stopped {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--fault);
+}
+
+.stopped p {
+  max-width: 70ch;
+}
+
+.stoppedHead,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.title {
+  font-size: var(--text-md);
+}
+
+.details summary {
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.details pre {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--page);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The one part that stays in view: the capture can always be stopped. */
+.status {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.state {
+  font-weight: 400;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.ending {
+  flex: 1 1 20rem;
+  max-width: 80ch;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.status button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.info {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-bg);
+}
+
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.unread p {
+  flex: 1 1 20rem;
+}
+
+.frames {
+  position: relative;
+}
+
+.empty {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3) var(--space-2);
+  color: var(--muted);
+}
+
+.short {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Edge to edge, and the list takes what is left of the screen. */
+@media (max-width: 699.98px) {
+  .live,
+  .panel,
+  .frames {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .live {
+    min-height: calc(100dvh - var(--above));
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  }
+
+  .panel,
+  .frames {
+    flex: 1;
+  }
+
+  .panel {
+    padding: 0 var(--space-3);
+    border-radius: 0;
+  }
+
+  .panel button {
+    min-height: 44px;
+  }
+
+  /*
+   * The list reaches from the row with Stop to the end of the screen, under all that is above it. So that can slide
+   * out of view without a change of the list, whose rows would jump.
+   */
+  .over {
+    position: relative;
+    z-index: 1;
+    /* Its height has the margins of what is in it. */
+    display: flow-root;
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 0 var(--space-3) var(--space-2);
+    border-bottom: 1px solid var(--rule);
+    background: var(--panel);
+  }
+
+  .status,
+  .over {
+    transition: transform 160ms ease-out;
+  }
+
+  .status {
+    gap: var(--space-2);
+    margin: 0 calc(-1 * var(--space-3));
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .panel > .over {
+    margin-top: 0;
+  }
+
+  .panel > .frames {
+    margin: calc(-1 * (var(--above) + var(--over))) calc(-1 * var(--space-3)) 0;
+  }
+
+  .live[data-tucked] .status {
+    transform: translateY(calc(-1 * var(--above)));
+  }
+
+  .live[data-tucked] .over {
+    transform: translateY(calc(-1 * (var(--above) + var(--over))));
+  }
+
+  .info {
+    margin-right: calc(-1 * var(--space-3));
+    margin-left: calc(-1 * var(--space-3));
+    padding: var(--space-2) var(--space-3);
+    border-radius: 0;
+  }
+
+  .ending {
+    flex-basis: 100%;
+  }
+
+  .ends,
+  .stopped .buttons {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stopped .buttons {
+    grid-template-columns: 1fr;
+  }
+
+  .empty {
+    top: calc(var(--above) + var(--over));
+    padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status,
+  .over {
+    transition: none;
+  }
+}

@@ -102,11 +102,11 @@ see `.pre-commit-config.yaml`).
   `monotonicMs()` from `lib/clock.ts`; the wall clock only for what shows a date or time.
 - **Server text:** rendered as text only; `dangerouslySetInnerHTML` is a lint error.
 - **Lazy pages:** the Thread and Zigbee pages and Security (with the token dialog they open, `ui/token_dialog.tsx`)
-  are imported only through `pages/thread_pages.ts`, and Topology only through `pages/topology_chunk.ts`: the two lazy
-  chunks (loaded by page id by `shell/lazy_pages.ts`). Nothing in the
-  entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them. What two lazy chunks share lives in
-  the entry chunk; `make web-size` fails when a lazy page needs more than one script of its own. The router ban list's
-  state (`pages/router_bans/`), `CopyAddress` and the nickname reader are shared this way: they are in
+  are imported only through `pages/thread_pages.ts`, Topology only through `pages/topology_chunk.ts`, and Packet capture
+  only through `pages/capture_chunk.ts`: the three lazy chunks, each with its own stylesheet (loaded by page id by
+  `shell/lazy_pages.ts`). Nothing in the entry chunk (`shell/`, `state/`, `ui/`, `lib/`, the other pages) imports them.
+  What lazy chunks share lives in the entry chunk; `make web-size` fails when a lazy page needs more than one script of
+  its own. The router ban list's state (`pages/router_bans/`), `CopyAddress` and the nickname reader are shared this way: they are in
   `SHARED_WITH_LAZY_CHUNKS` (`shell/lazy_pages.ts`) and stay in the entry chunk.
 - **Thread calls:** Thread web GUI calls go through `api/thread.ts` (`guiRequest`, `threadErrorMessage`); Thread REST
   calls (`/node/...`) through `request()`.
@@ -117,7 +117,9 @@ see `.pre-commit-config.yaml`).
     - Colours, spacing and type only through custom properties defined in `styles/tokens.css`; no raw hex elsewhere.
     - Themes via `:root[data-theme="light|dark"]`.
 - **Dependencies:** only MIT, ISC, BSD, Apache-2.0 or OFL licences; each runtime dependency is added to `NOTICE`. No
-  runtime dependency is added without a task that needs it.
+  runtime dependency is added without a task that needs it. One exception: the packet analyzer Wiregasm
+  (GPL-2.0-or-later, compatible with this project's AGPL-3.0-or-later). The browser loads it at run time, the tests use
+  it from a package of their own (`p4/web/tests/analyzer`), and it never goes into the firmware or the UI's bundle.
 - **Tests:**
     - Vitest files are `p4/web/tests/<mirror of src path>/<name>.test.ts(x)`.
     - Nesting is `describe('<module>')` > `describe('<function>')` > `describe('<scenario>')` > one `it('<effect>')`

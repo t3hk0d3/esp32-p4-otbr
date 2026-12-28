@@ -8,7 +8,7 @@ import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
 import styles from './about_page.module.css';
-import { aboutRows, LICENCES } from './logic';
+import { aboutRows, LICENCES, LOADED_LICENCES } from './logic';
 
 const REPO = 'https://github.com/t3hk0d3/esp32-p4-otbr';
 const RESOURCES = [
@@ -94,6 +94,12 @@ export function AboutPage() {
           Free software under the GNU AGPL v3 or later. This web interface bundles:
         </p>
         {LICENCES.map((l) => (
+          <Row key={l.name} label={l.name} value={l.licence} />
+        ))}
+        <p class={styles.text}>
+          Packet capture can load this from cdn.jsdelivr.net. It is not part of the firmware:
+        </p>
+        {LOADED_LICENCES.map((l) => (
           <Row key={l.name} label={l.name} value={l.licence} />
         ))}
         {texts === null ? (

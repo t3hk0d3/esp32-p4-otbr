@@ -1,0 +1,166 @@
+.list {
+  position: relative;
+  height: clamp(238px, 46vh, 646px);
+  overflow: auto;
+  /* The list keeps the rows in place itself. */
+  overflow-anchor: none;
+}
+
+/* Whole rows, where the browser can round. */
+@supports (height: round(down, 1px, 1px)) {
+  .list {
+    height: clamp(238px, round(down, 46vh, 34px), 646px);
+  }
+}
+
+.list:focus-visible {
+  outline-offset: -2px;
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: 44px 64px minmax(110px, 190px) minmax(110px, 190px) minmax(64px, 104px) 36px minmax(
+      130px,
+      1fr
+    );
+  gap: 12px;
+  align-items: center;
+  min-width: 652px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--rule);
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.body {
+  position: relative;
+  min-width: 652px;
+}
+
+.row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 34px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.head > *,
+.row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head > :nth-child(1),
+.head > :nth-child(2),
+.head > :nth-child(6),
+.row > :nth-child(1),
+.row > :nth-child(2),
+.row > :nth-child(6) {
+  text-align: right;
+}
+
+.row[aria-selected="true"] {
+  background: var(--accent-bg);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.encrypted {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  font-size: var(--text-xs);
+}
+
+.leftOut {
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (hover: hover) {
+  .row:not([aria-selected="true"]):hover {
+    background: var(--selected);
+  }
+}
+
+/* High contrast takes the tint and the shadow away. */
+@media (forced-colors: active) {
+  .row[aria-selected="true"] {
+    border-left: 4px solid Highlight;
+  }
+}
+
+/* A phone: two lines per frame. */
+.list.compact {
+  flex: 1 1 auto;
+  height: 0;
+  min-height: calc(96px + var(--above, 0px) + var(--over, 0px));
+}
+
+.compact .body {
+  min-width: 0;
+}
+
+.compact .row {
+  display: block;
+  min-width: 0;
+  height: 61px;
+  padding: var(--space-1) var(--space-3);
+}
+
+.line {
+  display: flex;
+  gap: var(--space-2);
+  height: 26px;
+  line-height: 26px;
+}
+
+.line > * {
+  flex: none;
+}
+
+.compact .row > .line {
+  text-align: left;
+}
+
+.line > .info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line > .ends {
+  display: flex;
+  white-space: pre;
+}
+
+.arrow {
+  flex: none;
+}
+
+.protocol {
+  font-weight: 600;
+}
+
+.second {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* At its ends the page must not scroll in its place: that moves the phone's address bar, and all with it. */
+@media (min-height: 360px) {
+  .list.compact {
+    overscroll-behavior: contain;
+  }
+}

@@ -1,6 +1,7 @@
 // An active operational dataset as hex TLVs, pasted to join a network. Ported from DatasetJoin
 // (static/dataset_join.js) with today's texts.
 
+import { hexOf, networkName, splitDataset } from '../../lib/dataset';
 import { errorMessage } from '../../lib/errors';
 import { NOT_THREAD_MGMT } from '../../lib/words';
 
@@ -23,18 +24,7 @@ const REQUIRED: [number, string, number, number][] = [
 
 export type DatasetNetwork = { name: string; channel: number; panId: string; extPanId: string };
 export type ParsedDataset =
-  | { ok: true; hex: string; network: DatasetNetwork }
-  | { ok: false; problem: string };
-
-const hexOf = (bytes: number[]) => bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
-
-function nameOf(bytes: number[]): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
-  } catch {
-    return String.fromCharCode(...bytes);
-  }
-}
+  { ok: true; hex: string; network: DatasetNetwork } | { ok: false; problem: string };
 
 /**
  * Reads pasted dataset TLVs. The set must be complete: the board merges what it gets into what it has stored, so a
@@ -45,18 +35,10 @@ export function parseDatasetTlvs(text: string): ParsedDataset {
   if (hex === '') return { ok: false, problem: 'Paste the dataset TLVs (hex)' };
   if (!/^[0-9a-f]+$/.test(hex) || hex.length % 2 !== 0)
     return { ok: false, problem: 'Not a hex string' };
-  const bytes = (hex.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16));
-  if (bytes.length > MAX_BYTES) return { ok: false, problem: 'Dataset too long (max 254 bytes)' };
+  if (hex.length / 2 > MAX_BYTES) return { ok: false, problem: 'Dataset too long (max 254 bytes)' };
 
-  const tlvs = new Map<number, number[]>();
-  for (let at = 0; at < bytes.length; ) {
-    const type = bytes[at] as number;
-    const length = bytes[at + 1];
-    if (length === undefined || at + 2 + length > bytes.length)
-      return { ok: false, problem: 'Malformed TLVs' };
-    tlvs.set(type, bytes.slice(at + 2, at + 2 + length));
-    at += 2 + length;
-  }
+  const tlvs = splitDataset(hex);
+  if (!tlvs) return { ok: false, problem: 'Malformed TLVs' };
 
   const missing = REQUIRED.filter(([type]) => !tlvs.has(type)).map(([, name]) => name);
   if (missing.length)
@@ -73,7 +55,7 @@ export function parseDatasetTlvs(text: string): ParsedDataset {
     ok: true,
     hex,
     network: {
-      name: nameOf(tlvs.get(3) as number[]),
+      name: networkName(tlvs.get(3) as number[]),
       // Byte 0 is the channel page.
       channel: ((channel[1] as number) << 8) | (channel[2] as number),
       panId: `0x${hexOf(tlvs.get(1) as number[])}`,

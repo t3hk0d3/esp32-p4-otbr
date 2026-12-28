@@ -1,6 +1,7 @@
 import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
+import { CAPTURE_KEYS } from '../../src/lib/capture_storage';
 import {
   auth,
   changeLogin,
@@ -12,6 +13,7 @@ import {
   startAuth,
 } from '../../src/state/auth';
 import { reachable, status } from '../../src/state/board';
+import { holdLeaving, onPageDropped } from '../../src/state/leave';
 import { locked } from '../../src/state/lock';
 
 const json = (body: unknown, code = 200, headers = {}) =>
@@ -387,6 +389,27 @@ describe('auth', () => {
         stop = startAuth();
         await settle();
         mountPage();
+      });
+
+      it('stops what a page runs without a question, and forgets the remembered network keys', () => {
+        const ask = vi.fn();
+        const release = holdLeaving(ask);
+        const removeHook = onPageDropped(() => {
+          atDrop = document.body.innerHTML;
+        });
+        let atDrop = '';
+        localStorage.setItem(CAPTURE_KEYS, '[]');
+        logoutElsewhere();
+        storageEvent('otbr.logout');
+        const closing = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(closing);
+        release();
+        removeHook();
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(closing.defaultPrevented).toBe(false);
+        expect(ask).not.toHaveBeenCalled();
+        expect(atDrop).not.toBe('<div id="app"></div>');
+        expect(localStorage.getItem(CAPTURE_KEYS)).toBeNull();
       });
 
       it('empties this page too, then loads it anew', () => {

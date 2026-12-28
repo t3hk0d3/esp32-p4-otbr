@@ -1,7 +1,8 @@
 .shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* Without the room that a phone's address bar takes: nothing to scroll where a page fits. */
+  min-height: 100dvh;
 }
 
 .body {
@@ -30,10 +31,28 @@
   color: var(--muted);
 }
 
+/* No box of its own: the banners in it would stay in view only as long as it does. */
+.top {
+  display: contents;
+}
+
 @media (max-width: 699.98px) {
+  /* A running capture on a phone: the page reaches under the bars, which slide away as one. It does not scroll. */
+  .shell:has([data-over]) .top {
+    display: block;
+    position: relative;
+    z-index: 3;
+    transition: transform 160ms ease-out;
+  }
+
+  .top[data-tucked] {
+    transform: translateY(-100%);
+  }
+
   .main {
     padding: var(--space-3) var(--space-2);
-    overflow-x: hidden;
+    /* Not hidden: that would make this scroll, and nothing in it could stay in view. */
+    overflow-x: clip;
   }
 }
 
@@ -54,6 +73,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .top {
+    transition: none;
+  }
+
   .slideIn {
     animation: none;
   }

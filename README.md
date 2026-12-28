@@ -74,8 +74,8 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
 - **Built for your network.** Up to two networks (VLANs), each with the services it carries, can keep management and the Thread
   backbone apart, and confirm-or-revert means a bad network setting can't lock you out. The clock is set from NTP: the server your
   DHCP lease names, `pool.ntp.org` or your own. [Networking](docs/networking.md)
-- **Sees what is on the air.** Sniffer mode streams 802.15.4 traffic as pcap straight into Wireshark, and the Thread
-  Console runs OpenThread CLI commands on the board from the browser.
+- **Sees what is on the air.** The web UI captures 802.15.4 traffic and shows it live, decoded and decrypted, for Thread
+  and Zigbee. It also streams it into Wireshark. The Thread Console runs OpenThread CLI commands on the board from the browser.
 - **Fixes its own radio.** With three optional jumper wires, the board repairs the built-in radio by itself and captures its
   console.
 - **Shows what it is doing.** The web UI's Board page and `/device/diag` report CPU load per core and task, memory, chip
@@ -110,7 +110,7 @@ down, the others keep the network reachable.
     <td width="25%"><img src="docs/images/dashboard.png" alt="Overview: the status strip with Board OK, Thread router of ha-thread-7c42 on channel 15 and Zigbee off; panels for Home Assistant, the Thread network, the hardware and the board"></td>
     <td width="25%"><img src="docs/images/topology.png" alt="Topology map: the Thread mesh with this border router, the leader, the routers and their end devices"></td>
     <td width="25%"><img src="docs/images/diagnostics.png" alt="Board page: status, CPU load per core, memory, chip temperature, tasks and OpenThread lock timings"></td>
-    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: channel, length, Start capture and a curl-to-Wireshark command"></td>
+    <td width="25%"><img src="docs/images/capture.png" alt="Packet capture page: where to show the frames, channel and length, Load packet analyzer, and the network keys"></td>
   </tr>
   <tr>
     <td align="center">Overview</td>

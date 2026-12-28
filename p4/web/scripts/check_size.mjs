@@ -13,8 +13,8 @@ const PACKED_MAX = 400 * KB;
 const FIRST_SCREEN_MAX = 90 * KB;
 const FIRST_LOAD_REQUESTS_MAX = 6;
 const FONTS_MAX = 3;
-/** The lazy chunks the entry loads: the Thread and Zigbee pages, and Topology. */
-const LAZY_CHUNKS_EXPECTED = 2;
+/** The lazy chunks the entry loads: the Thread and Zigbee pages, Topology, and Packet capture. */
+const LAZY_CHUNKS_EXPECTED = 3;
 /** CONFIG_SPIFFS_OBJ_NAME_LEN (32) less the terminating NUL; the name counts its leading "/" and ".gz". */
 const SPIFFS_NAME_MAX = 31;
 /** The suffixes tools/pack_web.py stores gzipped (its COMPRESSED). */

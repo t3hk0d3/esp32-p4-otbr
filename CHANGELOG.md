@@ -9,6 +9,11 @@ release's `versions.txt`.
 
 ### Added
 
+- Packet capture in the browser: **System › Packet capture** shows Thread and Zigbee frames live, decoded and decrypted,
+  with Wireshark's display filters, fields and bytes, also on a phone. No Wireshark is needed. The packet analyzer
+  (Wiregasm, about 22 MB) is loaded from cdn.jsdelivr.net only when you press **Load packet analyzer**; without internet
+  access, capturing into a file works as before. Network keys can be added for Thread and for Zigbee and stay in the
+  browser. See `docs/sniffer.md`.
 - An optional login for the web UI and the HTTP API (authentication), off by default, on the new page System › Security.
   With it on, a browser needs the admin password, and Home Assistant, ZHA, Prometheus and scripts need an API token. A
   token opens the Thread REST API, the Zigbee connection, read-only status and metrics, or everything. **Connect Home
@@ -42,6 +47,8 @@ release's `versions.txt`.
 
 ### Changed
 
+- Browser flasher: updated to esptool-js 0.8.0, which itself runs the flash power-on fix of P4 chips of revision
+  v3.1 and later after its reset on the baud rate change, so the flasher's own workaround is gone.
 - With TREL, the board asks for the mDNS records of TREL peers again before they expire, so a peer that is still there does
   not age out. Expect a few more mDNS queries on the Thread backbone network.
 - USB: claiming an interface of a High-Speed device now fails, over USB/IP too, when one of its interrupt endpoints has
@@ -86,6 +93,8 @@ release's `versions.txt`.
 
 ### Fixed
 
+- A packet capture ends within about 16 s when its client vanishes without closing the connection, such as a phone that
+  left the Wi-Fi. On a quiet channel the board did not notice, and Thread stayed off until the capture's time was up.
 - The board now receives Router Advertisements sent to all nodes, so Thread devices can answer LAN hosts whose
   address comes from a prefix that another router advertises (issue 88). When the Ethernet controller's multicast
   filter is full, it falls back to receiving all multicast.

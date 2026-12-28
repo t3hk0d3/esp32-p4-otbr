@@ -18,8 +18,8 @@ const WITHIN: Tree = {
   'ui/index.html':
     '<!doctype html><script type="module" crossorigin src="/ui/a/app.js"></script>' +
     '<link rel="stylesheet" crossorigin href="/ui/a/app.css">',
-  // The entry loads the two lazy chunks, in the two quoted forms of a dynamic import.
-  'ui/a/app.js': `${'console.log("otbr");'.repeat(50)}import("./name-fits-spiffs-ok.js");import('./topo.js');`,
+  // The entry loads the three lazy chunks, in the two quoted forms of a dynamic import.
+  'ui/a/app.js': `${'console.log("otbr");'.repeat(50)}import("./name-fits-spiffs-ok.js");import('./topo.js');import('./capture.js');`,
   'ui/a/app.css':
     '@font-face{src:url(/ui/a/f1.woff2)}@font-face{src:url(/ui/a/f2.woff2)}' +
     '@font-face{src:url(/ui/a/f3.woff2)}',
@@ -29,6 +29,7 @@ const WITHIN: Tree = {
   // A lazy chunk whose packed name is exactly the longest SPIFFS takes (31 bytes).
   'ui/a/name-fits-spiffs-ok.js': 'import{a}from"./app.js";export {}',
   'ui/a/topo.js': 'import"./app.js";export {}',
+  'ui/a/capture.js': 'import"./app.js";export {}',
 };
 
 const dirs: string[] = [];
@@ -59,7 +60,7 @@ describe('check_size', () => {
         const r = run(build(WITHIN));
         expect(r.code).toBe(0);
         expect(r.err).toBe('');
-        expect(r.out).toMatch(/packed UI: +[\d.]+ KB of 400\.0 KB \(8 files\)/);
+        expect(r.out).toMatch(/packed UI: +[\d.]+ KB of 400\.0 KB \(9 files\)/);
         expect(r.out).toMatch(/first screen: +[\d.]+ KB of 90\.0 KB gzipped JS \+ CSS/);
         expect(r.out).toMatch(/first load: +6 of 6 requests \(3 of 3 fonts\)/);
       });
@@ -129,7 +130,7 @@ describe('check_size', () => {
           'ui/a/name-fits-spiffs-ok.js': `import"./app.js";${randomBytes(3 * KB).toString('hex')}`,
           'ui/a/topo.js': `import"./app.js";${randomBytes(2 * KB).toString('hex')}`,
         };
-        const lazy = ['ui/a/name-fits-spiffs-ok.js', 'ui/a/topo.js']
+        const lazy = ['ui/a/name-fits-spiffs-ok.js', 'ui/a/topo.js', 'ui/a/capture.js']
           .map((f) => gzipSync(tree[f] ?? '', { level: 9 }).length)
           .reduce((a, b) => a + b, 0);
         const r = run(build(tree));
@@ -140,28 +141,41 @@ describe('check_size', () => {
     });
 
     describe("On a build whose entry loads its chunks with a backtick import (the fixture copies the real build's form)", () => {
-      it('finds both lazy chunks', () => {
+      it('finds every lazy chunk', () => {
         const r = run(
           build({
             ...WITHIN,
             'ui/a/app.js':
               'async function qp(e){return e===`topology`?(await import(`./topo.js`)).pages:' +
+              'e===`capture`?(await import(`./capture.js`)).pages:' +
               '(await import(`./name-fits-spiffs-ok.js`)).pages}',
           }),
         );
         expect(r.code).toBe(0);
-        expect(r.out).toMatch(/lazy page chunks: .* in 2 chunks/);
+        expect(r.out).toMatch(/lazy page chunks: .* in 3 chunks/);
       });
     });
 
-    describe('On a build with one lazy chunk, and on one where no dynamic import is found', () => {
+    describe('On a build with a stylesheet per lazy chunk', () => {
+      it("counts only the entry's stylesheet for the first screen", () => {
+        const firstScreen = (r: { out: string }) => /first screen: .*/.exec(r.out)?.[0];
+        const without = run(build(WITHIN));
+        const styled = run(
+          build({ ...WITHIN, 'ui/a/capture.css': randomBytes(20 * KB).toString('hex') }),
+        );
+        expect(styled.code).toBe(0);
+        expect(firstScreen(styled)).toBe(firstScreen(without));
+      });
+    });
+
+    describe('On a build with two lazy chunks, and on one where no dynamic import is found', () => {
       it.each([
-        ['one lazy chunk', 'import("./topo.js")', 1],
+        ['two lazy chunks', 'import("./topo.js");import("./capture.js")', 2],
         ['no dynamic import', 'console.log("otbr")', 0],
-      ])('fails with "expected 2 lazy chunks, found <n>": %s', (_case, entry, found) => {
+      ])('fails with "expected 3 lazy chunks, found <n>": %s', (_case, entry, found) => {
         const r = run(build({ ...WITHIN, 'ui/a/app.js': entry }));
         expect(r.code).toBe(1);
-        expect(r.err).toContain(`over budget: expected 2 lazy chunks, found ${found}`);
+        expect(r.err).toContain(`over budget: expected 3 lazy chunks, found ${found}`);
       });
     });
   });

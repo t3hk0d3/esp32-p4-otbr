@@ -5,6 +5,7 @@ import { type ApiResult, onLostWrite, onUnauthorized } from '../api/client';
 import type { AuthChange, AuthState } from '../api/types';
 import { errorMessage } from '../lib/errors';
 import { reachable, refreshStatus, status } from './board';
+import { pageDropped } from './leave';
 import { locked } from './lock';
 import { createPoller } from './poller';
 
@@ -160,6 +161,7 @@ function lastLogout(): string | null {
 
 /** Loads the page anew, so that neither the document nor the memory holds what it showed. */
 function dropPage(): void {
+  pageDropped();
   // Emptied first: a browser may fill the fields of a reloaded page with what was typed (Firefox does).
   const root = document.getElementById('app');
   if (root) render(null, root);

@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
 import { locked } from '../state/lock';
+import { Icon } from './icons';
 import styles from './modal.module.css';
 
 type ModalProps = {
@@ -11,6 +12,8 @@ type ModalProps = {
   footer?: ComponentChildren;
   /** Up to 49rem instead of 32rem (a dialog with two columns); never wider than the screen less its margins. */
   wide?: boolean;
+  /** From the bottom of the screen, as wide as it, with a button that closes it: for a phone. */
+  sheet?: boolean;
   /** A click beside it (or a text selection that ends there) does not close it: closing would lose something. */
   keepOnBackdrop?: boolean;
 };
@@ -26,6 +29,7 @@ export function Modal({
   children,
   footer,
   wide = false,
+  sheet = false,
   keepOnBackdrop,
 }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -67,7 +71,7 @@ export function Modal({
     // biome-ignore lint/a11y/useKeyWithClickEvents: the click is for the backdrop; Escape closes through the native cancel event
     <dialog
       ref={ref}
-      class={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}
+      class={`${styles.dialog} ${wide ? styles.wide : ''} ${sheet ? styles.sheet : ''}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
@@ -88,6 +92,11 @@ export function Modal({
           <h2 id={titleId} class={styles.title}>
             {title}
           </h2>
+          {sheet && (
+            <button type="button" class={styles.close} aria-label="Close" onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          )}
           <div class={styles.body}>{children}</div>
           {footer && <div class={styles.actions}>{footer}</div>}
         </div>

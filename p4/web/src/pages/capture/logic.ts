@@ -7,6 +7,8 @@ import { hrefFor } from '../../shell/nav';
 /** The Length choices, seconds. */
 export const LENGTHS = [30, 60, 600, 3600];
 
+export const BAD_CHANNEL = 'The channel must be empty or 11 to 26.';
+
 /** A whole number from digits only (after trimming), else null. */
 function wholeNumber(text: string): number | null {
   const t = text.trim();

@@ -507,7 +507,7 @@ TEST_CASE("On BR_RUNNING with OpenThread's state read: thread has the five field
     s.thread = thread_sample();
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":\"router\",\"network_name\":\"ha-thread-bbc1\",\"channel\":15,"
-                                      "\"pan_id\":\"0xbbc1\",\"ext_pan_id\":\"5965b57e30c0def4\"}"));
+                                "\"pan_id\":\"0xbbc1\",\"ext_pan_id\":\"5965b57e30c0def4\"}"));
 }
 
 TEST_CASE("On BR_RUNNING with OpenThread's state read: pan_id keeps 4 lowercase hex digits", "[device_api]")
@@ -525,7 +525,9 @@ TEST_CASE("On BR_RUNNING with OpenThread's state read: ext_pan_id has 16 lowerca
     device_api_status_t s = sample();
 
     s.thread = thread_sample();
-    memcpy(s.thread.ext_pan_id, (uint8_t[]){0x00, 0x0a, 0xff, 0x01, 0xab, 0xcd, 0x00, 0x10}, 8);
+    memcpy(s.thread.ext_pan_id, (uint8_t[]) {
+        0x00, 0x0a, 0xff, 0x01, 0xab, 0xcd, 0x00, 0x10
+    }, 8);
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"ext_pan_id\":\"000aff01abcd0010\""));
 }
@@ -547,7 +549,7 @@ TEST_CASE("On BR_RUNNING with OpenThread's lock not free in time: the five field
     s.thread.valid = false;
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":null,\"network_name\":null,\"channel\":null,"
-                                      "\"pan_id\":null,\"ext_pan_id\":null,"));
+                                "\"pan_id\":null,\"ext_pan_id\":null,"));
 }
 
 TEST_CASE("On BR_RUNNING with OpenThread's lock not free in time: partial is true", "[device_api]")
@@ -569,7 +571,7 @@ TEST_CASE("On BR_RUNNING with OpenThread's state read but no dataset: role, and 
     s.thread.has_dataset = false;
     render(&s);
     TEST_ASSERT_NOT_NULL(strstr(body, "\"thread\":{\"role\":\"detached\",\"network_name\":null,\"channel\":null,"
-                                      "\"pan_id\":null,\"ext_pan_id\":null}"));
+                                "\"pan_id\":null,\"ext_pan_id\":null}"));
 }
 
 TEST_CASE("On BR_RUNNING with OpenThread's state read but no dataset: no partial key", "[device_api]")

@@ -134,7 +134,7 @@ async function firmwareChecked(id: string): Promise<void> {
   for (;;) {
     await loadRadios();
     const ch = findChannel(radios.snap.value, id);
-    if (!ch || ch.channel_state !== 'reinit') return;
+    if (ch?.channel_state !== 'reinit') return;
     if (monotonicMs() - started >= CHECK_WAIT_MS) return;
     await new Promise((resolve) => setTimeout(resolve, CHECK_POLL_MS));
   }

@@ -24,6 +24,12 @@ const PATHS = {
   unplugged: 'M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4M4 4l16 16',
   logout: 'M13 4H5v16h8M10 12h10M16 8l4 4l-4 4',
   back: 'M15 5l-7 7l7 7',
+  close: 'M6 6l12 12M18 6L6 18',
+  pause: 'M9 5v14M15 5v14',
+  follow: 'M12 4v12M7 11l5 5l5-5M7 20h10',
+  key: 'M7 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M10 12h11v3M17 12v3',
+  include: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 8v8M8 12h8',
+  exclude: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12h8',
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4 4',
 } as const;
 

@@ -29,7 +29,7 @@ The menu has five groups:
 | **System** | **Firmware** | Updates from GitHub, uploads, radio recovery | [Updates](updates.md) |
 | | **Security** | The login of the web UI, and API tokens for Home Assistant, monitoring and scripts | [Login and API tokens](security.md) |
 | | **Logs** | Log levels per component, the syslog target, the live log | [Logging](logging.md) |
-| | **Packet capture** | Record 802.15.4 traffic for Wireshark | [Packet capture](sniffer.md) |
+| | **Packet capture** | See 802.15.4 frames live and decoded, or record them for Wireshark | [Packet capture](sniffer.md) |
 | | **About** | Versions and licences | |
 
 The guides write a page as group › page, for example Thread › Network or System › Firmware. While no radio runs a

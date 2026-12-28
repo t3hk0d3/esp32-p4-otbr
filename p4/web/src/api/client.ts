@@ -68,16 +68,33 @@ async function readBody(
   }
 }
 
-/** Calls the board and never throws: HTTP errors, timeouts and network failures come back as `ok: false`. */
-export async function request<T>(
-  method: 'GET' | 'PUT' | 'POST' | 'DELETE',
-  path: string,
-  opts: RequestOptions = {},
-): Promise<ApiResult<T>> {
-  const isAuthPath = path.startsWith('/auth/');
+type Failure = Extract<ApiResult<never>, { ok: false }>;
+
+const isAuthPath = (path: string) => path.startsWith('/auth/');
+
+/** What an answer with an error status says. `value` is its body, or null when that was no JSON. */
+function failure(path: string, response: Response, value: unknown): Failure {
+  const obj =
+    value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  const error = asText(obj?.error);
+  const field = asText(obj?.field);
+  const retryAfterS = Number(response.headers.get('Retry-After'));
+  if (response.status === 401 && !isAuthPath(path)) unauthorized();
+  return {
+    ok: false,
+    status: response.status,
+    error: error ?? `http_${response.status}`,
+    // Thread REST names its reason ErrorMessage, the Thread web GUI message.
+    detail: asText(obj?.detail) ?? asText(obj?.ErrorMessage) ?? asText(obj?.message),
+    ...(field ? { field } : {}),
+    ...(response.status === 429 && retryAfterS > 0 ? { retryAfterS } : {}),
+  };
+}
+
+/** A signal that fires after `timeoutMs` (0: never) and when the caller's does. */
+function abortAfter(timeoutMs: number, caller: AbortSignal | undefined) {
   const controller = new AbortController();
   let timedOut = false;
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const timer =
     timeoutMs > 0
       ? setTimeout(() => {
@@ -86,11 +103,24 @@ export async function request<T>(
         }, timeoutMs)
       : undefined;
   const onCallerAbort = () => controller.abort();
-  if (opts.signal) {
-    if (opts.signal.aborted) controller.abort();
-    else opts.signal.addEventListener('abort', onCallerAbort, { once: true });
-  }
-  const init: RequestInit = { method, signal: controller.signal };
+  if (caller?.aborted) controller.abort();
+  else caller?.addEventListener('abort', onCallerAbort, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    stopTimer: () => clearTimeout(timer),
+    forgetCaller: () => caller?.removeEventListener('abort', onCallerAbort),
+  };
+}
+
+/** Calls the board and never throws: HTTP errors, timeouts and network failures come back as `ok: false`. */
+export async function request<T>(
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE',
+  path: string,
+  opts: RequestOptions = {},
+): Promise<ApiResult<T>> {
+  const abort = abortAfter(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, opts.signal);
+  const init: RequestInit = { method, signal: abort.signal };
   if (opts.raw !== undefined) {
     init.headers = { 'Content-Type': 'application/octet-stream' };
     init.body = opts.raw;
@@ -112,29 +142,40 @@ export async function request<T>(
       if (body.kind === 'empty') return { ok: true, status: response.status, data: null as T };
       return { ok: false, status: response.status, error: 'bad_json', detail: null };
     }
-    const value = body.kind === 'json' ? body.value : null;
-    const obj =
-      value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-    const error = asText(obj?.error);
-    const field = asText(obj?.field);
-    const retryAfterS = Number(response.headers.get('Retry-After'));
-    if (response.status === 401 && !isAuthPath) unauthorized();
-    return {
-      ok: false,
-      status: response.status,
-      error: error ?? `http_${response.status}`,
-      // Thread REST names its reason ErrorMessage, the Thread web GUI message.
-      detail: asText(obj?.detail) ?? asText(obj?.ErrorMessage) ?? asText(obj?.message),
-      ...(field ? { field } : {}),
-      ...(response.status === 429 && retryAfterS > 0 ? { retryAfterS } : {}),
-    };
+    return failure(path, response, body.kind === 'json' ? body.value : null);
   } catch {
-    const lostWrite = method !== 'GET' && !isAuthPath && !controller.signal.aborted;
+    const lostWrite = method !== 'GET' && !isAuthPath(path) && !abort.signal.aborted;
     if (lostWrite && (await loginNeeded()))
       return { ok: false, status: 401, error: 'unauthorized', detail: null, lost: true };
-    return { ok: false, status: 0, error: timedOut ? 'timeout' : 'network', detail: null };
+    return { ok: false, status: 0, error: abort.timedOut() ? 'timeout' : 'network', detail: null };
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    opts.signal?.removeEventListener('abort', onCallerAbort);
+    abort.stopTimer();
+    abort.forgetCaller();
+  }
+}
+
+/**
+ * GETs an answer that goes on, and hands out its body as it arrives. Errors come back as those of `request`. The
+ * timeout is for the beginning of the answer; the caller's signal ends the body too.
+ */
+export async function requestStream(
+  path: string,
+  opts: { timeoutMs?: number; signal?: AbortSignal },
+): Promise<ApiResult<ReadableStream<Uint8Array>>> {
+  const abort = abortAfter(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, opts.signal);
+  try {
+    const response = await fetch(path, { method: 'GET', signal: abort.signal });
+    if (response.ok)
+      return {
+        ok: true,
+        status: response.status,
+        data: response.body ?? new Blob([]).stream(),
+      };
+    const body = await readBody(response);
+    return failure(path, response, body.kind === 'json' ? body.value : null);
+  } catch {
+    return { ok: false, status: 0, error: abort.timedOut() ? 'timeout' : 'network', detail: null };
+  } finally {
+    abort.stopTimer();
   }
 }

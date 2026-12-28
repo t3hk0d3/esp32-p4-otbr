@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { NAV } from '../src/shell/nav';
-import { consoleErrors, requests } from './board';
+import { consoleErrors, requests, smallFields } from './board';
 
 const ITEMS = NAV.flatMap((g) => g.items);
 const SIZES = [
@@ -33,6 +33,47 @@ test.describe('routes', () => {
     }
   }
 
+  test.describe('On a touch screen', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('no field on any page has text so small that pressing it zooms the page', async ({
+      page,
+    }) => {
+      const small: string[] = [];
+      for (const item of ITEMS) {
+        await page.goto(item.route);
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: item.label, exact: true }),
+        ).toHaveCount(1);
+        await page.waitForLoadState('networkidle');
+        for (const field of await smallFields(page)) small.push(`${item.route} ${field}`);
+      }
+      expect(small).toEqual([]);
+    });
+  });
+
+  for (const size of [
+    { name: 'phone', width: 390, height: 600 },
+    { name: 'wide', width: 1280, height: 400 },
+  ])
+    test.describe(`On a board that stops answering, ${size.name}`, () => {
+      test.use({ viewport: size });
+
+      test('the banner stays in view on a page that is scrolled', async ({ page }) => {
+        await page.goto('/ui/board');
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: 'Board', exact: true }),
+        ).toBeAttached();
+        await page.waitForLoadState('networkidle');
+        await page.route('**/*', (route) => route.abort());
+        const banner = page.locator('[data-offline]');
+        await expect(banner).toContainText('No answer from the board', { timeout: 30_000 });
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+        await expect(banner).toBeInViewport();
+      });
+    });
+
   test.describe('On first load of /ui/', () => {
     test.use({ viewport: WIDE });
 
@@ -53,7 +94,9 @@ test.describe('routes', () => {
   test.describe('On first load of /ui/thread/network (a page of the lazy chunk)', () => {
     test.use({ viewport: WIDE });
 
-    test('at most 7 requests go to /ui/: the six of /ui/ and the page chunk', async ({ page }) => {
+    test('at most 8 requests go to /ui/: the six of /ui/, the page chunk and its stylesheet', async ({
+      page,
+    }) => {
       const seen = requests(page);
       await page.goto('/ui/thread/network', { waitUntil: 'load' });
       await expect(
@@ -62,8 +105,27 @@ test.describe('routes', () => {
       await page.evaluate(() => document.fonts.ready);
       await page.waitForLoadState('networkidle');
       const ui = seen.map((r) => new URL(r.url()).pathname).filter((p) => /^\/ui(\/|$)/.test(p));
-      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(7);
-      expect(ui.filter((p) => p.endsWith('.css'))).toHaveLength(1);
+      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(8);
+      expect(ui.filter((p) => p.endsWith('.css'))).toHaveLength(2);
+    });
+  });
+
+  test.describe("On a lazy page's stylesheet that cannot be fetched", () => {
+    test.use({ viewport: WIDE });
+
+    test('shows "Page not loaded", and the menu keeps working', async ({ page }) => {
+      await page.goto('/ui/');
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(
+        1,
+      );
+      await page.route('**/ui/a/*.css', (route) => route.abort());
+      const menu = page.getByRole('navigation', { name: 'Pages' });
+      await menu.getByRole('link', { name: 'Packet capture' }).click();
+      await expect(page.getByRole('main').getByText('Page not loaded')).toBeVisible();
+      await menu.getByRole('link', { name: 'Overview' }).click();
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Overview' })).toHaveCount(
+        1,
+      );
     });
   });
 

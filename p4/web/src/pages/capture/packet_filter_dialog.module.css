@@ -1,0 +1,80 @@
+.text {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.text svg {
+  vertical-align: text-bottom;
+}
+
+.lines {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+  list-style: none;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: 48px;
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--rule);
+}
+
+.name,
+.note {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+.modes {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.line .modes {
+  grid-row: 1 / span 3;
+  grid-column: 2;
+}
+
+.mode {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.line .mode {
+  width: 40px;
+  height: 40px;
+}
+
+@media (hover: hover) {
+  .mode:hover {
+    background: var(--selected);
+  }
+}
+
+/* A phone: buttons for a finger. */
+@media (max-width: 699.98px) {
+  .mode,
+  .line .mode {
+    width: 44px;
+    height: 44px;
+  }
+}

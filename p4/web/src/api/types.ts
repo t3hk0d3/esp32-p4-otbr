@@ -573,12 +573,7 @@ export interface RoutingRipngStatus {
 }
 
 export type UsbipState =
-  | 'off'
-  | 'blocked'
-  | 'no_device'
-  | 'unsupported'
-  | 'exportable'
-  | 'attached';
+  'off' | 'blocked' | 'no_device' | 'unsupported' | 'exportable' | 'attached';
 
 export interface UsbipDevice {
   busid: string;

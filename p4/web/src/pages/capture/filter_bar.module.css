@@ -1,0 +1,133 @@
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.typed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.form {
+  flex: 1;
+  min-width: 0;
+}
+
+.field {
+  position: relative;
+}
+
+.field .input {
+  width: 100%;
+  padding-right: 36px;
+  font-family: var(--font-mono);
+}
+
+.clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .clear:hover {
+    color: var(--ink);
+  }
+}
+
+.problem {
+  margin: var(--space-1) 0 0;
+  color: var(--fault);
+  overflow-wrap: anywhere;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* High contrast takes the tint away. */
+@media (forced-colors: active) {
+  .chip[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
+
+/* A phone: the quick filters scroll sideways, up to the edges. */
+.compact .quick {
+  flex: 0 0 calc(100% + 2 * var(--space-3));
+  flex-wrap: nowrap;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 2px var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.compact .chip {
+  flex: none;
+  min-height: 36px;
+}
+
+.compact .input {
+  min-height: 44px;
+  padding-right: 44px;
+}
+
+.compact .clear {
+  width: 44px;
+}
+
+.compact .count {
+  margin-left: 0;
+}
+
+/* A mouse cannot swipe: all of them in view instead. */
+@media (hover: hover) and (pointer: fine) {
+  .compact .quick {
+    flex-wrap: wrap;
+  }
+}

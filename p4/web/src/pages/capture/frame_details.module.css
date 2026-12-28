@@ -1,0 +1,38 @@
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 29rem);
+  gap: var(--space-3);
+  align-items: start;
+  /* Clear of the row with Stop, which stays in view. */
+  scroll-margin: 80px 0 var(--space-3);
+}
+
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.title {
+  font-size: var(--text-md);
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* The bytes go under the fields before these get too narrow to read. */
+@media (max-width: 999.98px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

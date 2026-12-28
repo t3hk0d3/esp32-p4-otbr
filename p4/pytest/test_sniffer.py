@@ -1,10 +1,16 @@
 """sniffer: pcap capture through GET /device/sniffer.pcap and DELETE /device/sniffer (Task 15 replaced the debug console
 commands). Hardware-gated: deferred to V2.
 
+TestVanishedClient (marker lan_client, excluded unless selected) captures from a container on a Docker macvlan network on
+the host interface LAN_HOST_IF (default mgmt0) and takes it off that network: the board gets no answer from it any more.
+Run: LAN_HOST_IF=mgmt0 pytest p4/pytest/test_sniffer.py -m lan_client --port /dev/ttyACM0
+
 The Thread peer is only needed by the tshark test: an idle channel still yields a valid pcap (global header, maybe no
 frames).
 """
 
+import contextlib
+import os
 import shutil
 import struct
 import subprocess
@@ -19,6 +25,7 @@ from conftest import (
     stop_capture,
     wait_for_mode,
 )
+from test_multicast_ra import IMAGE, docker, lan_network
 
 BOOT_TIMEOUT_S = 60
 CHANNEL = 15
@@ -32,6 +39,28 @@ PCAP_MAGIC = 0xA1B2C3D4
 LINKTYPE_IEEE802_15_4_TAP = 283
 STREAM_TIMEOUT_S = 60
 TSHARK_CAPTURE_S = 20
+QUIET_CHANNEL = 26
+QUIET_S = 60
+VANISHED_S = 20  # TCP keepalive: 10 s idle, then 3 probes 2 s apart
+CLIENT_START_S = 60
+CLIENT_NETWORK = "otbr-client-lan"
+CLIENT = "otbr-capture-client"
+# Asks for a capture at the board's link-local address, says when it runs, and keeps the connection. A new container's own
+# link-local address takes a second or two to be usable (flag 40: tentative); until then the kernel would connect from the
+# other address, which the board cannot answer.
+CLIENT_CODE = """
+import socket, sys, time
+address, host, path = sys.argv[1:]
+def ready():
+    lines = [line.split() for line in open("/proc/net/if_inet6")]
+    return any(a.startswith("fe80") and not int(flags, 16) & 0x40 for a, _, _, _, flags, _ in lines)
+while not ready():
+    time.sleep(0.1)
+s = socket.create_connection((address + "%eth0", 80), timeout=30)
+s.sendall(f"GET {path} HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode())
+print(s.recv(4096).split(b"\\r\\n")[0].decode(), flush=True)
+time.sleep(3600)
+"""
 PEER_PINGS = 6
 
 
@@ -187,6 +216,56 @@ class TestSniffer:
         assert status(base_url)["sniffer"]["ended_by_fault"]
         wait_for_mode(base_url, "BR_RUNNING", RECOVERY_S)
         assert wait_for_leader(base_url) == "leader"
+
+
+class TestVanishedClient:
+    """sniffer, a client that is gone without closing its connection"""
+
+    @pytest.fixture
+    def client(self, base_url, board_ip, capture_stopped):
+        """A container that captures; calling it takes the container off the network."""
+        interfaces = requests.get(f"{base_url}/device/network", timeout=10).json()[
+            "interfaces"
+        ]
+        link_local = next(a for a in interfaces[0]["ipv6"] if a.startswith("fe80"))
+        with contextlib.ExitStack() as cleanup:
+            network = lan_network(
+                os.environ.get("LAN_HOST_IF", "mgmt0"), CLIENT_NETWORK
+            )
+            cleanup.callback(docker, "network", "rm", network, check=False)
+            cleanup.callback(docker, "rm", "-f", CLIENT, check=False)
+            path = f"/device/sniffer.pcap?channel={QUIET_CHANNEL}&duration=3600"
+            docker(
+                "run", "-d", "--name", CLIENT, "--network", network, IMAGE,
+                "python", "-c", CLIENT_CODE, link_local, board_ip, path,
+            )  # fmt: skip
+            deadline = time.monotonic() + CLIENT_START_S
+            while "200" not in (said := docker("logs", CLIENT).stdout):
+                assert time.monotonic() < deadline, (
+                    said or docker("logs", CLIENT).stderr
+                )
+                time.sleep(0.5)
+            yield lambda: docker("network", "disconnect", "-f", network, CLIENT)
+
+    @pytest.mark.lan_client
+    def test_a_client_that_vanishes_on_a_quiet_channel_ends_the_capture(
+        self, base_url, client
+    ):
+        # Within 20 s the capture ends and Thread comes back, although the board has nothing to send to the client.
+        assert status(base_url)["mode"] == "SNIFFER"
+        client()
+        wait_for_mode(base_url, "BR_RUNNING", VANISHED_S)
+        assert not status(base_url)["sniffer"]["active"]
+
+    @pytest.mark.lan_client
+    def test_a_client_that_is_there_keeps_the_capture_on_a_quiet_channel(
+        self, base_url, client
+    ):
+        # The client answers the probes, so a minute without frames changes nothing.
+        time.sleep(QUIET_S)
+        stats = status(base_url)["sniffer"]
+        assert stats["active"]
+        assert stats["elapsed_s"] >= QUIET_S
 
 
 class TestSnifferCycles:

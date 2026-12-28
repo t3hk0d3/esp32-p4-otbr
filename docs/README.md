@@ -20,7 +20,7 @@ Using the board:
 - [Login and API tokens](security.md): the optional login, tokens for Home Assistant, Prometheus and scripts, a
   forgotten password.
 - [Updates](updates.md): from GitHub in one click, or from files; each board takes the file built for its chip.
-- [Packet capture](sniffer.md): 802.15.4 captures into Wireshark.
+- [Packet capture](sniffer.md): 802.15.4 frames decoded in the browser, or captured for Wireshark.
 - [Topology and console](topology.md): the mesh map and the OpenThread command line in the browser.
 - [Monitoring](diagnostics.md): the Board page; [Prometheus metrics](metrics.md) for history and alerts.
 - [Logging](logging.md): log levels per component, syslog, the live log in the browser, the `log` console command.

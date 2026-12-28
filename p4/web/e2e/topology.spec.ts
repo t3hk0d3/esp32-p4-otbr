@@ -65,7 +65,7 @@ test.describe('Topology', () => {
   });
 
   test.describe('On a first visit', () => {
-    test('makes at most 7 requests under /ui/', async ({ page, watch }) => {
+    test('makes at most 8 requests under /ui/', async ({ page, watch }) => {
       await stubTopology(page);
       await page.goto(ROUTE, { waitUntil: 'load' });
       await expect(main(page).getByRole('heading', { name: 'Topology', exact: true })).toHaveCount(
@@ -74,7 +74,7 @@ test.describe('Topology', () => {
       await page.evaluate(() => document.fonts.ready);
       await page.waitForLoadState('networkidle');
       const ui = watch.map((r) => new URL(r.url()).pathname).filter((p) => /^\/ui(\/|$)/.test(p));
-      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(7);
+      expect(ui.length, ui.join('\n')).toBeLessThanOrEqual(8);
     });
   });
 

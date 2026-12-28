@@ -50,6 +50,15 @@ textarea {
   background: var(--panel);
 }
 
+/* A finger: Safari on an iPhone zooms the page when a field with text under 16 px is pressed. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="file"]),
+  select,
+  textarea {
+    font-size: var(--text-md);
+  }
+}
+
 input:disabled,
 select:disabled,
 textarea:disabled {

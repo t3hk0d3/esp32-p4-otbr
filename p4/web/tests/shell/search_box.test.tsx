@@ -6,6 +6,7 @@ import type { Theme } from '../../src/lib/theme';
 import { NAV } from '../../src/shell/nav';
 import { SearchBox } from '../../src/shell/search_box';
 import { TopBar } from '../../src/shell/top_bar';
+import { holdLeaving } from '../../src/state/leave';
 
 const all = NAV.flatMap((g) => g.items);
 
@@ -50,6 +51,21 @@ const key = (target: Element | Document, init: KeyboardEventInit) =>
   fireEvent.keyDown(target, { bubbles: true, cancelable: true, ...init });
 
 describe('SearchBox', () => {
+  describe('on a page that holds', () => {
+    it('closes, and goes only when the page lets it', () => {
+      const ask = vi.fn();
+      const release = holdLeaving(ask);
+      const { input, onClose } = mountBox();
+      fireEvent.input(input, { target: { value: 'logs' } });
+      key(input, { key: 'Enter' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(location.pathname).toBe('/ui/');
+      release();
+      act(() => ask.mock.calls[0]?.[0]());
+      expect(location.pathname).toBe('/ui/logs');
+    });
+  });
+
   describe('when open', () => {
     it('has a combobox with focus, wired to a listbox of every page', () => {
       const { input } = mountBox();

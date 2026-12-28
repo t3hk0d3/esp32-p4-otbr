@@ -1,0 +1,85 @@
+.tree {
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-1) 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 2px var(--space-2) 2px calc(var(--space-1) + var(--level) * 20px);
+  cursor: default;
+}
+
+.item[aria-selected="true"] {
+  background: var(--accent-bg);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.toggle,
+.leaf {
+  flex: none;
+  width: 20px;
+  height: calc(1em * var(--line));
+}
+
+.toggle {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.toggle::before {
+  border: 4px solid transparent;
+  border-right-width: 0;
+  border-left: 6px solid var(--muted);
+  content: "";
+}
+
+.item[aria-expanded="true"] > .toggle::before {
+  transform: rotate(90deg);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* High contrast takes the tint and the shadow away. */
+@media (forced-colors: active) {
+  .item[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* A phone: rows for a finger, and no scrolling inside the page. */
+.compact {
+  max-height: none;
+  padding: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.compact .item {
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.compact .item button {
+  min-height: 44px;
+}

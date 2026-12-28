@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- No frame may open an address: the packet analyzer (pages/capture) runs in one and holds network keys. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <title>OTBR</title>
     <script id="theme-init">
       (() => {

@@ -1,0 +1,110 @@
+/* Edge to edge, right under the top bar. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 60px);
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  background: var(--panel);
+}
+
+.frame > :not(.steps, [role="tabpanel"]) {
+  margin-right: var(--space-3);
+  margin-left: var(--space-3);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.title {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.about {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.about p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.filter {
+  margin-top: var(--space-2);
+}
+
+.filter > button {
+  min-height: 44px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: var(--space-2) 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.tab {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Always in reach, below fields that are longer than the screen. */
+.steps {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.steps button {
+  min-height: 44px;
+}
+
+.steps button[aria-disabled="true"] {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* High contrast takes the tint away. */
+@media (forced-colors: active) {
+  .tab[aria-selected="true"] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

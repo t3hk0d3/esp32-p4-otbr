@@ -1,5 +1,6 @@
 import type { ComponentType } from 'preact';
 import { guiRequest, threadErrorMessage } from '../api/thread';
+import { hexOf, networkName, splitDataset } from '../lib/dataset';
 import { readNicknames } from '../lib/nicknames';
 import { bansState, loadBans } from '../pages/router_bans/bans_state';
 import { isBanned } from '../pages/router_bans/logic';
@@ -21,14 +22,18 @@ export const LAZY_CHUNKS: readonly { ids: readonly string[]; load: () => Promise
     ids: ['topology'],
     load: async () => (await import('../pages/topology_chunk')).pages,
   },
+  {
+    ids: ['capture'],
+    load: async () => (await import('../pages/capture_chunk')).pages,
+  },
 ];
 
 /** The NAV ids of every lazy chunk's pages. */
 export const LAZY_PAGE_IDS: readonly string[] = LAZY_CHUNKS.flatMap((chunk) => chunk.ids);
 
 /**
- * What the two lazy chunks share. The entry chunk uses it here, so the bundler keeps it in the entry chunk instead of
- * a third script that a lazy page would need as well (`make web-size` fails on that).
+ * What the lazy chunks share. The entry chunk uses it here, so the bundler keeps it in the entry chunk instead of
+ * another script that a lazy page would need as well (`make web-size` fails on that).
  */
 export const SHARED_WITH_LAZY_CHUNKS: readonly unknown[] = Object.freeze([
   afterStatus,
@@ -37,7 +42,10 @@ export const SHARED_WITH_LAZY_CHUNKS: readonly unknown[] = Object.freeze([
   loadBans,
   CopyAddress,
   guiRequest,
+  hexOf,
+  networkName,
   readNicknames,
+  splitDataset,
   threadErrorMessage,
   threadGate,
   ThreadGate,

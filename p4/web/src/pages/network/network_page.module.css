@@ -259,7 +259,6 @@
   width: 100%;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

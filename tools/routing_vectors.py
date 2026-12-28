@@ -1,7 +1,7 @@
 """Reference messages for the routing host tests, built with scapy.
 
 Usage: make routing-vectors
-  (runs: uv run --no-project --with scapy==2.6.1 python tools/routing_vectors.py <out>)
+  (runs: uv run --no-project --with scapy==2.8.0 python tools/routing_vectors.py <out>)
 
 Writes p4/components/routing/test_host/main/vectors.h: one `static const uint8_t` array
 per message. scapy is an independent BGP and RIPng implementation, so the codecs' output is

@@ -1,0 +1,515 @@
+{
+  "crash": {
+    "channel": 26,
+    "file": "crash.pcap",
+    "frames": [
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "nested-options",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -48
+      }
+    ],
+    "keys": []
+  },
+  "thread": {
+    "channel": 26,
+    "dataset": "0e080000000000010000000300001a3506000407fff800020811111111222222220708fd11223344550000051000112233445566778899aabbccddeeff030c636170747572652d74657374010212340410666666666666666666666666666666660c0402a0f7f8",
+    "file": "thread.pcap",
+    "frames": [
+      {
+        "kind": "mle-advertisement",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "mle-advertisement",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "mle-data-response",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "mle-child-id-response",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "mle-child-id-response",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-split",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-split",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-split",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-split",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-split",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "data-2015",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "coap-management",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "coap",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "dns",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "srp",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "udp-unknown",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "poll",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "enhanced-ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "enhanced-ack-secured",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "beacon-request",
+        "readable": true,
+        "rssi": -88
+      },
+      {
+        "kind": "beacon",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-other-key",
+        "readable": false,
+        "rssi": -88
+      },
+      {
+        "kind": "mle-other-key",
+        "readable": false,
+        "rssi": -88
+      },
+      {
+        "kind": "ping-unknown-sender",
+        "readable": false,
+        "rssi": -88
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -61
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "ping-reply",
+        "readable": true,
+        "rssi": -48
+      },
+      {
+        "kind": "coap",
+        "readable": true,
+        "rssi": -74
+      },
+      {
+        "kind": "poll",
+        "readable": true,
+        "rssi": -74
+      }
+    ],
+    "keys": [
+      "00112233445566778899aabbccddeeff"
+    ],
+    "split": 29
+  },
+  "zigbee": {
+    "channel": 20,
+    "file": "zigbee.pcap",
+    "frames": [
+      {
+        "kind": "beacon-request",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "beacon",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "transport-key",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "transport-key",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off-other-key",
+        "readable": false,
+        "rssi": -67
+      },
+      {
+        "kind": "link-status",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "aps-secured",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "aps-secured",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "aps-secured",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "on-off",
+        "readable": true,
+        "rssi": -52
+      },
+      {
+        "kind": "ack",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "report",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "aps-secured",
+        "readable": true,
+        "rssi": -67
+      },
+      {
+        "kind": "relayed-report",
+        "readable": true,
+        "rssi": -58
+      }
+    ],
+    "keys": [
+      "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    ],
+    "split": 18
+  }
+}

@@ -47,6 +47,11 @@ p4/web (web UI sources and build dependencies)
     are in each npm package and, for a release, in third-party-licenses.zip (preact.txt, preact-signals.txt,
     preact-iso.txt, ibm-plex-sans.txt).
 
+Wiregasm 2.1.0 (https://github.com/good-tools/wiregasm)
+    Wireshark built for the browser. GPL-2.0-or-later. Not in this repository, the firmware or the web UI image: the
+    Packet capture page has the browser load it from cdn.jsdelivr.net when the user asks for it, and the web UI's tests
+    install it from npm (p4/web/tests/analyzer).
+
 radio_rcp/main/esp_ot_rcp.c, radio_rcp/main/esp_ot_config.h and other files marked CC0-1.0 or Unlicense
     Derived from ESP-IDF examples, released into the public domain by Espressif Systems.
 

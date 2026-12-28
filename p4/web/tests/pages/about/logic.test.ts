@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeviceStatus } from '../../../src/api/types';
-import { aboutRows, LICENCES } from '../../../src/pages/about/logic';
+import { aboutRows, LICENCES, LOADED_LICENCES } from '../../../src/pages/about/logic';
 import { STATUS } from '../overview/fixtures';
 
 const PROPS = {
@@ -105,6 +105,12 @@ describe('about.logic', () => {
         { name: '@preact/signals', licence: 'MIT' },
         { name: 'preact-iso', licence: 'MIT' },
         { name: 'IBM Plex Sans', licence: 'SIL OFL 1.1' },
+      ]);
+    });
+
+    it('names the packet analyzer apart from them, as loaded by the browser', () => {
+      expect(LOADED_LICENCES).toEqual([
+        { name: 'Wiregasm 2.1.0 (Wireshark)', licence: 'GPL-2.0-or-later' },
       ]);
     });
   });

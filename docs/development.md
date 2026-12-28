@@ -87,7 +87,12 @@ make lint            # formatting and lint (pre-commit)
 
 ### Web UI
 
-The web UI's tests run outside `make test`; they need Node 22 and `make web-install` once.
+The web UI's tests run outside `make test`; they need Node 22 and `make web-install` once. That also downloads the
+packet analyzer the tests decode captures with (Wiregasm 2.1.0, 44 MB, 100 MB on disk) into `p4/web/tests/analyzer`.
+Firmware builds do not need it and do not download it.
+
+The Thread and Zigbee captures those tests decode (`p4/web/tests/captures`) are made by scripts, with invented keys.
+`make captures` writes them again; never replace them with traffic of a real network.
 
 ```
 make web-lint web-test        # Biome and TypeScript checks, Vitest unit tests (p4/web/tests/)

@@ -30,7 +30,9 @@
 // | radios-configure.png       | /ui/radios          | as radios.png, the dongle's Configure open    | the dialog         |
 // | radios-move.png            | /ui/radios          | as radios-configure.png, Thread picked        | the dialog         |
 // | capture.png                | /ui/capture         | recording                                     | full page          |
-// | capture-running.png        | /ui/capture         | a 1 min capture on channel 15 running         | full page          |
+// | capture-running.png        | /ui/capture         | a 1 min capture on channel 15 into a file     | full page          |
+// | capture-live.png (new)     | /ui/capture         | the tests' Thread capture, one frame selected | full page          |
+// | capture-phone.png (new)    | /ui/capture (375 px)| as capture-live.png, no frame selected        | the viewport       |
 // | ethernet.png               | /ui/ethernet        | recording (one untagged network)              | #networks          |
 // | ethernet-edit.png          | /ui/ethernet        | issue 83: VLAN 20 added, static, backbone     | #networks          |
 // | ethernet-review.png        | /ui/ethernet        | as ethernet-edit.png, Review changes, ticked  | the review card    |
@@ -58,6 +60,7 @@ import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import config from '../playwright.config';
 import { stubTopology, TOPOLOGY_SAMPLE, ZIGBEE } from './board';
+import { CAPTURE_INFO, captureServer, records, stubCdn } from './capture_board';
 
 const DIR = process.env.OTBR_DOCS_SHOTS ?? '';
 const ONLY = process.env.OTBR_DOCS_IMAGE ?? '';
@@ -74,6 +77,13 @@ const MARGIN = 12;
 const SIZES = {
   wide: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 },
+  /** A phone with a finger, for what looks different with a mouse. */
+  phoneTouch: {
+    viewport: { width: 375, height: 812 },
+    deviceScaleFactor: 1,
+    hasTouch: true,
+    isMobile: true,
+  },
   /** A phone tall enough for page search to list every page (the list is at most half the screen high). */
   phoneTall: { viewport: { width: 375, height: 1400 }, deviceScaleFactor: 1 },
   home: { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25 },
@@ -91,6 +101,8 @@ interface Shot {
   stub?: (page: Page) => Promise<unknown>;
   /** After the page loaded: the clicks that make the state, and a wait for what the shot shows. */
   open: (page: Page) => Promise<void>;
+  /** A request stays open, so the network never gets quiet: `open` waits for everything the shot shows. */
+  streams?: boolean;
   target: (page: Page) => Target;
 }
 
@@ -349,6 +361,48 @@ const captureRunning = (page: Page) =>
       duration_s: 60,
     },
   }));
+
+/** A board that answers a capture with the Thread frames the tests use (invented key), and the packet analyzer. */
+async function captureLive(page: Page): Promise<void> {
+  const server = await captureServer(page);
+  page.once('close', () => server.close());
+  await stubCdn(page, 'ok');
+  await answer(page, '/device/status', (s) =>
+    server.active()
+      ? {
+          ...s,
+          mode: 'SNIFFER',
+          thread: null,
+          sniffer: {
+            active: true,
+            ended_by_fault: false,
+            channel: 26,
+            frames: 48,
+            drops: 0,
+            elapsed_s: 22,
+            duration_s: 600,
+          },
+        }
+      : s,
+  );
+  await page.route(
+    (url) => url.pathname === '/node/dataset/active',
+    (route) => route.fulfill({ body: CAPTURE_INFO.thread.dataset ?? '' }),
+  );
+  await page.exposeFunction('sendFrames', () => server.feed(records('thread')));
+}
+
+/** The capture of captureLive() running, with its frames in the list. */
+async function startCapture(page: Page): Promise<void> {
+  await main(page).getByRole('button', { name: 'Load packet analyzer' }).click();
+  await main(page).getByRole('button', { name: 'Start capture' }).click({ timeout: 30_000 });
+  await expect(main(page).getByRole('heading', { name: 'Live' })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { sendFrames(): Promise<void> }).sendFrames());
+  await expect(main(page).getByRole('grid').getByText('MLE', { exact: true }).first()).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.mouse.move(0, 0);
+}
 
 /** The roles of the untagged network in issue 83's setup: everything but the Thread backbone. */
 const ISSUE83_ROLES = ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'];
@@ -661,6 +715,40 @@ const SHOTS: Shot[] = [
     target: () => 'page',
   },
   {
+    file: 'capture-live.png',
+    route: '/ui/capture',
+    stub: captureLive,
+    streams: true,
+    open: async (p) => {
+      await startCapture(p);
+      // The list stops following the newest frames, so the row stays under the click.
+      const list = main(p).getByRole('grid');
+      await list.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(list.getByRole('gridcell', { name: '1', exact: true })).toBeVisible();
+      await list.getByRole('gridcell', { name: 'MLE' }).first().click();
+      await main(p)
+        .getByText(/^Command: /)
+        .first()
+        .click();
+      await expect(main(p).getByRole('treeitem', { selected: true })).toBeVisible();
+      await expect(main(p).getByRole('button', { name: 'Follow new frames' })).toBeVisible();
+      // The status sticks to the top of the window, which the clicks have scrolled.
+      await p.evaluate(() => window.scrollTo(0, 0));
+    },
+    target: () => 'page',
+  },
+  {
+    file: 'capture-phone.png',
+    route: '/ui/capture',
+    size: 'phoneTouch',
+    stub: captureLive,
+    streams: true,
+    open: startCapture,
+    target: () => 'viewport',
+  },
+  {
     file: 'ethernet.png',
     route: '/ui/ethernet',
     open: (p) => expect(section(p, 'networks').getByText('Link up')).toBeVisible(),
@@ -846,7 +934,7 @@ for (const shot of SHOTS.filter((s) => !ONLY || s.file === ONLY)) {
       if (shot.stub) await shot.stub(page);
       await page.goto(shot.route);
       await shot.open(page);
-      await page.waitForLoadState('networkidle');
+      if (!shot.streams) await page.waitForLoadState('networkidle');
       await page.evaluate(() => document.fonts.ready);
       // From here no timer runs: countdowns and "ago" texts stay as they are.
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);

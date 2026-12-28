@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'preact-iso';
+import { leave } from '../state/leave';
 import { NAV } from './nav';
 import { searchPages } from './search';
 import styles from './search_box.module.css';
@@ -25,8 +26,8 @@ function Results({ onClose }: { onClose: () => void }) {
   useEffect(() => input.current?.focus(), []);
 
   const go = (route_: string) => {
-    route(route_);
     onClose();
+    leave(() => route(route_));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

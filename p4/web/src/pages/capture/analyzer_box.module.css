@@ -1,0 +1,93 @@
+.box {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.failed {
+  border-color: var(--fault);
+}
+
+.view p {
+  margin: var(--space-2) 0;
+}
+
+.view .muted {
+  color: var(--muted);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.title {
+  font-size: var(--text-sm);
+}
+
+.bar {
+  height: 6px;
+  margin: var(--space-2) 0;
+  border-radius: 3px;
+  background: var(--rule);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.details {
+  margin-top: var(--space-2);
+}
+
+.details summary {
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.detail {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--page);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.box button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+@media (max-width: 699.98px) {
+  .buttons {
+    flex-direction: column;
+  }
+
+  .view > button,
+  .buttons button {
+    width: 100%;
+    min-height: 44px;
+  }
+}

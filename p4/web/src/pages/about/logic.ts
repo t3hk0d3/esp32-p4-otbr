@@ -15,6 +15,11 @@ export const LICENCES = [
   { name: 'IBM Plex Sans', licence: 'SIL OFL 1.1' },
 ];
 
+/** Not in the bundle: the browser loads it from a CDN when Packet capture asks for it (NOTICE). */
+export const LOADED_LICENCES = [
+  { name: 'Wiregasm 2.1.0 (Wireshark)', licence: 'GPL-2.0-or-later' },
+];
+
 function rcpText(installed: string | null | undefined): string | null {
   if (installed === undefined) return null;
   if (installed === null) return 'unknown';

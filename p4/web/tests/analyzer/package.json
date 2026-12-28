@@ -1,0 +1,9 @@
+{
+  "name": "otbr-web-analyzer-tests",
+  "private": true,
+  "description": "The packet analyzer the Capture page loads from the CDN, for the tests only. See docs/development.md.",
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "@goodtools/wiregasm": "2.1.0"
+  }
+}

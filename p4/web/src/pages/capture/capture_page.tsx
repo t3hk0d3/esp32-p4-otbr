@@ -1,23 +1,22 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { monotonicMs } from '../../lib/clock';
-import { hrefFor } from '../../shell/nav';
-import { auth } from '../../state/auth';
+import { PHONE_QUERY, useMedia } from '../../lib/media';
 import { lastAnswerAt, status } from '../../state/board';
 import { operation } from '../../state/operation';
 import { Button } from '../../ui/button';
-import { CopyField } from '../../ui/copy_field';
-import { Field } from '../../ui/field';
-import { MessageLine } from '../../ui/message_line';
 import { Panel } from '../../ui/panel';
 import { Row } from '../../ui/row';
-import { Segmented } from '../../ui/segmented';
+import { Announcer } from './announcer';
+import { captureDecode } from './capture_decode';
+import { CaptureMessage } from './capture_message';
 import styles from './capture_page.module.css';
-import { captureStarted, captureState, showError, stopCapture } from './capture_state';
-import { activeView, captureUrl, LENGTHS, liveCommand, startBlock, threadNotice } from './logic';
-
-const LENGTH_TEXT: Record<number, string> = { 30: '30 s', 60: '1 min', 600: '10 min', 3600: '1 h' };
-const BAD_CHANNEL = 'The channel must be empty or 11 to 26.';
-const COMMAND_HINT = 'Enter a channel from 11 to 26, or leave it empty, to get the command.';
+import { captureSession, stopCapture } from './capture_session';
+import { LeaveDialog } from './leave_dialog';
+import { frameOpen } from './leave_guard';
+import { LiveView } from './live_view';
+import { activeView, threadNotice } from './logic';
+import { PhoneFrame } from './phone_view';
+import { type Choice, FIRST_CHOICE, SetupView } from './setup_view';
 
 /** Seconds since the store's last answer, ticking each second while a capture runs. */
 function useSinceAnswer(running: boolean): number {
@@ -32,55 +31,58 @@ function useSinceAnswer(running: boolean): number {
   return at === null ? 0 : Math.max(0, (now - at) / 1000);
 }
 
-/**
- * Packet capture: records the 802.15.4 frames on one channel into a pcap file. Start is a download link; the state
- * comes from the board store's /device/status.
- */
+/** Packet capture: the 802.15.4 frames on one channel, on this page, in a file or in Wireshark. */
 export function CapturePage() {
   const s = status.value;
   const sn = s?.sniffer;
   const running = !!sn?.active;
-  const busy = operation.value !== null;
-  const [channel, setChannel] = useState('');
-  const [duration, setDuration] = useState(60);
-  // An invalid channel keeps the last valid link: the click is blocked with a message instead.
-  const [lastUrl, setLastUrl] = useState(captureUrl('', 60) as string);
-  const url = captureUrl(channel, duration);
-  useEffect(() => {
-    if (url) setLastUrl(url);
-  }, [url]);
+  const [choice, setChoice] = useState<Choice>(FIRST_CHOICE);
   const since = useSinceAnswer(running);
   const notice = threadNotice(s);
-  const line = captureState.line.value;
-  const authOn = auth.value?.enabled === true;
-
-  const onStart = (e: MouseEvent) => {
-    if (busy) {
-      e.preventDefault();
-      return;
-    }
-    if (!url) {
-      e.preventDefault();
-      showError(BAD_CHANNEL);
-      return;
-    }
-    const block = startBlock(s);
-    if (block) {
-      e.preventDefault();
-      showError(block);
-      return;
-    }
-    (e.currentTarget as HTMLAnchorElement).href = url;
-    captureStarted();
-  };
-
   const active = running && sn ? activeView(sn, since) : null;
+  const phase = captureSession.phase.value;
+  const live = phase === 'capturing' || phase === 'ended';
+
+  // "New capture" went away with the frames: the form takes the focus.
+  const page = useRef<HTMLDivElement>(null);
+  const wasLive = useRef(live);
+  useLayoutEffect(() => {
+    if (wasLive.current && !live) {
+      const heading = page.current?.querySelector('h2');
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus();
+    }
+    wasLive.current = live;
+  }, [live]);
+
+  const phone = useMedia(PHONE_QUERY);
+  const frame = phone && frameOpen.value ? captureDecode.selected.value : null;
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    returning.current = frame !== null;
+  });
+
+  if (live)
+    return (
+      <div ref={page} class={`${styles.page} ${styles.live}`}>
+        <Announcer key="announcer" />
+        <LeaveDialog key="leave" />
+        <h1 class={phone ? 'visually-hidden' : styles.title}>Packet capture</h1>
+        {frame ? (
+          <PhoneFrame frame={frame} />
+        ) : (
+          <LiveView compact={phone} returning={returning.current} />
+        )}
+      </div>
+    );
 
   return (
-    <div class={styles.page}>
+    <div ref={page} class={styles.page}>
+      <Announcer key="announcer" />
+      <LeaveDialog key="leave" />
       <h1 class={styles.title}>Packet capture</h1>
       <p class={styles.lead}>
-        Records the 802.15.4 frames on one channel into a pcap file you can open in Wireshark.
+        Watch the 802.15.4 frames on one channel, or save them for Wireshark.
       </p>
       {notice && (
         <p class={styles.warn}>
@@ -88,7 +90,7 @@ export function CapturePage() {
         </p>
       )}
 
-      {active ? (
+      {active && phase === 'none' ? (
         <Panel title={active.title}>
           <span class={styles.bar} aria-hidden="true">
             <span class={styles.fill} style={{ width: `${active.pct}%` }} />
@@ -96,73 +98,17 @@ export function CapturePage() {
           <Row label="Time left" value={active.left} />
           <Row label="Frames" value={active.frames} />
           <Row label="Dropped" value={active.drops} />
-          <Button disabled={busy} onClick={() => void stopCapture()}>
+          <Button disabled={operation.value !== null} onClick={() => void stopCapture()}>
             Stop capture
           </Button>
+          <CaptureMessage />
         </Panel>
       ) : (
-        <Panel title="Capture">
-          <p class={styles.warn}>
-            The Thread network stops while a capture runs, because the radio only listens. Devices
-            reconnect when it ends.
-          </p>
-          <Field label="Channel" hint="11 to 26. Leave empty for the Thread network's channel.">
-            <input
-              class={styles.input}
-              type="text"
-              inputMode="numeric"
-              placeholder="auto"
-              value={channel}
-              onInput={(e) => setChannel((e.currentTarget as HTMLInputElement).value)}
-            />
-          </Field>
-          <div class={styles.length}>
-            <Segmented
-              label="Length"
-              options={LENGTHS.map((l) => ({ value: l, text: LENGTH_TEXT[l] ?? `${l} s` }))}
-              value={duration}
-              onChange={setDuration}
-            />
-            <p class={styles.hint}>You can stop it early.</p>
-          </div>
-          <a
-            class={styles.start}
-            href={url ?? lastUrl}
-            download="sniffer.pcap"
-            aria-disabled={busy ? 'true' : undefined}
-            onClick={onStart}
-          >
-            Start capture
-          </a>
-          <p class={styles.hint}>Your browser saves sniffer.pcap as the frames arrive.</p>
-          {sn?.ended_by_fault && (
-            <p class={styles.warn}>The last capture was ended by a radio fault.</p>
-          )}
-        </Panel>
+        <SetupView
+          choice={choice}
+          onChoice={(change) => setChoice((before) => ({ ...before, ...change }))}
+        />
       )}
-      <div data-testid="capture-message">
-        <MessageLine text={line.text} tone={line.tone} />
-      </div>
-
-      <Panel title="Watch live in Wireshark">
-        <p class={styles.hint}>
-          Stream the capture straight into Wireshark from a terminal instead of saving a file. The
-          command uses the channel and length chosen above.
-        </p>
-        <div data-testid="capture-command">
-          {url ? (
-            <CopyField label="Command" value={liveCommand(location.host, url, authOn)} />
-          ) : (
-            <p class={styles.hint}>{COMMAND_HINT}</p>
-          )}
-        </div>
-        {authOn && (
-          <p class={styles.hint}>
-            Put a token with full control in place of &lt;token&gt;:{' '}
-            <a href={hrefFor('security')}>Security</a>
-          </p>
-        )}
-      </Panel>
     </div>
   );
 }

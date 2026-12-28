@@ -54,7 +54,8 @@ function systemQuery(win: Window): DarkQuery {
   }
 }
 
-function storageOf(win: Window): Storage | null {
+/** The browser storage, or null when the browser refuses it. */
+export function storageOf(win: Window): Storage | null {
   try {
     return win.localStorage;
   } catch {

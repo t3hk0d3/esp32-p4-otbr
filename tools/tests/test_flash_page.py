@@ -109,8 +109,10 @@ def assert_reset_then_release(events):
         for e in events
         if not e.startswith("console-") and e not in ("sleep:60000", "sleep:2000")
     ]
-    tail = flashing[-5:]
-    assert tail == ["dtr:false", "rts:true", "sleep:100", "after", "disconnect"]
+    # the lines are the library's to drive: nothing but its hard reset touches them
+    lines = [e for e in flashing if e.startswith(("dtr:", "rts:"))]
+    assert lines == ["dtr:false", "rts:true", "rts:false"]
+    assert flashing[-5:] == ["after", *lines, "disconnect"]
 
 
 class TestTargetsForRevision:
@@ -371,32 +373,8 @@ class TestConnectFirstStubUpload:
 
 
 class TestConnectStubReuploadedAfterBaudRecovery:
-    def test_runs_post_connect_again_before_the_second_stub(self):
-        result = run(DETECT, revision=302, baudRecovery=True)
-        assert stub_steps(result["events"]) == [
-            "postConnect",
-            "stub",
-            "postConnect",
-            "stub",
-        ]
-
-    def test_the_install_still_writes_both_parts(self):
-        result = run(INSTALL, revision=302, baudRecovery=True)
-        assert result["view"]["stage"] == "done"
-        assert len(result["written"]["files"]) == 2
-
-
-class TestConnectStubReuploadedChipWithoutPostConnect:
-    def result(self):
-        return run(DETECT, baudRecovery=True, noPostConnect=True)
-
-    def test_detects_without_error(self):
-        result = self.result()
-        assert result["view"]["stage"] == "detected"
-        assert result["errors"] == []
-
-    def test_uploads_the_stub_twice(self):
-        assert stub_steps(self.result()["events"]) == ["stub", "stub"]
+    def test_leaves_the_stub_upload_to_the_library(self):
+        assert run(DETECT, revision=302, baudRecovery=True)["ownRunStub"] is True
 
 
 class TestErrorsAreLogged:
@@ -1051,7 +1029,7 @@ class TestTemplateOutlines:
 
     def test_loads_the_pinned_libraries(self):
         html = template()
-        assert "https://unpkg.com/esptool-js@0.7.0/bundle.js" in html
+        assert "https://unpkg.com/esptool-js@0.8.0/bundle.js" in html
         assert "https://unpkg.com/spark-md5@3.0.2/spark-md5.min.js" in html
 
     def test_the_guide_uses_the_template(self):

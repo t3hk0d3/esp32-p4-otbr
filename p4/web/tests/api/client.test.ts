@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onLostWrite, onUnauthorized, request } from '../../src/api/client';
+import { onLostWrite, onUnauthorized, request, requestStream } from '../../src/api/client';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -392,6 +392,104 @@ describe('client', () => {
           ok: true,
           status: 200,
           data: 'I (1) boot',
+        });
+      });
+    });
+  });
+
+  describe('requestStream', () => {
+    /** Answers with headers and a body that stays open; like fetch, an abort ends the body. */
+    function openAnswer() {
+      let body!: ReadableStreamDefaultController<Uint8Array>;
+      const asked: RequestInit[] = [];
+      vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
+        asked.push(init);
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            body = c;
+          },
+        });
+        init.signal?.addEventListener('abort', () => body.error(new Error('aborted')));
+        return new Response(stream, { status: 200 });
+      });
+      return { asked, send: (byte: number) => body.enqueue(new Uint8Array([byte])) };
+    }
+
+    async function opened(signal?: AbortSignal) {
+      const answer = openAnswer();
+      const r = await requestStream('/device/sniffer.pcap', { timeoutMs: 1000, signal });
+      if (!r.ok) throw new Error(r.error);
+      return { ...answer, reader: r.data.getReader() };
+    }
+
+    describe('on an answer the board accepts', () => {
+      it('hands out the body as it arrives', async () => {
+        const { reader, send } = await opened();
+        send(1);
+        expect((await reader.read()).value).toEqual(new Uint8Array([1]));
+        send(2);
+        expect((await reader.read()).value).toEqual(new Uint8Array([2]));
+      });
+
+      it('does not end it when the timeout passes', async () => {
+        const { reader, send, asked } = await opened();
+        await vi.advanceTimersByTimeAsync(60_000);
+        send(3);
+        expect((await reader.read()).value).toEqual(new Uint8Array([3]));
+        expect(asked[0]?.signal?.aborted).toBe(false);
+      });
+    });
+
+    describe('on an abort by the caller after the headers', () => {
+      it('ends the body and closes the request', async () => {
+        const abort = new AbortController();
+        const { reader, asked } = await opened(abort.signal);
+        const read = reader.read();
+        abort.abort();
+        await expect(read).rejects.toThrow('aborted');
+        expect(asked[0]?.signal?.aborted).toBe(true);
+      });
+    });
+
+    describe('on an error answer', () => {
+      it('gives the same result as request()', async () => {
+        vi.stubGlobal('fetch', async () =>
+          jsonResponse(409, { error: 'busy', detail: 'an update' }),
+        );
+        const r = await requestStream('/device/sniffer.pcap', {});
+        expect(r).toEqual(await request('GET', '/device/sniffer.pcap'));
+        expect(r).toEqual({ ok: false, status: 409, error: 'busy', detail: 'an update' });
+      });
+    });
+
+    describe('on a 401', () => {
+      it('runs the same hook as request()', async () => {
+        const hook = vi.fn();
+        onUnauthorized(hook);
+        vi.stubGlobal('fetch', async () => jsonResponse(401, { error: 'unauthorized' }));
+        expect(await requestStream('/device/sniffer.pcap', {})).toMatchObject({ status: 401 });
+        expect(hook).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('on no answer', () => {
+      it('gives the same result as request()', async () => {
+        vi.stubGlobal(
+          'fetch',
+          (_p: string, init: RequestInit) =>
+            new Promise((_, reject) => {
+              init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            }),
+        );
+        const r = requestStream('/device/sniffer.pcap', { timeoutMs: 1000 });
+        await vi.advanceTimersByTimeAsync(1001);
+        expect(await r).toEqual({ ok: false, status: 0, error: 'timeout', detail: null });
+        vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('no route')));
+        expect(await requestStream('/device/sniffer.pcap', {})).toEqual({
+          ok: false,
+          status: 0,
+          error: 'network',
+          detail: null,
         });
       });
     });

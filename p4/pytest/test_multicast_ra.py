@@ -42,13 +42,13 @@ def docker(*args, check=True, timeout=120):
     )
 
 
-def lan_network(parent):
+def lan_network(parent, name=NETWORK):
     """Docker macvlan network on `parent`; the caller removes it. A dotted parent (mgmt0.49) is a VLAN that docker
     tags itself: it creates that sub-interface with the network and removes it with it."""
     base = parent.split(".")[0]
     if not Path("/sys/class/net", base).exists():
         pytest.skip(f"host interface {base} does not exist")
-    docker("network", "rm", NETWORK, check=False)
+    docker("network", "rm", name, check=False)
     created = docker(
         "network",
         "create",
@@ -59,12 +59,12 @@ def lan_network(parent):
         "--ipv6",
         "--subnet",
         CONTAINER_SUBNET,
-        NETWORK,
+        name,
         check=False,
     )
     if created.returncode:
         pytest.skip(f"cannot create the macvlan network: {created.stderr.strip()}")
-    return NETWORK
+    return name
 
 
 def send_ra(network, prefix):

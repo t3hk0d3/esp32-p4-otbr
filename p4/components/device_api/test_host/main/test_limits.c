@@ -35,7 +35,8 @@ TEST_CASE("On an https URL: accepted", "[device_api]")
 TEST_CASE("On an empty, scheme-less, other-scheme or host-less URL: 400 invalid_request", "[device_api]")
 {
     const char *bad[] = {"", "example.org/a", "ftp://x/a", "http://", "https://", "https:///a.bin", "https://?x",
-                         "http://#x", NULL};
+                         "http://#x", NULL
+                        };
 
     for (int i = 0; i < 8; i++) {
         TEST_ASSERT_EQUAL(400, device_api_check_url(bad[i]).http_status);

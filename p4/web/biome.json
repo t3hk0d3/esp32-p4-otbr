@@ -4,7 +4,14 @@
     "enabled": false
   },
   "files": {
-    "includes": ["**", "!dist", "!node_modules", "!playwright-report", "!test-results"]
+    "includes": [
+      "**",
+      "!dist",
+      "!node_modules",
+      "!playwright-report",
+      "!test-results",
+      "!tests/captures"
+    ]
   },
   "formatter": {
     "enabled": true,

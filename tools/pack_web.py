@@ -36,7 +36,9 @@ def pack(src, out, extra=()):
             rel = packed_name(path.relative_to(root))
             name = "/" + rel.as_posix()
             if len(name) >= SPIFFS_OBJ_NAME_LEN:
-                raise SystemExit(f"pack_web: {name} is longer than SPIFFS allows ({SPIFFS_OBJ_NAME_LEN - 1} bytes)")
+                raise SystemExit(
+                    f"pack_web: {name} is longer than SPIFFS allows ({SPIFFS_OBJ_NAME_LEN - 1} bytes)"
+                )
             if rel.as_posix() in sizes:
                 raise SystemExit(f"pack_web: {rel.as_posix()} is in more than one tree")
             data = path.read_bytes()
