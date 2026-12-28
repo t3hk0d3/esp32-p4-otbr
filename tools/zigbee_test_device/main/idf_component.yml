@@ -3,7 +3,8 @@
 dependencies:
   idf:
     version: ">=5.5"
-  # Held at 2.1.0: 2.1.1 computes a much lower link quality for the same beacon and never joins the rig's coordinator.
+  # Held at 2.1.0: 2.1.1 computes a much lower link quality for the same beacon and never joins the rig's coordinator
+  # at the rig's signal level (-57 dBm); it still accepts stronger parents (from about -48 dBm by the issue's figures).
   # https://github.com/espressif/esp-zigbee-sdk/issues/960
   espressif/esp-zigbee-lib:
     version: "2.1.0"

@@ -18,7 +18,8 @@ ESP-IDF v6.1.1 (`IDF_VERSION`) builds it; no Docker image is needed. Components 
 locked in `dependencies.lock`): `espressif/esp-zigbee-lib` 2.1.0 and `espressif/led_strip` 3.1.1. esp-zigbee-lib 2.x carries the
 ZBOSS stack in its own libraries, so there is no `espressif/esp-zboss-lib` dependency (that component belongs to the 1.x line).
 esp-zigbee-lib is held at 2.1.0 because 2.1.1 computes a much lower link quality for the same beacon and so never joins
-the rig's coordinator ([esp-zigbee-sdk#960](https://github.com/espressif/esp-zigbee-sdk/issues/960)).
+the rig's coordinator at the rig's signal level (-57 dBm). 2.1.1 still accepts stronger parents (from about -48 dBm by
+the figures in [esp-zigbee-sdk#960](https://github.com/espressif/esp-zigbee-sdk/issues/960)).
 
 ## Behaviour
 

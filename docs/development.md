@@ -127,6 +127,7 @@ Tests that need a person or a special rig are deselected by marker and run with 
 - `manual_cable`: unplug and replug Ethernet (add `-s` by running pytest directly).
 - `no_jumper`: remove the jumper wires.
 - `vlan_switch`: managed switch and Docker macvlan hosts, env `VLAN_MGMT`, `VLAN_THREAD`, `HOST_IF_MGMT`, `HOST_IF_THREAD`.
+  The unknown-VLAN test in `test_vlan.py` sends from the host through a raw socket and needs root.
 
 **Latency tests (`test_latency.py`)** ping the Thread peer's OMR address through the board, so the pings must come from a
 host that has a route to the Thread network. Don't change the host's own networking. Use a disposable container on a
@@ -156,6 +157,9 @@ make lan-ping-down
   mode. Flash once (`make build-test && make flash`) and pass
   `TARGET_PYTEST=".venv/bin/pytest --skip-autoflash y"`: without it every test would flash the board again, so
   `test_routing.py` refuses to run. The PUT validation tests (`test_routing_api.py`) need no rig and run unmarked.
+
+The Zigbee pairing tests (`test_zigbee.py`) open permit-join on channel 20, so another factory-new Zigbee device nearby on
+that channel can join the test network.
 
 `test_hosted_install.py` (the no-wires first install) skips unless `OTBR_C6_STOCK_URL`, `OTBR_C6_INSTALLER` and
 `OTBR_RCP_IMAGE` are set. `OTBR_C6_STOCK_URL` is an HTTP server on the build directory of an ESP-Hosted C6 slave (e.g.
@@ -218,11 +222,41 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
 - The `br_core` give-up path after repeated radio failures, and the fall-back to the default network config when the
   stored config cannot be applied (host-tested only).
 - Several boards on one Thread network.
-- Zigbee mode: built and host-tested; its on-board tests (`p4/pytest/test_zigbee.py`) are written.
 - The USB port watcher and the CDC open fix (plan `docs/superpowers/plans/2026-12-02-usb-port-recovery.md`): host-tested
   and built only; its Task 5 lists the on-board checks.
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
+
+### Dependency update (2026-12-26 to 2026-12-28)
+
+ESP-IDF v6.1.1, mdns 1.16.1, usb 1.7.0, usb_host_cdc_acm 2.5.0 and smaller components. The board pass ran on aa3b8f62
+(2026-12-26) and, after merging master, on 9bdf1048 and 98096b64 (2026-12-28). No panic in any log. About 1.2 KB more
+internal heap is free than on master.
+
+- **p4-otbr-a (P4 with C6 radio), aa3b8f62:**
+  - Passed: mDNS on two VLANs 6/6, multicast router advertisements 2/2, `test_br_boot` 19/19, `test_diag` 4/4,
+    `test_boot` 8/8, `test_rcp_push` 4/4, radio firmware through the device API 17/17, sniffer 8/8, `test_ota` 6/6,
+    `test_trel` with a second border router 9/9, 40 OpenThread restarts in a row 40/40, a downgrade to v0.8.0 and the
+    update back, 43 hours without a restart.
+  - The rest of `test_vlan.py`: 30 passed, 3 skipped, 3 failed for reasons in the tests (two fixed with this update; the
+    unknown-VLAN test needs root for its raw socket).
+- **p4-otbr-a, merged build:**
+  - Update over OTA with the C6 radio update OK, self-update 12/12, `test_ha_compat` 5 passed and 2 skipped,
+    `test_device_api` 42 passed and 1 failed (the test read an address before its line was complete; fixed with this
+    update).
+  - Zigbee without pairing 10 passed and 1 skipped. Zigbee pairing (`test_device_joins_and_toggles`,
+    `test_latency_p50`) 2/2 with the test device on esp-zigbee-lib 2.1.0.
+  - In the first Zigbee run `test_reconnect_gets_hello_within_5s` failed once: the radio did not answer the configure
+    request in 2 s right after a reset (`radio_configure failed`), the board reset the radio and recovered. It passed
+    when repeated. Not explained.
+- **nano-db-a (P4 rev 3.2, C5 radio):** 6/6 first starts after an update without the rev 3 cache crash, C5 radio update
+  OK; with an nRF52840 radio on USB (CDC-ACM), dongle tests 9/9.
+- **moddevkit-a (P4 rev 3.2):** the SONOFF MG24 dongle (CP2102N) was detected; 60 reopens under traffic without an
+  error.
+
+Not run: a CH340 dongle (none connected), unplugging a dongle, recovery with the jumper, USB hub and port recovery, the
+RCP proxy to a `.local` target, USB/IP with a HID device, a long soak of the web UI and the Logs page, mDNS after an
+Ethernet link drop, the installation from the Flash page.
 
 ### The DEV-KITs and the NANO
 
