@@ -50,7 +50,7 @@ def base_url(board_ip):
 @pytest.fixture
 def rcp_image():
     path = Path(
-        os.environ.get("OTBR_RCP_IMAGE", REPO / "c6_rcp" / "build" / "c6_rcp.bin")
+        os.environ.get("OTBR_RCP_IMAGE", REPO / "radio_rcp" / "build" / "c6_rcp.bin")
     )
     if not path.is_file():
         pytest.skip(f"no RCP image at {path}")
