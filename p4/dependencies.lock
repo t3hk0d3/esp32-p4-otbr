@@ -41,7 +41,7 @@ dependencies:
       type: service
     version: 1.11.0
   espressif/esp_ot_cli_extension:
-    component_hash: 1f2cc33cca0d2c50d5f5af13b65c1a6c07453258317f034f1a20e84a2f2dbcc7
+    component_hash: ab2d719adff3a9e0b69d372bb43d617eeb829fbae41d628391c3bff535611bf0
     dependencies:
     - name: idf
       require: private
@@ -49,7 +49,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 2.0.3
+    version: 2.1.3
   espressif/esp_serial_slave_link:
     component_hash: ac1776806de0a6e371c84e87898bb983e19ce62aa7f1e2e5c4a3b0234a575d2c
     dependencies:
@@ -61,7 +61,7 @@ dependencies:
       type: service
     version: 1.1.2
   espressif/ethernet_init:
-    component_hash: 6268f857d06a1c414d38d38d74632e0d94074f8f653106bfa4a1d475a74f8fe0
+    component_hash: c9a443037d3e5d24604c7df191c7a02db11b29975a1385141da5d59d9aedcbad
     dependencies:
     - matches:
       - if: $CONFIG{ETHERNET_SPI_USE_CH390} == 1
@@ -158,7 +158,7 @@ dependencies:
       version: '*'
     - matches:
       - if: idf_version >=6.1
-        version: ^0.2.0
+        version: ^0.3.0
       name: espressif/vsc8541
       registry_url: https://components.espressif.com
       require: private
@@ -198,7 +198,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.4.1
+    version: 1.5.0
   espressif/ip101:
     component_hash: ca74de570dda7c2e79ce501b935638b2957fd9ac42424ed30d854f1962970471
     dependencies:
@@ -214,7 +214,7 @@ dependencies:
     - esp32s31
     version: 1.1.0
   espressif/mdns:
-    component_hash: ef0766474b37459f6ad22461e453a8713e780e831a7c993b16919d817988dff6
+    component_hash: 29c9a54a0ac5bc47ef6bc6fad0e25562e93e4daba858a9742b7a8e3c3077503f
     dependencies:
     - name: idf
       require: private
@@ -222,9 +222,9 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.14.1
+    version: 1.16.1
   espressif/usb:
-    component_hash: 99eee72ea224d9117d4c342442717a1f20bf8112e2ab5d7d7038b827874f4c92
+    component_hash: aea02ec226fdd661ab7fed4e760436e5409773f23a70a42127df97508040a379
     dependencies:
     - name: idf
       require: private
@@ -239,7 +239,7 @@ dependencies:
     - esp32p4
     - esp32h4
     - linux
-    version: 1.6.0
+    version: 1.7.0
   espressif/usb_host_cdc_acm:
     dependencies:
     - name: idf
@@ -260,7 +260,7 @@ dependencies:
     - esp32h4
     - esp32s31
     - linux
-    version: 2.4.1
+    version: 2.5.0
   espressif/usb_host_ch34x_vcp:
     component_hash: bf5e9c1c4e6e0a617cc268978b7ae4537d559e6c4b3bdae857dd05b703b4283c
     dependencies:
@@ -289,7 +289,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.1.0
+    version: 6.1.1
 direct_dependencies:
 - espressif/cjson
 - espressif/esp-serial-flasher
@@ -302,6 +302,6 @@ direct_dependencies:
 - espressif/usb_host_ch34x_vcp
 - espressif/usb_host_cp210x_vcp
 - idf
-manifest_hash: a2b5997f881e55c620afe24932de669a40aedf5b301cd4ca9999d6de256d0dda
+manifest_hash: 1d80bacac5c8fb99bc8d03199f1275f373ff96e8114dbb35d76ede242e3c9f57
 target: esp32p4
 version: 3.0.0

@@ -271,7 +271,7 @@ esp_err_t logging_apply(const logging_settings_t *settings, const char **bad_fie
         xSemaphoreGive(s_lock);
         return ESP_ERR_INVALID_ARG;
     }
-    // A removed override needs no call of its own: set_levels() starts with "*", which in ESP-IDF v6.1 forgets every
+    // A removed override needs no call of its own: set_levels() starts with "*", which in ESP-IDF v6.1.1 forgets every
     // per-tag level, so the tag follows the default again.
     memcpy(&s_settings, settings, sizeof(s_settings));
     set_levels();

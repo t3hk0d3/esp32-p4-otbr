@@ -412,7 +412,7 @@ esp_err_t netcfg_ifaces_start(void)
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip_event, NULL), TAG, "IP event handler failed");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_ip_event, NULL), TAG, "IP event handler failed");
     ESP_RETURN_ON_ERROR(esp_eth_start(s_net.eth), TAG, "starting Ethernet failed");
-    // Router Advertisements go to all-nodes, which lwIP never joins (issue 88).
+    // Router Advertisements go to all-nodes (issue 88); esp_netif's own add of it is lost here (mcast_glue.c).
     return netcfg_mcast_glue_join_all_nodes();
 }
 
@@ -442,7 +442,7 @@ void netcfg_ifaces_destroy(void)
         esp_netif_destroy(iface->netif);
     }
     if (s_net.eth) {
-        const esp_err_t err = netcfg_mcast_glue_reset(); // groups the netifs left behind, all-nodes, pass-all-multicast
+        const esp_err_t err = netcfg_mcast_glue_reset(); // entries the netifs left behind, pass-all-multicast
 
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "resetting the multicast filter: %s", esp_err_to_name(err));

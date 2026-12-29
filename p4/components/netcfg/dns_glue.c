@@ -2,7 +2,7 @@
 // code goes through netcfg_dns_target_slot (ip6_rules.c), which keeps the IPv4 servers in their slots and lets one
 // server advertised on the Thread backbone's network into the last one. This file converts, calls and logs.
 //
-// ESP-IDF v6.1 facts this relies on (components/lwip/lwip/src and components/esp_netif/lwip):
+// ESP-IDF v6.1.1 facts this relies on (components/lwip/lwip/src and components/esp_netif/lwip):
 // - core/dns.c dns_setserver_with_netif: with a callback registered lwIP writes nothing itself, the callback does. It
 //   can be registered once (dns_setserver_callback). dns_setserver writes a slot directly and never comes here:
 //   esp_netif's own writes (a static IPv4 config, clearing the slots at a DHCP client start) use it.

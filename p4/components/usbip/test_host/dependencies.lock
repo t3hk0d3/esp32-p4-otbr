@@ -2,7 +2,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.1.0
-manifest_hash: 54c26a50b998e943c85ef92e27ac0dc8c37b527594f516e99d9473e4714be98c
+    version: 6.1.1
+manifest_hash: 1e64df062ccd167a7d61072f0ccc1426263fa6f366407295c5ed279ac93d77db
 target: linux
 version: 3.0.0

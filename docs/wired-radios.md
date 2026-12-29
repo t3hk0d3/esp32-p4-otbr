@@ -60,7 +60,7 @@ The usual serial settings of common module firmware. A build can differ: its own
 
 | Firmware | Speed | Flow control | Source |
 | --- | --- | --- | --- |
-| Espressif `ot_rcp` (the ESP-IDF example) | 460800 | off | ESP-IDF v6.1, `examples/openthread/ot_rcp/main/esp_ot_config.h` |
+| Espressif `ot_rcp` (the ESP-IDF example) | 460800 | off | ESP-IDF v6.1.1, `examples/openthread/ot_rcp/main/esp_ot_config.h` |
 | nRF52840 `ot-rcp` built from OpenThread's `ot-nrf528xx` | 115200 | on: wire RTS and CTS | [`transport-config.h`](https://github.com/openthread/ot-nrf528xx/blob/main/src/nrf52840/transport-config.h) |
 | Another nRF52840 RCP build (nRF Connect SDK, a vendor's) | check your firmware's notes | check your firmware's notes | |
 | EFR32 spinel RCP (Silicon Labs) | 460800 | check your firmware's notes | [Silicon Labs: the border router host's default](https://docs.silabs.com/openthread/2.7.2/using-sl-rcp-with-openthread-border-router/03-build-and-installation-instructions-for-the-border-router-host) |

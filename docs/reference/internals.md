@@ -286,7 +286,8 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
 
 - The embedded base image version is content-addressed (`base-<8 hex>`, `tools/base_version.cmake`: a hash of the
   updater sources, the shared protocol and board headers, the updater `sdkconfig.defaults` (and the chip's
-  `sdkconfig.defaults.<target>`), the radio partition table and the IDF version), so an ordinary P4 update does not
+  `sdkconfig.defaults.<target>`), the radio partition table and the IDF minor release, `v<major>.<minor>` of
+  `IDF_VERSION`), so an ordinary P4 update or an IDF patch release does not
   touch the radio. **A base version is per radio chip**: the C6 and the C5 each have their own, since the C5's
   `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
   changes once with the release that adds the C5 (`base-d0c56989` up to v0.7.0, `base-c697b63d` after: the rename to
@@ -402,7 +403,7 @@ slots are untouched). `tools/make_bundle.py --inspect` prints the descriptor.
 With Full-Speed set, the firmware installs the USB host with the root port unpowered, sets the DWC core's HCFG.FSLSSupp
 bit through the ESP-IDF LL call `usb_dwc_ll_hcfg_set_fsls_supp_only`, then powers the root port. The core then never
 negotiates High-Speed, a hub runs at Full-Speed and the Full-Speed devices behind it enumerate. Without it, the USB host
-(espressif/usb 1.6.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
+(espressif/usb 1.7.0) drops a Full-Speed or Low-Speed device behind a High-Speed hub, because it has no transaction
 translator. The radio mux and USB/IP install the host through one shared helper, so both honour the setting. The stored
 speed is an NVS string (`full` or `high`); unset means the board's `usb_full_speed`. A USB/IP session ends by
 power-cycling the root port, which also drops every device behind a hub; USB/IP does not export a hub.
@@ -422,8 +423,9 @@ recovery`; it is skipped (logged) when the stuck device left the list or esp-usb
 own recovery of the port runs: powering the port off then would make it abort). It keeps the port off at least 200 ms
 and until the USB host knows no device, and powers it on with the bit set; at most one cycle per 10 s. The port owner
 (USB/IP's device reset, `usb_port_root_port_power`) and the watcher each hold the port off on their own: it is powered
-off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF HAL
-versions after v6.1 offer `fsls_only` in the host config; the LL call is a stopgap until the project moves there.
+off by the first and on again, with the bit set at Full-Speed, when both let go. ESP-IDF's HAL,
+as of v6.1.1, has no support for `fsls_only` in the host config; the LL call is a stopgap until the project moves to a
+version that has it.
 
 ## Self-update
 

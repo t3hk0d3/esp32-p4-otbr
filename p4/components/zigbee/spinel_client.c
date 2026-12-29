@@ -5,7 +5,7 @@
 #include "zigbee_spinel.h"
 
 /*
- * The encodings below follow OpenThread's RadioSpinel and SpinelDriver (ESP-IDF 6.1, lib/spinel); the function each
+ * The encodings below follow OpenThread's RadioSpinel and SpinelDriver (ESP-IDF v6.1.1, lib/spinel); the function each
  * one mirrors is named where it is built or parsed.
  */
 

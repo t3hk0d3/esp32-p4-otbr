@@ -9,6 +9,7 @@ import pexpect
 import pytest
 import requests
 from conftest import GOT_IP, ot, wait_ot_state
+from console_patterns import BR_STATUS, INSTALLED_RCP
 
 BOOT_TIMEOUT_S = 60
 CONSOLE_TIMEOUT_S = 10
@@ -16,10 +17,6 @@ LEADER_TIMEOUT_S = 90
 ATTACH_TIMEOUT_S = 120
 PD_DISABLED = 0
 PD_TIMEOUT_S = 10
-BR_STATUS = (
-    rb"br_status: mode=(\w+) installed=(\S*) known=(\d) compatible=(\d) dataset=(\d) channel=(\d+) pd=(-?\d+)"
-    rb" prefix=(\S*) fault=([^\r\n]*)"
-)
 WEB_GUI_GET_PATHS = (
     "/get_properties",
     "/available_network",
@@ -109,13 +106,7 @@ class TestBoot:
     def test_probe_version_and_accepted_rcp_are_reported(self, dut, stored_dataset):
         # On probe returning a version and OpenThread accepting the RCP:
         # rcp_installed equals the version and rcp_compatible is true.
-        version = (
-            dut.expect(
-                rb"builtin_rcp: installed RCP firmware (\S+)", timeout=BOOT_TIMEOUT_S
-            )
-            .group(1)
-            .decode()
-        )
+        version = dut.expect(INSTALLED_RCP, timeout=BOOT_TIMEOUT_S).group(1).decode()
         dut.expect(rb"mode_fsm: mode BR_RUNNING", timeout=BOOT_TIMEOUT_S)
         status = br_status(dut)
         assert status["installed"] == version

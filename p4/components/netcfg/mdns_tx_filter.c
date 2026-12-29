@@ -28,7 +28,7 @@ static const char *TAG = "netcfg_mdns";
 #define PACKET_MAX 1460 /* MDNS_MAX_PACKET_SIZE of the library (private header) */
 #define LOG_INTERVAL_US (60 * 1000 * 1000LL)
 
-// Private symbols of espressif/mdns 1.14.1 (PATCHES.md entry 13; the version is pinned). The interface index is its mdns_if_t.
+// Private symbols of espressif/mdns 1.16.1 (PATCHES.md entry 13; the version is pinned). The interface index is its mdns_if_t.
 esp_netif_t *mdns_priv_get_esp_netif(size_t tcpip_if);
 const char *mdns_priv_get_global_hostname(void);
 size_t __real_mdns_priv_if_write(size_t tcpip_if, mdns_ip_protocol_t ip_protocol, const esp_ip_addr_t *ip, uint16_t port,

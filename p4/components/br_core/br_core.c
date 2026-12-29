@@ -45,6 +45,7 @@
 #include "openthread/trel.h"
 #include "mode_fsm.h"
 #include "radio_mux.h"
+#include "trel_gate.h"
 #include "vendor_info.h"
 #include "rcp_sync.h"
 #include "sdkconfig.h"
@@ -60,6 +61,7 @@ static const char *TAG = "br_core";
 #define BRINGUP_TASK_STACK 6144
 #define BRINGUP_TASK_PRIORITY 4
 #define LOOP_STOP_WAIT_MS 5000
+#define TREL_GATE_WAIT_MS 5000 // a teardown's wait for a TREL browse notifier in flight; it ends in milliseconds
 #define LEADER_NVS_NAMESPACE "thread"
 #define LEADER_NVS_KEY "leader_adj"
 #define FAULT_INCOMPATIBLE MODE_FSM_FAULT_INCOMPATIBLE
@@ -401,10 +403,11 @@ static void note_address(void)
     xSemaphoreGive(g_core.mutex);
 }
 
-// The IDF port browses for TREL peers with a single query, sent when TREL is enabled. That is before the backbone has an
-// address, or before the switch port forwards, so the query is lost; esp mdns repeats browses on a new address only
-// for its predefined netifs, which netcfg does not use. Peers already on the link would never be found. A PTR query
-// once an address shows the link works makes them answer, and the browse takes the answers.
+// The IDF port browses for TREL peers: mdns sends the query when TREL is enabled and repeats it twice, 1 s apart. That
+// can all be over before the backbone has an address (without one mdns sends nothing there, repeats included) or before
+// the switch port forwards. esp mdns sends a browse again on a new address only for its predefined netifs, which netcfg
+// does not use. Peers already on the link would never be found. A PTR query once an address shows the link works makes
+// them answer, and the browse takes the answers.
 #if CONFIG_OPENTHREAD_RADIO_TREL
 // A query still running may have sent its last packet before the address came: start a new one once it has ended.
 static void send_trel_query(void *arg)
@@ -644,6 +647,7 @@ esp_err_t br_core_start(esp_netif_t *backbone)
     g_core.sessions_done = xSemaphoreCreateBinary();
     ESP_RETURN_ON_FALSE(g_core.boot_done && g_core.init_done && g_core.loop_done && g_core.bringup_done &&
                         g_core.sessions_done, ESP_ERR_NO_MEM, TAG, "no memory");
+    trel_gate_init();
     const esp_timer_create_args_t log_retry = {.callback = ot_log_retry, .name = "ot_log_retry"};
 
     if (esp_timer_create(&log_retry, &s_log_retry_timer) != ESP_OK) {
@@ -974,13 +978,6 @@ void br_core_get_trel(br_core_trel_t *out)
 
 // ---- mode state machine: real operations (run under the OpenThread lock) ----
 
-// Private API of the openthread component. The border router library registers a main loop workflow named
-// "dns_upstream_query"; the registry keeps only 15 characters but compares 16 when unregistering, so
-// esp_openthread_border_router_deinit leaves a stale entry whose process function then fails the next main loop.
-// Unregistering with the stored name removes it.
-void esp_openthread_platform_workflow_unregister(const char *name);
-#define DNS_UPSTREAM_WORKFLOW "dns_upstream_qu"
-
 static esp_err_t ot_result(otError error, const char *what)
 {
     if (error != OT_ERROR_NONE) {
@@ -1071,7 +1068,7 @@ static esp_err_t op_quiet_radio(void)
 // OpenThread's task queue runs a function on the OpenThread task with the lock held. Its header is private to the
 // component, the function itself is exported.
 typedef void (*ot_task_fn_t)(void *);
-// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1); revisit on an IDF update.
+// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1.1); revisit on an IDF update.
 extern esp_err_t esp_openthread_task_queue_post(ot_task_fn_t task, void *arg);
 
 typedef struct {
@@ -1153,24 +1150,35 @@ void core_teardown_openthread(void)
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "border router deinit: %s", esp_err_to_name(err));
         }
-        esp_openthread_platform_workflow_unregister(DNS_UPSTREAM_WORKFLOW);
         g_core.border_router_up = false;
     }
     if (g_core.ot_netif) {
+        // The glue first: its deinit stops the netif it was attached to. Without the OpenThread lock: the stop waits
+        // for the lwIP thread, whose transmit takes it.
+        esp_openthread_netif_glue_deinit();
         esp_netif_destroy(g_core.ot_netif);
         g_core.ot_netif = NULL;
-        esp_openthread_netif_glue_deinit();
     }
-    // esp_openthread_deinit expects the lock to be held (it finalises the instance, which releases the lock in
-    // its UDP callbacks) and deletes the lock itself, so there is no release afterwards. After an initialisation that
-    // was abandoned (an incompatible RCP parks the task inside esp_openthread_init) there is nothing safe to deinit.
+    // esp_openthread_deinit takes the lock itself and deletes it, so it is called without it. Never add an outer
+    // acquire: the lock is recursive, and the platform callbacks that give it up while they wait (TREL, UDP) would
+    // still hold it, which hangs against lwIP's thread: they wait for it, and it takes the lock to send into Thread.
+    // (The mDNS task can be a second such partner. Since 1.16.1 its browse notifiers run without the mDNS service lock,
+    // but one-shot query notifiers still run with it held.) After an initialisation that was abandoned (an incompatible
+    // RCP parks the task inside esp_openthread_init) there is nothing safe to deinit.
     if (g_core.ot_initialised) {
         void (*cli_hook)(bool) = atomic_load(&s_ot_cli_hook);
 
         if (cli_hook) {
             cli_hook(false); // the CLI's task queue goes with esp_openthread_deinit
         }
-        esp_openthread_lock_acquire(portMAX_DELAY);
+        // TREL's browse notifier takes the lock on the mDNS task, also after its browse is deleted. Nothing starts TREL
+        // from here on (the main loop has ended, the sessions are closed), so the gate stays closed until the next start.
+        if (!trel_gate_close(TREL_GATE_WAIT_MS)) {
+            // Deleting the lock under a task that waits for it is a memory error: fault and reboot instead.
+            core_enter_fault("the TREL peer browse did not stop");
+            ESP_LOGE(TAG, "a TREL browse notifier did not end: rebooting");
+            esp_restart();
+        }
         esp_openthread_deinit();
         g_core.ot_initialised = false;
     }

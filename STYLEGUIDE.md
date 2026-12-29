@@ -5,7 +5,7 @@ see `.pre-commit-config.yaml`).
 
 ## Formatting
 
-- **C:** ESP-IDF's astyle rules (`tools/astyle-rules.yml`, copied from ESP-IDF v6.1
+- **C:** ESP-IDF's astyle rules (`tools/astyle-rules.yml`, copied from ESP-IDF v6.1.1
   `tools/ci/astyle-rules.yml`), run through `pre-commit` (`astyle_py`).
 - **Python (tools, pytest):** `ruff` lint and `ruff format`.
 - **Vendored code** (`p4/components/esp_ot_br_server/`, `p4/components/esp_br_http_ota/`,

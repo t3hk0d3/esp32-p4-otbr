@@ -2,11 +2,16 @@
 
 // Raw link API: needed by the sniffer (spec 5.5) and on the RCP side.
 #define OPENTHREAD_CONFIG_LINK_RAW_ENABLE 1
+// With the raw link on, the OpenThread of IDF v6.1.1 uses OPENTHREAD_RADIO as a value (core/mac/sub_mac.hpp), which
+// ESP-IDF's FTD build does not define. OpenThread's own ftd.cmake sets 0.
+#ifndef OPENTHREAD_RADIO
+#define OPENTHREAD_RADIO 0
+#endif
 
 // This file is included before ESP-IDF's FTD defaults, so what is defined here wins.
 
 // Not a Thread Test Harness reference device. With the flag on, the vendor name has to start with "RD:", and the
-// Network Diagnostic reply would carry that. Turning it off also changes (checked against OpenThread v6.1 sources):
+// Network Diagnostic reply would carry that. Turning it off also changes (checked against the OpenThread of IDF v6.1.1):
 //  - the SRP client buffer limits fall to 2 host addresses (pinned below; the service pool is sized by ESP-IDF's
 //    Kconfig CONFIG_OPENTHREAD_SRP_CLIENT_MAX_SERVICES, which does not depend on the flag);
 //  - the TMF origin filter becomes unconditional;

@@ -10,7 +10,7 @@ extern "C" {
 
 /*
  * A small spinel client that drives an OpenThread RCP for ziggurat, over whole spinel frames (header byte first, no
- * HDLC, no SPI header). Every encoding follows OpenThread's RadioSpinel (ESP-IDF 6.1, lib/spinel/radio_spinel.cpp).
+ * HDLC, no SPI header). Every encoding follows OpenThread's RadioSpinel (ESP-IDF v6.1.1, lib/spinel/radio_spinel.cpp).
  *
  * Threading: not thread-safe. Every call, and every on_frame / on_tick, comes from one task (the zigbee task).
  *

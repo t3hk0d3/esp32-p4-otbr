@@ -1,14 +1,25 @@
-// Ethernet multicast filter of every netcfg netif (issue 88): the group table of mcast_table.c over the EMAC, plus the
-// all-nodes group lwIP never joins.
+// Ethernet multicast filter of every netcfg netif (issue 88): the group table of mcast_table.c over the EMAC, plus
+// netcfg's own join of all-nodes.
 //
-// IDF v6.1 facts this relies on (read from ~/esp/esp-idf-v6.1/components):
-// - esp_hal_emac/emac_hal.c emac_hal_add_addr_da_filter_auto: 8 address filter slots (EMAC_LL_MAX_MAC_ADDR_NUM; slot 0 is
-//   the board's own MAC), the first free one is taken, nothing is deduplicated, ESP_FAIL when all are taken.
-// - lwip/src/core/ipv6/mld6.c (header): all-nodes ff02::1 is assumed received by the netif, so lwIP never joins it, and
-//   the EMAC never passes all multicast by itself (emac_hal_init_mac_default): without this file no multicast Router
-//   Advertisement reaches lwIP or OpenThread.
+// IDF v6.1.1 facts this relies on (read from ~/esp/esp-idf-v6.1.1/components):
+// - esp_hal_emac/emac_hal.c emac_hal_add_addr_da_filter_auto: 8 address filter slots besides the board's own MAC
+//   (EMAC_LL_MAX_MAC_ADDR_NUM), the first free one is taken, nothing is deduplicated, ESP_FAIL when all are taken.
+// - lwip/lwip/src/core/ipv6/mld6.c (header): all-nodes ff02::1 is assumed received by the netif, so lwIP never joins it.
+//   The EMAC does not pass all multicast by itself: without a filter entry no multicast Router Advertisement reaches
+//   lwIP or OpenThread.
 // - esp_netif/lwip/esp_netif_lwip.c esp_netif_lwip_add (run by esp_netif_start): the MLD and IGMP filter callbacks are
 //   registered only when the netif's driver_set_mac_filter is set, and lwIP's groups are replayed into it there.
+//
+// Why netcfg joins all-nodes although esp_netif_lwip_add adds it too: it adds it before lwip_set_esp_netif. With
+// CONFIG_LWIP_PPP_SUPPORT=y (which the struct netif layout of the prebuilt border router library needs) the esp_netif
+// pointer is in netif->client_data, which netif_add has just cleared, so the callback finds no esp_netif and returns
+// without a message. The removal at teardown (esp_netif_lwip_remove) does run and takes netcfg's reference; that is
+// harmless there, because netcfg removes netifs only in netcfg_ifaces_destroy, which then resets the table. If IDF
+// fixes the order, every netif adds a reference of its own and takes it back, and the count stays balanced. The join
+// here can go once the IDF in use calls lwip_set_esp_netif before that add.
+//
+// Read in the code, not checked on a board: the replays of the MLD and IGMP groups are lost the same way, so a group that
+// lwIP joined before the callbacks were registered (224.0.0.1, by igmp_start) is not in the filter.
 #include "esp_check.h"
 #include "esp_eth_driver.h"
 #include "esp_log.h"
@@ -88,7 +99,9 @@ esp_err_t netcfg_mcast_set_mac_filter(void *handle, const uint8_t *mac, size_t m
     const esp_err_t err = netcfg_mcast_leave(&s_mcast.table, mac);
 
     xSemaphoreGive(s_mcast.lock);
-    return err == ESP_ERR_NOT_FOUND ? ESP_OK : err; // a MAC beyond the table was never counted
+    // Not counted: a MAC beyond the table, a group whose add was lost, or all-nodes already taken by another netif's
+    // removal (see the file header for both).
+    return err == ESP_ERR_NOT_FOUND ? ESP_OK : err;
 }
 
 esp_err_t netcfg_mcast_glue_join_all_nodes(void)

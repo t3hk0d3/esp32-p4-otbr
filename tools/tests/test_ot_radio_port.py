@@ -1,7 +1,7 @@
 """tools/ot_radio_port.cmake: the generated openthread component, with the address solicit filter in mle_ftd.cpp.
 
 Uses a throwaway CMake project and a fake IDF tree (IDF_PATH) whose components/openthread holds small files with the
-v6.1 texts the script replaces, and sibling files and directories on every level of the path to mle_ftd.cpp.
+v6.1.1 texts the script replaces, and sibling files and directories on every level of the path to mle_ftd.cpp.
 """
 
 import hashlib

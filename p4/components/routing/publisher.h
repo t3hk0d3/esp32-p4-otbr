@@ -9,7 +9,7 @@
 //
 // Order at border-router up: routing_publisher_init runs before the DHCPv6-PD client is enabled and before any custom
 // OMR config is set (that is, before the first routing_publisher_apply), while OpenThread's OMR config is still auto,
-// so that the prefix it learns is the self-generated ULA (spec section 5). In ESP-IDF 6.1 otBorderRoutingGetOmrPrefix
+// so that the prefix it learns is the self-generated ULA (spec section 5). In ESP-IDF v6.1.1 otBorderRoutingGetOmrPrefix
 // returns the generated prefix in every config (routing_manager.cpp, RoutingManager::GetOmrPrefix), but the order is
 // the contract, not that detail.
 

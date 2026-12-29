@@ -144,7 +144,7 @@ reason, spec reference.
    whether that exposure is acceptable). `tests/run_host_tests.py` (`tools/run_vendored_rest_tests.sh`) takes the route-slot defines and
    the `NETCFG_GATE` macro from the source and stubs `xTaskCreatePinnedToCore` and `netcfg_request_allowed`; `test_rest.c` checks the
    gate (method -> service class, a refusal never reaches the dispatcher). (spec 5.8, 5.13)
-13. Applied (Task 19B). `espressif/mdns` 1.14.1 (managed component, not vendored, **no source change**): link-time interposition
+13. Applied (Task 19B). `espressif/mdns` 1.16.1 (managed component, not vendored, **no source change**): link-time interposition
    instead of a patch. The library has no hook for received packets and lwIP has no IPv4 input hook, so `netcfg` links with
    `-Wl,--wrap=udp_recv` (`-Wl,-u,__wrap_udp_recv` keeps the archive member) and `p4/components/netcfg/mdns_filter.c` puts a
    filter in front of the receive callback the library installs on its port-5353 PCB: a datagram whose source is an address of
@@ -184,22 +184,51 @@ reason, spec reference.
    out get the original bytes. A re-written packet has no name compression, so no pointer can lead into a removed record; it
    can be larger than the original, and records that no longer fit in the library's 1460 bytes are left out, additional
    records first.
-   Third interposition: `-Wl,--wrap=mdns_priv_pcb_set_duplicate`, an empty function in `mdns_filter.c`. The library compares an A or
-   AAAA record under one of its names with the address of the interface's "other" one and, on a match, switches the interface
-   off as a second one in the same network, until the other goes down. It sets that pair for the predefined Wi-Fi and Ethernet
-   interfaces only; for one registered with `mdns_register_netif` the field stays 0 (`s_esp_netifs[].duplicate` in
-   `mdns_netif.c`), which is the first registered interface. So one record with the first VLAN's IPv4 address, when that is the
-   higher one, silenced the second VLAN. The receive rules above do not catch every such record: a packet that does not parse
-   is handed on, and they look at the hostname only, while the library also takes a record under one of its services. With the
-   empty function the library ignores the rest of the packet. Check before a new version whether the field is initialised.
-   The three use four private symbols of 1.14.1: `mdns_priv_if_write` and `mdns_priv_pcb_set_duplicate` (wrapped),
-   `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version pin (`tools/tests/test_mdns_config.py`) keeps them valid: check their
-   signatures and the packet size (`MDNS_MAX_PACKET_SIZE`) before a new version. Lock constraint: the library calls its write with
+   Third and fourth interposition, both in `mdns_filter.c`: `-Wl,--wrap=mdns_priv_netif_get_other_interface` and
+   `-Wl,--wrap=mdns_priv_pcb_set_duplicate`. The library compares an A or AAAA record under one of its names with the address
+   of the interface's "other" one and, on a match, switches the interface off as a second one in the same network, until the
+   other goes down. It sets that pair for the predefined Wi-Fi and Ethernet interfaces only, never for one registered with
+   `mdns_register_netif`. So one record with the other VLAN's address could silence a VLAN. The receive rules above do not
+   catch every such record: a packet that does not parse is handed on, and they look at the hostname only, while the library
+   also takes a record under one of its services. The set_duplicate wrapper is empty, so the library only ignores the rest of
+   the packet. The get_other_interface wrapper returns the other of the two slots (`tcpip_if ^ 1`, hence the compile-time
+   check that `CONFIG_MDNS_MAX_INTERFACES` is 2; an invalid index gives `CONFIG_MDNS_MAX_INTERFACES`): up to 1.14.1 the
+   unset field read 0, the first slot, and since 1.16.1 it reads "none", which the library takes as a name conflict before it
+   ever calls set_duplicate. The library looks at the other interface only when the record's address is higher than its own on
+   the VLAN it arrived on: there the board now ignores such a record on both VLANs (with 1.14.1 the first VLAN took it as a
+   conflict); with a lower address the board wins, as before, and the pair is not read. Nothing else
+   follows from the pair: the library's other users of it (`mdns_pcb.c`, the A and AAAA append in `mdns_send.c`) act only on
+   an interface in the duplicate state, which the empty set_duplicate never sets.
+   The four use five private symbols of 1.16.1: `mdns_priv_if_write`, `mdns_priv_netif_get_other_interface` and
+   `mdns_priv_pcb_set_duplicate` (wrapped), `mdns_priv_get_esp_netif` and `mdns_priv_get_global_hostname`. The exact version
+   pin (`tools/tests/test_mdns_config.py`) keeps them valid. Before a new version, check their signatures, the callers of the
+   wrapped ones, the packet size (`MDNS_MAX_PACKET_SIZE`) and that `mdns_ip_addr_t` only grows at its end (below), which
+   lock is held while a callback runs and what a delete call waits for (patch 63), and check in the linked image that every
+   call goes to the wrappers. Checked for 1.16.1: the signatures and the packet size are
+   those of 1.14.1, the write still runs under the service lock, and `receive()` still reads the IP header in front of the
+   data.
+   Also check the browse path: with TREL on (`CONFIG_OPENTHREAD_RADIO_TREL=y`) ESP-IDF's `esp_openthread_trel.c` browses
+   for `_trel._udp` (`mdns_browse_new`). Since 1.16.1 a browse query carries the cached answers and can go out as several
+   datagrams, all but the first without a question; cached records of the peers are asked for again from 80 % of their TTL
+   (1.14.1 only let them expire); and the notifier runs without the service lock. All of it leaves through the wrapped
+   write. The send filter counts answers as well as questions: a continuation is sent unchanged on a VLAN with
+   `thread-backbone`, and on a VLAN without it every `_trel` record is taken out, so nothing is sent. The notifier waits for
+   OpenThread's task switching lock, and `mdns_browse_delete` does not wait for the notifier, so it can still run when
+   OpenThread is torn down: patch 63 is the gate against that.
+   Lock constraint: the library calls its write with
    its service lock held, so the filter calls no public `mdns_*` function and waits for no lock that a caller of that API can
    hold. In the spike (local branch `spike/vlan-mdns-per-vlan`) `mdns_hostname_get()` in the wrapper deadlocked the mDNS task and
    the supervisor rebooted the board every 160 s; `mdns_priv_get_global_hostname()` takes no lock. Why not a source patch: the
    spike showed that the wrapped function sees every packet the library sends, as finished bytes, so the managed component stays
    unmodified; a patched copy would have to be generated and carried through every version.
+   Prebuilt border router library and `mdns_ip_addr_t`: 1.16.1 appended `uint32_t ttl` (28 to 32 bytes) and
+   `libopenthread_br.a` is built against the old size. Its only nodes that reach the component are 28-byte `malloc` blocks
+   (`handle_host_update` in `esp_openthread_srp_server.c.obj`, which frees them itself). `mdns_delegate_hostname_add` and
+   `_set_address` copy the list before they return (`mdns_utils_copy_address_list`), so they read 4 bytes past each block:
+   the next TLSF block header, which exists also after the last block of a pool, so the read stays in the heap. The copied
+   `ttl` is garbage that nothing reads for a delegated host: the component sends its records with fixed TTLs
+   (`append_host_answer`), and the library reads only `addr` and `next` of the nodes it gets back. Nodes that come from the
+   component are the longer ones, with the same start.
 14. Applied. `esp_ot_br_server/src/esp_br_web_api.c` `rest_dataset`: `PUT /node/dataset/active` is accepted while Thread runs
    (ot-br-posix and upstream answer 409 unless the role is `disabled`). With Thread running, a request that is not a whole
    network (Active Timestamp, Network Key, Network Name, Ext PAN ID, Mesh-Local Prefix, PAN ID and Channel all present in
@@ -541,7 +570,7 @@ target tests: `p4/pytest/test_rest_guard.py`, `test_br_boot.py::test_radio_fault
 
 `tools/ot_radio_port.cmake` (radio channel mux, Task 7) generates `p4/build/ot_port_components/openthread` at every
 configure, and that component overrides ESP-IDF's `openthread` (`EXTRA_COMPONENT_DIRS`). It holds symlinks to IDF's
-`components/openthread` (v6.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
+`components/openthread` (v6.1.1), a real `src/port` and `include` with symlinks to IDF's files plus the project's
 `p4/ot_port/mux_spinel_interface.cpp`, `mux_spinel_interface.hpp`, `mux_gone_answer.{c,h}` (the answers after GONE,
 host-tested in `p4/ot_port/test_host`), `esp_openthread_mux.h` and radio_mux's header-only
 `radio_mux_spinel_uint.h` (the spinel packed-uint codec `mux_gone_answer.c` includes), and three patched copies.
@@ -589,7 +618,7 @@ A build directory that this version or a later one has configured cannot build a
 `tools/cache_arbitration_patch.cmake` (P4 v3.x L1 D-cache livelock, 2026-11-25) generates
 `<build dir>/idf_patch_components/hal` at every configure in the same way, and that component overrides ESP-IDF's `hal`
 (`EXTRA_COMPONENT_DIRS`; the bootloader keeps IDF's own). It holds symlinks to every entry of IDF's `components/hal`
-(v6.1) and one patched copy. It applies to every P4 target; on `ESP32-P4-rev1.3` builds the setter it calls compiles to
+(v6.1.1) and one patched copy. It applies to every P4 target; on `ESP32-P4-rev1.3` builds the setter it calls compiles to
 nothing. The C6 projects don't include it.
 
 - `cache_hal.c`: in `cache_hal_init`, after IDF's
@@ -610,14 +639,19 @@ nothing. The C6 projects don't include it.
 
 Vendored from:
 
-- Component: `espressif/usb_host_cdc_acm` 2.4.1 (ESP Component Registry; esp-usb commit
-  `eb0f02163be96dfc753cf43d1207329e44f1ca60`, `host/class/cdc/usb_host_cdc_acm`), component hash
-  `5bc1372b46de79ccae1dd17de48e30dfa1e8ab75269c2ebf54da01370f9e42fb`.
-- Copied unchanged from the managed component the build resolved (every file matched the archive's `CHECKSUMS.json`;
-  that file and `.component_hash` are left out) to `p4/components/usb_host_cdc_acm`.
+- Component: `espressif/usb_host_cdc_acm` 2.5.0 (ESP Component Registry; esp-usb commit
+  `a3f09cbb6e789a9628b0f2cdac2e7a662db9dd98`, `host/class/cdc/usb_host_cdc_acm`), component hash
+  `adb13068187e723df8dbc2e42fcb15a765d4599a401e2e0385eff361d3fc5239`.
+- The registry's archive (its files give that component hash), copied to `p4/components/usb_host_cdc_acm`. First
+  vendored at 2.4.1; moved to 2.5.0 on 2026-12-26 with a three-way merge (2.4.1, 2.5.0, ours). None of the patches is
+  fixed upstream in 2.5.0. The difference to the archive is patches 30, 31, 32, 33, 46 and 53 and nothing else.
 - `override_path` in `p4/components/radio_mux/idf_component.yml` makes every user (radio_mux, `usb_host_ch34x_vcp`
   2.2.1, `usb_host_cp210x_vcp` 2.2.0, `esp-serial-flasher`) build this copy; `p4/dependencies.lock` lists it as a
   `local` source and no `espressif__usb_host_cdc_acm` is downloaded.
+- `CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS` (new in `espressif/usb` 1.7.0, supported by the driver since
+  2.5.0) must stay off, its default: with it the driver has no task of its own and nothing here calls
+  `usb_host_common_clients_handle_events`; `usb_port` and `usbip` handle their own clients too. Patches 32 and 33
+  rely on the driver's task.
 
 Same rules as above: upstream formatting, excluded from pre-commit, every change listed here. Patch numbers continue
 the sequence above.
@@ -637,32 +671,27 @@ the sequence above.
    CH34x status decision is host-tested in radio_mux (`radio_mux_ch34x_uart_error`).
    (docs/superpowers/specs/2026-11-06-radio-channel-mux-design.md; docs/radios.md, counter `uart_errors`)
 
-31. Applied (CH34x late answers, 2026-11-07). `usb_host_cdc_acm`: the bulk IN transfer keeps the length asked for at
+31. Applied (CH34x late answers, 2026-11-07). `usb_host_cdc_acm`: the bulk IN transfer keeps the length set at
    open. `include/esp_private/cdc_host_common.h`: new field `data.in_xfer_len`; `cdc_acm_host.c`
-   `cdc_acm_transfers_allocate` sets it to the asked length rounded down to whole max packets (below one packet:
-   upstream's length from the allocated buffer) and uses it for the first submit; `cdc_acm_reset_in_transfer` uses it
-   instead of the allocated `data_buffer_size`. Reason: `urb_alloc` rounds transfer buffers up to the cache line (at
-   least 64 bytes on the P4), so a one-packet (32-byte) CH340 IN transfer became two packets after the first
-   completion. A bulk IN transfer completes only on a short packet or when full, and USB serial bridges send no ZLP:
-   a received burst ending on a packet boundary stayed in the transfer until the device sent again, which showed as
-   ~2 s late answers on the OllyZig (CH340) under Zigbee and rcp-proxy load. radio_mux's `usb_transport.c` asks for
-   one max packet (`in_buffer_size` 0). Linux's usb-serial also reads one max packet per URB, but keeps two read URBs
-   in flight, so the bridge always has a transfer to complete into; this driver has one IN transfer in flight, so
-   every packet now waits for a software turnaround (completion, `data_cb`, resubmit) that the bridge's receive FIFO
-   must cover. Not measured under a sustained stream yet (docs/radios.md, "Verifying on a board"); if `uart_errors`
-   or `drops` move there, the fallback is a longer transfer only for devices known to send ZLPs, or a second IN
-   transfer here. Below one packet (`0 < in_buf_len < MPS` with a buffer still under one MPS after the cache-line
-   rounding, for example an HS device with MPS 512 asked for 100 bytes) `in_xfer_len` comes out 0 and a zero-length
-   IN is submitted, as upstream also did; this project never asks for that (it passes 0). Upstream's `host_test` that
-   opens with `in_buffer_size = 100` (`test_device_interaction.cpp`) would now expect a first submit of 64 bytes, not
-   100: adjust it if that test is ever revived here. Host test: none (no USB host mocks, see patch 30).
+   `cdc_acm_transfers_allocate` sets it to the asked length rounded up to whole max packets (since 2.5.0 upstream's
+   own `rounded_len`; before, this patch rounded down) and uses it for the first submit; `cdc_acm_reset_in_transfer`
+   uses it instead of the allocated `data_buffer_size`, which upstream still takes after the first completion.
+   Reason: `urb_alloc` rounds transfer buffers up to the cache line (at least 64 bytes on the P4), so a one-packet
+   (32-byte) CH340 IN transfer became two packets after the first completion. A bulk IN transfer completes only on a
+   short packet or when full, and USB serial bridges send no ZLP: a received burst ending on a packet boundary stayed
+   in the transfer until the device sent again, which showed as ~2 s late answers on the OllyZig (CH340) under Zigbee
+   and rcp-proxy load. Open a bridge that sends no ZLP with `in_buffer_size` 0 or exactly one max packet: rounding up
+   makes 100 at a max packet of 64 two packets, which brings the late answers back. radio_mux's `usb_transport.c`
+   passes 0; `esp-serial-flasher` passes 512, a multiple of the max packet, which the rounding leaves alone.
+   Linux's usb-serial also reads one max packet per URB, with two read URBs in flight; the number in flight here, and
+   the measurements under a sustained stream, are patch 32's. Host test: none (no USB host mocks, see patch 30).
    (docs/superpowers/specs/2026-11-06-radio-channel-mux-design.md)
 
 32. Applied (CH34x UART overrun, 2026-11-07). `usb_host_cdc_acm`: `CDC_ACM_IN_XFERS` (8) bulk IN transfers in flight
    per device. `include/esp_private/cdc_host_common.h`: new `CDC_ACM_IN_XFERS`; `data.in_xfer`,
    `data.in_data_buffer_base` and `data.in_polling` become arrays of that size (`in_xfer_len` and `in_mps` stay shared:
    the transfers are allocated alike). `cdc_acm_host.c`: `cdc_acm_transfers_allocate` allocates each transfer (patch
-   28's length for all; a failed allocation frees the ones before it); `cdc_acm_transfers_free` frees each;
+   31's length for all; a failed allocation frees the ones before it); `cdc_acm_transfers_free` frees each;
    `cdc_acm_reset_in_transfer` takes the transfer's index; the new `cdc_acm_submit_in_polls` submits every transfer not
    already polling, in index order, from `cdc_acm_start` and `cdc_acm_resume`; `cdc_acm_suspend_polling` and
    `cdc_acm_host_close` clear every `in_polling` flag, and close halts, flushes and clears the shared endpoint once
@@ -673,9 +702,10 @@ the sequence above.
    `usb_host.c` `_handle_pending_ep` dequeues them in that order and runs each callback to its end on the CDC driver
    task (`usb_host_client_handle_events`), so `data_cb` sees the data in arrival order, one call at a time; the
    resubmit inside the callback goes behind the transfer still in flight. "Data not processed" (`data_cb` returning
-   false): upstream appends the next data into the same buffer (not on the P4: `SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE`
-   only warns there); with more than one transfer the next data already lands in another transfer, so it is treated
-   as processed, with one `ESP_LOGW` per boot; with `CDC_ACM_IN_XFERS` 1 the upstream code is compiled unchanged.
+   false): upstream appends the next data into the same buffer (not on the P4, `SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE`,
+   and the ESP32-S31: it only warns there); with more than one transfer the next data already lands in another
+   transfer, so it is treated as processed, with one `ESP_LOGW` per boot; with `CDC_ACM_IN_XFERS` 1 the upstream
+   code is compiled unchanged.
    radio_mux's `data_cb` always returns true; the ch34x and cp210x VCP drivers pass the user's callback through.
    Memory: seven more transfers per open device (one max packet each, a 64-byte DMA buffer after the cache-line
    rounding: 448 bytes).
@@ -918,6 +948,27 @@ the sequence above.
      it but the UI's files and redirects. The stub in `tests/host_platform.{h,c}` has the new name. The headers are
      checked on a board (`p4/pytest/test_auth.py`).
 
+63. Applied (ESP-IDF v6.1.1 update, 2026-12-26; found by reading, not reproduced). `espressif/mdns` and ESP-IDF's
+   `esp_openthread_trel.c` (**no source change** in either): link-time interposition of `mdns_browse_new`.
+   `p4/components/br_core/CMakeLists.txt` adds the INTERFACE link option `-Wl,--wrap=mdns_browse_new`, and
+   `p4/components/br_core/trel_gate.c` puts a gate around the notifier that `otPlatTrelEnable` registers for `_trel._udp`:
+   our notifier takes the gate's mutex, which is never deleted, and calls ESP-IDF's only while the gate is open. A browse
+   for any other service passes through. `core_teardown_openthread` closes the gate right before `esp_openthread_deinit`,
+   which waits for a notifier in flight; when it does not end within 5 s the board faults and restarts, as when the main
+   loop does not stop. The next `otPlatTrelEnable` opens it.
+   Reason: since mdns 1.16.1 a browse notifier runs without the library's service lock (1.14.1 held it), so
+   `mdns_browse_delete` in `otPlatTrelDisable` can return while ESP-IDF's `trel_browse_notifier` runs on the mDNS task or is
+   about to be called. It then waits for the OpenThread task switching lock without a limit, or holds it, while
+   `esp_openthread_deinit` deletes that lock and finalises the instance. Every radio push, channel move and mode change
+   tears OpenThread down. A counter in our code would miss a notifier that has left the service lock and not entered it yet.
+   Lock order: the gate, then the task switching lock. `otPlatTrelEnable` holds only the outer OpenThread lock when it opens
+   the gate, which no notifier takes; the teardown closes it with no OpenThread lock held. A TREL switched off at run time
+   leaves the gate open: OpenThread and its locks stay, and OpenThread ignores the result.
+   Host tests: `test_host/main/test_trel_gate.c`; the flag: `tools/tests/test_mdns_config.py`. Check with every mdns version
+   the points of patch 13, and that `mdns_browse_delete` still removes a browse by service and protocol, whatever its
+   notifier. It can go when `mdns_browse_delete` waits for a running notifier, or when ESP-IDF's TREL port does before
+   `esp_openthread_deinit` deletes the lock.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,
@@ -935,7 +986,7 @@ the sequence above.
 - `CONFIG_OPENTHREAD_CLI_OTA=n` in `p4/sdkconfig.defaults`: the Kconfig option of
   `espressif/esp_ot_cli_extension` that enables its OTA command (which uses `esp_br_http_ota` and
   would bypass the bundle format). Its default is already `n`; it is set explicitly.
-- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.0.0`, `mdns ^1.0.0`,
+- `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patches 13 and 63),
   `esp-serial-flasher ==1.11.0` (the version proven in Phase 0), and `protocol_examples_common` from
   `${IDF_PATH}/examples/common_components` (`esp_br_web.c` includes `protocol_examples_common.h`).
 - R14 (2026-10-31): the RCP firmware is distributed and updated separately from the P4 image. There is no

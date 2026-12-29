@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 import requests
 from conftest import CONSOLE_READY
+from console_patterns import OTA_STATE
 
 CONSOLE_TIMEOUT_S = 10
 VALID_TIMEOUT_S = 100
 BOOT_TIMEOUT_S = 60
-OTA_STATE = rb"ota_state: running=(\d) state=(\w+)"
 
 
 def ota_state(dut):

@@ -11,7 +11,8 @@
 //    own address, so rule 1 does not see them. Without this rule the spike's backbone VLAN went silent 15 s after boot; the
 //    reflected queries (the board's own name probes) had to go as well as the responses.
 //
-// __wrap_mdns_priv_pcb_set_duplicate() at the end keeps a record that still gets through from switching a VLAN off.
+// __wrap_mdns_priv_netif_get_other_interface() and __wrap_mdns_priv_pcb_set_duplicate() at the end keep a record that still
+// gets through from switching a VLAN off.
 //
 // Everything else runs in lwIP's thread, like the callback it guards: the work buffers are static and have no lock. The library
 // calls lwIP's thread and waits for it with its service lock held, so nothing here may call a public mdns_* function or wait
@@ -44,7 +45,7 @@ static const char *TAG = "netcfg_mdns";
 #define DNS_FLAG_RESPONSE 0x80 /* in the first of the two flag bytes */
 #define LOG_INTERVAL_US (60 * 1000 * 1000LL)
 
-// Private symbol of espressif/mdns 1.14.1 (PATCHES.md entry 13; the version is pinned).
+// Private symbol of espressif/mdns 1.16.1 (PATCHES.md entry 13; the version is pinned).
 const char *mdns_priv_get_global_hostname(void);
 
 void __real_udp_recv(struct udp_pcb *pcb, udp_recv_fn recv, void *recv_arg);
@@ -266,11 +267,24 @@ static void mdns_input_filter(void *arg, struct udp_pcb *pcb, struct pbuf *p, co
     s_recv(arg, pcb, p, addr, port);
 }
 
-// The library calls this when a record gives a name of the board the address of the interface's "other" one: it takes the two
-// for one network and switches this one off until the other goes down. It never sets the "other" of an interface registered
-// with mdns_register_netif(), and the 0 left there means the first one. So one record with the first VLAN's address, under a
-// name rule 3 does not cover or in a packet that does not parse, silenced the second VLAN. Two VLANs are never one network:
-// do nothing. The library then ignores the rest of the packet. Runs in the library's task.
+// A record that gives a name of the board another address is a name conflict. If the address is lower than the interface's own,
+// the board wins and the library looks no further. If it is higher, the library asks for the "other" interface: with the
+// address of that one it takes the two for one network and switches one off until the other goes down. Two VLANs are never
+// one network, and such a record is no conflict either: the library has to ignore the rest of the packet. So it needs the
+// right "other" interface, and a set_duplicate() that does nothing.
+//
+// The library never sets the "other" of an interface registered with mdns_register_netif(), and then answers "none", which
+// makes every higher address a conflict. With two interfaces the other one is the other slot: a free slot has no netif, and no
+// address.
+// Runs in the library's task, also under its lock: takes no lock and calls nothing.
+_Static_assert(CONFIG_MDNS_MAX_INTERFACES == 2, "the other of two interfaces is tcpip_if ^ 1");
+
+size_t __wrap_mdns_priv_netif_get_other_interface(size_t tcpip_if)
+{
+    return tcpip_if < CONFIG_MDNS_MAX_INTERFACES ? tcpip_if ^ 1 : CONFIG_MDNS_MAX_INTERFACES;
+}
+
+// Keeps the interface on. The original would switch it off as a duplicate of the other one.
 void __wrap_mdns_priv_pcb_set_duplicate(size_t tcpip_if)
 {
     (void)tcpip_if;

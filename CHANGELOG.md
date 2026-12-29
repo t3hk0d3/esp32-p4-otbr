@@ -49,6 +49,12 @@ release's `versions.txt`.
 
 - Browser flasher: updated to esptool-js 0.8.0, which itself runs the flash power-on fix of P4 chips of revision
   v3.1 and later after its reset on the baud rate change, so the flasher's own workaround is gone.
+- With TREL, the board asks for the mDNS records of TREL peers again before they expire, so a peer that is still there does
+  not age out. Expect a few more mDNS queries on the Thread backbone network.
+- USB: claiming an interface of a High-Speed device now fails, over USB/IP too, when one of its interrupt endpoints has
+  an interval (`bInterval`) outside 1 to 16. Only that interface is affected.
+- The firmware is built with ESP-IDF v6.1.1 (v6.1 before). The C6 and C5 base images keep their names, so a board with
+  the maintenance jumper does not rewrite its radio's bootloader because of this.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).
   `PUT /device/network` still accepts the old shape. Downgrade: a config that today's shape can say (one network, or
@@ -94,6 +100,10 @@ release's `versions.txt`.
   filter is full, it falls back to receiving all multicast.
 - A board whose settings storage is full no longer restarts in a loop, unreachable over the network. It runs without
   Thread and says why (`fault_reason` is `storage full`). See `docs/troubleshooting.md`.
+- Updated USB host library: a device behind an external hub gets its recovery time after a port reset, and USB/IP no
+  longer reports more data than arrived for an interrupt IN transfer.
+- An RCP proxy target given as a `.local` name that only has an IPv6 link-local address is addressed on the network
+  that answered.
 
 ## [0.8.0] - 2026-12-08
 

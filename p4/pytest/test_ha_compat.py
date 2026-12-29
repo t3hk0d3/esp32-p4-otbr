@@ -20,6 +20,10 @@ from board_auth import expect_answer, secrets_hidden
 from conftest import require_border_router, wait_ot_state
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools"))
+
+from dataset_tlvs import same_tlvs
+
 DRIVER = REPO / "tools" / "otbr_compat.py"
 DRIVER_TIMEOUT_S = 540
 LEADER_TIMEOUT_S = 90
@@ -60,7 +64,9 @@ class TestEveryPythonOtbrApiCall:
             headers={"Accept": "text/plain"},
             timeout=10,
         )
-        assert response.text.strip().lower() == stored_dataset.lower()
+        assert same_tlvs(
+            bytes.fromhex(response.text.strip()), bytes.fromhex(stored_dataset)
+        )
         assert requests.get(f"{base_url}/node/state", timeout=10).json() in {
             "leader",
             "router",

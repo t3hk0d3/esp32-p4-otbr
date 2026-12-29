@@ -141,13 +141,41 @@ def test_changes_below_test_host_and_build_directories_keep_the_version(repo):
         "common/radio_board/radio_esp32c6.h",
         "radio_updater/sdkconfig.defaults",
         "radio_updater/CMakeLists.txt",
-        "IDF_VERSION",
     ],
 )
 def test_changing_an_input_changes_the_version(repo, name):
     first = configure(repo)
     write(repo, name, "changed\n")
     assert configure(repo) != first
+
+
+def test_an_idf_patch_release_keeps_the_version(repo):
+    first = configure(repo)
+    write(repo, "IDF_VERSION", "v6.1.1\n")
+    assert configure(repo) == first
+
+
+def test_an_idf_minor_release_changes_the_version(repo):
+    write(repo, "IDF_VERSION", "v6.1.1\n")
+    first = configure(repo)
+    write(repo, "IDF_VERSION", "v6.2\n")
+    assert configure(repo) != first
+
+
+@pytest.mark.parametrize(
+    "text", ["6.1\n", "v6\n", "v6.1-rc1\n", "release/v6.1\n", "v6.1.1.1\n", ""]
+)
+def test_an_idf_version_that_is_not_a_release_fails_the_configure(repo, text):
+    write(repo, "IDF_VERSION", text)
+    result = subprocess.run(
+        ["cmake", "-S", ".", "-B", "build", "-DIDF_TARGET=esp32c6"],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "IDF_VERSION" in result.stderr
 
 
 def test_adding_a_source_file_to_an_input_directory_changes_the_version(repo):

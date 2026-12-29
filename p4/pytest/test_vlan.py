@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 import requests
 from conftest import BOOT_TIMEOUT_S, CONSOLE_READY, ROM_BANNER, ot, wait_ot_state
+from console_patterns import MODE_LOG
 from test_br_boot import MDNS_IMAGE
 from test_latency import thread_peer_address  # noqa: F401  (fixture)
 from test_pd import (
@@ -103,7 +104,6 @@ ROLES_MDNS_LOG = (
     "mDNS active on thread_bb",
     "mDNS on thread_bb: without _meshcop._udp",
 )
-MODE_LOG = r"netcfg: mode (single|split)( \(trial\))?"
 
 # Runs in a container: one raw HTTP request, so that a closed connection is seen as EOF. Prints one JSON line.
 HTTP_SNIPPET = textwrap.dedent("""
@@ -171,14 +171,22 @@ TCP_SNIPPET = textwrap.dedent("""
     print(json.dumps({"outcome": outcome}))
 """)
 
-# Runs in a container: a WebSocket upgrade request; prints {"status": <HTTP status or None>, "closed": <bool>}.
+# Runs in a container: a WebSocket upgrade request; prints {"status": <HTTP status or None>, "closed": <bool>}, and
+# "error" when the request failed.
 WS_UPGRADE_SNIPPET = textwrap.dedent("""
     import json, socket, sys
     host, path = sys.argv[1:3]
     head = f"GET {path} HTTP/1.1\\r\\nHost: board\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n"
     head += "Sec-WebSocket-Version: 13\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n\\r\\n"
     try:
-        sock = socket.create_connection((host, 80), timeout=4)
+        # A fresh container has a tentative link-local address for a second: connect again instead of waiting.
+        for attempt in range(4):
+            try:
+                sock = socket.create_connection((host, 80), timeout=4)
+                break
+            except socket.timeout:
+                if attempt == 3:
+                    raise
         sock.sendall(head.encode())
         sock.settimeout(2)
         data, closed = b"", False
@@ -405,10 +413,13 @@ def tcp_outcome(side, host, port, payload_hex="", setup=""):
 
 
 def ws_upgrade_from(side, host, path):
-    """{"status", "closed"} of a WebSocket upgrade request from the segment `side` to `host` (address with zone)."""
+    """{"status", "closed"} of a WebSocket upgrade request from the segment `side` to `host` (address with zone).
+    A request that failed (no connection, a reset) is an assertion with its reason."""
     result = docker_run(side, sh(WS_UPGRADE_SNIPPET, host, path))
     assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout.strip().splitlines()[-1])
+    reply = json.loads(result.stdout.strip().splitlines()[-1])
+    assert "error" not in reply, reply["error"]
+    return reply
 
 
 def json_from(side, host, path):
@@ -558,7 +569,7 @@ def same_addr(a, b):
 
 def wait_mode(dut, mode, trial):
     """Wait for the boot log of `mode`; `trial` is whether the trial marker must be there."""
-    match = dut.expect(re.compile(MODE_LOG.encode()), timeout=BOOT_TIMEOUT_S)
+    match = dut.expect(MODE_LOG, timeout=BOOT_TIMEOUT_S)
     assert match.group(1).decode() == mode
     assert bool(match.group(2)) == trial
 
@@ -2024,24 +2035,26 @@ class TestRolesIssue83Zigbee:
         )
 
     def test_todays_split_roles_answer_on_mgmt_and_are_refused_on_thread_bb(
-        self, http, split_board
+        self, http, roles_board, rig
     ):
         # With today's split roles: /zigbee answers on mgmt and is refused on thread_bb, as today.
         if not zigbee_running(http):
             pytest.skip("no radio channel runs in ziggurat mode (see test_zigbee.py)")
+        # Only now: http asks the single-mode address.
+        state = roles_board(split_config(rig))
         check_effects(
             [
                 (
                     "mgmt: the upgrade succeeds",
                     lambda: ws_upgrade_from(
-                        "mgmt", link_local(split_board, "mgmt"), "/zigbee"
+                        "mgmt", link_local(state, "mgmt"), "/zigbee"
                     )["status"],
                     requests.codes.switching_protocols,
                 ),
                 (
                     "thread_bb: 403",
                     lambda: ws_upgrade_from(
-                        "thread", link_local(split_board, "thread_bb"), "/zigbee"
+                        "thread", link_local(state, "thread_bb"), "/zigbee"
                     )["status"],
                     requests.codes.forbidden,
                 ),

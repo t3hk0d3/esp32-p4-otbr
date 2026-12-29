@@ -82,7 +82,7 @@ const char *routing_bgp_state_name(int state)
 /*
  * ---- address text ----
  *
- * Not inet_pton / inet_ntop: on the target they are lwIP's (ip6addr_aton / ip6addr_ntoa_r, ESP-IDF 6.1), which accept
+ * Not inet_pton / inet_ntop: on the target they are lwIP's (ip6addr_aton / ip6addr_ntoa_r, ESP-IDF v6.1.1), which accept
  * a zone, a "/len", trailing text, a trailing colon, embedded IPv4 and groups of more than 4 digits, and print upper case
  * with the first (not the longest) zero run compressed; the host tests would also run glibc's instead. The tests pin
  * both behaviours.

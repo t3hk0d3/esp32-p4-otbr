@@ -74,7 +74,7 @@ static esp_err_t fake_blob_set(const char *ns, const char *key, const void *buf,
     return ESP_OK;
 }
 
-/** Like ESP-IDF v6.1's esp_log_level_set: "*" sets the default and forgets every per-tag level. */
+/** Like ESP-IDF v6.1.1's esp_log_level_set: "*" sets the default and forgets every per-tag level. */
 static void fake_level_set(const char *tag, esp_log_level_t level)
 {
     s_fake.level_calls++;

@@ -19,9 +19,11 @@ no-wires first install through ESP-Hosted).
 - `common/`: code shared by the projects (`radio_board` per-chip radio facts and the radio flash layout, `rcp_sync_proto`, `board_cores`).
 - `tools/`: the scripts behind the Makefile (`build_all.sh`, `run_host_tests.sh`, `run_vendored_rest_tests.sh`,
   `package_release.sh`, `make_bundle.py`), `version.cmake`, `base_version.cmake`, `test_build.cmake`,
-  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver) and `tools/tests/` (tool tests).
+  `radio_updater_images.cmake`, `otbr_compat.py` (python-otbr-api driver), `dataset_tlvs.py` (compares Thread datasets for
+  it) and `tools/tests/` (tool tests).
 - `tools/zigbee_test_device/`: the rig's Zigbee test device, an on/off light router for the aux C6 devkit
-  (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`).
+  (`make zigbee-test-device`; driven by `p4/pytest/zigbee_device.py`). Its esp-zigbee-lib is held at 2.1.0
+  ([esp-zigbee-sdk#960](https://github.com/espressif/esp-zigbee-sdk/issues/960)).
 - `case/`: the parametric 3D-printable case (`p4_case/` package, `tests/`, throwaway `sketches/`); see
   [case.md](case.md).
 - `docs/`: this documentation, the design spec and plan, Phase 0 results (hardware facts).
@@ -34,7 +36,7 @@ change to them and the link-time mDNS filter for `espressif/mdns` is listed in
 [`p4/components/PATCHES.md`](../p4/components/PATCHES.md) (patches 1 to 21; 4 and 6 were not applied, 13 is the mDNS
 filter), together with the REST guard table (which endpoint answers 409 or 503 in which mode). They stay under Apache-2.0.
 
-`usb_host_cdc_acm` is `espressif/usb_host_cdc_acm` 2.4.1 from the component registry, vendored so the radio mux can
+`usb_host_cdc_acm` is `espressif/usb_host_cdc_acm` 2.5.0 from the component registry, vendored so the radio mux can
 patch it; `override_path` in `p4/components/radio_mux/idf_component.yml` makes every user of the component (the CH34x
 and CP210x drivers, esp-serial-flasher) build this copy. Its changes are in the same `PATCHES.md`.
 
@@ -125,6 +127,7 @@ Tests that need a person or a special rig are deselected by marker and run with 
 - `manual_cable`: unplug and replug Ethernet (add `-s` by running pytest directly).
 - `no_jumper`: remove the jumper wires.
 - `vlan_switch`: managed switch and Docker macvlan hosts, env `VLAN_MGMT`, `VLAN_THREAD`, `HOST_IF_MGMT`, `HOST_IF_THREAD`.
+  The unknown-VLAN test in `test_vlan.py` sends from the host through a raw socket and needs root.
 
 **Latency tests (`test_latency.py`)** ping the Thread peer's OMR address through the board, so the pings must come from a
 host that has a route to the Thread network. Don't change the host's own networking. Use a disposable container on a
@@ -154,6 +157,9 @@ make lan-ping-down
   mode. Flash once (`make build-test && make flash`) and pass
   `TARGET_PYTEST=".venv/bin/pytest --skip-autoflash y"`: without it every test would flash the board again, so
   `test_routing.py` refuses to run. The PUT validation tests (`test_routing_api.py`) need no rig and run unmarked.
+
+The Zigbee pairing tests (`test_zigbee.py`) open permit-join on channel 20, so another factory-new Zigbee device nearby on
+that channel can join the test network.
 
 `test_hosted_install.py` (the no-wires first install) skips unless `OTBR_C6_STOCK_URL`, `OTBR_C6_INSTALLER` and
 `OTBR_RCP_IMAGE` are set. `OTBR_C6_STOCK_URL` is an HTTP server on the build directory of an ESP-Hosted C6 slave (e.g.
@@ -216,11 +222,53 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
 - The `br_core` give-up path after repeated radio failures, and the fall-back to the default network config when the
   stored config cannot be applied (host-tested only).
 - Several boards on one Thread network.
-- Zigbee mode: built and host-tested; its on-board tests (`p4/pytest/test_zigbee.py`) are written.
 - The USB port watcher and the CDC open fix (plan `docs/superpowers/plans/2026-12-02-usb-port-recovery.md`): host-tested
   and built only; its Task 5 lists the on-board checks.
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
+
+### Dependency update (2026-12-26 to 2026-12-28)
+
+ESP-IDF v6.1.1, mdns 1.16.1, usb 1.7.0, usb_host_cdc_acm 2.5.0 and smaller components. The board pass ran on aa3b8f62
+(from 2026-12-26) and, after merging master, on 9bdf1048 and 98096b64 (2026-12-28). No panic in any log. About 1.2 KB
+less internal heap is free than on master (3f4cefd6, same settings, about 146 s after a restart: 193267 bytes against
+194427).
+
+- **p4-otbr-a (P4 with C6 radio), aa3b8f62:**
+  - Passed: mDNS on two VLANs 6/6, multicast router advertisements 2/2, `test_br_boot` 19/19, `test_diag` 4/4,
+    `test_boot` 6/6 (all but the cable test), `test_rcp_push` 4/4, radio firmware through the device API 17/17, sniffer
+    8/8, `test_ota` 6/6, `test_trel` with a second border router 9/9, 40 OpenThread restarts in a row 40/40, a downgrade
+    to v0.8.0 and the update back, 43 hours without a restart.
+  - Radio firmware end to end: 6 passed, 2 not run (they need the jumper).
+  - `test_channels`: 26 passed, 3 failed, 1 skipped. The failures were outdated field lists in the tests; the three pass
+    on the merged build.
+  - The rest of `test_vlan.py` ran in two parts, with no full recorded pass. 2026-12-26: the tests before the IPv6
+    class, cut off by a restart of the PC, the log lost; three failures were seen up to then. 2026-12-28: 36 of the 75
+    tests (the IPv6 class, the `is_ignored` tests and those three again): 30 passed, 3 failed, 3 skipped.
+  - The three failures were in the tests. The split-roles Zigbee test is fixed and passed on the merged build. The Home
+    Assistant test (`test_home_assistant_rest_works_on_thread_bb_and_is_refused_on_mgmt`) is fixed but was not run again
+    on a board; its comparison has a host test. The unknown-VLAN test needs root for its raw socket.
+- **p4-otbr-a, merged build:**
+  - Update over OTA with the C6 radio update OK, self-update 12/12, `test_ha_compat` 5 passed and 2 skipped,
+    `test_device_api` 42 passed and 1 failed (the test read an address before its line was complete; fixed with this
+    update).
+  - Zigbee without pairing 10 passed and 1 skipped. Zigbee pairing (`test_device_joins_and_toggles`,
+    `test_latency_p50`) 2/2 with the test device on esp-zigbee-lib 2.1.0. The two Zigbee role tests of `test_vlan.py`
+    (`TestRolesIssue83Zigbee`, radio in `ziggurat` mode) 2/2.
+  - `test_boot` 6/6, `test_rcp_push` 4/4 and `test_ota` 6/6 again with the final tests.
+  - In the first Zigbee run `test_reconnect_gets_hello_within_5s` failed once: the radio did not answer the configure
+    request in 2 s right after a reset (`radio_configure failed`), the board reset the radio and the radio was ready
+    again. It passed when repeated. Not explained.
+- **nano-db-a (P4 rev 3.2, C5 radio):** 6/6 first starts after an update without the rev 3 cache crash, C5 radio update
+  OK; with an nRF52840 radio on USB (CDC-ACM), dongle tests 9/9.
+- **moddevkit-a (P4 rev 3.2):** the SONOFF MG24 dongle (CP2102N) was detected; 60 reopens under traffic without an
+  error.
+
+Not run: a CH340 dongle (none connected), unplugging a dongle, recovery with the jumper, USB hub and port recovery, the
+RCP proxy to a `.local` target, USB/IP with a HID device, a long soak of the web UI and the Logs page, mDNS after an
+Ethernet link drop, the installation from the Flash page, the USB/IP static-prefix test (USB/IP was off), the lookup of
+a name that the only IPv4 DNS server denies (the lease has two servers), the unknown-VLAN test (needs root; the board's
+own counter did count such frames).
 
 ### The DEV-KITs and the NANO
 
@@ -496,7 +544,10 @@ Thresholds are fixed before the start; a miss is a bug to debug, not a retry.
 ### Networks and roles
 
 Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-board tests are in
-`p4/pytest/test_vlan.py` (`-m vlan_switch`), written and not run yet. To check on one board with the VLAN rig:
+`p4/pytest/test_vlan.py` (`-m vlan_switch`). They have run on p4-otbr-a; the last result is under
+[Dependency update](#dependency-update-2026-12-26-to-2026-12-28). They cover parts of the list below; the Zigbee part of
+item 4 is covered by `test_zigbee_on_b_is_upgraded_there_and_refused_on_a`, which passed. Item 6 is still to check by
+hand. To check on one board with the VLAN rig:
 
 1. Today's single and split configs as stored by v0.8.0: after the update the same answers on every interface, the
    same names, and the same log lines plus one new line per network by design (`netcfg: <name> vlan <tag> roles
@@ -513,7 +564,8 @@ Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, stage 1. The on-b
 
 ### mDNS per network
 
-Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, section 6.3 (stage 2). Not run on a board yet. To check
+Spec `docs/superpowers/specs/2026-12-18-vlan-roles-design.md`, section 6.3 (stage 2). For item 1, the mDNS tests on two
+VLANs passed 6/6 on p4-otbr-a on 2026-12-26; items 2 to 6 have no recorded result here and are still to check. To check
 on one board with the VLAN rig and the Thread test peer, with Admin and Thread management on one network and the
 Thread backbone only on the other:
 
@@ -573,7 +625,7 @@ two networks (stage 2), also: a `thread-mgmt` network with IPv6 `off` has IPv4-o
 does not start mDNS over IPv6 early. Nor the RCP proxy over IPv6 with two networks: a UDP source with an address in the
 other network's /64 must get the backbone's roles (`netcfg_client_allowed` is for TCP clients only).
 
-**How it works** (ESP-IDF v6.1 facts the code rests on):
+**How it works** (ESP-IDF v6.1.1 facts the code rests on):
 
 - **DNS slots** (3, lwIP's global list): 0 and 1 are the IPv4 servers, 2 the advertised one. lwIP's one DNS callback
   (`netcfg/dns_glue.c`) applies `netcfg_dns_target_slot`: an IPv4 server goes into its slot; the first server of an

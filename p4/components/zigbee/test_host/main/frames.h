@@ -5,7 +5,7 @@
  *
  * These frames are CONSTRUCTED, not captured: the boards were busy, so nothing was recorded from OpenThread's
  * RadioSpinel talking to the C6 or the CC2652P. Each builder packs its frame with OpenThread's own spinel.c
- * (spinel_datatype_pack, ESP-IDF 6.1, compiled by path into this test) in the layout the RCP side writes and
+ * (spinel_datatype_pack, ESP-IDF v6.1.1, compiled by path into this test) in the layout the RCP side writes and
  * RadioSpinel parses. The function each one mirrors is named next to it:
  *   - OpenThread's RCP: src/ncp/ncp_base.cpp, src/ncp/ncp_base_radio.cpp (NcpBase);
  *   - the host: src/lib/spinel/radio_spinel.cpp (RadioSpinel), src/lib/spinel/spinel_driver.cpp (SpinelDriver).

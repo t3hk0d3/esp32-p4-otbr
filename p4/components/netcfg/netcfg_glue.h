@@ -41,7 +41,7 @@ uint32_t netcfg_vlan_dropped(void);
 void netcfg_mcast_glue_init(esp_eth_handle_t eth);
 /** esp_netif driver_set_mac_filter of every netcfg netif; `handle` is unused. */
 esp_err_t netcfg_mcast_set_mac_filter(void *handle, const uint8_t *mac, size_t mac_len, bool add);
-/** Join all-nodes ff02::1 (33:33:00:00:00:01), which lwIP never joins itself. */
+/** Join all-nodes ff02::1 (33:33:00:00:00:01): lwIP never does, and esp_netif's own add is lost (mcast_glue.c). */
 esp_err_t netcfg_mcast_glue_join_all_nodes(void);
 /** Free every filter slot, turn pass-all-multicast off, empty the table. */
 esp_err_t netcfg_mcast_glue_reset(void);

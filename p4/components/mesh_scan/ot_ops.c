@@ -70,7 +70,7 @@ _Static_assert(sizeof(((mesh_scan_child_t *)0)->ext) == sizeof(otExtAddress), "e
 // OpenThread's task queue runs a function on the OpenThread task with the lock held. Its header is private to the
 // component, the function itself is exported (br_core.c declares it the same way).
 typedef void (*ot_task_fn_t)(void *);
-// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1); revisit on an IDF update.
+// Must match components/openthread/private_include/esp_openthread_task_queue.h (IDF v6.1.1); revisit on an IDF update.
 extern esp_err_t esp_openthread_task_queue_post(ot_task_fn_t task, void *arg);
 
 static bool s_initialised;
