@@ -2,8 +2,57 @@
  * SPDX-License-Identifier: Apache-2.0 */
 #include "host_platform.h"
 #define ESP_OT_REST_API_VERSION "2.0.0"
+
+/* Low heap: after `allocs_left` more allocations of cJSON and calloc() one fails, or with `heap_stays_low` every one
+ * from there on. UINT_MAX: none fails. */
+static unsigned allocs_left = UINT_MAX;
+static bool heap_stays_low;
+static bool alloc_failed;
+static bool alloc_fails(void)
+{
+    if (allocs_left == UINT_MAX) {
+        return false;
+    }
+    if (allocs_left) {
+        allocs_left--;
+        return false;
+    }
+    alloc_failed = true;
+    if (!heap_stays_low) {
+        allocs_left = UINT_MAX;
+    }
+    return true;
+}
+static void *test_malloc(size_t size)
+{
+    return alloc_fails() ? NULL : malloc(size);
+}
+static void *test_calloc(size_t count, size_t size)
+{
+    return alloc_fails() ? NULL : calloc(count, size);
+}
+#define calloc(count, size) test_calloc(count, size)
 #include "rest_api.inc"
 #include "rest_web.inc"
+
+#undef assert
+#define assert(expression)                                               \
+    do {                                                                 \
+        if (!(expression)) {                                             \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #expression); \
+            fflush(stdout);                                              \
+            exit(1);                                                     \
+        }                                                                \
+    } while (0)
+
+static void run_case(const char *name, void (*test)(void))
+{
+    printf("RUN  %s\n", name);
+    fflush(stdout);
+    test();
+    printf("PASS %s\n", name);
+    fflush(stdout);
+}
 
 static httpd_req_t request(httpd_method_t method, const char *uri, const char *body, const char *accept,
                            const char *type)
@@ -563,6 +612,97 @@ static void test_worker_does_not_touch_the_lock_when_not_ready(void)
     rest_process_once();
     assert(mock_lock_acquires == before);
 }
+/* Forgets the worker and its data, as after a boot. */
+static void rest_forget_worker(void)
+{
+    rest_collection_delete(&s_rest_devices, NULL, esp_openthread_get_instance());
+    s_rest_task = NULL;
+    s_rest_self_read = false;
+}
+
+static void own_data_not_read_yet(void)
+{
+    assert(!s_rest_devices);
+}
+
+/* 70b8bef and patch 11: the own data is read by the worker, once, under the lock, and only when OpenThread is ready. */
+static void test_worker_reads_its_own_data_once_ready(void)
+{
+    rest_forget_worker();
+    guard_enter_mode(BR_MODE_BR_RUNNING, false);
+    unsigned before = mock_lock_acquires;
+    assert(esp_br_thread_rest_init() == ESP_OK);
+    rest_process_once();
+    assert(mock_lock_acquires == before && !s_rest_devices);
+    /* A capture starts while the worker waits for the lock: nothing is read. */
+    guard_enter_mode(BR_MODE_BR_RUNNING, true);
+    mock_on_lock = guard_flip_to_sniffer;
+    rest_process_once();
+    assert(mock_mode == BR_MODE_SNIFFER && !s_rest_devices && !s_rest_self_read);
+    guard_enter_mode(BR_MODE_BR_RUNNING, true);
+    before = mock_lock_acquires;
+    mock_on_lock = own_data_not_read_yet;
+    rest_process_once();
+    assert(!mock_on_lock && mock_lock_acquires == before + 1 && mock_sessions_open == 0);
+    assert(rest_count(s_rest_devices) == 1 && !strcmp(s_rest_devices->type, "threadBorderRouter"));
+    /* Once: an item deleted through the API stays deleted. */
+    rest_collection_delete(&s_rest_devices, NULL, esp_openthread_get_instance());
+    rest_process_once();
+    assert(rest_count(s_rest_devices) == 0);
+}
+
+/* Patch 11: whichever allocation of the first read fails, the next one has the board's own item, once; the sanitizers
+ * find what a failed read leaves behind. */
+static void own_data_survives_low_heap(bool stays_low)
+{
+    cJSON_Hooks hooks = {.malloc_fn = test_malloc, .free_fn = free};
+    cJSON_InitHooks(&hooks);
+    heap_stays_low = stays_low;
+    unsigned without_item = 0;
+    unsigned failures = 0;
+    for (;; failures++) {
+        rest_forget_worker();
+        guard_enter_mode(BR_MODE_BR_RUNNING, true);
+        alloc_failed = false;
+        allocs_left = failures;
+        rest_process_once();
+        allocs_left = UINT_MAX;
+        assert(s_rest_self_read == (rest_count(s_rest_devices) == 1));
+        without_item += !s_rest_devices;
+        rest_process_once();
+        assert(s_rest_self_read && rest_count(s_rest_devices) == 1);
+        httpd_req_t req = request(HTTP_GET, "/api/node", NULL, "application/json", NULL);
+        release(&req, run_request(&req, 200));
+        if (!alloc_failed) {
+            break;
+        }
+    }
+    assert(failures > 20 && without_item >= 2);
+    cJSON_InitHooks(NULL);
+}
+static void test_own_data_survives_one_failed_allocation(void)
+{
+    own_data_survives_low_heap(false);
+}
+static void test_own_data_survives_low_heap(void)
+{
+    own_data_survives_low_heap(true);
+}
+
+/* Patch 9 creates the worker on the first request, which must not have to wait for the worker's first cycle. */
+static void test_first_request_finds_the_own_device(void)
+{
+    rest_forget_worker();
+    guard_enter_mode(BR_MODE_BR_RUNNING, true);
+    httpd_req_t req = request(HTTP_GET, "/api/node", NULL, "application/json", NULL);
+    cJSON *json = run_request(&req, 200);
+    release(&req, json);
+    req = request(HTTP_GET, "/api/devices", NULL, "application/json", NULL);
+    json = run_request(&req, 200);
+    assert(cJSON_GetArraySize(json) == 1);
+    release(&req, json);
+}
+
 static void test_worker_polls_under_the_lock_when_ready(void)
 {
     guard_enter_mode(BR_MODE_BR_RUNNING, true);
@@ -670,6 +810,46 @@ static void deliver_only_without_address16(void)
     otNetworkDiagTlv without_address16[] = {{.mType = OT_NETWORK_DIAGNOSTIC_TLV_MODE}};
     deliver_with_tlvs(without_address16, 1);
 }
+/* Sends the set of `count` routers with rloc16 0x0400 * (i + 1); router `empty` (from 0) has no TLVs. */
+static esp_err_t stream_routers(httpd_req_t *req, unsigned count, int empty)
+{
+    thread_diagnosticTlv_set_t *set = calloc(1, sizeof(*set));
+    thread_diagnosticTlv_set_t *last = set;
+    for (unsigned i = 0; i < count; i++) {
+        last = last->next = calloc(1, sizeof(*set));
+        if ((int)i != empty) {
+            last->diagTlv_next = calloc(1, sizeof(*last->diagTlv_next));
+            last->diagTlv_next->diagTlv = calloc(1, sizeof(otNetworkDiagTlv));
+            last->diagTlv_next->diagTlv->mType = OT_NETWORK_DIAGNOSTIC_TLV_SHORT_ADDRESS;
+            last->diagTlv_next->diagTlv->mData.mAddr16 = 0x0400 * (i + 1);
+        }
+    }
+    esp_err_t err = stream_diagnostic_set(req, set);
+    destroy_thread_diagnosticTlv_set(set);
+    return err;
+}
+
+/* 76ff959: /topology and /diagnostics send one router at a time; the sanitizers find a leak on every way out. */
+static void test_diagnostic_stream(void)
+{
+    mock_reset();
+    httpd_req_t req = {0};
+    assert(stream_routers(&req, 3, -1) == ESP_OK);
+    assert(!strcmp(mock_chunks, "{\"Rloc16\":1024},{\"Rloc16\":2048},{\"Rloc16\":3072}"));
+    assert(mock_chunk_count == 5);
+    /* A router without TLVs leaves no entry and no separator, also when it is the first one. */
+    mock_reset();
+    assert(stream_routers(&req, 2, 0) == ESP_OK);
+    assert(!strcmp(mock_chunks, "{\"Rloc16\":2048}"));
+    mock_reset();
+    assert(stream_routers(&req, 0, -1) == ESP_OK && !mock_chunk_count);
+    /* The client is gone: the first failed send ends the stream with its error. */
+    mock_reset();
+    mock_chunks_until_failure = 2;
+    assert(stream_routers(&req, 3, -1) == ESP_FAIL);
+    assert(mock_chunk_count == 2);
+}
+
 static void test_topology_collector(void)
 {
     mock_reset();
@@ -677,11 +857,13 @@ static void test_topology_collector(void)
     xSemaphoreGive(s_diagnostic_semaphore);
     /* An answer without TLV 1 is skipped: nothing under "0xffee", and it does not count towards the router count. */
     mock_on_delay = deliver_answers;
-    cJSON *result = handle_ot_resource_network_diagnostics_request();
-    assert(cJSON_GetArraySize(result) == 1);
-    assert(cJSON_GetObjectItem(cJSON_GetArrayItem(result, 0), "Rloc16")->valueint == 0x0400);
+    thread_diagnosticTlv_set_t *set = handle_ot_resource_network_diagnostics_collect();
+    assert(set->next && !set->next->next); /* the first node is the set's header */
+    cJSON *router = diagnosticTlv_node_convert2_json(set->next);
+    assert(cJSON_GetObjectItem(router, "Rloc16")->valueint == 0x0400);
+    cJSON_Delete(router);
     assert(s_diag_response_count == 1);
-    cJSON_Delete(result);
+    destroy_thread_diagnosticTlv_set(set);
     /* Patch 23: the collection releases its netdiag_mux listener, and a late answer is dropped without counting. */
     assert(mock_netdiag_releases == 1);
     otNetworkDiagTlv late[] = {{.mType = OT_NETWORK_DIAGNOSTIC_TLV_SHORT_ADDRESS, .mData.mAddr16 = 0x0800}};
@@ -691,38 +873,43 @@ static void test_topology_collector(void)
     mock_reset();
     xSemaphoreGive(s_diagnostic_semaphore);
     mock_on_delay = deliver_only_without_address16;
-    result = handle_ot_resource_network_diagnostics_request();
-    assert(cJSON_GetArraySize(result) == 0);
+    set = handle_ot_resource_network_diagnostics_collect();
+    assert(!set->next);
     assert(s_diag_response_count == 0);
     assert(mock_ticks >= DIAG_MAX_TIMEOUT_MS);
-    cJSON_Delete(result);
+    destroy_thread_diagnosticTlv_set(set);
 }
 
 int main(void)
 {
     mock_reset();
     assert(esp_otbr_thread_rest_register(NULL) == ESP_OK && mock_registered == 28);
-    test_node();
-    test_route_matrix();
-    test_routing();
-    test_dataset();
-    test_dataset_active_while_running();
-    test_actions();
-    test_commissioner_and_energy();
-    test_guard_br_running();
-    test_guard_sniffer();
-    test_guard_radio_fault();
-    test_guard_no_radio();
-    test_guard_mode_change_while_waiting_for_the_lock();
-    test_guard_background_poll();
-    test_worker_does_not_touch_the_lock_when_not_ready();
-    test_worker_polls_under_the_lock_when_ready();
-    test_no_openthread_without_a_session();
-    test_callback_wait_ends_when_not_ready();
-    test_netcfg_gate();
-    test_auth_gate();
-    test_close_hook();
-    test_topology_collector();
+    run_case("node", test_node);
+    run_case("route_matrix", test_route_matrix);
+    run_case("routing", test_routing);
+    run_case("dataset", test_dataset);
+    run_case("dataset_active_while_running", test_dataset_active_while_running);
+    run_case("actions", test_actions);
+    run_case("commissioner_and_energy", test_commissioner_and_energy);
+    run_case("guard_br_running", test_guard_br_running);
+    run_case("guard_sniffer", test_guard_sniffer);
+    run_case("guard_radio_fault", test_guard_radio_fault);
+    run_case("guard_no_radio", test_guard_no_radio);
+    run_case("guard_mode_change_while_waiting_for_the_lock", test_guard_mode_change_while_waiting_for_the_lock);
+    run_case("guard_background_poll", test_guard_background_poll);
+    run_case("worker_does_not_touch_the_lock_when_not_ready", test_worker_does_not_touch_the_lock_when_not_ready);
+    run_case("worker_reads_its_own_data_once_ready", test_worker_reads_its_own_data_once_ready);
+    run_case("own_data_survives_one_failed_allocation", test_own_data_survives_one_failed_allocation);
+    run_case("own_data_survives_low_heap", test_own_data_survives_low_heap);
+    run_case("first_request_finds_the_own_device", test_first_request_finds_the_own_device);
+    run_case("worker_polls_under_the_lock_when_ready", test_worker_polls_under_the_lock_when_ready);
+    run_case("no_openthread_without_a_session", test_no_openthread_without_a_session);
+    run_case("callback_wait_ends_when_not_ready", test_callback_wait_ends_when_not_ready);
+    run_case("netcfg_gate", test_netcfg_gate);
+    run_case("auth_gate", test_auth_gate);
+    run_case("close_hook", test_close_hook);
+    run_case("diagnostic_stream", test_diagnostic_stream);
+    run_case("topology_collector", test_topology_collector);
     rest_collection_delete(&s_rest_actions, NULL, esp_openthread_get_instance());
     rest_collection_delete(&s_rest_devices, NULL, esp_openthread_get_instance());
     rest_collection_delete(&s_rest_diagnostics, NULL, esp_openthread_get_instance());

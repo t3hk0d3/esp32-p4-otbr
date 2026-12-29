@@ -171,5 +171,9 @@ int httpd_resp_set_status(httpd_req_t *req, const char *status);
 int httpd_resp_set_type(httpd_req_t *req, const char *type);
 int httpd_resp_set_hdr(httpd_req_t *req, const char *key, const char *value);
 int httpd_resp_send(httpd_req_t *req, const char *body, size_t length);
+int httpd_resp_sendstr_chunk(httpd_req_t *req, const char *chunk);
+extern char mock_chunks[256];              /* the chunks sent so far, joined */
+extern unsigned mock_chunk_count;          /* how many of them were sent */
+extern unsigned mock_chunks_until_failure; /* sends that work before one fails; UINT_MAX: none fails */
 int httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *route);
 int hex_to_string(const uint8_t *bytes, char *text, size_t size);

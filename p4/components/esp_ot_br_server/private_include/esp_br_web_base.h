@@ -29,8 +29,6 @@ extern "C" {
 #define WPAN_STATUS_OFFLINE "offline"
 #define WPAN_STATUS_ASSOCIATED "associated"
 #define WPAN_STATUS_ASSOCIATING "associating"
-#define CREDENTIAL_TYPE_NETWORK_KEY "networkKeyType"
-#define CREDENTIAL_TYPE_PSKD "pskdType"
 #define DIAGSET_NODE_MAX_TIMEOUT_SECOND 5
 #define RLOC_STRING_MAX_SIZE 7
 
@@ -172,7 +170,8 @@ esp_err_t initialize_thread_diagnosticTlv_set(thread_diagnosticTlv_set_t *set, c
 esp_err_t update_thread_diagnosticTlv_set(thread_diagnosticTlv_set_t *set, char *rloc16,
                                           thread_diagnosticTlv_list_t *list);
 void destroy_thread_diagnosticTlv_set(thread_diagnosticTlv_set_t *set);
-cJSON *diagnosticTlv_set_convert2_json(const thread_diagnosticTlv_set_t *set);
+/* One router of the set as a JSON object, or NULL if the node carries no TLVs. */
+cJSON *diagnosticTlv_node_convert2_json(const thread_diagnosticTlv_set_t *node);
 
 void thread_node_information_reset(thread_node_information_t *node);
 cJSON *thread_node_struct_convert2_json(thread_node_information_t *node);

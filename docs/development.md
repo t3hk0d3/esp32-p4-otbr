@@ -31,7 +31,7 @@ no-wires first install through ESP-Hosted).
 
 ## Vendored code
 
-`esp_ot_br_server` and `esp_br_http_ota` come from esp-thread-br commit `1f5af46d0ccb22fe01465ba6d16a33b276c20c1b`. Every
+`esp_ot_br_server` and `esp_br_http_ota` come from esp-thread-br commit `6a8c55f6d345902d8b00a80a0d1b9c7855c3419d`. Every
 change to them and the link-time mDNS filter for `espressif/mdns` is listed in
 [`p4/components/PATCHES.md`](../p4/components/PATCHES.md) (patches 1 to 21; 4 and 6 were not applied, 13 is the mDNS
 filter), together with the REST guard table (which endpoint answers 409 or 503 in which mode). They stay under Apache-2.0.
@@ -269,6 +269,31 @@ RCP proxy to a `.local` target, USB/IP with a HID device, a long soak of the web
 Ethernet link drop, the installation from the Flash page, the USB/IP static-prefix test (USB/IP was off), the lookup of
 a name that the only IPv4 DNS server denies (the lease has two servers), the unknown-VLAN test (needs root; the board's
 own counter did count such frames).
+
+### esp-thread-br update (2026-12-28)
+
+The web GUI and REST server on esp-thread-br `6a8c55f6`, on p4-otbr-a (P4 with C6 radio), test build
+20261228T122808Z-d994885, with c6-6403 (`ot_cli`) as the peer.
+
+- **First REST request after a restart:** `GET /api/node` answered 200, in two restarts out of two.
+- **Tests:** `test_topology` 10/10, `test_ha_compat` 5 passed and 2 skipped (they need a split network),
+  `test_rest_guard` 5/5 on a board with cleared settings. In a first run two tests of `test_rest_guard` failed with 403:
+  the board still had its split-network settings, where writes on the management address are refused. These tests need a
+  board in single network mode.
+- **Form with a passphrase** (`POST /form_network`, channel 26): the request took 1.35 s, and the PSKc equals an
+  independent calculation. Pings meanwhile: 97 of 97 answered, 11.9 ms at most. The longest OpenThread lock hold in the
+  60 s around it was 340 ms, by the OpenThread task (106 ms before the form, by `br_bringup`). The httpd task's lowest
+  free stack was 1604 bytes before and after. A passphrase of 5 characters is refused.
+- **40 clients in a row that drop `GET /topology` half way** (every second one right after its request, the others after
+  the first bytes): free internal heap 181443 bytes before and 184235 after, no restart; a full `GET /topology` answers
+  200 afterwards.
+- **C6 radio update while two clients poll `/topology`:** installed in 9.7 s. The polls got 12 answers with 200 and 35
+  with 503, the slowest after 9.9 s. No restart; the board was leader again.
+- **Join by network key:** the request was answered in 0.1 s, the board became a child in the peer's network, and
+  leaving it worked. An unknown credential type and an empty PSKd are refused.
+
+Not tested: a successful join by password (`pskdType`), because the peer's firmware has no commissioner: the board
+answered error 23 after 5.6 s, as nobody accepted it. The clicks in the web UI: the same requests were sent by script.
 
 ### The DEV-KITs and the NANO
 

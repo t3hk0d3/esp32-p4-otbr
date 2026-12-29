@@ -26,7 +26,7 @@ Third-party code in this repository
 -----------------------------------
 
 p4/components/esp_ot_br_server, p4/components/esp_br_http_ota
-    From esp-thread-br (https://github.com/espressif/esp-thread-br), commit 1f5af46d0ccb22fe01465ba6d16a33b276c20c1b.
+    From esp-thread-br (https://github.com/espressif/esp-thread-br), commit 6a8c55f6d345902d8b00a80a0d1b9c7855c3419d.
     Copyright Espressif Systems (Shanghai) CO LTD. Licensed under the Apache License 2.0 (see the LICENSE file in
     each directory). Modified; every change is listed in p4/components/PATCHES.md.
 

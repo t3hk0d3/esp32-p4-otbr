@@ -8,7 +8,9 @@ python3 tools/ci/check_rest_api_version_sync.py
 idf.py -C examples/basic_thread_border_router build
 ```
 
-The host runner requires `IDF_PATH`, GCC, and Clang. It compiles the actual C
+The host runner requires `IDF_PATH`, GCC, and Clang. On IDF 6 and newer it also
+needs cJSON sources, from `managed_components` or from `CJSON_PATH`. CI downloads
+that component before running the tests. It compiles the actual C
 REST sections from `esp_br_web.c` and `esp_br_web_api.c`, together with the
 existing dataset JSON encoders, using deterministic HTTP, FreeRTOS, and
 OpenThread stubs. AddressSanitizer and UndefinedBehaviorSanitizer check the
@@ -20,8 +22,9 @@ leader rejection and timeout responses, discovery, OPTIONS/Allow, unknown
 routes, method errors, collection media negotiation, sparse fields, action
 creation and deletion, mesh diagnostic queries, late callbacks, fragmented
 request bodies, URL decoding, response header lifetimes, the absence of CORS
-headers, the interface policy and login gates, the socket close hook, and body
-limits.
+headers, the interface policy and login gates, the socket close hook, body
+limits, the worker's first read of its own data, and the sender of `/topology`
+and `/diagnostics`.
 
 On hardware, verify commissioner joiner events, energy reports, discovery of
 routers and end devices, diagnostic TLVs and mesh queries, and pending dataset

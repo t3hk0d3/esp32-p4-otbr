@@ -251,6 +251,20 @@ int httpd_resp_send(httpd_req_t *req, const char *body, size_t length)
     }
     return 0;
 }
+char mock_chunks[256];
+unsigned mock_chunk_count;
+unsigned mock_chunks_until_failure = UINT_MAX;
+int httpd_resp_sendstr_chunk(httpd_req_t *req, const char *chunk)
+{
+    (void)req;
+    if (mock_chunk_count >= mock_chunks_until_failure) {
+        return ESP_FAIL;
+    }
+    mock_chunk_count++;
+    assert(strlen(mock_chunks) + strlen(chunk) < sizeof(mock_chunks));
+    strcat(mock_chunks, chunk);
+    return ESP_OK;
+}
 int httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *route)
 {
     (void)server;

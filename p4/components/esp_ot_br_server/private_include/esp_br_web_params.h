@@ -6,16 +6,17 @@
 
 #pragma once
 
-/* Patch 55: the Web GUI's request parameters. The structs and the declarations of the parsers and string_to_hex are
- * moved unchanged out of esp_br_web_base.h (which includes this file) so that the linux host build compiles them
- * (test_host/); esp_br_web_prefix_normalize is new. Only OpenThread's public type headers are used, nothing here calls
- * OpenThread. */
+/* Patch 55: the Web GUI's request parameters. The structs, the credential type names and the declarations of the
+ * parsers and string_to_hex are moved out of esp_br_web_base.h (which includes this file) so that the linux host build
+ * compiles them (test_host/); esp_br_web_prefix_normalize is new. Only OpenThread's public type headers are used,
+ * nothing here calls OpenThread. */
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "cJSON.h"
 #include "esp_err.h"
+#include "openthread/commissioner.h"
 #include "openthread/dataset.h"
 #include "openthread/ip6.h"
 
@@ -23,8 +24,10 @@
 extern "C" {
 #endif
 
-#define NETWORK_PASSPHRASE_MAX_SIZE 64
+#define NETWORK_PASSPHRASE_MAX_SIZE (OT_COMMISSIONING_PASSPHRASE_MAX_SIZE + 1)
 #define NETWORK_PSKD_MAX_SIZE 64
+#define CREDENTIAL_TYPE_NETWORK_KEY "networkKeyType"
+#define CREDENTIAL_TYPE_PSKD "pskdType"
 
 /*---------------------------------------------
         Form Thread Network
@@ -35,9 +38,7 @@ typedef struct thread_network_form_param {
     otPanId panid;
     otExtendedPanId extended_panid;
     otNetworkKey network_key;
-    char on_mesh_prefix[OT_IP6_PREFIX_STRING_SIZE + 3];
     char passphrase[NETWORK_PASSPHRASE_MAX_SIZE];
-    bool default_route;
 } thread_network_formation_param_t;
 
 /*---------------------------------------------

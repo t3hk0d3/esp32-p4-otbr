@@ -401,10 +401,13 @@ static esp_err_t get_openthread_ipv6_properties(otInstance *ins, thread_ipv6_sta
 {
     ESP_RETURN_ON_FALSE(ins && ipv6, ESP_FAIL, API_TAG, "Invalid instance or ipv6 information");
     memcpy(&ipv6->link_local_address, otThreadGetLinkLocalIp6Address(ins),
-           sizeof(otIp6Address));                                                           /* 1. linkLocalAddress */
-    memcpy(&ipv6->routing_local_address, otThreadGetRloc(ins), sizeof(otIp6Address));       /* 2. routingLocalAddress */
-    memcpy(&ipv6->mesh_local_address, otThreadGetMeshLocalEid(ins), sizeof(otIp6Address));  /* 3. meshLocalAddress */
-    memcpy(&ipv6->mesh_local_prefix, otThreadGetMeshLocalPrefix(ins), sizeof(otIp6Prefix)); /* 4. meshLocalPrefix */
+           sizeof(otIp6Address));                                                          /* 1. linkLocalAddress */
+    memcpy(&ipv6->routing_local_address, otThreadGetRloc(ins), sizeof(otIp6Address));      /* 2. routingLocalAddress */
+    memcpy(&ipv6->mesh_local_address, otThreadGetMeshLocalEid(ins), sizeof(otIp6Address)); /* 3. meshLocalAddress */
+    /* The Mesh Local Prefix contains only the most significant 64 bits. */
+    memset(&ipv6->mesh_local_prefix, 0, sizeof(ipv6->mesh_local_prefix));
+    memcpy(ipv6->mesh_local_prefix.mPrefix.mFields.m8, otThreadGetMeshLocalPrefix(ins), sizeof(otMeshLocalPrefix));
+    ipv6->mesh_local_prefix.mLength = OT_IP6_PREFIX_SIZE * 8; /* 4. meshLocalPrefix */
 
     return ESP_OK;
 }
@@ -615,6 +618,17 @@ exit:
 /*----------------------------------------------------------------------
                        form thread network
 ----------------------------------------------------------------------*/
+/* Patch 2: the join takes the OpenThread lock more than once; every time it holds the lock again it must still be
+ * allowed to change Thread state (no dataset write or Thread start once the sniffer is on). Patch 64: so must the form,
+ * which computes the PSKc between the guard's check and its lock. */
+#define GUARD_RECHECK_EXIT()                                                                                      \
+    do {                                                                                                          \
+        if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {     \
+            ret = OT_ERROR_INVALID_STATE;                                                                         \
+            goto exit;                                                                                            \
+        }                                                                                                         \
+    } while (0)
+
 otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
 {
     otError ret = OT_ERROR_NONE;
@@ -626,8 +640,17 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
 
     otInstance *ins = esp_openthread_get_instance();
     otOperationalDataset dataset;
+    otPskc pskc;
+
+    /* Patch 64: before the lock (upstream: under it, with Thread stopped). The derivation is 16384 rounds of AES-CMAC,
+     * needs no OpenThread instance, and the OpenThread and lwIP tasks would wait for it. */
+    if (param.passphrase[0] != '\0') {
+        ERROR_EXIT(otDatasetGeneratePskc(param.passphrase, &param.network_name, &param.extended_panid, &pskc),
+                   exit_no_unlock, API_TAG, "Failed to generate PSKc from passphrase");
+    }
 
     esp_openthread_lock_acquire(portMAX_DELAY);
+    GUARD_RECHECK_EXIT();
     ret = OT_ERROR_FAILED;
     ERROR_EXIT(otThreadSetEnabled(ins, false), exit, API_TAG, "Failed to stop Thread");
     ESP_LOGI(API_TAG, "thread stop");
@@ -641,6 +664,10 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
     dataset.mChannel = param.channel;
     dataset.mExtendedPanId = param.extended_panid;
     dataset.mPanId = param.panid;
+    if (param.passphrase[0] != '\0') {
+        dataset.mPskc = pskc;
+        dataset.mComponents.mIsPskcPresent = true;
+    }
     ESP_LOGI(API_TAG, "dataset init new");
 
     ERROR_EXIT(otDatasetSetActive(ins, &dataset), exit, API_TAG, "Failed to set active dataset");
@@ -655,6 +682,7 @@ otError handle_openthread_form_network_request(const cJSON *request, cJSON *log)
     ret = OT_ERROR_NONE;
 exit:
     esp_openthread_lock_release();
+exit_no_unlock:
     if (ret == OT_ERROR_NONE)
         cJSON_SetValuestring(log, "Submit successful, forming...");
     else
@@ -699,16 +727,6 @@ static esp_err_t network_prefix_add(otBorderRouterConfig *config)
                         "Failed to add mesh prefix");
     return ESP_OK;
 }
-
-/* Patch 2: the join takes the OpenThread lock more than once; every time it holds the lock again it must still be
- * allowed to change Thread state (no dataset write or Thread start once the sniffer is on). */
-#define GUARD_RECHECK_EXIT()                                                                                      \
-    do {                                                                                                          \
-        if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {     \
-            ret = OT_ERROR_INVALID_STATE;                                                                         \
-            goto exit;                                                                                            \
-        }                                                                                                         \
-    } while (0)
 
 otError handle_openthread_join_network_request(const cJSON *request, cJSON *log)
 {
@@ -768,8 +786,8 @@ otError handle_openthread_join_network_request(const cJSON *request, cJSON *log)
         ERROR_EXIT(otIp6SetEnabled(ins, true), exit, API_TAG, "Failed to set ifconfig up");
 
         s_join_state = OT_ERROR_GENERIC;
-        ERROR_EXIT(otJoinerStart(ins, param.pskd, NULL, "openthread-esp32s3", CONFIG_IDF_TARGET, "a17d2505a0-091f68ed7",
-                                 NULL, &join_network_handler, NULL),
+        ERROR_EXIT(otJoinerStart(ins, param.pskd, NULL, otThreadGetVendorName(ins), otThreadGetVendorModel(ins),
+                                 otThreadGetVendorSwVersion(ins), NULL, &join_network_handler, NULL),
                    exit, API_TAG, "Failed to start joiner");
 
         /* Release lock while waiting for joiner callback to avoid blocking other requests */
@@ -1150,7 +1168,7 @@ exit:
     return ret;
 }
 
-cJSON *handle_ot_resource_network_diagnostics_request()
+thread_diagnosticTlv_set_t *handle_ot_resource_network_diagnostics_collect(void)
 {
     /* Stop accepting any late callbacks from a previous collection */
     xSemaphoreTake(s_diagnostic_semaphore, portMAX_DELAY);
@@ -1217,11 +1235,9 @@ cJSON *handle_ot_resource_network_diagnostics_request()
         }
     }
 
-    /* Stop accepting new responses and serialize the result.
-       Free the diagnostic set immediately after conversion so the
-       JSON string serialization in the HTTP handler has more heap.
-       Patch 23: the set is taken out under the semaphore and converted after it, so a late answer never waits on the
-       conversion; the listener is released so that late answers stop reaching the callback at all. */
+    /* Stop accepting new responses and return the set to the caller.
+       Patch 23: the set is taken out under the semaphore, and the listener is released so that late answers stop
+       reaching the callback at all. */
     xSemaphoreTake(s_diagnostic_semaphore, portMAX_DELAY);
     s_diag_collecting = false;
     thread_diagnosticTlv_set_t *set = s_diagnosticTlv_set;
@@ -1232,10 +1248,7 @@ cJSON *handle_ot_resource_network_diagnostics_request()
     netdiag_mux_release(&diagnosticTlv_result_handler);
     esp_openthread_lock_release();
 
-    cJSON *result = diagnosticTlv_set_convert2_json(set);
-    destroy_thread_diagnosticTlv_set(set);
-
-    return result;
+    return set;
 }
 
 /*----------------------------------------------------------------------
@@ -1748,6 +1761,7 @@ static SemaphoreHandle_t s_rest_pending_done;
 static otError s_rest_pending_result;
 static bool s_rest_pending_busy;
 static TaskHandle_t s_rest_task;
+static bool s_rest_self_read; /* patch 11: the own item has been made; under the OpenThread lock */
 
 static const char *const s_rest_diag_names[35] = {
     [0] = "extAddress",
@@ -1879,6 +1893,14 @@ static unsigned rest_router_count(otInstance *instance)
     return count;
 }
 
+/* Patch 11: cJSON_AddItemToObject() that frees `value` when it cannot be added (no memory for `json` or the key). */
+static void rest_put(cJSON *json, const char *key, cJSON *value)
+{
+    if (!cJSON_AddItemToObject(json, key, value)) {
+        cJSON_Delete(value);
+    }
+}
+
 static cJSON *rest_node(otInstance *instance)
 {
     otBorderAgentId ba;
@@ -1889,19 +1911,19 @@ static cJSON *rest_node(otInstance *instance)
     otThreadGetLeaderData(instance, &leader);
     cJSON *json = cJSON_CreateObject();
     uint16_t rloc = otThreadGetRloc16(instance);
-    cJSON_AddItemToObject(json, "baId", rest_hex(ba.mId, sizeof(ba.mId)));
+    rest_put(json, "baId", rest_hex(ba.mId, sizeof(ba.mId)));
     cJSON_AddStringToObject(json, "baState", "");
     cJSON_AddStringToObject(json, "state", s_ot_state[otThreadGetDeviceRole(instance)]);
     cJSON_AddNumberToObject(json, "routerCount", rest_router_count(instance));
-    cJSON_AddItemToObject(json, "rlocAddress", rest_address(otThreadGetRloc(instance)));
-    cJSON_AddItemToObject(json, "extAddress", rest_hex(otLinkGetExtendedAddress(instance)->m8, 8));
+    rest_put(json, "rlocAddress", rest_address(otThreadGetRloc(instance)));
+    rest_put(json, "extAddress", rest_hex(otLinkGetExtendedAddress(instance)->m8, 8));
     cJSON_AddStringToObject(json, "networkName", otThreadGetNetworkName(instance));
-    cJSON_AddItemToObject(json, "rloc16", rest_rloc16(rloc));
+    rest_put(json, "rloc16", rest_rloc16(rloc));
     if (!(rloc & 0x3ff)) {
         cJSON_AddNumberToObject(json, "routerId", rloc >> 10);
     }
-    cJSON_AddItemToObject(json, "leaderData", rest_leader(&leader));
-    cJSON_AddItemToObject(json, "extPanId", rest_hex(otThreadGetExtendedPanId(instance)->m8, 8));
+    rest_put(json, "leaderData", rest_leader(&leader));
+    rest_put(json, "extPanId", rest_hex(otThreadGetExtendedPanId(instance)->m8, 8));
     return json;
 }
 
@@ -2507,30 +2529,41 @@ static void rest_result(thread_rest_item_t *action, const thread_rest_item_t *re
     cJSON_AddStringToObject(data, "id", result->id);
 }
 
-static void rest_self(otInstance *instance)
+/* Patch 11: returns whether the item exists; false when there was no memory for it. */
+static bool rest_self(otInstance *instance)
 {
     cJSON *hex = rest_hex(otLinkGetExtendedAddress(instance)->m8, 8);
     if (!hex) {
-        return;
+        return false;
     }
     thread_rest_item_t *self = rest_find(s_rest_devices, hex->valuestring);
     if (!self) {
         cJSON *attributes = rest_node(instance);
         if (!attributes) {
             cJSON_Delete(hex);
-            return;
+            return false;
         }
         uint8_t zero[8] = {0};
         otIp6Address zero_address = {0};
-        cJSON_AddItemToObject(attributes, "mlEidIid", rest_hex(zero, 8));
-        cJSON_AddItemToObject(attributes, "omrIpv6Address", rest_address(&zero_address));
+        rest_put(attributes, "mlEidIid", rest_hex(zero, 8));
+        rest_put(attributes, "omrIpv6Address", rest_address(&zero_address));
         cJSON_AddStringToObject(attributes, "hostname", "");
         cJSON_AddStringToObject(attributes, "role", "");
         otLinkModeConfig mode = {0};
-        cJSON_AddItemToObject(attributes, "mode", rest_mode(mode));
-        rest_new(&s_rest_devices, "threadBorderRouter", hex->valuestring, attributes);
+        rest_put(attributes, "mode", rest_mode(mode));
+        self = rest_new(&s_rest_devices, "threadBorderRouter", hex->valuestring, attributes);
     }
     cJSON_Delete(hex);
+    return self != NULL;
+}
+
+/* Patch 11: the worker's first read of its own data (upstream does it once at the start of rest_process_task), only
+ * with the OpenThread lock held and OpenThread ready. Without memory for the item the next call tries again. */
+static void rest_self_once(otInstance *instance)
+{
+    if (!s_rest_self_read) {
+        s_rest_self_read = rest_self(instance);
+    }
 }
 
 static bool rest_destination_valid(const cJSON *attributes)
@@ -3419,6 +3452,7 @@ static void rest_poll_guarded(void)
     if (esp_br_guard_status(ESP_BR_GUARD_THREAD_OP, br_core_get_mode(), esp_br_web_openthread_ready())) {
         return;
     }
+    rest_self_once(esp_openthread_get_instance());
     rest_poll(esp_openthread_get_instance());
 }
 
@@ -3439,6 +3473,7 @@ static void rest_process_once(void)
 static void rest_process_task(void *argument)
 {
     (void)argument;
+    /* Patch 11: upstream takes the lock here for rest_self(); rest_process_once() does it once OpenThread is ready. */
     while (true) {
         rest_process_once();
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -3456,9 +3491,6 @@ esp_err_t esp_br_thread_rest_init(void)
     if (!s_rest_pending_done) {
         return ESP_ERR_NO_MEM;
     }
-    esp_openthread_lock_acquire(portMAX_DELAY);
-    rest_self(esp_openthread_get_instance());
-    esp_openthread_lock_release();
     /* patch 11: management core (core 0 runs the network path, spec 5.11) */
     return xTaskCreatePinnedToCore(rest_process_task, "thread_rest", 8192, NULL, 4, &s_rest_task, 1) == pdPASS
                ? ESP_OK
@@ -3817,6 +3849,7 @@ void esp_br_thread_rest_request(const esp_br_thread_rest_request_t *request, esp
     otInstance *instance = esp_openthread_get_instance();
     const char *path = request->path;
     if (!strncmp(path, "/api/", 5)) {
+        rest_self_once(instance); /* patch 11: the request that creates the worker comes before its first cycle */
         rest_collection(request, response, instance);
         goto exit;
     }

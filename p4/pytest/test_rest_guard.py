@@ -9,10 +9,10 @@ import threading
 
 import pytest
 import requests
-from conftest import ot, start_capture, stop_capture
+from conftest import THREAD_TEST_CHANNEL, ot, start_capture, stop_capture
 from test_br_boot import br_status
 
-CHANNEL = 15
+CHANNEL = THREAD_TEST_CHANNEL
 RACE_ROUNDS = 50
 BACK_TO_BR_S = 60
 WRITE_OK = {200, 201, 204}
@@ -27,7 +27,7 @@ GUI_FORM = {
     "panId": "0x1234",
     "passphrase": "j01Nme",
     "networkKey": "00112233445566778899aabbccddeeff",
-    "channel": 15,
+    "channel": CHANNEL,
     "prefix": "fd11:22::/64",
     "defaultRoute": True,
 }
