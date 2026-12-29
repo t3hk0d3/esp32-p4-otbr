@@ -30,7 +30,7 @@ static struct {
     esp_loader_port_ops_t ops;    // esp32_uart_ops without init (op_connect)
     esp32_port_t port;
     esp_loader_t loader;          // valid while port_up
-    esp_loader_flash_cfg_t flash; // the region written last: write_data fills it, op_verify_region finishes it
+    esp_loader_flash_cfg_t flash; // the region being written (write_data)
 } s_fl;
 static atomic_bool s_busy;
 
@@ -93,22 +93,44 @@ static esp_err_t op_connect(uint32_t baud)
     return ESP_OK;
 }
 
+// The flasher's own resend repeats the block's sequence number. The ROM counts a block before it checks it, so it refuses
+// that resend (INVALID_COMMAND) and the whole region has to start again. With one try per call, every call takes the next
+// number, also after a failure, and rom_plan_send_blocks can send the block again.
+_Static_assert(CONFIG_SERIAL_FLASHER_WRITE_BLOCK_RETRIES == 1,
+               "set CONFIG_SERIAL_FLASHER_WRITE_BLOCK_RETRIES=1 (sdkconfig.defaults has it: delete an old sdkconfig)");
+
+static esp_err_t send_block(const uint8_t *data, uint32_t size)
+{
+    switch (esp_loader_flash_write(&s_fl.loader, &s_fl.flash, data, size)) {
+    case ESP_LOADER_SUCCESS:
+        return ESP_OK;
+    case ESP_LOADER_ERROR_INVALID_RESPONSE: // the ROM answered with an error
+        return ESP_ERR_INVALID_RESPONSE;
+    case ESP_LOADER_ERROR_TIMEOUT:
+        return ESP_ERR_TIMEOUT;
+    default:
+        return ESP_FAIL;
+    }
+}
+
 static esp_err_t write_data(const rom_region_t *region)
 {
     s_fl.flash = (esp_loader_flash_cfg_t) {
         .offset = region->offset,
         .image_size = region->size,
         .block_size = BLOCK_SIZE,
-        .skip_verify = false, // the MD5 is checked in op_verify_region
+        .skip_verify = true, // op_verify_region checks the MD5: the flasher's own would count a resent block twice
     };
-    esp_loader_error_t err = esp_loader_flash_start(&s_fl.loader, &s_fl.flash);
-
-    for (uint32_t done = 0; err == ESP_LOADER_SUCCESS && done < region->size; done += BLOCK_SIZE) {
-        const uint32_t n = region->size - done < BLOCK_SIZE ? region->size - done : BLOCK_SIZE;
-
-        err = esp_loader_flash_write(&s_fl.loader, &s_fl.flash, region->data + done, n);
+    if (esp_loader_flash_start(&s_fl.loader, &s_fl.flash) != ESP_LOADER_SUCCESS) {
+        return ESP_FAIL;
     }
-    return err == ESP_LOADER_SUCCESS ? ESP_OK : ESP_FAIL;
+    const esp_err_t err = rom_plan_send_blocks(region, BLOCK_SIZE, send_block);
+
+    if (err != ESP_OK) {
+        return err;
+    }
+    // Required by the flasher's API; without its stub it sends nothing, so the C6 stays in its loader.
+    return esp_loader_flash_finish(&s_fl.loader, &s_fl.flash) == ESP_LOADER_SUCCESS ? ESP_OK : ESP_FAIL;
 }
 
 static esp_err_t op_write_region(const rom_region_t *region)
@@ -121,35 +143,35 @@ static esp_err_t op_write_region(const rom_region_t *region)
     return write_data(region);
 }
 
-// MD5 of `size` erased bytes.
-static void erased_md5(uint32_t size, uint8_t digest[MD5_LEN])
+// MD5 of what the region must hold: its data, or erased bytes.
+static void region_md5(const rom_region_t *region, uint8_t digest[MD5_LEN])
 {
     md5_context_t md5;
-    uint8_t erased[64];
 
-    memset(erased, ERASED_BYTE, sizeof(erased));
     esp_rom_md5_init(&md5);
-    for (uint32_t done = 0; done < size; done += sizeof(erased)) {
-        esp_rom_md5_update(&md5, erased, size - done < sizeof(erased) ? size - done : sizeof(erased));
+    if (region->kind == ROM_REGION_ERASE) {
+        uint8_t erased[64];
+
+        memset(erased, ERASED_BYTE, sizeof(erased));
+        for (uint32_t done = 0; done < region->size; done += sizeof(erased)) {
+            esp_rom_md5_update(&md5, erased, region->size - done < sizeof(erased) ? region->size - done : sizeof(erased));
+        }
+    } else {
+        esp_rom_md5_update(&md5, region->data, region->size);
     }
     esp_rom_md5_final(digest, &md5);
 }
 
 static esp_err_t op_verify_region(const rom_region_t *region)
 {
-    esp_loader_error_t err;
+    uint8_t digest[MD5_LEN];
+    char hex[2 * MD5_LEN + 1];
 
-    if (region->kind == ROM_REGION_ERASE) {
-        uint8_t digest[MD5_LEN];
-        char hex[2 * MD5_LEN + 1];
+    region_md5(region, digest);
+    rom_plan_md5_hex(digest, hex); // the loader compares the hex text, not the raw digest
+    const esp_loader_error_t err =
+        esp_loader_flash_verify_known_md5(&s_fl.loader, region->offset, region->size, (const uint8_t *)hex);
 
-        erased_md5(region->size, digest);
-        rom_plan_md5_hex(digest, hex); // the loader compares the hex text, not the raw digest
-        err = esp_loader_flash_verify_known_md5(&s_fl.loader, region->offset, region->size, (const uint8_t *)hex);
-    } else {
-        // MD5 of what write_data just sent. No end command goes out without the flasher stub: the C6 stays in its loader.
-        err = esp_loader_flash_finish(&s_fl.loader, &s_fl.flash);
-    }
     if (err != ESP_LOADER_SUCCESS) {
         ESP_LOGW(TAG, "verifying %s failed (%d)", region->name, err);
     }

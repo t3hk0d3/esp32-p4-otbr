@@ -118,6 +118,24 @@ uint32_t rom_plan_baud_for_rung(unsigned rung)
     return LADDER[rung < ROM_BAUD_LADDER_LEN ? rung : ROM_BAUD_LADDER_LEN - 1];
 }
 
+esp_err_t rom_plan_send_blocks(const rom_region_t *region, uint32_t block_size, esp_err_t (*send)(const uint8_t *data, uint32_t size))
+{
+    esp_err_t err = ESP_OK;
+
+    for (uint32_t done = 0; err == ESP_OK && done < region->size; done += block_size) {
+        const uint32_t size = region->size - done < block_size ? region->size - done : block_size;
+
+        err = send(region->data + done, size);
+        if (err == ESP_ERR_INVALID_RESPONSE) {
+            ESP_LOGW(TAG, "sending the block at 0x%x again", (unsigned)(region->offset + done));
+        }
+        for (int tries = 1; err == ESP_ERR_INVALID_RESPONSE && tries < ROM_BLOCK_TRIES; tries++) {
+            err = send(region->data + done, size);
+        }
+    }
+    return err;
+}
+
 // One region with up to ROM_REGION_ATTEMPTS tries; every retry reconnects one rung further down the ladder. The count holds
 // only while the reconnects succeed: a failing reconnect ends the run at once.
 static esp_err_t do_region(const rom_ops_t *ops, const rom_region_t *region, unsigned *rung)
