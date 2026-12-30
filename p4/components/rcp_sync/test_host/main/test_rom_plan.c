@@ -537,8 +537,20 @@ TEST_CASE("On a block the radio refuses twice: sends the same block again, then 
     TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[2]);
     TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[3]);
     TEST_ASSERT_EQUAL_PTR(blob + 2 * BLOCK, blk.data[4]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[2]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[3]);
     TEST_ASSERT_EQUAL(1, count_log("sending the block"));
     TEST_ASSERT_NOT_NULL(strstr(s_log, "0x21000"));
+}
+
+TEST_CASE("On a refused last block that is shorter: sends it again with its own size", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[1] = ESP_ERR_INVALID_RESPONSE;
+    TEST_ASSERT_EQUAL(ESP_OK, send_blocks_logged(BLOCK + 100));
+    TEST_ASSERT_EQUAL(3, blk.count);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[2]);
+    TEST_ASSERT_EQUAL_UINT32(100, blk.sizes[2]);
 }
 
 TEST_CASE("On several refused blocks: each has its own tries", "[rcp_sync][rom_plan]")

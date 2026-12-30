@@ -10,7 +10,7 @@ With them fitted, the board can repair its own radio chip and show what the radi
   radio's bootloader and updater by itself, once per boot. On the C5 this takes about 27 seconds: the board keeps the
   ROM loader at its default 115200 baud there, where it speeds a C6 up.
 - **Repair on demand.** **Recover radio** in the **Radio recovery** section of **System › Firmware** does the same now. It takes
-  about 6 to 10 seconds (27 on the C5), up to two minutes over a poor wire.
+  about 6 to 13 seconds (27 on the C5), about half a minute when the wires are poor, and two minutes at worst.
 - **Radio console.** **Show radio console** shows what the radio prints, for debugging a radio that doesn't start.
 
 <img src="images/firmware-recovery.png" width="640" alt="Radio recovery section of the Firmware page with the jumper fitted: the Jumper fitted chip, what Recover does, and the buttons Recover radio and Show radio console">

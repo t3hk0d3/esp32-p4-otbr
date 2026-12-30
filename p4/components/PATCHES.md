@@ -1032,7 +1032,8 @@ the sequence above.
   would bypass the bundle format). Its default is already `n`; it is set explicitly.
 - `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patches 13 and 63),
   `esp-serial-flasher ==2.2.0` (`rcp_sync/rom_flash.c` depends on its internals: check that file against the new
-  source before every update), and `protocol_examples_common` from
+  source before every update, and force a reconnect in the middle of a write, on a board or in a simulation:
+  `test_jumper.py` passes on good wires without one), and `protocol_examples_common` from
   `${IDF_PATH}/examples/common_components` (`esp_br_web.c` includes `protocol_examples_common.h`).
 - R14 (2026-10-31): the RCP firmware is distributed and updated separately from the P4 image. There is no
   `espressif/esp_rcp_update` dependency any more (historical: it was pinned `==1.7.0` and configured with

@@ -372,8 +372,8 @@ bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors o
   error then counts as done (the wait for the installer decides), and only a refused OTAActivate fails the push. A
   push to an old slave takes 1.5 s longer than before.
 - **ROM recovery stays at 115200 on the C5.** esp-serial-flasher's baud change does not correct for the C5's crystal
-  the way esptool does, and a wrong rate would leave the radio unrecoverable. About 0.6 MB at 115200 takes under a
-  minute.
+  the way esptool does, and a wrong rate would leave the radio unrecoverable. The base image, about 0.26 MB, takes
+  about 27 s at 115200.
 - **Radio builds.** The C6 builds into `<project>/build`, the C5 into `<project>/build_esp32c5` (with
   `sdkconfig_esp32c5`); `tools/targets.py` resolves the paths. The release has `c5_rcp.bin`, `c5_installer.bin` and
   `c5-updater-flash.zip` beside the C6 files, and `versions.txt` has a `c5_rcp:` and a `c5 base:` line after the C6's.

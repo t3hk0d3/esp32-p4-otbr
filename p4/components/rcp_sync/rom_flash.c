@@ -106,8 +106,8 @@ static esp_err_t send_block(const uint8_t *data, uint32_t size)
         return ESP_OK;
     case ESP_LOADER_ERROR_INVALID_RESPONSE:
         // The ROM answered with an error. A damaged OK answer looks the same: the block is then written twice, the second
-        // time behind the first. The MD5 check of the region finds that. A copy that lands wholly behind the region (the
-        // one-block partition table) is not found, but changes nothing: today's image is 0xFF there.
+        // time behind the first. The MD5 check of the region finds that, except for the region's last block: its copy lands
+        // behind the region. With today's images that does no harm: the space there is unused, and nvs only gets 0xFF.
         return ESP_ERR_INVALID_RESPONSE;
     case ESP_LOADER_ERROR_TIMEOUT:
         return ESP_ERR_TIMEOUT;

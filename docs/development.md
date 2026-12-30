@@ -342,15 +342,17 @@ test builds came from the Docker build; CI builds it with rustup.
 The ROM recovery over the maintenance jumper, on p4-otbr-a (P4 with C6 radio) and nano-db-a (P4 rev 3.2, C5 radio), both
 with ordinary Dupont wires. The builds are named by their commits from before a rebase. No panic in any log.
 
-- **Repair at boot** (p4-otbr-a, 825bf09): the board replaced `base-d0c56989` with `base-c697b63d` by itself.
-- **Recover radio in a loop**, on the C6 before and after a fix. esp-serial-flasher 2.2.0 sends a damaged block again with a
-  sequence number that the ROM refuses, so each damaged block cost a reconnect at a lower speed. The board now sends the
-  block again itself. Every repair succeeded:
+- **Repair at boot** (p4-otbr-a, 825bf09): the board replaced `base-d0c56989` with `base-c697b63d` by itself. It had to go
+  down to 115200 baud: the last reconnect was 9.0 s after the start, the updater then took about 22 s, and the repair was
+  done 31.6 s after the start. The console log begins shortly before that reconnect.
+- **Recover radio**, by hand and in loops, on the C6 before and after a fix. esp-serial-flasher 2.2.0 sends a damaged
+  block again with a sequence number that the ROM refuses, so each damaged block cost a reconnect at a lower speed. The
+  board now sends the block again itself. Every repair succeeded:
 
   | Radio | Build | Repairs | With a reconnect |
   |-------|-------|---------|------------------|
   | C6 | esp-serial-flasher 1.11.0 (7f6a942) | 8 | 4 |
-  | C6 | 2.2.0 before the fix (825bf09) | 40 | 27 |
+  | C6 | 2.2.0 before the fix (825bf09) | 48 | 35 |
   | C6 | 2.2.0 with the fix (e636e6b), first run | 8 | 1 |
   | C6 | 2.2.0 with the fix (e636e6b), second run | 7 | 3 |
   | C5 | 2.2.0 before the fix (825bf09) | 16 | 0 |
@@ -550,7 +552,7 @@ results here, and commit them as `docs: part B on-board results`.
   beside it in `otbr`, `rcp-proxy` and USB/IP.
 - Uploading `c6_rcp.bin` answers 400 `wrong_radio_chip`.
 - Maintenance jumper (three wires P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot (bootloader at
-  0x2000, 115200 baud, about a minute) and the radio log.
+  0x2000, 115200 baud, about 27 s) and the radio log.
 - Self-update to its own bundle; a kit's bundle is refused with `wrong_board` (or the "another board" web detail).
 - Wrong pick: flash a NANO image on the NANO-DB from the Flash page. The radio step and the Status page give the "other
   radio chip" advice; reflash the right image. **Known limit to confirm:** with the wrong chip's firmware, a C5 that runs
