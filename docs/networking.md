@@ -10,7 +10,7 @@ on it. A request for a service on a network that does not carry its role is refu
 
 | Role | What the network carries |
 | --- | --- |
-| **Admin** | the web UI, the device API, metrics, the console and log pages, and confirming a network trial |
+| **Admin** | the web UI, the device API, metrics, the console and log pages, reading the Thread network over the Thread REST API (not changing it), and confirming a network trial |
 | **Thread management** | managing the Thread network: the Thread REST API for reads and writes (Home Assistant) |
 | **Thread backbone** | where Thread meets your home network: routing, [TREL](#trel-thread-over-ethernet), other border routers, the Thread network's IPv6 and NAT64 |
 | **RCP proxy** | the [RCP proxy](radios.md#rcp-proxy) connections |

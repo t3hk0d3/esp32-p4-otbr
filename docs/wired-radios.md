@@ -51,8 +51,11 @@ The roles, as GPIO numbers of the P4 (see [the header tables](#header-pins-per-b
 | `rts`, `cts` | both or neither | Hardware flow control. The board's RTS goes to the module's CTS, the board's CTS to the module's RTS. |
 | `reset` | no | The module's reset input. Active low, open-drain, see [Reset](#reset). |
 
-The line is 8N1. The speed defaults to 460800; set the speed your module's firmware uses (`baud`: 38400, 57600,
-115200, 230400, 460800, 921600, 1000000 or 2000000).
+The line is 8N1. `baud` is one of 38400, 57600, 115200, 230400, 460800, 921600, 1000000 or 2000000. When you leave it
+out, the board takes the speed at which the module answered the firmware check, or 460800 when nothing answered.
+
+The check itself only tries 460800 and 115200, whatever `baud` says. A module at another speed shows no firmware and can
+only run the RCP proxy: for Thread or Zigbee, build its RCP firmware for 460800 or 115200.
 
 ### Firmware settings
 
@@ -169,7 +172,8 @@ The board then stops resetting it. The same happens with nothing wired at all. C
 
 1. TX and RX are crossed: board TX to module RX, board RX to module TX.
 2. The ground is shared, and the module has power.
-3. The speed (`baud`) is the one the module's firmware uses.
+3. The module's firmware runs at 460800 or 115200: the firmware check tries no other speed. In `rcp-proxy` mode, `baud`
+   must be the speed the firmware uses.
 4. With flow control on, RTS and CTS are wired, and cross like TX and RX.
 5. The reset pin goes to the module's reset input, not to a boot pin.
 
@@ -180,6 +184,9 @@ without it, and its error is then the proxy's, as on a USB dongle.
 **After you fix the wiring** with the same pins, the board checks the radio again at its **next boot**: restart the
 board, or delete the radio and add it again. (If you changed the pins, the rewire checks it at once.) There is no "check
 again" button yet. A `PUT` of the same pins is no change, and does not check again.
+
+To open a radio that is in fault after three resets without a restart, send its mode again over the API, for example
+`{"mode": "otbr"}` in a `PUT`. This does not repeat the firmware check.
 
 On a wired radio the channel's `uart_errors` counter counts receive FIFO overflows: bytes lost because the board fell
 behind. A rising count asks for flow control or a lower speed. A wrong speed does not count there: it shows as no
@@ -231,8 +238,9 @@ the right one, one row for each pair of pins. A pin you may use is marked in **b
   Ethernet, the USB data pads, the strapping pin GPIO 36 and, because they run at 1.8 V, GPIO 46 to 48.
 - GPIO 4, 5 and 22 are the maintenance jumper's pins. They are refused while the jumper is on in the settings (the
   default), and usable when it is off: see [The maintenance jumper's pins](#the-maintenance-jumpers-pins).
-- The tables come from Waveshare's schematics; the source of each is noted in
-  `p4/components/board_header/boards.c`. They were read, **not checked on a board**.
+- The tables come from Waveshare's schematics; the source of each is noted in `p4/components/board_header/boards.c`. The
+  numbering of the 40-pin header was checked on an ESP32-P4-Module-DEV-KIT; the rest was read, **not checked on a
+  board**.
 - A board whose header is not mapped yet allows no wired radio (409 `pin_unavailable`, "this board's header is not
   mapped yet"). All five supported boards are mapped.
 - The pin numbers are the ones of Waveshare's pinout of the board (the NANO boards: the names on the schematic). Some

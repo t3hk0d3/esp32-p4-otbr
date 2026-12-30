@@ -58,7 +58,8 @@ A problem shows as a coloured row at the top of the Overview, with what is wrong
 
 Every page on a wide screen starts with the status strip: one light each for Board, Thread and Zigbee, with a short
 line such as "Thread router" and "ha-thread-7c42, channel 15". Each light has a word next to it, so the state never
-depends on the colour alone. On a phone the top bar shows three small lights instead.
+depends on the colour alone. On a phone the top bar
+of every page except the Overview shows three small lights instead.
 
 When the board stops answering, a banner "No answer from the board" shows above every page. The pages keep their last
 values and the UI keeps retrying.

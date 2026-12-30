@@ -173,6 +173,6 @@ After a change, run `make case` again. Its checks catch a change that breaks a f
   ears worked but were overkill. So v7 drops the screws and keeps what the broken ears showed works: teeth keying the
   lid into the wall tops. v7 was printed: the 4 mm SMA wall left the bulkhead too little thread, and its knock-out
   skin was too hard to cut out. v8 thins the wall to 2 mm at the hole with an inside hex pocket and swaps the skin for a
-  break-off plug. v8 hasn't been printed yet.
+  break-off plug. v8 was printed and fits: it is the final design.
 - The camera and display ribbon sockets, the two 4-pin sockets and the battery socket stay covered.
 - The power LED stays covered by the lid's frame.

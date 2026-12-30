@@ -42,9 +42,9 @@ scrape_configs:
 - Thread figures come from a collector that reads OpenThread every 10 s in `BR_RUNNING`. It waits at most 10 ms for the
   OpenThread lock: when the lock is busy, the collection is skipped (`br_thread_collect_failures_total` goes up) and the
   previous figures are kept.
-- Thread series are only served while the collected figures are younger than 30 s. In `STARTING`, `SNIFFER` and
-  `RADIO_FAULT`, or after three missed collections, they are left out, so a dashboard shows a gap instead of frozen
-  values. `br_thread_collect_age_seconds` tells how old they are.
+- Thread series are only served while the collected figures are younger than 30 s. In `STARTING`, `SNIFFER`,
+  `RADIO_FAULT` and `NO_RADIO`, or after three missed collections, they are left out, so a dashboard shows a gap instead
+  of frozen values. `br_thread_collect_age_seconds` tells how old they are.
 - If the diagnostics, the collector or the routing task are not running or are busy, their series are left out and
   `br_scrape_partial` is 1. The scrape still answers 200.
 - Routing figures come from the routing task's last status (at most about 100 ms old), with no lock.

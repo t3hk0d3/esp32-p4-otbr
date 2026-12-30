@@ -11,7 +11,7 @@ coordinator for ZHA (experimental) beside it, or a radio served to another host 
 the browser. Or export the USB port itself to a PC over the network with USB/IP.
 
 Get the board from [Waveshare](https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm),
-[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF). Three more Waveshare boards with
+[AliExpress](https://a.aliexpress.com/_Ev2qYJC) or [Amazon](https://a.co/d/0hmmgSAF). Four more Waveshare boards with
 the same chips run it too, see [Supported boards](#supported-boards).
 
 [![build](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml/badge.svg)](https://github.com/t3hk0d3/esp32-p4-otbr/actions/workflows/build.yml)
@@ -41,10 +41,11 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
   integration uses: point it at `http://<board>` and it forms or imports the network.
 - **Wired and always on.** It uses Ethernet with IPv4 and IPv6, DHCPv6 prefix delegation, NAT64 and mDNS/SRP service
   advertising. One cable carries power and data.
-- **Every radio is a channel.** The on-board radio (C6, or C5 on the NANO-WIFI6-DB) and a USB dongle (cp210x, CH34x or CDC-ACM bridges; checked with the
-  ZigStar OllyZig) each run in a mode you pick on the Radios page: `otbr`, `ziggurat` (Zigbee), `rcp-proxy` or `off`.
-  The board detects the dongle's firmware when you plug it in (OpenThread RCP, Ziggurat, Z-Stack, EZSP) within 3 s and
-  refuses a mode the firmware can't run. [Radios](docs/radios.md)
+- **Every radio is a channel.** The on-board radio (C6, or C5 on the NANO-WIFI6-DB), a USB dongle (cp210x, CH34x or
+  CDC-ACM; checked with the ZigStar OllyZig, SONOFF Dongle Plus MG24 and an nRF52840) and up to two radio modules
+  [wired to the header](docs/wired-radios.md) each run in a mode you pick on the Radios page: `otbr`, `ziggurat`
+  (Zigbee), `rcp-proxy` or `off`. The board detects the firmware of a dongle or module (OpenThread RCP, Ziggurat,
+  Z-Stack, EZSP) within about 4.5 s and refuses a mode the firmware can't run. [Radios](docs/radios.md)
 - **Moves Thread between radios live.** Put the border router on the C6 or on a dongle: it moves at runtime with the
   stored network, without a reboot. Unplug its dongle and the board stays up and waits; plug it back and Thread starts
   again.
@@ -83,6 +84,10 @@ DEV-KIT's [chip revision](docs/glossary.md): [First install](docs/first-install.
   Prometheus.
 - **Logs where you want them.** Levels per component, syslog to your server and a live log in the browser.
   [Logging](docs/logging.md)
+- **Optional login.** An admin password for the web UI, and API tokens for Home Assistant, ZHA, Prometheus and scripts,
+  each opening only what it needs. Off by default. [Login and API tokens](docs/security.md)
+- **Keeps bad routers out.** While this board leads the Thread network, it can refuse chosen devices as routers.
+  [Keeping a device from routing](docs/thread-network.md#keeping-a-device-from-routing)
 
 ## Compared with the usual setups
 
@@ -126,12 +131,11 @@ You need [a supported board](#supported-boards), a 2.4 GHz antenna on the radio'
 connector, a USB-C cable for the first flash, and Ethernet.
 
 1. Flash the board over USB-C from Chrome or Edge with the
-   [browser flasher](https://t3hk0d3.github.io/esp32-p4-otbr/flash/): nothing to install. It reads the chip revision
-   and picks the firmware built for it.
-2. Open the board's web page (`http://esp-otbr-<last six hex digits of the MAC>.local/`, or its IP address) and, on
-   System › Firmware, upload the radio firmware from the
-   [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest): `c6_installer.bin` once on a new
-   board, then `c6_rcp.bin` (`c5_installer.bin` and `c5_rcp.bin` on the NANO-WIFI6-DB).
+   [browser flasher](https://t3hk0d3.github.io/esp32-p4-otbr/flash/): nothing to install. It reads the chip revision,
+   picks the firmware built for it, then installs the radio firmware over the same cable.
+2. Open the board's web page (`http://esp-otbr-<last six hex digits of the MAC>.local/`, or its IP address). If the
+   Overview says the radio has no firmware or still runs its factory firmware, press the install button under
+   **Updates from GitHub** on System › Firmware.
 3. Add the board to Home Assistant's OpenThread Border Router integration ([how](docs/home-assistant.md)), or form a
    network on its Thread › Network page.
 

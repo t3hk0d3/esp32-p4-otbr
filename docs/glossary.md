@@ -7,9 +7,9 @@
 :   A device that connects a Thread network to your home's Ethernet or Wi-Fi network, so Home Assistant and phones can
     reach Thread devices. This board is one. A network can have several.
 
-**C6, P4**
-:   The two Espressif chips on the board. The **ESP32-P4** runs the border router, the web UI and everything else; the
-    **ESP32-C6** is the board's built-in 802.15.4 radio.
+**C5, C6, P4**
+:   The Espressif chips on the board. The **ESP32-P4** runs the border router, the web UI and everything else; the
+    **ESP32-C6** (on the ESP32-P4-NANO-WIFI6-DB an **ESP32-C5**) is the board's built-in 802.15.4 radio.
 
 **Channel**
 :   An 802.15.4 frequency, 11 to 26. These pages say **Thread channel** or **Zigbee channel**. (The board's API also
@@ -25,7 +25,7 @@
     border router of a network has the same dataset. Copying it to a board puts the board on that network.
 
 **ESP-Hosted**
-:   Espressif's factory firmware on the board's C6, which this project replaces once at the first install.
+:   Espressif's factory firmware on the board's built-in radio, which this project replaces once at the first install.
 
 **Extended address**
 :   The 8-byte (16 hex digits) address that identifies one Thread device; it does not change when the device joins
@@ -46,7 +46,7 @@
 :   The one router in a Thread network that keeps the network's shared data. Any router can take the role.
 
 **Maintenance jumper**
-:   Three optional wires that let the P4 rewrite the C6 by itself and read its console. See
+:   Three optional wires that let the P4 rewrite the built-in radio by itself and read its console. See
     [Maintenance jumper](maintenance-jumper.md).
 
 **mDNS**
@@ -67,8 +67,8 @@
 :   A way for your router to hand the board an IPv6 prefix for the Thread network, and route it there.
 
 **RCP, radio co-processor**
-:   A radio that runs only the low-level part of Thread; the rest runs on a host (here the P4). `c6_rcp.bin` is the C6's
-    RCP firmware. Many USB dongles can run OpenThread RCP firmware too.
+:   A radio that runs only the low-level part of Thread; the rest runs on a host (here the P4). `c6_rcp.bin` (`c5_rcp.bin`)
+    is the built-in radio's RCP firmware. Many USB dongles can run OpenThread RCP firmware too.
 
 **RCP proxy**
 :   A mode in which the board hands a radio's serial line to another computer over the network. See
@@ -118,7 +118,7 @@
     machine as if it were its own. See [USB/IP server](usbip.md).
 
 **Updater**
-:   The small program on the C6 that receives new radio firmware from the P4.
+:   The small program on the built-in radio that receives new radio firmware from the P4.
 
 **Ziggurat**
 :   The Zigbee stack the board runs in Zigbee mode, serving Home Assistant's ZHA. See [Zigbee coordinator](zigbee.md).

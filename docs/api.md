@@ -118,51 +118,72 @@ curl -X POST -H 'Authorization: Bearer <admin token>' -H 'Content-Type: applicat
 | Method and path | Purpose | Notable errors |
 | --- | --- | --- |
 | `GET /device/status` | mode, app version and slot, `zigbee_channel` (id of the channel in Zigbee mode, `null` when none), `rcp`, `jumper` (the detection, plus `enabled`, the stored [maintenance jumper setting](#maintenance-jumper-setting), and `restart_required`), `eth` addresses, `pd`, `routing`, `sniffer` stats, `fault_reason`, `storage_ok`, `radio_chip` (this firmware's radio chip, `esp32c6` or `esp32c5`), `radio_wrong_chip` (only present when the board's built-in radio turned out to be the other chip family, ESP-Hosted or the ROM loader named it: its chip id, e.g. `esp32c5` on a build for an ESP32-C6 board; `fault_reason` is then `wrong radio chip`, and the Overview says to install the right board's firmware from the Flash page), `trel` (`enabled`, `active`, `peers` (this Thread network), `peers_other` (other networks), `tx_packets`, `tx_failures`, `rx_packets`, `peer_list`: at most 8, this network's first, each `ext_address`, `ext_pan_id`, `same_network`, `preference` (`{"ieee802154": 0..255\|null, "trel": 0..255\|null}`, OpenThread's per-radio preference; `null` when the peer is not a Thread neighbour), `address`; `trel` is `null` in a build without TREL; `active`, both counts and the counters `null` when OpenThread's state could not be read), `thread` (`null` unless the mode is `BR_RUNNING`; then `{"role":"router","network_name":"ha-thread-7c42","channel":15,"pan_id":"0x7c42","ext_pan_id":"2f7c4a91d03e6b58"}`: `role` one of `disabled`, `detached`, `child`, `router`, `leader`, `pan_id` `0x` and 4 lowercase hex digits, `ext_pan_id` 16; without an active dataset `role` is read and `network_name`, `channel`, `pan_id` and `ext_pan_id` are `null` (no `partial`); when OpenThread's state could not be read in time every field is `null` and `"partial":true` is added), `uptime_s` (seconds since boot, an integer in every mode) | |
-| `GET /device/sniffer.pcap?channel=&duration=` | stream a pcap capture; it ends when its time is up, on `DELETE /device/sniffer`, on a radio fault, and when the client closes the connection or has not answered for about 16 s | 400 `invalid_channel`, `invalid_duration`, `no_channel`; 409 `busy` (not `BR_RUNNING`); 503 `busy` (no channel given and OpenThread's state could not be read within 100 ms: retry); 500 `sniffer_failed` |
-| `DELETE /device/sniffer` | stop the running capture | 404 `not_found` |
+| `GET /device/sniffer.pcap?channel=&duration=` | stream a pcap capture (`channel` 11 to 26, by default the Thread network's; `duration` 1 to 3600 seconds, by default 600); it ends when its time is up, on `DELETE /device/sniffer`, on a radio fault, and when the client closes the connection or has not answered for about 16 s | 400 `invalid_channel`, `invalid_duration`, `no_channel`; 409 `busy` (not `BR_RUNNING`); 503 `busy` (no channel given and OpenThread's state could not be read within 100 ms: retry); 500 `sniffer_failed` |
+| `DELETE /device/sniffer` | stop the running capture | 404 `not_found`; 500 `sniffer_failed` |
 | `GET /device/update[?check=true\|false]` | the cached state of the update check against the latest GitHub release; never waits for the network. `check=true` starts a check on a worker (the reply shows `state: "checking"`; a running check is joined) and the caller polls the plain `GET`. Fields: `state` (`never`, `checking`, `done`, `failed`), `checked_age_s` (seconds since the last finished check, `null` before the first), `error` (detail of the last failed check, else `null`), `release` (`null` until a check succeeded, then kept: `{"tag": <string>\|null, "app", "rcp": <string>\|null, "url": <release page>}`; `tag` and `rcp` are `null` when `versions.txt` has no such line; `installer_url` is the release's installer for the board's radio (`c6_installer.bin` on an ESP32-C6 board, `c5_installer.bin` on an ESP32-C5 one), which the Firmware page installs through `POST /device/radio/firmware?from_url=` before `POST /device/update` while `fault_reason` is `esp-hosted firmware`), `repo_url`, `board_id` and `chip_id` (the firmware target of this build, e.g. `ESP32-P4-WIFI6-POE-ETH` and `ESP32-P4-rev3.0`), `radio_chip` (the board's radio chip, `esp32c6` or `esp32c5`; its short name `c6` or `c5` gives the radio file names `<short>_rcp.bin` and `<short>_installer.bin`, and the `<short>_rcp` line of the release's `versions.txt` is the one `release.rcp` and `rcp_differs` read: a release without that line, e.g. an older one on an ESP32-C5 board, gives `rcp` `null` and `rcp_differs` `false`), `bundle` (the release file the board downloads, `<board_id>_<chip_id>.ota`), `running` (`{"app", "rcp"}`; `rcp` `null` when unknown), `app` (`newer`, `same`, `older`, `unknown`; `null` without a release), `rcp_differs`, `available` (`app` is `newer` or `unknown`, or `rcp_differs`). See [Updates](updates.md) | 400 `invalid_request` (`check` is not `true` or `false`); 409 `busy` (`check=true` while OTA, a radio push or ROM recovery runs) |
 | `POST /device/update[?force=1\|0]` | check again (the cached result is not used), then install the latest release: the bundle, then the radio firmware when it differs, then one reboot. The body is empty and the request is held until the install ends. 200 `{"status":"ok","app":"installed"\|"unchanged","rcp":"installed"\|"unchanged"\|"failed","detail":...,"rebooting":bool}`; `rcp` `failed` means the new app is committed and the board reboots, and the next update pushes only the radio firmware. `force=1` installs although nothing is newer | 400 `invalid_request` (a body, or `force` not `0` or `1`), `invalid_bundle`; 409 `wrong_board` (the release's bundle is for another board), `up_to_date` (nothing to install, no `force`), `busy` (another long operation or a check runs; the radio firmware is to be installed and the board is sniffing or starting); 502 `check_failed` (`versions.txt` could not be fetched or read; nothing changed), `transfer_failed` (bundle download, also when the release has no file for this target; the detail names the URL; nothing changed), radio-only update: the errors of `POST /device/radio/firmware?from_url=` |
-| `POST /device/ota` | upload an `otbr.bundle`, then reboot | 400 `length_required`, `invalid_bundle` (detail `the web image does not fit; is the bundle for another board?` when the web image is larger than this board's web slot); 413 `payload_too_large`; 409 `busy`, `wrong_board` (detail `the bundle is for another board`: the app image's board descriptor names another board, or it has none and this is not the ESP32-P4-WIFI6-POE-ETH; nothing is committed, see [Updates](updates.md)) |
+| `POST /device/ota` | upload an `otbr.bundle`, then reboot | 400 `length_required`, `invalid_bundle` (detail `the web image does not fit; is the bundle for another board?` when the web image is larger than this board's web slot); 413 `payload_too_large`; 409 `busy`, `wrong_board` (detail `the bundle is for another board`: the app image's board descriptor names another board, or it has none and this is not the ESP32-P4-WIFI6-POE-ETH; nothing is committed, see [Updates](updates.md)); 502 `transfer_failed` (the upload was interrupted) |
 | `POST /device/ota/url` | body `{"url": "http(s)://..."}`, same via download (https is checked against the built-in certificate bundle; only 301, 302 and 307 redirects are followed) | 400 `invalid_request`, `invalid_bundle`; 409 `busy`, `wrong_board`; 502 `transfer_failed` |
-| `POST /device/radio/firmware[?from_url=]` | (`from_url` is an `http://` or `https://` address; redirects are followed) push the radio firmware (`c6_rcp.bin` on a board with an ESP32-C6, `c5_rcp.bin` on one with an ESP32-C5) to the built-in radio, then wait (up to 180 s) until the mode on it runs again (Thread, Zigbee or the RCP proxy); on a factory radio (`fault_reason` `esp-hosted firmware`) only the installer (`c6_installer.bin` or `c5_installer.bin`) with this firmware's base version for the radio chip, sent through ESP-Hosted, then `{"installed":null}` and `no rcp firmware` | 400 `length_required`, `invalid_image` (also the installer to our updater, anything else to ESP-Hosted, an installer with another base version), `image_too_large`, `wrong_radio_chip` (the image is for another radio chip: its header names the C5 on a C6 board or the reverse, an RCP image or an installer; refused before the radio erases anything); 413 `payload_too_large`; 409 `busy` (sniffing, starting, OpenThread being moved, update running), `c6_busy` (`rcp-proxy` on the built-in radio has a connected peer; the code keeps this name on a board with an ESP32-C5); 502 `fetch_failed`, `push_failed`, `install_failed` (ESP-Hosted transfer of the installer), `restart_failed` (the image is installed, but the mode on the built-in radio did not start on it, whatever the mode; the detail names it and why: "the image is installed, but OpenThread did not start on it: <reason>", or "...: still starting after 180 s") |
-| `POST /device/radio/recover` | maintenance jumper: rewrite the built-in radio's base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the radio has no RCP firmware afterwards); 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off); 409 `busy`, `c6_busy`; 502 `recovery_failed` (only when the recovery itself failed) |
+| `POST /device/radio/firmware[?from_url=]` | (`from_url` is an `http://` or `https://` address; redirects are followed) push the radio firmware (`c6_rcp.bin` on a board with an ESP32-C6, `c5_rcp.bin` on one with an ESP32-C5) to the built-in radio, then wait (up to 180 s) until the mode on it runs again (Thread, Zigbee or the RCP proxy); on a factory radio (`fault_reason` `esp-hosted firmware`) only the installer (`c6_installer.bin` or `c5_installer.bin`) with this firmware's base version for the radio chip, sent through ESP-Hosted, then `{"installed":null}` and `no rcp firmware` | 400 `length_required` (also when the server of `from_url` gives no Content-Length), `invalid_request` (`from_url` is malformed, over 256 bytes or not `http(s)`, or a body was sent with it), `invalid_image` (also the installer to our updater, anything else to ESP-Hosted, an installer with another base version), `image_too_large`, `wrong_radio_chip` (the image is for another radio chip: its header names the C5 on a C6 board or the reverse, an RCP image or an installer; refused before the radio erases anything); 413 `payload_too_large`; 409 `busy` (sniffing, starting, OpenThread being moved, update running), `c6_busy` (`rcp-proxy` on the built-in radio has a connected peer; the code keeps this name on a board with an ESP32-C5); 502 `fetch_failed`, `push_failed`, `install_failed` (ESP-Hosted transfer of the installer), `restart_failed` (the image is installed, but the mode on the built-in radio did not start on it, whatever the mode; the detail names it and why: "the image is installed, but OpenThread did not start on it: <reason>", or "...: still starting after 180 s") |
+| `POST /device/radio/recover` | maintenance jumper: rewrite the built-in radio's base image (no RCP firmware) and restart | 200 `{"recovered":true,"rcp":"<installed version>"\|"no rcp firmware"\|"unknown","mode":...}` (also when the radio has no RCP firmware afterwards); 400 `invalid_request` (a body was sent); 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off); 409 `busy`, `c6_busy`; 502 `recovery_failed` (only when the recovery itself failed) |
 | `GET /device/radio/log` | jumper: the newest 16 KB of the built-in radio's console (`text/plain`) | 412 `no_jumper` (`detail` `the maintenance jumper is off in settings` when the setting is off) |
 | `PUT /device/radio/jumper` | body `{"enabled": bool}` (required, no other keys): the [maintenance jumper setting](#maintenance-jumper-setting); applies at the next restart; replies `{"enabled": bool, "restart_required": bool, "disables": ["uart-1", ...]}` | 400 `invalid_request` (`enabled` missing or not a boolean, other keys), `length_required`; 413 `payload_too_large` (over 512 bytes); 500 `storage_failed`, `no_memory` (nothing changed) |
-| `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | |
-| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` (the running config: the stored one, or the defaults after a fallback) and `trial` (the config being tried, with `remaining_s`; `null` when no trial runs; `active` is never `null`), both in the new shape, `dns_servers` (3 entries, see [Networks and roles](#networks-and-roles)), `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | |
-| `PUT /device/network` | store a trial network config and reboot into it (body: see [Networks and roles](#networks-and-roles)); a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, see [Networks and roles](#networks-and-roles)), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `storage_failed` |
-| `POST /device/network/confirm` | commit the trial config | 409 `no_trial`; 403 `wrong_interface` (the request is not on a network with the Admin role, or comes from the Thread mesh); 500 `storage_failed` |
+| `GET /device/diag` | per-core load, per-task CPU/stack/affinity, memory, OpenThread lock stats, uptime, reset reason, chip temperature (`chip_temperature_c`, die temperature in °C with one decimal, `null` when unavailable) | 503 `busy` (the figures are being updated: retry), `not_started` |
+| `GET /device/network` | `mode` (`single` for one network, `split` for two), `active` (the running config: the stored one, or the defaults after a fallback) and `trial` (the config being tried, with `remaining_s`; `null` when no trial runs; `active` is never `null`), both in the new shape, `dns_servers` (3 entries, see [Networks and roles](#networks-and-roles)), `vlan_rx_dropped`, `fallback` (and `error`), and `interfaces[]` (`name`, `vlan`, `roles`, `link`, `ipv4`, `ipv6`). See [Networks and roles](#networks-and-roles) | 503 `not_started` |
+| `PUT /device/network` | store a trial network config and reboot into it (body: see [Networks and roles](#networks-and-roles)): 200 `{"status":"trial","detail":...}`, and the board goes back to the old config unless the trial is confirmed within 300 s; a body that changes only `trel` is applied at once without a trial (`{"status":"applied"}`; `{"status":"saved","detail":...}` when Thread is not running or busy and it applies at the next start; see [TREL](networking.md#trel-thread-over-ethernet)) | 400 `invalid_config` (`detail` names the field, see [Networks and roles](#networks-and-roles)), `length_required`, `invalid_request`; 409 `busy` (also a `trel`-only change while a trial runs); 413 `payload_too_large`; 503 `not_started`; 500 `store_failed` |
+| `POST /device/network/confirm` | commit the trial config (no body); 200 `{"status":"confirmed"}` | 400 `invalid_request` (a body was sent); 409 `no_trial`; 403 `wrong_interface` (the request is not on a network with the Admin role, or comes from the Thread mesh); 500 `store_failed` |
 | `GET /device/names` | network names: `hostname`, `hostname_default`, `hostname_live` (differs after an mDNS conflict rename), `ha_name_follows_hostname`, `ha_name`, `ha_name_effective`, `http_advert`, `http_advert_available` (false unless the network with the Thread backbone carries Admin), `dhcp_name`, `dhcp_name_default`, `mode` | |
 | `PUT /device/names` | body `{hostname, ha_name_follows_hostname, ha_name, http_advert, dhcp_name}` (all required; empty hostname / DHCP name = default); applied live, no reboot; replies the GET body plus `applied` and, when a live step failed, `detail` | 400 `invalid_config` with `field` (`hostname`, `ha_name`, `dhcp_name`, or a missing / wrongly typed key, `body` for no JSON object), `length_required`, `invalid_request`; 413 `payload_too_large`; 500 `storage_failed` |
 | `GET /device/time` | clock and NTP sync: `enabled`, `mode` (`auto` \| `custom`), `server` (the custom server; may be empty in `auto`), `state` (`off`, `waiting`: no answer yet and under a minute since the start or the last save; `synced`; `unreachable`: no answer for a minute, or every server in use stopped answering), `now` (board time, epoch seconds; `null` when the clock is not set, before 2020), `synced_age_s` (seconds since the last answer; `null` when none since boot), `source` (`custom`, `dhcp`, `default` = `pool.ntp.org`, `null` when off), `servers` (`[{address, answered}]`, the servers in use, `answered` on the one that answered last), `dhcp_servers` (what the DHCP lease names, up to two, whatever the mode), `dhcp_iface` (`single` for the only network, `mgmt` or `thread_bb` with two, or `null` when not known) | |
 | `PUT /device/time` | body `{enabled, mode, server}` (all required; `server` at most 63 bytes, a hostname, IPv4 or IPv6 address; required in `custom`; in `auto` an empty server keeps the stored custom one); applied live, no reboot; replies the GET body | 400 `invalid_config` with `field` (`enabled`, `mode`, `server`, `body` for no JSON object), `length_required`, `invalid_request`; 413 `payload_too_large` (over 256 bytes); 500 `storage_failed` |
 | `GET /device/thread` | leader weight: `leader_weight_adjustment` (stored, -16..16), `leader_weight` (this board's local weight) and `leader_weight_base` (weight minus adjustment); only the adjustment while OpenThread is not running, plus `partial: true` when its lock was not free in time | |
-| `PUT /device/thread` | body `{leader_weight_adjustment?, become_leader?}` (at least one; `8.0` counts as 8; `become_leader: false` does nothing). Order: validate the whole body, store and apply the adjustment, then take over as leader (only from a strictly lower weight; never automatic). Replies the GET body plus `applied` (and `detail` when false: `Thread is not running` or `OpenThread is busy, applied within seconds or at the next start`) and `"become_leader":"started"` (`"partial": true` can follow a started take-over when the weight read times out) | 400 `invalid_config` with `field` (`leader_weight_adjustment`, `become_leader`, `body`), `length_required`, `invalid_request`; 409 `cannot_take_over` with `detail` `weight not higher` / `already leader` / `not attached` / `not router eligible` (an adjustment sent in the same body stays stored); 409 `busy` (`mode <MODE>`); 413 `payload_too_large`; 500 `storage_failed`, `internal` (`taking over failed`); 503 `busy` (`OpenThread is busy, retry` or `OpenThread is restarting, retry`). When the body also had an adjustment, a 409/503/500 from the take-over step also carries `leader_weight_adjustment` (the stored value) and `applied` |
+| `PUT /device/thread` | body `{leader_weight_adjustment?, become_leader?}` (at least one; `8.0` counts as 8; `become_leader: false` does nothing). Order: validate the whole body, store and apply the adjustment, then take over as leader (only from a strictly lower weight; never automatic). Replies the GET body plus `applied` (and `detail` when false: `Thread is not running` or `OpenThread is busy, applied within seconds or at the next start`) and `"become_leader":"started"` (the reply then always has the weights: when they cannot be read again, those the take-over read) | 400 `invalid_config` with `field` (`leader_weight_adjustment`, `become_leader`, `body`), `length_required`, `invalid_request`; 409 `cannot_take_over` with `detail` `weight not higher` / `already leader` / `not attached` / `not router eligible` (an adjustment sent in the same body stays stored); 409 `busy` (`mode <MODE>`); 413 `payload_too_large`; 500 `storage_failed`, `internal` (`taking over failed`); 503 `busy` (`OpenThread is busy, retry` or `OpenThread is restarting, retry`). When the body also had an adjustment, a 409/503/500 from the take-over step also carries `leader_weight_adjustment` (the stored value) and `applied` |
 | `GET /device/thread/router_bans` | the router ban list, see [Keeping a device from routing](#keeping-a-device-from-routing): `active` (the list is in force now; when `false`, `reason` is `not_leader`, `not_attached` or `not_running`), `capacity` (16), `bans`: per entry `ext_address` (16 lower-case hex digits), `router_id` (only while `active`, when the router table holds one for the address), `refused` (since boot) and `last_refused_s` (absent when never refused); `partial: true` with no `active` and no `router_id` when the OpenThread lock was not free in time | |
 | `POST /device/thread/router_bans` | body `{ext_address, release?, router_id?}` (at most 128 bytes; `ext_address` 16 hex digits, either case; `release` default `false`; `router_id` 0..62, read only with `release`). Adds the address to the list. 201 with the GET body for a new entry, 200 for one already listed. With `release` the body also has `released` and, when it is `false`, a `detail`: `not leader`, `router id not known`, `router id not in use`, `router id belongs to another device`, `busy` (lock not free within 1 s) or the OpenThread error name | 400 `invalid_config` with `field` (`ext_address`: not 16 hex digits or this board's own address; `release`: not a boolean; `router_id`: not an integer 0..62 or this board's own; `body`: not a JSON object, or it holds the escape `\u0000`), `invalid_request`, `length_required`; 409 `list_full`; 413 `payload_too_large`; 500 `storage_failed` |
 | `DELETE /device/thread/router_bans/{ext_address}` | removes the address from the list; 204. Nothing is sent to the device | 400 `invalid_config` (`field` `ext_address`); 404 `unknown_ban`; 500 `storage_failed` |
 | `POST /device/topology` | start a mesh scan (or join the running one); 202 with the state object | 409 `busy` (`mode <MODE>`, an update or radio job running, `a capture stream is already running` while a capture stream holds the pcap slot, `mesh diagnostics are in use`); 503 `busy` (`OpenThread is busy, retry`, or `topology scan unavailable` when the scan component failed to start at boot); 500 `no_memory` |
-| `GET /device/topology` | the scan state, progress and the last result (no mesh traffic); in a build with TREL, a link of this board's router carries `transport` when OpenThread knows that neighbour's radios: `{"ieee802154": 0..255\|null, "trel": 0..255\|null}` (OpenThread's preference per radio, `null` for a radio it does not use); no `transport` on this board's link means its radios are unknown, and other routers' links never have it; the result carries service records from every SRP server, see [Service records](#service-records-in-the-topology-scan) | |
+| `GET /device/topology` | the scan, without mesh traffic: `state` is `idle`, `running` (with `progress`), `done` (with `age_s` and `result`) or `failed` (with `age_s` and `error`: `busy`, `stopped` or `no_memory`), see [Topology scan result](#topology-scan-result); in a build with TREL, a link of this board's router carries `transport` when OpenThread knows that neighbour's radios: `{"ieee802154": 0..255\|null, "trel": 0..255\|null}` (OpenThread's preference per radio, `null` for a radio it does not use); no `transport` on this board's link means its radios are unknown, and other routers' links never have it; the result carries service records from every SRP server, see [Service records](#service-records-in-the-topology-scan) | |
 | `GET /device/routing` | routing settings and status, see [Routing](#routing) | 503 `not_started` |
 | `PUT /device/routing` | store the routing settings and apply them live (no reboot) | 400 `invalid_request` (`detail` names the field), `length_required`; 413 `payload_too_large` (over 2048 bytes); 500 `storage_failed` (nothing changed), `internal` (the body could not be checked, `detail` is the error; nothing changed), `no_memory` (the settings were stored and applied, the answer could not be built); 503 `not_started` |
 | `GET /device/console` | Thread console setting and session: `{"enabled": bool, "session": null \| {"peer": "<address>", "since_s": <s>}}`, see [Thread console](#thread-console) | |
 | `PUT /device/console` | body `{"enabled": bool}`; stored, off by default; turning it off closes the session (4003); replies like GET | 400 `invalid_request` (`enabled` missing or not a boolean), `length_required`; 413 `payload_too_large`; 500 `storage_failed`; 503 `not_started` (the console did not start at boot) |
-| `GET /device/console/ws` | WebSocket: the board's OpenThread CLI, see [Thread console](#thread-console) | 403 on a network without the Admin role |
+| `GET /device/console/ws` | WebSocket: the board's OpenThread CLI, see [Thread console](#thread-console) | 403 on a network without the Admin role; 503 `no_radio` in `NO_RADIO` |
 | `GET /device/logging` | log settings and status: `max_level` (the highest level this build compiles in: `info` in a release build, `verbose` in a test build), `channels` (`uart`, `jtag` with `host`, `syslog` with `target` and `state`), `components` (`"*"` is the default level), `known_tags`, `viewers`, `counters` (`sent` and `dropped` for `uart`, `jtag`, `syslog`, `live`), see [Logging](logging.md) | 503 `not_started` |
 | `PUT /device/logging` | any subset of `channels.<name>.level`, `channels.syslog.target` and `components`; applied at once and stored; `components` replaces the override set (`"*"` sets the default); a level above `max_level`, or `"*"` above `debug`, is refused; unknown keys are ignored, so a client may PUT back what GET gave it; replies like GET | 400 `invalid_request` (`detail` names the field, e.g. `channels.syslog.target`, `components.<tag>`; a tag listed twice is refused), `length_required`; 413 `payload_too_large` (over 4096 bytes); 500 `storage_failed` (the levels are in force but were not stored), `no_memory`; 503 `not_started` |
 | `GET /device/logging/ws` | WebSocket: the live log, see [Live log](#live-log) | 400 `invalid_request` (`level` in the URL is not a level or is above `max_level`), 403 on a network without the Admin role, 503 `too_many_viewers` (two viewers are open) |
 | `GET /device/channels` | every radio channel and the modes the board offers, see [Radio channels](#radio-channels) | |
 | `POST /device/channels` | add a [wired radio](wired-radios.md) (`kind` `uart`, `label`, `pins`, optionally `baud`, `flow_control`); 201 with the channel | 400 `bad_value` (`detail` names the field, e.g. `pins.rx`), `length_required`; 409 `pin_unavailable`, `pin_taken`, `no_free_port`, `no_free_channel`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `not_started`, `mux_busy` (the radio may still be added) |
 | `GET /device/pins` | the board's header pins and which are usable for a wired radio, see [Radio channels](#radio-channels) | |
-| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object, on a wired radio also `label` and `pins`; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `undetected`, `mode_taken`, `probe_failed`, `port_taken`, `busy`, `in_use`, `pin_unavailable`, `pin_taken`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
+| `PUT /device/channels/{id}` | any of `mode`, `baud`, `flow_control` and an `rcp_proxy` object, on a wired radio also `label` and `pins`; replies with the channel (`"reboot": true` when the mode's consumer reboots), or 202 `{"moving": true, "moved_from": "<id>"}` when Thread moves to this channel (also for a start, `moved_from` null, and a stop of Thread, `moved_from` the channel itself); `otbr` on the channel that runs Zigbee is no 202 but the channel with `"reboot": true` (Thread moves or starts there through the reboot) | 400 `bad_value` (`detail` names the field), `length_required`; 404 `unknown_channel`; 409 `unavailable`, `not_available`, `incompatible`, `undetected`, `mode_taken`, `probe_failed`, `port_taken`, `busy`, `in_use`, `pin_unavailable`, `pin_taken`, `usbip_enabled`; 413 `payload_too_large` (over 512 bytes); 500 `failed`; 503 `mux_busy` (the radio mux took the change but did not answer in time: a mode, speed or proxy change may still be applied, a start, move or stop will not) |
 | `DELETE /device/channels/{id}` | forget an unplugged radio, or a wired radio whose mode is `off`, and its settings; 204 | 404 `unknown_channel`; 409 `in_use` (the C6, a plugged-in radio, or a wired radio whose mode is not `off` or onto which Thread is being moved); 500 `failed`; 503 `not_started`, `mux_busy` (taken but not answered in time: the radio may still be forgotten) |
 | `GET /device/usb` | the USB port speed, see [USB port speed](#usb-port-speed) | 500 `storage_failed` |
 | `PUT /device/usb` | `{"speed": "full"\|"high"}`: stores the speed (it applies at the next USB host start, a restart) and answers `{"restart_required": bool}` | 400 `invalid_request`, `length_required`; 413 `payload_too_large` (over 64 bytes); 500 `storage_failed` |
+| `GET /device/usbip` | USB/IP server setting and status, see [USB/IP](#usbip) | |
+| `PUT /device/usbip` | `{"enabled": bool}` or `{"kick": true}`, see [USB/IP](#usbip) | 400 `bad_value`, `length_required`, `invalid_request`; 409 `usb_channel_in_use`, `busy`; 413 `payload_too_large` (over 128 bytes); 500 `storage_failed` |
 | `GET /device/zigbee` | Zigbee mode status, see [Zigbee coordinator](#zigbee-coordinator-experimental) | 409 `not_zigbee` (no channel runs `ziggurat`) |
 | `POST /device/reboot` | reboot | 409 `busy` while an update or push runs (other reboots, such as the network trial revert, `net reset` and `DELETE /node`, wait until it ends) |
 | `GET /metrics` | device health and Thread figures in the Prometheus text format, see [metrics](metrics.md) | 500 `no_memory` |
 
 `/device/status` modes: `STARTING`, `BR_RUNNING`, `SNIFFER`, `RADIO_FAULT`, `NO_RADIO` (no present radio channel is in `otbr`: Thread is switched off on purpose or its dongle is unplugged; the Thread REST API and the console WebSocket answer 503 `no radio in OTBR mode`). `otbr_channel` is the id of the channel stored in mode `otbr` (present or not), or `null` when none is: it is not proof that Thread runs there, which only `mode` `BR_RUNNING` or `SNIFFER` says (in `NO_RADIO` it names the unplugged dongle, in `RADIO_FAULT` the faulted radio). The Radios page shows "Thread runs on" only then, otherwise a warning with the state. `POST /device/radio/firmware` and `POST /device/radio/recover` also answer 409 `c6_busy` while `rcp-proxy` on the built-in radio has a peer (the code keeps its name on every board).
+
+### Topology scan result
+
+`progress` has `routers` (to ask), `queried` (routers done), `children` (`total`, `queried`: the awake children asked
+for their addresses) and `info` (see [Device info](#device-info-in-the-topology-scan)). `result` has:
+
+- `partial`: `true` when a router did not answer, a router's `children_detail` is `false`, or the 60 s cap hit before
+  the routers, their children and the addresses were read.
+- `network`: `name`, `channel`, `partition_id`, `leader_router_id`, `mesh_local_prefix`, `this_rloc16`, `omr_prefixes`.
+- `routers[]`: `rloc16`, `router_id`, `ext_address`, `version` (when known), `leader`, `this_device`, `border_router`,
+  `links` (`router_id`, `lq_in`, on this board's router also `transport`), `addresses`, `responded`, `children_detail`
+  (`false` when the details of its children could not be read completely), `children` and `info`. A router that did not
+  answer has only `router_id`, `rloc16`, `responded` (`false`) and `info`.
+- `children[]` of a router: `rloc16`, `mode` (`rx_on_when_idle`, `full_thread_device`, `full_network_data`), `lq_in`,
+  `addresses`, `info`, and `addresses_reported` (`false`) only when its router gave no addresses for it and the child
+  itself did not answer or was not asked in time. While the router's `children_detail` is `true` and its child table
+  listed the child, also `ext_address`, `timeout_s`, `age_s`, `connected_s`, `rssi_avg`, `rssi_last`, `link_margin_db`,
+  `version`, `csl`, and `frame_error_pct` and `message_error_pct` when the router tracks them.
+- `srp_hosts` and `srp_servers`: see the next section.
 
 ### Service records in the topology scan
 
@@ -401,7 +422,7 @@ border router while it is used. It is off by default: turn it on with `PUT /devi
   `# Closed: the console was turned off`.
 - Close codes: 4001 taken over, 4003 the console is off (also right after the upgrade), 4009 output not read for 15 s,
   1001 `no answer` (the board pings every 10 s; 30 s without a pong), 1007 a line with a NUL byte, 1009 a frame over
-  1 KB.
+  1 KB, 1013 the board has no room for another session (try again).
 - Every command is logged at INFO by its first word and length only, as the rest can carry keys
   (`console <peer>: dataset (52 bytes)`). The page asks before `factoryreset`, `reset`, `thread stop`, `ifconfig down`
   and `dataset` changes; a raw WebSocket client does not.
@@ -448,8 +469,9 @@ override. The syslog level cannot be raised above `off` while the target is empt
 frame `{"level":"<level>"}` changes the level of this viewer only (anything else is answered with a `# ignored` notice).
 Board notices start with `# `: `# dropped <n> lines` (this viewer lost lines; shown whatever its level). At most two
 viewers: a third is refused with 503 before the upgrade. The board pings every 10 s and closes with 1001 `no answer` a
-client silent for 30 s. Frames are valid UTF-8: ill-formed bytes in a line are replaced by U+FFFD. Viewers (and syslog)
-get no `debug` or `verbose` lines of the network-path tags (`httpd*`, `esp.emac*`, `esp_eth*`, `esp_netif*`, `lwip*`, `vfs_calls*`).
+client silent for 30 s, with 1009 one that sends a frame over 128 bytes, and with 1013 a new one it has no room for.
+Frames are valid UTF-8: ill-formed bytes in a line are replaced by U+FFFD. Viewers (and syslog) get no `debug` or
+`verbose` lines of the network-path tags (`httpd*`, `esp.emac*`, `esp_eth*`, `esp_netif*`, `lwip*`, `vfs_calls*`).
 
 ```
 websocat 'ws://<board>/device/logging/ws?level=debug'
@@ -549,11 +571,11 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
   is the channel stored in that mode (`null` for none: Thread is `no_radio` "no channel in otbr", Zigbee `idle`);
   `state` and `reason` are that channel's `mode_state` and `mode_reason`; `reboot_on_change` says whether entering or
   leaving the mode reboots the board.
-- `usb` is `null` for the C6 and for a wired radio. `rcp_proxy` always carries the stored settings; `state` (`listening`, `connecting`,
-  `backoff`, `connected`) and `peer` are set only while the channel runs `rcp-proxy`. `last_error` says why the
-  proxy's last try to listen or connect failed (`"tcp port 6638: Address already in use"`, `"host.local does not
-  resolve"`, `"connect timed out"`) and is `null` once a try worked; while the proxy is in `backoff` it is also the
-  channel's `error`.
+- `usb` is `null` for the C6 and for a wired radio. `rcp_proxy` carries the stored settings (`null` for a USB device
+  without a driver, on which no mode runs); its `state` (`listening`, `connecting`, `backoff`, `connected`) and `peer`
+  are set only while the channel runs `rcp-proxy`. `last_error` says why the proxy's last try to listen or connect
+  failed (`"tcp port 6638: Address already in use"`, `"host.local does not resolve"`, `"connect timed out"`) and is
+  `null` once a try worked; while the proxy is in `backoff` it is also the channel's `error`.
 - `firmware` is `null` before a detection; `type` is `spinel`, `ziggurat`, `znp`, `ezsp` or `unknown`; `source` is
   `probe` or `passive`; `version`, `chip`, `baud` and `at` are `null` when unknown.
 - `counters` count since boot: `drops` are frames (raw: chunks) lost to a full pool or queue, `resets` the radio's
@@ -562,12 +584,11 @@ reports one) and a wired radio (`uart-1` or `uart-2`, kind `uart`, see [Wired ra
   C6), and on a wired radio its UART's receive FIFO overflows: bytes lost because the board fell behind (a wrong speed does not count there; it shows as `rx_errors` or as no answer). A dongle that sends them, and a wired radio that overflows, is also logged, at most once per 10 s.
 
 `PUT /device/channels/{id}` takes a body of at most 512 bytes with any of: `mode` (`off`, `otbr`, `ziggurat`,
-`rcp-proxy`), `baud` (38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000; refused on the C6),
-`flow_control` (bool), and `rcp_proxy` with any of `direction` (`listen`, `connect`), `adapter` (`tcp`, `udp`), `port`
-(1-65535, not 80 or 179), `host` (up to 63 bytes, needed for `connect`), `framing` (`hdlc`, `raw`; UDP only) and
-`kick` (`true` drops the current peer or releases the UDP lock; not stored). On a wired radio also `label` (not empty) and `pins`
-(see below). Unknown keys are refused. Line and proxy
-settings are stored and applied at once, also for an unplugged radio.
+`rcp-proxy`), `baud` (38400, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000; refused on the C6), `flow_control`
+(bool), and `rcp_proxy` with any of `direction` (`listen`, `connect`), `adapter` (`tcp`, `udp`), `port` (1-65535, not 80
+or 179), `host` (up to 63 bytes, needed for `connect`), `framing` (`hdlc`, `raw`; UDP only) and `kick` (`true` drops the
+current peer or releases the UDP lock; not stored). On a wired radio also `label` (1 to 47 bytes) and `pins` (see
+below). Unknown keys are refused. Line and proxy settings are stored and applied at once, also for an unplugged radio.
 
 | Reply | Meaning |
 | --- | --- |
@@ -595,8 +616,8 @@ settings are stored and applied at once, also for an unplugged radio.
 {"kind": "uart", "label": "ESP32-H2 RCP", "pins": {"tx": 23, "rx": 21, "reset": 20}, "baud": 460800, "flow_control": false}
 ```
 
-`kind` (`uart`) and `label` (not empty) are required, `pins` takes `tx` and `rx` (required), `rts` and `cts` (both or
-neither) and `reset` (optional, active low, open-drain), each a P4 GPIO number 0 to 54 or `null`. `baud` (default
+`kind` (`uart`) and `label` (1 to 47 bytes) are required, `pins` takes `tx` and `rx` (required), `rts` and `cts` (both
+or neither) and `reset` (optional, active low, open-drain), each a P4 GPIO number 0 to 54 or `null`. `baud` (default
 460800) and `flow_control` are optional; `flow_control` needs `rts` and `cts`. Unknown keys at the top level are
 ignored; an unknown key inside `pins` is refused. The answer is 201 with the new channel (`uart-1` or `uart-2`, the
 lowest free id, mode `off`), whose firmware the board then checks.
@@ -774,8 +795,10 @@ when the value is the stored one already. `PUT /device/usbip {"kick": true}` dro
 | --- | --- |
 | 200 | applied |
 | 400 `bad_value` | the body is not one of the two forms |
+| 400 `length_required`, `invalid_request` | no `Content-Length`, or the body could not be read |
 | 409 `usb_channel_in_use` | switching on while a USB channel's stored mode is `otbr` or `ziggurat`; `detail` is "`<id>` runs `<mode>`: move it or switch it off first" |
 | 409 `busy` | "an update or firmware push is running or waits for its reboot" |
+| 413 `payload_too_large` | the body is over 128 bytes |
 | 500 `storage_failed` | the setting could not be written to flash; nothing changed |
 
 ### USB port speed
@@ -814,26 +837,28 @@ client, a second one takes over; 403 on a network without the Zigbee role; with 
 ```
 
 `state` is `idle`, `starting`, `running`, `no_radio` or `incompatible`; `reason` says why when it is not `running`.
-`client` and `last_client` (`{"address", "since", "left"}`) are `null` when absent, `radio` while the stack has no
-network settings, and times are epoch seconds (0 when the board's clock is not set). `counters.tx` counts transmits the
-radio accepted; `tx_failed` also counts those refused before reaching it. `rx_dropped` is the radio channel's counter: frames
-received from the radio that the board dropped because its frame pool or event queue was full. `heap` is the memory the stack holds, in bytes. The radio's mode is set with
-`PUT /device/channels/<id>`.
+`client` (`{"address", "since"}`) and `last_client` (`{"address", "left"}`) are `null` when absent, `radio` while the
+stack has no network settings, and times are epoch seconds (0 when the board's clock is not set). `counters.tx` counts
+transmits the radio accepted; `tx_failed` also counts those refused before reaching it. `rx_dropped` is the radio
+channel's counter: frames received from the radio that the board dropped because its frame pool or event queue was full.
+`heap` is the memory the stack holds, in bytes. The radio's mode is set with `PUT /device/channels/<id>`.
 
 ## Thread REST API
 
 Upstream esp-thread-br, ot-br-posix 0.6.0 compatible: `/node`, `/node/state`, `/node/dataset/active|pending`,
-`/node/ba-id`, `/node/ext-address`, `/node/coprocessor/version`, `/node/ba-epskc/*`, `/node/commissioner/*`, `/api/actions`,
-`/api/devices`, `/api/diagnostics`, `/api/node`, `/.well-known/thread/br-rest`. In `SNIFFER` these answer 503 (reads) or 409
-(changes); in `STARTING` and `RADIO_FAULT` they answer 503. `DELETE /node/dataset/...` is not supported. `PUT /node/dataset/active`
-is accepted while Thread runs (ot-br-posix answers 409): the board stops Thread, stores the dataset and starts Thread on
-it (the old network's pending dataset is deleted); the dataset it already has is accepted without a restart. A partial dataset (e.g. only `channel`) still answers 409
-while Thread runs: use `/node/dataset/pending` to change a running network. The mode, fault reason
-and version information are in `/device/status`, which works in every mode. Home Assistant's OpenThread Border Router integration
-connects to `http://<board>`, with the login on to `http://ha:<token>@<board>` with a `thread` token:
-`tools/otbr_compat.py` checks the `python-otbr-api` calls it makes against the board (`delete_active_dataset`, its
-fallback for a router without factory reset, is not used here: the board supports `DELETE /node`); see [Home
-Assistant](home-assistant.md).
+`/node/ba-id`, `/node/ext-address`, `/node/ext-panid`, `/node/network-name`, `/node/rloc`, `/node/rloc16`,
+`/node/leader-data`, `/node/num-of-router`, `/node/coprocessor/version`, `/node/ba-epskc/*`, `/node/commissioner/*`,
+`/api/actions`, `/api/devices`, `/api/diagnostics`, `/api/node`, `/.well-known/thread/br-rest`. In `SNIFFER` these
+answer 503 (reads) or 409 (changes); in `STARTING`, `RADIO_FAULT` and `NO_RADIO` they answer 503.
+`/.well-known/thread/br-rest` answers in every mode. `DELETE /node/dataset/...` is not supported.
+`PUT /node/dataset/active` is accepted while Thread runs (ot-br-posix answers 409): the board stops Thread, stores the
+dataset and starts Thread on it (the old network's pending dataset is deleted); the dataset it already has is accepted
+without a restart. A partial dataset (e.g. only `channel`) still answers 409 while Thread runs: use
+`/node/dataset/pending` to change a running network. The mode, fault reason and version information are in
+`/device/status`, which works in every mode. Home Assistant's OpenThread Border Router integration connects to
+`http://<board>`, with the login on to `http://ha:<token>@<board>` with a `thread` token: `tools/otbr_compat.py` checks
+the `python-otbr-api` calls it makes against the board (`delete_active_dataset`, its fallback for a router without
+factory reset, is not used here: the board supports `DELETE /node`); see [Home Assistant](home-assistant.md).
 
 ### Commissioner (Thread REST)
 
@@ -847,14 +872,15 @@ The web UI's **Mesh tools** page commissions a device with these:
 - `POST /node/commissioner/joiner` adds one: `{"pskd": "<6 to 32 characters>", "timeout": <seconds, default 60>}` and at
   most one of `"joinerId": "*"` (any device), `"eui"` or `"discerner"`. 200, 400 for a bad body, 409 unless the
   commissioner is `active`, 507 when the joiner table is full.
+- `DELETE /node/commissioner/joiner` removes one. The body is a JSON string: `"*"`, the EUI-64 (`"<16 hex>"`) or the
+  discerner (`"0x<hex>/<bits>"`). 200, 400 for a bad body, 409 unless the commissioner is `active`.
 
 ## Thread web GUI endpoints the web UI uses
 
 Upstream esp-thread-br's web GUI calls, kept for the **Thread network** and **Mesh tools** pages. They follow the mode
-rules of the Thread REST API: 409 during a capture and 503 while Thread does not run for the changes, 503 for the reads
-when OpenThread is not up; 403 on a network without the Thread management role (reads are also served on a network
-with Admin). Every body is JSON and must stay under
-1024 bytes.
+rules of the Thread REST API: the changes and `GET /available_network` answer 409 during a capture and 503 while Thread
+does not run; the other reads answer 503 when OpenThread is not up. They are part of the web UI, so all of them, reads
+too, need a network with the Admin role (403 on any other). Every body is JSON and must stay under 1024 bytes.
 
 They answer **HTTP 200 for success and for failure** with `{"error": <number>, "result": <any>, "message": "<text>"}`:
 `error` is 0 on success, otherwise an OpenThread error number, and `message` says what failed. A mode refusal has the
@@ -864,7 +890,7 @@ an address it cannot parse, a ping while another one runs), the board closes the
 
 | Call | Body | `result` |
 | --- | --- | --- |
-| `GET /get_properties` | | an object of strings: `Network:Name`, `Thread:Role`, `RCP:Channel`, `RCP:TxPower`, `Network:PANID`, `Network:XPANID`, `Network:PartitionID`, `OpenThread:Version`, `RCP:EUI64`, `Network:BorderAgentID`, `IPv6:RoutingLocalAddress`, and `OpenThread:PSKc`, which is a secret |
+| `GET /get_properties` | | an object of strings, among them `Network:Name`, `Thread:Role`, `RCP:Channel`, `RCP:TxPower`, `Network:PANID`, `Network:XPANID`, `Network:PartitionID`, `OpenThread:Version`, `RCP:EUI64`, `Network:BorderAgentID`, `IPv6:RoutingLocalAddress`, and `OpenThread:PSKc`, which is a secret |
 | `GET /ipaddr` | | `[{"address", "prefixLength", "origin", "preferred", "meshLocal", "rloc"}]`; `origin` is `thread`, `slaac`, `dhcpv6`, `manual` or `unknown` |
 | `POST /add_ipaddr` | `{"address"}` | `{"status": "ok"}`, or `{"status": "error", "message": "<OpenThread's reason>"}` with `error` 1. The address gets prefix length 64 |
 | `POST /delete_ipaddr` | `{"address"}` | as `/add_ipaddr` |
@@ -875,13 +901,17 @@ an address it cannot parse, a ping while another one runs), the board closes the
 | `POST /form_network` | `{"networkName", "networkKey": "<32 hex>", "panId": "0x....", "channel": <11 to 26>, "extPanId": "<16 hex>", "passphrase": "<6 to 255 characters>"}` | `"successful"` once the network is being formed. `passphrase` is optional: the network's PSKc is derived from it, which takes the board a moment; without it (or with `""`) the PSKc is random |
 | `POST /ping` | `{"address", "count": <1 to 10, default 4>, "size": <bytes, default 32>}` | `{"replies": [{"from", "seq", "size", "rtt", "hlim"}], "statistics": {"sent", "received", "loss_percent", "rtt_min", "rtt_avg", "rtt_max"}}`; the `rtt_*` only with replies. The board holds the request until the ping ends, up to `count` + 4 seconds. One ping at a time for the whole board |
 
+The board also still serves upstream's `GET /topology`, `GET /node_information`, `POST /commission`, `GET /diagnostics`
+and `GET /.well-known/thread/esp-br-rest`. The web UI does not use them; use `/device/topology` and the Thread REST API
+instead. They need the same scope and role as the calls above.
+
 Whether a join or a form worked shows in `GET /node/state` (and in `thread` of `/device/status`): the role becomes
 `child`, `router` or `leader`.
 
 ## Web UI and guides
 
-The web UI is served under `/ui/`: a path there that is no file answers the UI's `index.html`, so every page
-address works on reload. `/` and the page addresses of earlier releases answer 302 to their page under `/ui/`; any
-other unknown path outside `/ui/` answers 404 (401 with the login on and no credential). The web pages are described in
-the [Web UI tour](web-ui.md). Creating a network, adding border routers and choosing the leader are in [Your Thread
-network](thread-network.md).
+The web UI is served under `/ui/`: a path there that is no file answers the UI's `index.html`, so every page address
+works on reload. A missing file under `/ui/a/`, or one with a dot in its name, answers 404. `/` and the page addresses
+of earlier releases answer 302 to their page under `/ui/`; any other unknown path outside `/ui/` answers 404 (401 with
+the login on and no credential). The web pages are described in the [Web UI tour](web-ui.md). Creating a network, adding
+border routers and choosing the leader are in [Your Thread network](thread-network.md).

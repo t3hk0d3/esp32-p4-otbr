@@ -16,7 +16,7 @@ Keep both from the same release.
 The **Updates from GitHub** section checks the [latest release](https://github.com/t3hk0d3/esp32-p4-otbr/releases/latest)
 when you open the page (at most once an hour; **Check again** checks now) and shows what it would install.
 
-<img src="images/firmware-update.png" width="640" alt="Updates from GitHub with v0.9.0 available: the release's border router and radio firmware versions next to the installed ones, checked just now, what the install does, and the buttons Install v0.9.0 and reboot and Check again">
+<img src="images/firmware-update.png" width="640" alt="Updates from GitHub with v1.0.0 available: the release's border router and radio firmware versions next to the installed ones, checked just now, what the install does, and the buttons Install v1.0.0 and reboot and Check again">
 
 Press **Install &lt;release&gt; and reboot**. The board downloads the release, installs the board firmware, then the radio firmware when
 it differs, and reboots once. It takes a minute or two.
@@ -107,6 +107,18 @@ The radio firmware must match the board firmware's OpenThread version. If it doe
 **rcp incompatible**: install `c6_rcp.bin` (`c5_rcp.bin`) from the same release as the board firmware. The installed versions are on the
 Firmware page and in `GET /device/status` (`make status BOARD=<board>` from a checkout; with the board's login on, add
 `TOKEN=<token>`, here also one for Monitoring).
+
+## Going back to an older release
+
+The board takes an older release like any other file: choose the older release's bundle under **Install an update**, then
+its radio firmware. Before you go back from 1.0.0 to 0.8.0 or older:
+
+- **Login.** Older firmware has none, so the board is open to everyone on its networks ([Limits](security.md#limits)).
+- **Wired radios.** Set them off first. Older firmware does not know them; they come back when you update again.
+- **Networks.** One network, or management and the Thread backbone apart, with IPv6 automatic everywhere, survives. With
+  any other setup the board starts with its defaults, one untagged network with DHCP, which a switch port that carries
+  only tagged VLANs does not reach: see "Downgrading" under
+  [Networks and roles](networking.md#networks-and-roles).
 
 ## Trust
 

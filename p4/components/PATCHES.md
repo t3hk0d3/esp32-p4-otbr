@@ -18,6 +18,10 @@ reason, spec reference.
 
 ## Patches
 
+The entries about the old frontend (`frontend/*.html`, `frontend/static/*` and their page tests in `tools/tests/`) are
+history: those files were deleted when the new web UI (`p4/web/`) took over (patch 59). Only `wifi_configuration.html`
+is left.
+
 1. Applied (Task 14). `esp_ot_br_server`: `httpd_handle_t esp_br_web_get_server(void)` (`include/esp_br_web.h`, which now
    includes `esp_http_server.h`; `CMakeLists.txt` gets `REQUIRES esp_http_server`) returns the running server's handle
    (NULL before the start), and `start_esp_br_http_server` sets `config.core_id = 1` so the HTTP server task runs on the
@@ -776,7 +780,7 @@ the sequence above.
    device at address N answered the open" and neither radio ran. radio_mux's `usb_transport.c` sets the slot's device
    address in the config, so `cp210x_vcp_open` and `ch34x_vcp_open` pass it through unchanged (no change to the
    managed components) and open the device the slot was given; its address check stays as a safety net. Host test:
-   none (no USB host mocks, see patch 30); not yet checked on the board with two identical dongles.
+   none (no USB host mocks, see patch 30); checked on moddevkit-a with two identical CP210x dongles (2026-12-02).
    (docs/superpowers/specs/2026-11-15-more-p4-boards-design.md section 3.11)
 
 47. Applied (more P4 boards, Task 27, 2026-11-16). Frontend: `radios.html` gains `#closeNote` under `#zigbeeNote`;
@@ -1033,8 +1037,8 @@ the sequence above.
 - `p4/main/idf_component.yml` pins `esp_ot_cli_extension ~2.1.0`, `mdns ==1.16.1` (patches 13 and 63),
   `esp-serial-flasher ==2.2.0` (`rcp_sync/rom_flash.c` depends on its internals: check that file against the new
   source before every update, and force a reconnect in the middle of a write, on a board or in a simulation:
-  `test_jumper.py` passes on good wires without one), and `protocol_examples_common` from
-  `${IDF_PATH}/examples/common_components` (`esp_br_web.c` includes `protocol_examples_common.h`).
+  `test_jumper.py` passes on good wires without one). `protocol_examples_common` (`esp_br_web.c` includes its header)
+  comes from the ESP-IDF tree through `EXTRA_COMPONENT_DIRS` in `p4/CMakeLists.txt`, not from a manifest.
 - R14 (2026-10-31): the RCP firmware is distributed and updated separately from the P4 image. There is no
   `espressif/esp_rcp_update` dependency any more (historical: it was pinned `==1.7.0` and configured with
   `CONFIG_AUTO_UPDATE_RCP=n`), no `rcp_N` partitions and no bundled RCP image. `CONFIG_OPENTHREAD_RCP_COMMAND=n`

@@ -14,7 +14,7 @@
 // | dashboard-radio-fault.png  | /ui/                | RADIO_FAULT, rcp incompatible                 | full page          |
 // | diagnostics.png (2)        | /ui/board           | recording                                     | full page          |
 // | firmware.png               | /ui/firmware        | recording (up to date)                        | full page          |
-// | firmware-update.png        | /ui/firmware        | release v0.9.0 on offer                       | #updates           |
+// | firmware-update.png        | /ui/firmware        | release v1.0.0 on offer                       | #updates           |
 // | firmware-recovery.png      | /ui/firmware        | maintenance jumper fitted                     | #recovery          |
 // | firmware-radio-fault.png   | /ui/firmware        | RADIO_FAULT, no rcp firmware                  | full page          |
 // | security.png (new)         | /ui/security        | login on, three tokens, two of them used      | full page          |
@@ -223,12 +223,12 @@ const updateOnOffer = (page: Page) =>
     ...u,
     checked_age_s: 0,
     release: {
-      tag: 'v0.9.0',
+      tag: 'v1.0.0',
       app: '20261214T101500Z-3e8a2f1',
       rcp: '20261214T101342Z-3e8a2f1',
-      url: 'https://github.com/t3hk0d3/esp32-p4-otbr/releases/tag/v0.9.0',
+      url: 'https://github.com/t3hk0d3/esp32-p4-otbr/releases/tag/v1.0.0',
       installer_url:
-        'https://github.com/t3hk0d3/esp32-p4-otbr/releases/download/v0.9.0/c6_installer.bin',
+        'https://github.com/t3hk0d3/esp32-p4-otbr/releases/download/v1.0.0/c6_installer.bin',
     },
     app: 'newer',
     rcp_differs: true,
@@ -548,7 +548,7 @@ const SHOTS: Shot[] = [
     file: 'firmware-update.png',
     route: '/ui/firmware',
     stub: updateOnOffer,
-    open: (p) => expect(section(p, 'updates').getByText('v0.9.0 available')).toBeVisible(),
+    open: (p) => expect(section(p, 'updates').getByText('v1.0.0 available')).toBeVisible(),
     target: (p) => section(p, 'updates'),
   },
   {
