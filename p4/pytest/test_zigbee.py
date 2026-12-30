@@ -508,6 +508,7 @@ class TestZigbeeMode:
         async def body():
             async with zigpy_app(address) as app:
                 before = zigbee_status(base_url)
+                assert before["radio"] is not None
                 trigger_radio_reset(send, radio)
                 # At least one: on the C6 the mux's RESET and the RCP's own boot status may count as two.
                 deadline = time.monotonic() + RECOVERY_S
@@ -525,6 +526,7 @@ class TestZigbeeMode:
                     >= before["counters"]["rcp_resets"] + 1
                 )
                 assert now["state"] == EXPECTED_STATE
+                assert now["radio"]["tx_power_dbm"] == before["radio"]["tx_power_dbm"]
                 assert now["client"] is not None
                 assert now["client"]["address"] == before["client"]["address"]
                 scan = await asyncio.wait_for(

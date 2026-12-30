@@ -239,10 +239,10 @@ static uint16_t fcs(const uint8_t *data, size_t len)
 
 /* ---- configuration and source match ---- */
 
-/* RadioSpinel::Receive (PHY_CHAN "C"), SetTransmitPower ("c"), SetPanId ("S"), SetShortAddress ("S"),
- * SetExtendedAddress ("E", the reversed address that Radio::SetExtendedAddress hands it), SetPromiscuous ("C",
- * NETWORK or OFF), EnableSrcMatch ("b"), SetRxOnWhenIdle ("b", only with the RX_ON_WHEN_IDLE radio cap, as in
- * RadioSpinel::RestoreProperties). Stops at the first refusal. */
+/* RadioSpinel::Receive (PHY_CHAN "C"), SetPanId ("S"), SetShortAddress ("S"), SetExtendedAddress ("E", the reversed
+ * address that Radio::SetExtendedAddress hands it), SetPromiscuous ("C", NETWORK or OFF), EnableSrcMatch ("b"),
+ * SetRxOnWhenIdle ("b", only with the RX_ON_WHEN_IDLE radio cap, as in RadioSpinel::RestoreProperties). Stops at the
+ * first refusal. The transmit power is apart: send_tx_power. */
 static int send_config(zigbee_spinel_t *s, const zigbee_radio_config_t *c)
 {
     uint8_t ext[8];
@@ -250,7 +250,6 @@ static int send_config(zigbee_spinel_t *s, const zigbee_radio_config_t *c)
 
     reversed(ext, c->ext_addr);
     if ((rc = SET(s, SPINEL_PROP_PHY_CHAN, "C", c->channel)) != 0 ||
-            (rc = SET(s, SPINEL_PROP_PHY_TX_POWER, "c", c->tx_power_dbm)) != 0 ||
             (rc = SET(s, SPINEL_PROP_MAC_15_4_PANID, "S", c->pan_id)) != 0 ||
             (rc = SET(s, SPINEL_PROP_MAC_15_4_SADDR, "S", c->short_addr)) != 0 ||
             (rc = SET(s, SPINEL_PROP_MAC_15_4_LADDR, "E", ext)) != 0 ||
@@ -263,6 +262,12 @@ static int send_config(zigbee_spinel_t *s, const zigbee_radio_config_t *c)
         rc = SET(s, SPINEL_PROP_MAC_RX_ON_WHEN_IDLE_MODE, "b", true);
     }
     return rc;
+}
+
+/* RadioSpinel::SetTransmitPower: "c". */
+static int send_tx_power(zigbee_spinel_t *s, int8_t dbm)
+{
+    return SET(s, SPINEL_PROP_PHY_TX_POWER, "c", dbm);
 }
 
 /* RadioSpinel::ClearSrcMatchShortEntries / ClearSrcMatchExtEntries: a set with no value. Stops at a timeout or an
@@ -452,6 +457,7 @@ static void drop_open(zigbee_spinel_t *s)
 static void attach_sequence(zigbee_spinel_t *s)
 {
     unsigned major = 0, minor = 0, radio_caps = 0;
+    const char *note = NULL;
     int rc;
 
     s->attached = false;
@@ -543,10 +549,19 @@ static void attach_sequence(zigbee_spinel_t *s)
     if (s->have_config && (rc = send_config(s, &s->config)) < 0) {
         return;
     }
+    if (s->have_tx_power && (rc = send_tx_power(s, s->tx_power_dbm)) != 0) {
+        if (rc < 0) {
+            return;
+        }
+        // Probably not the radio that took this power (a replaced dongle). It runs at its own default; only this report
+        // says so.
+        snprintf(s->reason, sizeof(s->reason), "transmit power %d dBm refused (status %d)", s->tx_power_dbm, rc);
+        note = s->reason;
+    }
     if ((s->src_short_count > 0 || s->src_ext_count > 0) && replay_src_match(s) < 0) {
         return;
     }
-    s->sink.ready(s->sink.ctx, true, NULL);
+    s->sink.ready(s->sink.ctx, true, note);
 }
 
 /*
@@ -651,6 +666,19 @@ int zigbee_spinel_set_promiscuous(zigbee_spinel_t *s, bool promiscuous)
     }
     return leave(s, SET(s, SPINEL_PROP_MAC_PROMISCUOUS_MODE, "C",
                         promiscuous ? SPINEL_MAC_PROMISCUOUS_MODE_NETWORK : SPINEL_MAC_PROMISCUOUS_MODE_OFF));
+}
+
+int zigbee_spinel_set_tx_power(zigbee_spinel_t *s, int8_t dbm)
+{
+    enter(s);
+    int rc = s->attached ? send_tx_power(s, dbm) : 0;
+
+    // As for the source-match adds: a refusal (> 0) is not stored, a power without an answer is, before leave().
+    if (rc <= 0) {
+        s->tx_power_dbm = dbm;
+        s->have_tx_power = true;
+    }
+    return leave(s, rc);
 }
 
 void zigbee_spinel_src_match_clear(zigbee_spinel_t *s)
@@ -845,7 +873,8 @@ static void handle_tx_answer(zigbee_spinel_t *s, unsigned cmd, unsigned key, con
 
 /* RadioSpinel::ParseRadioFrame: "d c c S t(C C X) t(i)" (frame with its FCS, RSSI, noise floor, flags, channel, LQI,
  * RCP timestamp, receive error). The PSDU goes up without its FCS and with the RCP's timestamp: ziggurat times a Green
- * Power answer from it, and the RCP schedules that transmit on the same clock. */
+ * Power answer from it, and the RCP schedules that transmit on the same clock. Of the flags only ACKED_FP goes up:
+ * ziggurat answers a sleepy device's poll only when the RCP's ACK told the device to wait for a frame. */
 static void handle_stream_raw(zigbee_spinel_t *s, const uint8_t *data, size_t len)
 {
     const uint8_t *psdu = NULL;
@@ -861,7 +890,8 @@ static void handle_stream_raw(zigbee_spinel_t *s, const uint8_t *data, size_t le
             rx_error != 0 || psdu_len < FCS_LEN || psdu_len > ZIGBEE_SPINEL_PSDU_MAX) {
         return;
     }
-    s->sink.rx(s->sink.ctx, psdu, psdu_len - FCS_LEN, channel, rssi, lqi, timestamp);
+    s->sink.rx(s->sink.ctx, psdu, psdu_len - FCS_LEN, channel, rssi, lqi, timestamp,
+               (flags & SPINEL_MD_FLAG_ACKED_FP) != 0);
 }
 
 /* RadioSpinel::HandleNotification / HandleValueIs for TID 0. */

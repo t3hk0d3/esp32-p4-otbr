@@ -1000,6 +1000,19 @@ the sequence above.
    web UI sends no passphrase. Test: `tools/tests/test_web_gui_locking.py`. On a board (2026-12-28): the PSKc is right,
    the whole form request took 1.35 s, and the longest lock hold around it was 340 ms, by the OpenThread task.
 
+65. Applied (Zigbee mode; written down with the update to Ziggurat `86662bd`, 2026-12-28). `zigbee/ziggurat` is a submodule at
+   an unchanged upstream commit; `zigbee/tools/build_staticlib.sh` changes a copy of it for each build:
+   - `zigbee/patches/ziggurat-ot-log.patch` (`crates/ziggurat-ot`: `src/log.rs`, two lines in `src/lib.rs`, the `tracing`
+     dependency in `Cargo.toml` and `Cargo.lock`) hands the stack's log events to `ziggurat_platform_log`. Regenerated on
+     `86662bd`: the source changes are the same, only the `Cargo.lock` hunk moved.
+   - radium 0.7 gets the P4's target in its list of targets without 64-bit atomics.
+   - The archive members built for the soft-float ABI (32 of Rust's prebuilt compiler-rt C objects) are deleted. Tried without
+     on 2026-12-28 with Rust 1.100, `86662bd` and ESP-IDF v6.1.1: the P4 image does not link (`bswapsi2.o` and
+     `popcountsi2.o`: "can't link soft-float modules with single-float modules"), so the step stays. It can go when Rust
+     ships these objects for `riscv32imafc-unknown-none-elf` with the ilp32f ABI; try it with each Rust update.
+   Check after a bump: the patch applies (the build fails if not), and `ziggurat.h` against `zigbee/platform.c` and
+   `zigbee/zigbee.c`.
+
 ## Known upstream behaviour (not patches)
 
 - **`GET /api/node` and `/api/devices` can report a stale node** (`state: "disabled"`, `networkName: "OpenThread"`,

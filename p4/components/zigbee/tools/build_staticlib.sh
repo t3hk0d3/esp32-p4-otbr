@@ -58,7 +58,7 @@ tool() {
 ar="$(tool ar)" objcopy="$(tool objcopy)" nm="$(tool nm)" readelf="$(tool readelf)" ranlib="$(tool ranlib)"
 
 # Runs inside the container or on the host, with WORK, CARGO_HOME and CARGO_TARGET_DIR set (and CARGO_TOOLCHAIN, e.g.
-# +1.99, on the host).
+# +1.100, on the host).
 build_crate() {
     local radium="$CARGO_HOME/radium-0.7.0-p4" original
     cd "$WORK/crates/ziggurat-ot"

@@ -239,6 +239,9 @@ static void sink_ready(void *ctx, bool compatible, const char *reason)
         return;
     }
     ESP_LOGI(TAG, "radio ready");
+    if (reason) {
+        ESP_LOGW(TAG, "the radio runs at its own default: %s", reason);
+    }
     zigbee_status_set_state(ZIGBEE_STATE_RUNNING, NULL);
     // ready may come from the end of any client call, inside a ziggurat call too: ziggurat_start runs at the top of
     // the loop, and only for the first ready of the boot.
@@ -248,13 +251,13 @@ static void sink_ready(void *ctx, bool compatible, const char *reason)
 }
 
 static void sink_rx(void *ctx, const uint8_t *psdu, size_t len, uint8_t channel, int8_t rssi, uint8_t lqi,
-                    uint64_t time_us)
+                    uint64_t time_us, bool acked_frame_pending)
 {
     if (!g_zigbee.start_ran) {
         return;
     }
     ZIGBEE_STATUS(g_zigbee_status.counters.rx++);
-    ziggurat_radio_rx(psdu, len, channel, rssi, lqi, time_us);
+    ziggurat_radio_rx(psdu, len, channel, rssi, lqi, time_us, acked_frame_pending);
 }
 
 static void sink_tx_done(void *ctx, zigbee_tx_result_t r)

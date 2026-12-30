@@ -37,9 +37,10 @@ p4/components/usb_host_cdc_acm
 
 p4/components/zigbee/ziggurat
     Git submodule: ziggurat (https://github.com/zigpy/ziggurat), pinned to commit
-    f917f9898a1c7da2e5e5aa9add7c6d9d6a48ee76. Licensed under the Apache License 2.0 (see LICENSE.md in the submodule).
+    86662bd97e0c3bee7b78306281dbdbe928edd01b. Licensed under the Apache License 2.0 (see LICENSE.md in the submodule).
     Built from source as a static library (tools/build_staticlib.sh) and linked into the P4 image; unmodified, apart from
-    a copy of the radium 0.7 dependency that the build patches for riscv32imafc.
+    p4/components/zigbee/patches/ziggurat-ot-log.patch (hands the stack's log events to the firmware) and a copy of the
+    radium 0.7 dependency that the build patches for riscv32imafc.
 
 p4/web (web UI sources and build dependencies)
     Runtime dependencies bundled into the web UI: Preact, @preact/signals and preact-iso (MIT), and the IBM Plex Sans

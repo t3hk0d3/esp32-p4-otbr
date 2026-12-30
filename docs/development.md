@@ -258,7 +258,8 @@ less internal heap is free than on master (3f4cefd6, same settings, about 146 s 
   - `test_boot` 6/6, `test_rcp_push` 4/4 and `test_ota` 6/6 again with the final tests.
   - In the first Zigbee run `test_reconnect_gets_hello_within_5s` failed once: the radio did not answer the configure
     request in 2 s right after a reset (`radio_configure failed`), the board reset the radio and the radio was ready
-    again. It passed when repeated. Not explained.
+    again. It passed when repeated. Not explained; it may be one of the lost requests described under
+    [Zigbee stack update](#zigbee-stack-update-2026-12-28).
 - **nano-db-a (P4 rev 3.2, C5 radio):** 6/6 first starts after an update without the rev 3 cache crash, C5 radio update
   OK; with an nRF52840 radio on USB (CDC-ACM), dongle tests 9/9.
 - **moddevkit-a (P4 rev 3.2):** the SONOFF MG24 dongle (CP2102N) was detected; 60 reopens under traffic without an
@@ -294,6 +295,46 @@ The web GUI and REST server on esp-thread-br `6a8c55f6`, on p4-otbr-a (P4 with C
 
 Not tested: a successful join by password (`pskdType`), because the peer's firmware has no commissioner: the board
 answered error 23 after 5.6 s, as nobody accepted it. The clicks in the web UI: the same requests were sent by script.
+
+### Zigbee stack update (2026-12-28)
+
+Ziggurat `86662bd` with zigpy-ziggurat 1.3.0, on p4-otbr-a (P4 with C6 radio), test build 20261228T140110Z-4665ab8, and
+nano-db-a (P4 rev 3.2, C5 radio), 20261228T140003Z-4665ab8, both with the radio firmware of the same commit.
+
+- **Tests on p4-otbr-a:** `test_zigbee.py` without a device 9 passed, 1 skipped, 1 failed:
+  `test_internal_heap_not_lower_than_idle` got `radio_error` from a lost request (below). Repeated alone, with the
+  C6 on the v0.8.0 radio firmware, it passed. With `-m zigbee_device` 2 passed, 4 skipped: the board has no dongle, and
+  the test device has no toggle command.
+- **Sleepy end device:** a variant of the test device (not in the repository) with its receiver off when idle and a poll
+  every 3 s got on/off commands while it slept. All arrived, so the radio's frame-pending flag reaches the stack on all
+  three radios:
+
+  | Radio | Delivered | Median | Longest |
+  |-------|-----------|--------|---------|
+  | C6 (p4-otbr-a) | 30 of 30 | 1.04 s | 2.95 s |
+  | C5 (nano-db-a) | 30 of 30 | 1.64 s | 3.04 s |
+  | nRF52840 dongle on USB (nano-db-a) | 30 of 30 | 1.57 s | 3.08 s |
+
+- **Transmit power after a radio reset** (`rcp_glitch`), as the median RSSI at the test device: C5 -60 at 8 dBm and -78
+  at -10 dBm, C6 -68 at -10 dBm, each the same before and after the reset. 8 dBm was not measured on the C6.
+- **Memory on the C6 board** after the sleepy device test: the stack's heap peaked at 13.4 KB, and the zigbee task's
+  lowest free stack was 6632 bytes.
+- **Lost requests to the built-in C6 radio:** now and then a request gets no answer. After 2 s the board resets the radio
+  and the client gets `radio_error` or `network_start_failed`; then the radio works again. Measured by repeating the
+  client's Configure for 7 minutes:
+
+  | Board firmware | Radio | Failed |
+  |----------------|-------|--------|
+  | This build | C6, this build | 4 of 960 |
+  | This build | C6, firmware of v0.8.0 | 4 of 978 |
+  | Before the update (7f6a942) | C6, firmware of v0.8.0 | 5 of 1061 |
+  | This build (nano-db-a) | nRF52840 dongle on USB | 0 of 953 |
+
+  That is one lost request in about 2,400 to 3,500 frames sent to the radio. It is older than this update. The cause is
+  not known. The C5 was not measured.
+
+Not tested: ZHA in Home Assistant, CC2652P and Silicon Labs dongles as the Zigbee radio, and the build of the Rust
+library with rustup on the host (only the Docker build ran).
 
 ### The DEV-KITs and the NANO
 

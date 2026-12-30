@@ -1,4 +1,4 @@
-// The functions libziggurat_ot.a imports: the 19 ziggurat_platform_* (ziggurat.h) and the renamed heap
+// The functions libziggurat_ot.a imports: the 20 ziggurat_platform_* (ziggurat.h) and the renamed heap
 // (zigbee_heap_aligned_alloc / _realloc / _free, build_ziggurat.cmake). Every one of them is called from inside a
 // ziggurat_* call, so on the zigbee task, except the heap functions' accounting, which other tasks read.
 #include <stdlib.h>
@@ -153,7 +153,6 @@ int32_t ziggurat_platform_radio_configure(const struct ziggurat_radio_config_t *
     // rx_on_when_idle is not passed on: the client always asks for it (a coordinator always receives).
     zigbee_radio_config_t c = {
         .channel = config->channel,
-        .tx_power_dbm = config->tx_power_dbm,
         .pan_id = config->pan_id,
         .short_addr = config->short_address,
         .promiscuous = config->promiscuous,
@@ -163,8 +162,7 @@ int32_t ziggurat_platform_radio_configure(const struct ziggurat_radio_config_t *
     ZIGBEE_STATUS(g_zigbee_status.has_radio_config = true, g_zigbee_status.radio = c);
     const int rc = zigbee_spinel_configure(g_zigbee.spinel, &c);
 
-    ESP_LOGI(TAG, "radio: channel %u, PAN 0x%04x, short 0x%04x, %d dBm: %d", c.channel, c.pan_id, c.short_addr,
-             c.tx_power_dbm, rc);
+    ESP_LOGI(TAG, "radio: channel %u, PAN 0x%04x, short 0x%04x: %d", c.channel, c.pan_id, c.short_addr, rc);
     return rc;
 }
 
@@ -172,6 +170,21 @@ int32_t ziggurat_platform_radio_set_channel(uint8_t channel)
 {
     ZIGBEE_STATUS(g_zigbee_status.radio.channel = channel);
     return zigbee_spinel_set_channel(g_zigbee.spinel, channel);
+}
+
+int32_t ziggurat_platform_radio_set_tx_power(int8_t dbm)
+{
+    const int rc = zigbee_spinel_set_tx_power(g_zigbee.spinel, dbm);
+
+    if (rc <= 0) { // the client holds it: the radio has it now, or gets it with the next attach
+        ZIGBEE_STATUS(g_zigbee_status.tx_power_dbm = dbm);
+    }
+    ESP_LOGI(TAG, "radio: %d dBm: %d", dbm, rc);
+    // The stack sets its default power while it starts, before its hello, and panics on an error there: an RCP that
+    // refuses that power, or a radio reset at that moment, would reboot the board, in a loop with such an RCP. After
+    // the hello errors go back as they are: the client's Configure is a factory reset that sets the default power
+    // again, so with such an RCP the board runs, but every Configure fails with RADIO_ERROR and no network can start.
+    return g_zigbee.link.have_hello ? rc : 0;
 }
 
 int32_t ziggurat_platform_radio_set_promiscuous(bool promiscuous)
