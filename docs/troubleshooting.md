@@ -118,6 +118,11 @@ example the failed updates of firmware 0.6.0 and 0.7.0 on boards with a P4 of re
 - **Updates interrupt Thread.** A radio firmware update stops this border router for a few seconds, a board update
   reboots it. Other border routers keep the network up meanwhile.
 - **Not yet run on hardware:** way C of the first install.
+- **Four or more other IPv6 routers on the network** (your gateway and every other Thread border router count): the board
+  keeps track of three and can miss what the others announce. A computer whose IPv6 address comes from a router the
+  board missed may then get no answer from Thread devices. It can start after a restart of the board and last until the
+  board has talked to several other addresses; restarting the board again can also clear it. Seen once in the hardware
+  tests of 1.0.0, with four other routers; 0.8.0 has the same limit.
 - **mDNS names:** another device that claims the board's `.local` name can make it rename itself (standard mDNS); see
   [Networking](networking.md#mdns).
 - **mDNS reflectors:** a gateway that reflects mDNS between the board's two networks copies each network's records onto
