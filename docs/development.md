@@ -237,6 +237,45 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
 
+### v1.0.0 release pass (2026-12-30)
+
+The on-board tests on test builds of master 4cddb995, on three boards at once. Four tests were corrected during the pass
+and their suites repeated; the numbers are those of the last run. No panic in any log.
+
+- **p4-otbr-a (P4 rev v1.3, C6 radio, jumper wired; Thread peer c6-6403):**
+  - Border router: `test_br_boot` 19, `test_rest_guard` 5, `test_ha_compat` 5 (2 skipped), `test_topology` 9 (1 skipped),
+    `test_router_ban` 20, `test_leader` 1, `test_console` 13, `test_logging` 36, `test_multicast_ra` 2.
+  - Radio: `test_jumper` 11, `test_radio_firmware_e2e` 8, `test_c6_maintenance` 5, `test_channels` 30, `test_sniffer` 8
+    and 2 with a vanishing client.
+  - Networks: `test_pd` 4, `test_routing` 10 (2 skipped), `test_trel` with a second border router 9, `test_usbip` 5,
+    `test_vlan` 66 (8 skipped, 1 failed: the unknown-VLAN test needs root for its raw socket).
+  - Zigbee: 10 without pairing (1 skipped), 2 with the test device (4 skipped).
+  - `test_latency`: the first run failed four tests. Two were a mistake in the setup (the packet capture load pings IPv4,
+    which the ping container does not have). One lost 11 of 1000 pings during an OTA upload, when the built-in C6 did
+    not answer one request and the radio was recovered (the lost requests described under
+    [Zigbee stack update](#zigbee-stack-update-2026-12-28)). In one the peer's replies never reached the container, see
+    below. The six tests passed when repeated, without a lost ping. The added delay of the two topology loads is over
+    the budget, as [measured before](#topology-scan-latency).
+- **moddevkit-a (P4 rev v3.2, C6 radio):** `test_boot` 6, `test_auth` 23 (1 skipped), `test_device_api` 43,
+  `test_device_page` 35, `test_metrics` 3, `test_ota` 6, `test_names` 8, `test_network_page` 5, `test_routing_api` 4,
+  `test_wired_radios` 59 (4 skipped), `test_self_update` 12.
+- **nano-db-a (P4 rev v3.2, C5 radio):** `test_diag` 4, `test_rcp_push` 4, `test_sniffer` 7 (1 skipped),
+  `test_scheduling` 2, `test_validity` 4.
+
+**Open: the USB dongle suite.** With an nRF52840 radio on nano-db-a 4 passed and 5 failed: the dongle was found and used
+in the first test, and sent nothing after every later restart of the board. An older build (1b74572) got no answer from
+it either, so the dongle hangs; what made it hang is not known. To repeat after a power cycle of the dongle.
+
+**Open: replies lost with four other IPv6 routers on the LAN.** lwIP keeps three routers
+(`CONFIG_LWIP_IPV6_ND6_NUM_ROUTERS`) and drops the whole router advertisement of a fourth, its prefix included. In the
+failed latency test the board took the prefix of the ping container 95 s after its start (14 s in a passing run); the
+first ping came at 25 s, so the destination cache sent the replies to the default router, and steady pings kept that
+entry. v0.8.0 has the same table sizes.
+
+Not run: tests that need a person at the board (Ethernet cable, dongle unplugged, jumper removed), a wired radio module,
+an OllyZig dongle, the first install without wires (`test_hosted_install`), `test_hybrid`, the split-network checks of
+`test_ha_compat`.
+
 ### Dependency update (2026-12-26 to 2026-12-28)
 
 ESP-IDF v6.1.1, mdns 1.16.1, usb 1.7.0, usb_host_cdc_acm 2.5.0 and smaller components. The board pass ran on aa3b8f62
