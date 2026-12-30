@@ -166,5 +166,9 @@ CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 
+# ROM recovery of the built-in radio: one try per block in esp-serial-flasher. Its own resend repeats a sequence number the
+# radio's ROM has already counted, so the ROM refuses it; rcp_sync sends the block again itself (rom_flash.c checks this).
+CONFIG_SERIAL_FLASHER_WRITE_BLOCK_RETRIES=1
+
 # USB hubs behind the host port (the kits' CH334F hub); heap is used per attached hub only.
 CONFIG_USB_HOST_HUBS_SUPPORTED=y

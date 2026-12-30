@@ -63,6 +63,7 @@ release's `versions.txt`.
   on the device's poll only when the radio told it to stay awake, so it no longer goes to a device that sleeps again.
   Radio frames longer than the standard allows are ignored. A packet capture through zigpy is refused while a Zigbee
   network runs; the board's own packet capture is not affected. The protocol to ZHA and zigpy keeps its version.
+- Recovery of the built-in radio over the maintenance jumper uses esp-serial-flasher 2.2.0 (1.11.0 before).
 - The Topology page needs less memory on the board in a large network: it is sent one router at a time.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
   "trel": ...}`, instead of `{"mode": ..., "single"|"mgmt"|"thread_bb": ...}`. `mode` stays (`single` or `split`).

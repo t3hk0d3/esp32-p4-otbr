@@ -67,6 +67,20 @@ uint32_t rom_plan_baud_for_rung(unsigned rung);
  */
 esp_err_t rcp_sync_rom_target_check(int found, int expected);
 
+/** Tries of one data block within one try of its region. */
+#define ROM_BLOCK_TRIES 3
+
+/**
+ * Sends the data of a WRITE region in blocks of `block_size` bytes; the last one is as short as the rest of the data.
+ *
+ * `send` sends one block, every call with the next sequence number, and returns ESP_ERR_INVALID_RESPONSE when the radio
+ * refused it, ESP_ERR_TIMEOUT when no answer came. After a refused block (damaged on the way) the ROM still writes at the same
+ * address, so the block is sent again, up to ROM_BLOCK_TRIES tries in all. Any other error ends the region at once: a block
+ * without an answer may be written already, and the ROM would write it a second time behind the first, shift the rest and
+ * run past the end of the region.
+ */
+esp_err_t rom_plan_send_blocks(const rom_region_t *region, uint32_t block_size, esp_err_t (*send)(const uint8_t *data, uint32_t size));
+
 /** What the loop needs from the flasher. */
 typedef struct {
     /**

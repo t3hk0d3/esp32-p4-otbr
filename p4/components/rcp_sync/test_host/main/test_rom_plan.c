@@ -467,6 +467,118 @@ TEST_CASE("On a reconnect that fails: returns its error, does not write again an
     TEST_ASSERT_EQUAL(1, fl.release_count);
 }
 
+/* ---- data blocks ---- */
+
+#define BLOCK 4096u
+
+static struct {
+    esp_err_t results[8]; /* of the first calls; ESP_OK after them */
+    const uint8_t *data[8];
+    uint32_t sizes[8];
+    int count;
+} blk;
+
+static esp_err_t f_send_block(const uint8_t *data, uint32_t size)
+{
+    const int n = blk.count++;
+
+    if (n >= 8) {
+        return ESP_OK;
+    }
+    blk.data[n] = data;
+    blk.sizes[n] = size;
+    return blk.results[n];
+}
+
+/* Sends a region of `size` bytes; s_log has what was logged. */
+static esp_err_t send_blocks_logged(uint32_t size)
+{
+    const rom_region_t region = {"updater", ROM_REGION_WRITE, RADIO_FLASH_TEST_OFFSET, size, blob};
+
+    s_log[0] = '\0';
+    vprintf_like_t previous = esp_log_set_vprintf(capture_log);
+    const esp_err_t err = rom_plan_send_blocks(&region, BLOCK, f_send_block);
+
+    esp_log_set_vprintf(previous);
+    return err;
+}
+
+static int count_log(const char *text)
+{
+    int n = 0;
+
+    for (const char *at = strstr(s_log, text); at; at = strstr(at + 1, text)) {
+        n++;
+    }
+    return n;
+}
+
+TEST_CASE("On blocks that are all accepted: sends each once, in order, the last one with the rest only", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    TEST_ASSERT_EQUAL(ESP_OK, send_blocks_logged(2 * BLOCK + 100));
+    TEST_ASSERT_EQUAL(3, blk.count);
+    TEST_ASSERT_EQUAL_PTR(blob, blk.data[0]);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[1]);
+    TEST_ASSERT_EQUAL_PTR(blob + 2 * BLOCK, blk.data[2]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[0]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[1]);
+    TEST_ASSERT_EQUAL_UINT32(100, blk.sizes[2]);
+    TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
+TEST_CASE("On a block the radio refuses twice: sends the same block again, then goes on, and logs it once", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[1] = blk.results[2] = ESP_ERR_INVALID_RESPONSE;
+    TEST_ASSERT_EQUAL(ESP_OK, send_blocks_logged(3 * BLOCK));
+    TEST_ASSERT_EQUAL(5, blk.count);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[1]);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[2]);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[3]);
+    TEST_ASSERT_EQUAL_PTR(blob + 2 * BLOCK, blk.data[4]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[2]);
+    TEST_ASSERT_EQUAL_UINT32(BLOCK, blk.sizes[3]);
+    TEST_ASSERT_EQUAL(1, count_log("sending the block"));
+    TEST_ASSERT_NOT_NULL(strstr(s_log, "0x21000"));
+}
+
+TEST_CASE("On a refused last block that is shorter: sends it again with its own size", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[1] = ESP_ERR_INVALID_RESPONSE;
+    TEST_ASSERT_EQUAL(ESP_OK, send_blocks_logged(BLOCK + 100));
+    TEST_ASSERT_EQUAL(3, blk.count);
+    TEST_ASSERT_EQUAL_PTR(blob + BLOCK, blk.data[2]);
+    TEST_ASSERT_EQUAL_UINT32(100, blk.sizes[2]);
+}
+
+TEST_CASE("On several refused blocks: each has its own tries", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[0] = blk.results[1] = blk.results[3] = blk.results[4] = ESP_ERR_INVALID_RESPONSE;
+    TEST_ASSERT_EQUAL(ESP_OK, send_blocks_logged(2 * BLOCK));
+    TEST_ASSERT_EQUAL(6, blk.count);
+    TEST_ASSERT_EQUAL(2, count_log("sending the block"));
+}
+
+TEST_CASE("On a block refused ROM_BLOCK_TRIES times: returns the error and sends nothing after it", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[0] = blk.results[1] = blk.results[2] = ESP_ERR_INVALID_RESPONSE;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_RESPONSE, send_blocks_logged(2 * BLOCK));
+    TEST_ASSERT_EQUAL(ROM_BLOCK_TRIES, blk.count);
+}
+
+TEST_CASE("On a block without an answer: does not send it again, as it may be written already", "[rcp_sync][rom_plan]")
+{
+    memset(&blk, 0, sizeof(blk));
+    blk.results[1] = ESP_ERR_TIMEOUT;
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, send_blocks_logged(3 * BLOCK));
+    TEST_ASSERT_EQUAL(2, blk.count);
+    TEST_ASSERT_EQUAL_STRING("", s_log);
+}
+
 TEST_CASE("On a target check: the loader target it saw is reported, whether it matched or not", "[rcp_sync][rom_plan]")
 {
     target_check_logged(LOADER_ESP32C6, LOADER_ESP32C5);

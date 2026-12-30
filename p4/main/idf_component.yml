@@ -3,5 +3,5 @@ dependencies:
   # Exactly 1.16.1: patch 13 (--wrap=udp_recv) and the netcfg split-mode behaviour (R31) depend on its internals, see
   # p4/components/PATCHES.md patch 13. Re-verify both before changing this pin.
   espressif/mdns: "==1.16.1"
-  # 1.11.0 is the version proven in Phase 0.
-  espressif/esp-serial-flasher: "==1.11.0"
+  # Exactly 2.2.0: the ROM recovery (rcp_sync/rom_flash.c) depends on its internals.
+  espressif/esp-serial-flasher: "==2.2.0"
