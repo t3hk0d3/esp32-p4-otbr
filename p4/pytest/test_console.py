@@ -5,6 +5,7 @@ Rig: the board alone, running as a border router with a stored dataset. No Threa
 """
 
 import asyncio
+import ipaddress
 import re
 import time
 
@@ -20,6 +21,7 @@ ANSWER_S = 15
 MODE_TIMEOUT_S = 30
 NO_ANSWER_CLOSE_S = 40
 KEEP_ALIVE_SOCKETS = 6
+DNS_SERVICE_TIMEOUT_S = 15
 UI_FILE = re.compile(r"""(?:src|href)=["'](/ui/[^"'?#]+)["']""")
 END = re.compile(r"^(Done|Error \d+: .*)$", re.MULTILINE)
 
@@ -143,9 +145,16 @@ def test_state_dns_browse_and_the_session_report(base_url, console, dut):
                     requests.get, f"{base_url}/device/console", timeout=10
                 )
             ).json()
-            browse, _ = await run(
-                ws, "dns browse _meshcop._udp.default.service.arpa", timeout=20
-            )
+            # A board that has just become leader publishes its DNS service a few seconds later; until then the browse
+            # ends with "Error 23: NotFound".
+            deadline = time.monotonic() + DNS_SERVICE_TIMEOUT_S
+            while True:
+                browse, _ = await run(
+                    ws, "dns browse _meshcop._udp.default.service.arpa", timeout=20
+                )
+                if browse.rstrip().endswith("Done") or time.monotonic() > deadline:
+                    break
+                await asyncio.sleep(1)
             await ws.close()
             return state, report, browse
 
@@ -356,9 +365,21 @@ def test_usb_ot_command_is_refused_while_a_session_is_attached(dut, console):
     asyncio.run(go())
 
 
+def usb_mleid(dut):
+    """The board's mesh-local EID, read over USB again when a log line was printed into the answer."""
+    for _ in range(5):
+        for line in ot(dut, "ipaddr mleid"):
+            try:
+                return str(ipaddress.IPv6Address(line))
+            except ValueError:
+                continue
+        time.sleep(1)
+    pytest.fail("no address in the answers to `ot ipaddr mleid`")
+
+
 def test_usb_ot_command_times_out(dut, board_ip):
     wait_ot_state(dut, RUNNING_ROLES, STATE_TIMEOUT_S)
-    mleid = ot(dut, "ipaddr mleid")[0]
+    mleid = usb_mleid(dut)
     # Five pings 3 s apart: the prompt comes after about 12 s, past the command's 10 s wait. OpenThread does not
     # answer pings to its own address, so only the count sent is certain.
     dut.write(f"ot ping {mleid} 8 5 3")

@@ -24,13 +24,18 @@ test_pending_dataset_of_the_old_network_is_dropped.
 """
 
 import asyncio
+import sys
 import time
+from pathlib import Path
 
 import aiohttp
 import pytest
 import python_otbr_api as api
 import requests
 from conftest import BOOT_TIMEOUT_S, THREAD_TEST_CHANNEL, ot, wait_ot_state
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+from dataset_tlvs import same_tlvs  # noqa: E402
 
 LEADER_TIMEOUT_S = 90
 REQUEST_TIMEOUT_S = 10
@@ -78,6 +83,11 @@ def active_tlvs(base_url):
     return response.text.strip().lower()
 
 
+def has_active(base_url, tlvs):
+    """True when the board's active dataset holds the TLVs of `tlvs` (hex), in any order."""
+    return same_tlvs(bytes.fromhex(active_tlvs(base_url)), bytes.fromhex(tlvs))
+
+
 def node_state(base_url):
     return requests.get(f"{base_url}/node/state", timeout=REQUEST_TIMEOUT_S).json()
 
@@ -91,7 +101,7 @@ class TestActiveDatasetWhileAttached:
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
         assert put_active(base_url, stored_dataset).status_code == 200
         assert node_state(base_url) == "leader"
-        assert active_tlvs(base_url) == stored_dataset.lower()
+        assert has_active(base_url, stored_dataset)
 
     def test_partial_dataset_is_refused_with_409(self, dut, stored_dataset, base_url):
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
@@ -102,7 +112,7 @@ class TestActiveDatasetWhileAttached:
         )
         assert response.status_code == 409
         assert node_state(base_url) == "leader"
-        assert active_tlvs(base_url) == stored_dataset.lower()
+        assert has_active(base_url, stored_dataset)
 
     def test_other_dataset_restarts_thread_on_it_and_back(
         self, dut, stored_dataset, other_dataset, base_url
@@ -111,11 +121,11 @@ class TestActiveDatasetWhileAttached:
         assert put_active(base_url, other_dataset).status_code == 200
         dut.expect(RESTART_LOG, timeout=REQUEST_TIMEOUT_S)
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
-        assert active_tlvs(base_url) == other_dataset.lower()
+        assert has_active(base_url, other_dataset)
         assert put_active(base_url, stored_dataset).status_code == 200
         dut.expect(RESTART_LOG, timeout=REQUEST_TIMEOUT_S)
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
-        assert active_tlvs(base_url) == stored_dataset.lower()
+        assert has_active(base_url, stored_dataset)
 
     def test_home_assistant_set_network_sequence_succeeds(
         self, dut, stored_dataset, other_dataset, base_url
@@ -131,10 +141,10 @@ class TestActiveDatasetWhileAttached:
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
         asyncio.run(set_network(other_dataset))
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
-        assert active_tlvs(base_url) == other_dataset.lower()
+        assert has_active(base_url, other_dataset)
         asyncio.run(set_network(stored_dataset))
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
-        assert active_tlvs(base_url) == stored_dataset.lower()
+        assert has_active(base_url, stored_dataset)
 
 
 PENDING_DELAY_MS = 60000
@@ -176,4 +186,4 @@ class TestPendingDatasetOfTheOldNetwork:
         assert pending.status_code == 204
         time.sleep(PENDING_DELAY_MS / 1000 + 20)
         wait_ot_state(dut, {"leader"}, LEADER_TIMEOUT_S)
-        assert active_tlvs(base_url) == other_dataset.lower()
+        assert has_active(base_url, other_dataset)
