@@ -294,16 +294,18 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
   `radio_` and the new constants changed the hash). By design a board with the jumper rewrites its C6 base once at the
   next boot, and a board without it shows "expected ..." on the Status page while RCP installs keep going through its
   frozen updater; an older P4 firmware refuses the new `c6_installer.bin` (another base version) until the board
-  firmware is updated first ([Updates](../updates.md)). Neither old-base path was checked on a board. Only a P4 release
+  firmware is updated first ([Updates](../updates.md)). The rewrite with the jumper was checked on a board (2026-12-29), the
+  path without it was not. Only a P4 release
   whose base image really changed
   runs the automatic ROM recovery once at boot.
 - The recovery erases the C6's `otadata`; the updater then follows the C6 bootloader, which boots the first valid slot
   (`ota_0`, then `ota_1`), so a radio firmware installed by a push into `ota_1` survives. If `rcp.installed` is empty
   afterwards, no valid image was left in either slot: upload `c6_rcp.bin`.
-- Each flash region is written and verified up to three times; every retry reconnects to the ROM loader and drops the
+- A block that arrives damaged is sent again, up to three tries. Each flash region is written and verified up to three
+  times; every retry reconnects to the ROM loader and drops the
   link speed (1.5 Mbaud, then 460800, then 115200 baud), so a noisy wire costs time, not the recovery; the worst case
   is about two minutes. On the C5 there is no speed change: the loader stays at 115200 baud (see below), a recovery takes
-  about a minute and a retry only reconnects.
+  about 27 s and a retry only reconnects.
 - The radio's console over the jumper is logged as `c6:` lines (the same prefix on the C5), at most 20 per second; a C6 boot loop shows one
   `c6: <n> lines suppressed` line per second instead.
 - A radio firmware push: the P4 resets the C6 into its updater, streams the image to it frame by frame (nothing is

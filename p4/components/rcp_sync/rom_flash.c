@@ -93,9 +93,9 @@ static esp_err_t op_connect(uint32_t baud)
     return ESP_OK;
 }
 
-// The flasher's own resend repeats the block's sequence number. The ROM counts a block before it checks it, so it refuses
-// that resend (INVALID_COMMAND) and the whole region has to start again. With one try per call, every call takes the next
-// number, also after a failure, and rom_plan_send_blocks can send the block again.
+// The flasher's own resend repeats the block's sequence number. The ROM also counts a block whose checksum is wrong, so it
+// refuses that resend (INVALID_COMMAND) and the whole region has to start again. With one try per call, every call takes the
+// next number, also after a failure, and rom_plan_send_blocks can send the block again.
 _Static_assert(CONFIG_SERIAL_FLASHER_WRITE_BLOCK_RETRIES == 1,
                "set CONFIG_SERIAL_FLASHER_WRITE_BLOCK_RETRIES=1 (sdkconfig.defaults has it: delete an old sdkconfig)");
 
@@ -104,7 +104,10 @@ static esp_err_t send_block(const uint8_t *data, uint32_t size)
     switch (esp_loader_flash_write(&s_fl.loader, &s_fl.flash, data, size)) {
     case ESP_LOADER_SUCCESS:
         return ESP_OK;
-    case ESP_LOADER_ERROR_INVALID_RESPONSE: // the ROM answered with an error
+    case ESP_LOADER_ERROR_INVALID_RESPONSE:
+        // The ROM answered with an error. A damaged OK answer looks the same: the block is then written twice, the second
+        // time behind the first. The MD5 check of the region finds that. A copy that lands wholly behind the region (the
+        // one-block partition table) is not found, but changes nothing: today's image is 0xFF there.
         return ESP_ERR_INVALID_RESPONSE;
     case ESP_LOADER_ERROR_TIMEOUT:
         return ESP_ERR_TIMEOUT;

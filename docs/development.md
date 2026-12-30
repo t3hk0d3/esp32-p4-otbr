@@ -265,7 +265,8 @@ less internal heap is free than on master (3f4cefd6, same settings, about 146 s 
 - **moddevkit-a (P4 rev 3.2):** the SONOFF MG24 dongle (CP2102N) was detected; 60 reopens under traffic without an
   error.
 
-Not run: a CH340 dongle (none connected), unplugging a dongle, recovery with the jumper, USB hub and port recovery, the
+Not run: a CH340 dongle (none connected), unplugging a dongle, recovery with the jumper (run
+[later](#radio-recovery-with-esp-serial-flasher-220-2026-12-29)), USB hub and port recovery, the
 RCP proxy to a `.local` target, USB/IP with a HID device, a long soak of the web UI and the Logs page, mDNS after an
 Ethernet link drop, the installation from the Flash page, the USB/IP static-prefix test (USB/IP was off), the lookup of
 a name that the only IPv4 DNS server denies (the lease has two servers), the unknown-VLAN test (needs root; the board's
@@ -333,8 +334,41 @@ nano-db-a (P4 rev 3.2, C5 radio), 20261228T140003Z-4665ab8, both with the radio 
   That is one lost request in about 2,400 to 3,500 frames sent to the radio. It is older than this update. The cause is
   not known. The C5 was not measured.
 
-Not tested: ZHA in Home Assistant, CC2652P and Silicon Labs dongles as the Zigbee radio, and the build of the Rust
-library with rustup on the host (only the Docker build ran).
+Not tested: ZHA in Home Assistant, and CC2652P and Silicon Labs dongles as the Zigbee radio. The Rust library in these
+test builds came from the Docker build; CI builds it with rustup.
+
+### Radio recovery with esp-serial-flasher 2.2.0 (2026-12-29)
+
+The ROM recovery over the maintenance jumper, on p4-otbr-a (P4 with C6 radio) and nano-db-a (P4 rev 3.2, C5 radio), both
+with ordinary Dupont wires. The builds are named by their commits from before a rebase. No panic in any log.
+
+- **Repair at boot** (p4-otbr-a, 825bf09): the board replaced `base-d0c56989` with `base-c697b63d` by itself.
+- **Recover radio in a loop**, on the C6 before and after a fix. esp-serial-flasher 2.2.0 sends a damaged block again with a
+  sequence number that the ROM refuses, so each damaged block cost a reconnect at a lower speed. The board now sends the
+  block again itself. Every repair succeeded:
+
+  | Radio | Build | Repairs | With a reconnect |
+  |-------|-------|---------|------------------|
+  | C6 | esp-serial-flasher 1.11.0 (7f6a942) | 8 | 4 |
+  | C6 | 2.2.0 before the fix (825bf09) | 40 | 27 |
+  | C6 | 2.2.0 with the fix (e636e6b), first run | 8 | 1 |
+  | C6 | 2.2.0 with the fix (e636e6b), second run | 7 | 3 |
+  | C5 | 2.2.0 before the fix (825bf09) | 16 | 0 |
+
+- **Times:** a C6 repair took about 6 to 7 s at 1.5 Mbaud and 10 to 13 s with a reconnect; a C5 repair, always at 115200
+  baud, about 27 s.
+- **Damaged blocks:** in each of the 7 repairs of the first run that stayed at 1.5 Mbaud, the C6 refused a block 2 to 9
+  times and took it when it was sent again. The reconnects with the fix came after three damaged tries in a row. No
+  resend was refused for its sequence number (`INVALID_COMMAND`).
+- **RXD wire out** (both boards, 825bf09): `POST /device/radio/recover` answers 502 `recovery_failed` after about 3 s.
+  Nothing was erased, and the radio ran again 1 s later.
+- **Tests** (p4-otbr-a, e636e6b): `test_jumper.py` 11 passed, without its 4 `no_jumper` tests. With both radio slots
+  erased, the board shows `RADIO_FAULT` with "no rcp firmware" (1 passed).
+
+Not tested: the fix on the C5. After its wire was put back, the C5 no longer entered ROM download mode, with either build,
+so the wiring is the likely cause; nothing was erased. Also not tested: a wire pulled during a write (no pull hit a
+repair; the reconnect in the middle of a write did run on the C6, after damaged blocks, but never on the C5), and
+`test_hosted_install.py`.
 
 ### The DEV-KITs and the NANO
 
