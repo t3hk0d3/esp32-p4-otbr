@@ -640,10 +640,14 @@ def bgp_board(base_url, original_routing, frr):
 class TestBgp:
     """routing, BGP against FRR"""
 
-    def test_ibgp_router_learns_both_prefixes_with_the_boards_next_hop(self, bgp_board):
+    def test_ibgp_router_learns_both_prefixes_with_the_boards_next_hop(
+        self, base_url, bgp_board
+    ):
         # bgp ibgp: router learns both prefixes with the board's next-hop
-        name, link_local, globals_, ula = bgp_board(BOARD_ASN)
+        name, link_local, _, ula = bgp_board(BOARD_ASN)
         routes = wait_routes(lambda: frr_bgp_routes(name), [CUSTOM, ula])
+        # Read now: with several routers on the link, the board may have got a better address since the setup.
+        _, globals_ = board_addresses(base_url)
         for prefix, path in routes.items():
             hops = next_hops(path)
             assert link_local in hops, (prefix, path)

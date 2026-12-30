@@ -35,7 +35,7 @@ import requests
 from conftest import BOOT_TIMEOUT_S, THREAD_TEST_CHANNEL, ot, wait_ot_state
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
-from dataset_tlvs import same_tlvs  # noqa: E402
+from dataset_tlvs import same_tlvs
 
 LEADER_TIMEOUT_S = 90
 REQUEST_TIMEOUT_S = 10
