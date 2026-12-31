@@ -132,7 +132,8 @@ Tests that need a person or a special rig are deselected by marker and run with 
 - `manual_cable`: unplug and replug Ethernet (add `-s` by running pytest directly).
 - `no_jumper`: remove the jumper wires.
 - `vlan_switch`: managed switch and Docker macvlan hosts, env `VLAN_MGMT`, `VLAN_THREAD`, `HOST_IF_MGMT`, `HOST_IF_THREAD`.
-  The unknown-VLAN test in `test_vlan.py` sends from the host through a raw socket and needs root.
+  The unknown-VLAN test in `test_vlan.py` also needs `HOST_TRUNK_IF` (the untagged parent interface) and `VLAN_UNKNOWN`,
+  a VLAN that the switch carries to the board and that is neither of the two; it sends from a container and needs no root.
 - `pd_router`: delegating server in Docker, env `PD_HOST_IF`.
 - `routing_rig`: FRR and BIRD routers in Docker for the mesh routing tests, env `ROUTING_HOST_IF` (and `TIMEOUT=1800`;
   `ROUTING_FEED_ROUTES` sets the size of the received-route feed, default 10k). `ROUTING_NETWORK` uses an existing docker
@@ -248,7 +249,8 @@ and their suites repeated; the numbers are those of the last run. No panic in an
   - Radio: `test_jumper` 11, `test_radio_firmware_e2e` 8, `test_c6_maintenance` 5, `test_channels` 30, `test_sniffer` 8
     and 2 with a vanishing client.
   - Networks: `test_pd` 4, `test_routing` 10 (2 skipped), `test_trel` with a second border router 9, `test_usbip` 5,
-    `test_vlan` 66 (8 skipped, 1 failed: the unknown-VLAN test needs root for its raw socket).
+    `test_vlan` 67 (8 skipped). The unknown-VLAN test failed in the full run, because it needed root on the PC; it
+    now sends from a container and passed twice on its own on 2026-12-31.
   - Zigbee: 10 without pairing (1 skipped), 2 with the test device (4 skipped).
   - `test_latency`: the first run failed four tests. Two were a mistake in the setup (the packet capture load pings IPv4,
     which the ping container does not have). One lost 11 of 1000 pings during an OTA upload, when the built-in C6 did
