@@ -170,10 +170,9 @@ never with a letter, and pass at their first byte. UDP and `connect` are not che
 inside STUN/DTLS (WebRTC), not bytes it chooses, and `connect` dials a host you chose.
 
 **One task for all channels.** A single proxy task serves the built-in radio, the dongle and the wired radios. Work that
-blocks it holds up the other channels for that time: resolving a `connect` host (DNS, or mDNS for `.local` names: up to about 2 s per try, again at
-every back-off) and writing a large raw chunk to a slow dongle (a 4 KB chunk at 38400 baud takes about 1 s; the write
-gives up after its timeout). Prefer an address over a name for `connect`, and a high baud on a raw channel, when
-several channels run `rcp-proxy`.
+blocks it holds up the other channels for that time: writing a large raw chunk to a slow dongle (a 4 KB chunk at 38400
+baud takes about 1 s; the write gives up after its timeout). Prefer a high baud on a raw channel when several channels
+run `rcp-proxy`. Looking up a `connect` name does not block it: a separate task does that, one name at a time.
 
 ### Moving Thread
 
