@@ -7,7 +7,7 @@ release's `versions.txt`.
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-30
+## [1.0.0] - 2027-01-01
 
 The first major release: a new web UI, an optional login, up to two networks with their own roles, packet capture in the
 browser, and radios wired to the header.

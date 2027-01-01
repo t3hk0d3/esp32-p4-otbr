@@ -264,9 +264,10 @@ and their suites repeated; the numbers are those of the last run. No panic in an
 - **nano-db-a (P4 rev v3.2, C5 radio):** `test_diag` 4, `test_rcp_push` 4, `test_sniffer` 7 (1 skipped),
   `test_scheduling` 2, `test_validity` 4.
 
-**Open: the USB dongle suite.** With an nRF52840 radio on nano-db-a 4 passed and 5 failed: the dongle was found and used
-in the first test, and sent nothing after every later restart of the board. An older build (1b74572) got no answer from
-it either, so the dongle hangs; what made it hang is not known. To repeat after a power cycle of the dongle.
+**USB dongle suite** (`test_dongle`, nRF52840 radio on nano-db-a): 9 passed, in two runs in a row on 2027-01-01. In the
+first run on 2026-12-30 4 passed and 5 failed: the dongle sent nothing after every restart of the board. An older build
+(1b74572) got no answer from it either, and unplugging the dongle and plugging it back in cured it. What made it hang is
+not known.
 
 **Open: replies lost with four other IPv6 routers on the LAN.** lwIP keeps three routers
 (`CONFIG_LWIP_IPV6_ND6_NUM_ROUTERS`) and drops the whole router advertisement of a fourth, its prefix included. In the
