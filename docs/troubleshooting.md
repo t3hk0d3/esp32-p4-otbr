@@ -11,11 +11,9 @@ update or repair the board from the browser.
 
 ## Radio faults
 
-The Overview says in words what is wrong and what to do. The reasons, as `fault_reason` in `GET /device/status` names
-them:
-
-The file names are those of boards with a C6 radio. On the ESP32-P4-NANO-WIFI6-DB, whose radio is a C5, take
-`c5_rcp.bin` and `c5_installer.bin` instead.
+The Overview says in words what is wrong and what to do. The table below names radio files for boards with a C6 radio:
+on the ESP32-P4-NANO-WIFI6-DB, whose radio is a C5, take `c5_rcp.bin` and `c5_installer.bin` instead. The reasons, as
+`fault_reason` in `GET /device/status` names them:
 
 | Reason | What it means | What to do |
 | --- | --- | --- |
