@@ -43,13 +43,14 @@ examples below.
 
 ## DHCPv6 prefix delegation (PD)
 
-On with the route method `pd` (the default), off with every other method (see
-[the route method](#route-method)); `pd.state` then reads `disabled`. `pd.state` and `pd.prefix` in
-`/device/status` are `null` when OpenThread was busy and its state could not be read (ask again). `pd.state` mirrors
-OpenThread's DHCPv6-PD client (`disabled`, `stopped`, `running`). The client is `running` while it solicits, so with no
-delegating router `pd.state` is `running` and `pd.prefix` is `null`; the local ULA prefix is then the OMR prefix. With a
-delegation, Thread devices get global addresses from it: this makes them reachable from the Internet unless your
-router's IPv6 firewall blocks it. A delegating router must offer lifetimes above 300 s.
+On with the route method `pd` (the default), off with every other method (see [the route method](#route-method));
+`pd.state` then reads `disabled`. `pd.state` and `pd.prefix` in `/device/status` are `null` when OpenThread was busy and
+its state could not be read (ask again). `pd.state` mirrors OpenThread's DHCPv6-PD client (`disabled`, `stopped`,
+`running`, or `idle`: another border router asks for the prefix) and is `uninitialized` until the border router is up.
+The client is `running` while it solicits, so with no delegating router `pd.state` is `running` and `pd.prefix` is
+`null`; the local ULA prefix is then the OMR prefix. With a delegation, Thread devices get global addresses from it:
+this makes them reachable from the Internet unless your router's IPv6 firewall blocks it. A delegating router must offer
+lifetimes above 300 s.
 
 
 ## OMR prefix
@@ -67,8 +68,8 @@ router's IPv6 firewall blocks it. A delegating router must offer lifetimes above
   devices get an address from both prefixes and the custom one stays the favored OMR prefix. A custom prefix equal to
   the ULA is accepted; the box then adds nothing.
 
-The ULA is the one OpenThread generates and keeps across reboots. Prefixes added on the Addresses page
-(`/add_prefix`) are left alone and never announced.
+The ULA is the one OpenThread generates and keeps across reboots. Prefixes added in the **On-mesh prefix** section of
+**Thread › Mesh tools** (`/add_prefix`) are left alone and never announced.
 
 ## Route method
 

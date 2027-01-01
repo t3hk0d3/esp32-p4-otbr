@@ -39,9 +39,10 @@ When you plug a dongle in, the board checks its firmware (under a second for a T
 | EmberZNet / EZSP (Silicon Labs) | `ezsp` | RCP proxy, Off |
 | Anything else | `unknown` | RCP proxy, Off |
 
-`unknown` is not an error: the dongle may run something else, or need a serial speed the board doesn't try. A mode its
-firmware can't run is greyed out, with the reason. If you reflash a dongle elsewhere, unplug and plug it in again so
-the board checks it again.
+`unknown` is not an error: the dongle may run something else, or need a serial speed the board doesn't try. The page
+greys out **Thread border router** on Z-Stack and EZSP radios, with the reason. Any other mode the firmware can't run is
+refused by the board when you save. If you reflash a dongle elsewhere, unplug and plug it in again so the board checks
+it again.
 
 ## The Radios page
 
@@ -78,7 +79,9 @@ one is **open**: the board uses one USB radio at a time, and you pick which.
 - Only one USB radio keeps a mode. Picking a mode other than **Off** on a dongle stores every other USB radio **Off**,
   also one that is unplugged. If that one held Thread, the page says "*its name* stops holding Thread": Thread does not
   come back when you plug it in again. Likewise "*its name* stops holding Zigbee" for one that held Zigbee. Picking
-  **Thread border router** moves Thread instead, and picking **Zigbee** moves Zigbee.
+  **Thread border router** moves Thread instead. Picking **Zigbee** on a standby dongle moves Zigbee from the open one.
+  When an unplugged dongle holds Zigbee, picking **Zigbee** on another radio is refused ("Another radio already runs
+  this mode."): forget the unplugged dongle first.
 - Unplugging the open dongle opens a standby one, in **Off**, so its firmware is detected. Plugging a dongle back in
   whose stored mode is not **Off** takes the slot from a dongle that was opened in **Off**; it never pushes out a
   dongle that is running a mode.
@@ -139,11 +142,12 @@ the port, and a hub on it, run at 12 Mbit/s, which they can use.
 ## USB/IP
 
 With the [USB/IP server](usbip.md) on, the USB-A port is exported to the network and no radio runs on it. The USB
-channels are listed as `unavailable` with the reason "USB is exported over USB/IP" (the Radios page links to the
-USB/IP page); `PUT /device/channels/{id}` with a `mode` is refused with 409 `usbip_enabled`. Baud, flow control and
-proxy settings and "Forget this radio" still work. Their stored modes apply again when USB/IP is turned off. USB/IP
-cannot be turned on while a USB channel stores `otbr` or `ziggurat` (409 `usb_channel_in_use`). `GET /device/channels`
-has a top-level `usbip` flag.
+channels are listed as `unavailable` with the reason "USB is exported over USB/IP" (the Radios page links to the USB/IP
+page); `PUT /device/channels/{id}` with a `mode` is refused with 409 `usbip_enabled`. Baud, flow control and proxy
+settings can still be changed. The page does not offer "Forget this radio" while USB/IP is on;
+`DELETE /device/channels/{id}` still forgets an unplugged dongle. The stored modes apply again when USB/IP is turned
+off. USB/IP cannot be turned on while a USB channel stores `otbr` or `ziggurat` (409 `usb_channel_in_use`).
+`GET /device/channels` has a top-level `usbip` flag.
 
 ## Moving Thread to another radio
 
@@ -172,7 +176,7 @@ mode on the Thread radio stops Thread.
 - Plug the dongle back in: Thread starts on it again with the same network.
 - The board does not fall back to the built-in radio by itself. To use it, move Thread there.
 - A dongle that stays plugged in but stops answering is reopened and reset; after three failed tries the board shows a
-  radio fault. Unplug and replug it, or save its mode again.
+  radio fault. Unplug and replug it, or send its mode again over the API (`PUT /device/channels/{id}`).
 
 ## RCP proxy
 

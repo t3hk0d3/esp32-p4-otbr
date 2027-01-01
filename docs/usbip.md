@@ -159,7 +159,8 @@ JetFlash, 2026-11-10; writes not tried).
 - The **Export the USB port** switch only stages the change: **Save and Reboot** appears next to it, says what the reboot does, stores the
   value and follows the reboot. Flipping the switch back drops the change. A refused switch-on (409
   `usb_channel_in_use`) links to the Radios page.
-- **Device on the port** shows the product, ids, speed and state, with the reason when `unsupported` or `blocked`.
+- **Device on the port** shows the product, ids, speed and, when `unsupported`, the reason. When the state is `blocked`,
+  the reason is under the **Export the USB port** switch instead.
 - **Client** shows the computer's address and since when, with a **Kick** button that ends the session.
 - **Since boot** shows **Sessions**, **Transfers**, **From device** and **Buffers in use**. The numbers count since boot;
   the API has the full set.
@@ -168,8 +169,9 @@ JetFlash, 2026-11-10; writes not tried).
 ## Radios and USB/IP
 
 While USB/IP is on, the USB port belongs to it. The [Radios page](radios.md#usbip) lists USB channels as unavailable
-with the reason "USB is exported over USB/IP", and links here. Their modes cannot be changed (409 `usbip_enabled`);
-line and proxy settings and Forget still work. Their modes come back when USB/IP is turned off.
+with the reason "USB is exported over USB/IP", and links here. Their modes cannot be changed (409 `usbip_enabled`); line
+and proxy settings can still be changed, and an unplugged dongle can be forgotten over the API only
+(`DELETE /device/channels/{id}`). The modes come back when USB/IP is turned off.
 
 ## Troubleshooting
 

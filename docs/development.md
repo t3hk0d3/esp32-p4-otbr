@@ -7,9 +7,13 @@ no-wires first install through ESP-Hosted).
 
 ## Repository layout
 
-- `p4/`: the ESP32-P4 firmware (components `br_core`, `device_api`, `netcfg`, `netnames` (mDNS and DHCP names),
-  `sniffer`, `diag`, `metrics`, `rcp_sync`, `radio_hosted` (just enough of the ESP-Hosted protocol to send
-  `c6_installer.bin` or `c5_installer.bin` to a factory radio), vendored `esp_ot_br_server` and `esp_br_http_ota`); `p4/pytest/` holds the on-board tests.
+- `p4/`: the ESP32-P4 firmware. Components: `br_core`, `builtin_rcp`, `radio_mux`, `rcp_proxy`, `rcp_sync`,
+  `radio_hosted` (just enough of the ESP-Hosted protocol to send `c6_installer.bin` or `c5_installer.bin` to a factory
+  radio), `radio_console`, `zigbee`, `usbip`, `usb_port`, `netcfg`, `netnames` (mDNS and DHCP names), `routing`,
+  `timesync`, `auth`, `device_api`, `self_update`, `logging`, `diag`, `metrics`, `supervisor`, `reboot_gate`, `sniffer`,
+  `mesh_scan`, `netdiag_mux`, `ot_console`, `board_desc`, `board_header`, and the vendored `esp_ot_br_server`,
+  `esp_br_http_ota` and `usb_host_cdc_acm`. `p4/ot_port/` connects OpenThread to the radio mux, `p4/targets/` holds the
+  boards and chips, `p4/pytest/` the on-board tests.
 - `p4/web/`: the web UI, a Preact single-page app built with Vite into `p4/web/dist/ui` and packed into the web image
   (see [Web UI](#web-ui)).
 - `radio_updater/`: the small, frozen radio program (one build per radio chip, C6 and C5) that receives the RCP firmware from the P4 and writes it to flash.
@@ -33,8 +37,9 @@ no-wires first install through ESP-Hosted).
 
 `esp_ot_br_server` and `esp_br_http_ota` come from esp-thread-br commit `6a8c55f6d345902d8b00a80a0d1b9c7855c3419d`. Every
 change to them and the link-time mDNS filter for `espressif/mdns` is listed in
-[`p4/components/PATCHES.md`](../p4/components/PATCHES.md) (patches 1 to 21; 4 and 6 were not applied, 13 is the mDNS
-filter), together with the REST guard table (which endpoint answers 409 or 503 in which mode). They stay under Apache-2.0.
+[`p4/components/PATCHES.md`](../p4/components/PATCHES.md) (patches 1 to 65; 4 and 6 were not applied; 13 and 63 are
+link-time filters for `espressif/mdns`; 30 to 33, 46 and 53 are for `usb_host_cdc_acm`; 65 is for Ziggurat), together
+with the REST guard table (which endpoint answers 409 or 503 in which mode). They stay under Apache-2.0.
 
 `usb_host_cdc_acm` is `espressif/usb_host_cdc_acm` 2.5.0 from the component registry, vendored so the radio mux can
 patch it; `override_path` in `p4/components/radio_mux/idf_component.yml` makes every user of the component (the CH34x
@@ -127,7 +132,22 @@ Tests that need a person or a special rig are deselected by marker and run with 
 - `manual_cable`: unplug and replug Ethernet (add `-s` by running pytest directly).
 - `no_jumper`: remove the jumper wires.
 - `vlan_switch`: managed switch and Docker macvlan hosts, env `VLAN_MGMT`, `VLAN_THREAD`, `HOST_IF_MGMT`, `HOST_IF_THREAD`.
-  The unknown-VLAN test in `test_vlan.py` sends from the host through a raw socket and needs root.
+  The unknown-VLAN test in `test_vlan.py` also needs `HOST_TRUNK_IF` (the untagged parent interface) and `VLAN_UNKNOWN`,
+  a VLAN that the switch carries to the board and that is neither of the two; it sends from a container and needs no root.
+- `pd_router`: delegating server in Docker, env `PD_HOST_IF`.
+- `routing_rig`: FRR and BIRD routers in Docker for the mesh routing tests, env `ROUTING_HOST_IF` (and `TIMEOUT=1800`;
+  `ROUTING_FEED_ROUTES` sets the size of the received-route feed, default 10k). `ROUTING_NETWORK` uses an existing docker
+  network instead of creating a macvlan one (for a VLAN whose host interface already carries ipvlan), and
+  `ROUTING_BOARD_URL` (for example `http://192.168.10.104`) points the tests at the board's management address in split
+  mode. Flash once (`make build-test && make flash`) and pass
+  `TARGET_PYTEST=".venv/bin/pytest --skip-autoflash y"`: without it every test would flash the board again, so
+  `test_routing.py` refuses to run. The PUT validation tests (`test_routing_api.py`) need no rig and run unmarked.
+- `usb_dongle`: the OllyZig on the USB-A port and a person for the unplug steps (run pytest with `-s -m usb_dongle`).
+- `manual_unplug`: a person unplugs and replugs the USB dongle (run pytest with `-s -m manual_unplug`).
+- `zigbee_device`: the C6 devkit with `tools/zigbee_test_device`, env `ZIGBEE_DEVICE_PORT`.
+- `lan_ra`: router advertisements from a Docker container, env `RA_HOST_IF`, optional `RA_SPLIT_HOST_IF`,
+  `RA_SPLIT_VLAN`.
+- `lan_client`: an HTTP client in a Docker container that vanishes, env `LAN_HOST_IF`.
 
 **Latency tests (`test_latency.py`)** ping the Thread peer's OMR address through the board, so the pings must come from a
 host that has a route to the Thread network. Don't change the host's own networking. Use a disposable container on a
@@ -149,14 +169,6 @@ make lan-ping-down
   Select the loads with `-k`, e.g. `TARGET_PYTEST=".venv/bin/pytest -k 'topology_requests or node_requests'"`.
 - **Settings are erased:** the fixtures erase the board's NVS and form a new network, so the board leaves any network it
   was on.
-- `pd_router`: delegating server in Docker, env `PD_HOST_IF`.
-- `routing_rig`: FRR and BIRD routers in Docker for the mesh routing tests, env `ROUTING_HOST_IF` (and `TIMEOUT=1800`;
-  `ROUTING_FEED_ROUTES` sets the size of the received-route feed, default 10k). `ROUTING_NETWORK` uses an existing docker
-  network instead of creating a macvlan one (for a VLAN whose host interface already carries ipvlan), and
-  `ROUTING_BOARD_URL` (for example `http://192.168.10.104`) points the tests at the board's management address in split
-  mode. Flash once (`make build-test && make flash`) and pass
-  `TARGET_PYTEST=".venv/bin/pytest --skip-autoflash y"`: without it every test would flash the board again, so
-  `test_routing.py` refuses to run. The PUT validation tests (`test_routing_api.py`) need no rig and run unmarked.
 
 The Zigbee pairing tests (`test_zigbee.py`) open permit-join on channel 20, so another factory-new Zigbee device nearby on
 that channel can join the test network.
@@ -211,21 +223,61 @@ Checks beyond the automated tests, and what has not been run on hardware yet. Th
 
 ### Not verified on hardware
 
-- The USB-UART first install ([First install](first-install.md), Path 3, esptool over H7), and recovery of a truly
+- The USB-UART first install ([First install](first-install.md), way C, esptool over H7), and recovery of a truly
   blank C6 (bootloader, partition table and otadata erased).
-- The case where the no-wires first install (Path 1) lands the installer in the slot it must overwrite (a factory C6
-  updated before) and moves itself first. Path 1 itself ran on an untouched factory C6 (2026-11-13, v0.6.0).
+- The case where the no-wires first install (way A) lands the installer in the slot it must overwrite (a factory C6
+  updated before) and moves itself first. Way A itself ran on an untouched factory C6 (2026-11-13, v0.6.0).
 - The factory C6 through **Install** on the Updates from GitHub card (`c6_installer.bin` from `release.installer_url`,
   then `POST /device/update`): page-tested only. To check: radio only and with an older board firmware; a release
   without `c6_installer.bin`; the installer refused; a lost connection while the installer runs (the page's
   wait-and-reload text); the reply texts.
 - The `br_core` give-up path after repeated radio failures, and the fall-back to the default network config when the
   stored config cannot be applied (host-tested only).
-- Several boards on one Thread network.
-- The USB port watcher and the CDC open fix (plan `docs/superpowers/plans/2026-12-02-usb-port-recovery.md`): host-tested
-  and built only; its Task 5 lists the on-board checks.
+- The USB port watcher's power cycles (High-Speed lock-in, stuck hub) and a USB/IP reset during a watcher cycle. The
+  rest of the watcher and the CDC open fix ran on 2026-12-02 ([below](#the-dev-kits-and-the-nano)).
 - The CH34x status-packet decoding (`uart_errors`) follows the ch34x driver's own defines
   (`CH34X_UART_STATE_TRANSIENT_MASK`, byte 0) and is not confirmed against a datasheet.
+
+### v1.0.0 release pass (2026-12-30)
+
+The on-board tests on test builds of master 4cddb995, on three boards at once. Four tests were corrected during the pass
+and their suites repeated; the numbers are those of the last run. No panic in any log.
+
+- **p4-otbr-a (P4 rev v1.3, C6 radio, jumper wired; Thread peer c6-6403):**
+  - Border router: `test_br_boot` 19, `test_rest_guard` 5, `test_ha_compat` 5 (2 skipped), `test_topology` 9 (1 skipped),
+    `test_router_ban` 20, `test_leader` 1, `test_console` 13, `test_logging` 36, `test_multicast_ra` 2.
+  - Radio: `test_jumper` 11, `test_radio_firmware_e2e` 8, `test_c6_maintenance` 5, `test_channels` 30, `test_sniffer` 8
+    and 2 with a vanishing client.
+  - Networks: `test_pd` 4, `test_routing` 10 (2 skipped), `test_trel` with a second border router 9, `test_usbip` 5,
+    `test_vlan` 67 (8 skipped). The unknown-VLAN test failed in the full run, because it needed root on the PC; it
+    now sends from a container and passed twice on its own on 2026-12-31.
+  - Zigbee: 10 without pairing (1 skipped), 2 with the test device (4 skipped).
+  - `test_latency`: the first run failed four tests. Two were a mistake in the setup (the packet capture load pings IPv4,
+    which the ping container does not have). One lost 11 of 1000 pings during an OTA upload, when the built-in C6 did
+    not answer one request and the radio was recovered (the lost requests described under
+    [Zigbee stack update](#zigbee-stack-update-2026-12-28)). In one the peer's replies never reached the container, see
+    below. The six tests passed when repeated, without a lost ping. The added delay of the two topology loads is over
+    the budget, as [measured before](#topology-scan-latency).
+- **moddevkit-a (P4 rev v3.2, C6 radio):** `test_boot` 6, `test_auth` 23 (1 skipped), `test_device_api` 43,
+  `test_device_page` 35, `test_metrics` 3, `test_ota` 6, `test_names` 8, `test_network_page` 5, `test_routing_api` 4,
+  `test_wired_radios` 59 (4 skipped), `test_self_update` 12.
+- **nano-db-a (P4 rev v3.2, C5 radio):** `test_diag` 4, `test_rcp_push` 4, `test_sniffer` 7 (1 skipped),
+  `test_scheduling` 2, `test_validity` 4.
+
+**USB dongle suite** (`test_dongle`, nRF52840 radio on nano-db-a): 9 passed, in two runs in a row on 2027-01-01. In the
+first run on 2026-12-30 4 passed and 5 failed: the dongle sent nothing after every restart of the board. An older build
+(1b74572) got no answer from it either, and unplugging the dongle and plugging it back in cured it. What made it hang is
+not known.
+
+**Open: replies lost with four other IPv6 routers on the LAN.** lwIP keeps three routers
+(`CONFIG_LWIP_IPV6_ND6_NUM_ROUTERS`) and drops the whole router advertisement of a fourth, its prefix included. In the
+failed latency test the board took the prefix of the ping container 95 s after its start (14 s in a passing run); the
+first ping came at 25 s, so the destination cache sent the replies to the default router, and steady pings kept that
+entry. v0.8.0 has the same table sizes.
+
+Not run: tests that need a person at the board (Ethernet cable, dongle unplugged, jumper removed), a wired radio module,
+an OllyZig dongle, the first install without wires (`test_hosted_install`), `test_hybrid`, the split-network checks of
+`test_ha_compat`.
 
 ### Dependency update (2026-12-26 to 2026-12-28)
 
@@ -374,8 +426,9 @@ repair; the reconnect in the middle of a write did run on the C6, after damaged 
 
 ### The DEV-KITs and the NANO
 
-Built, host-tested and page-tested only; nothing below has been run on a board. To check on both kits, the NANO and the
-ESP32-P4-WIFI6-POE-ETH (lease each board, read `app.version` before every action). Record results here when done.
+The check list comes first; what has been run is below it (2026-12-02 and 2026-12-03, on moddevkit-a, devkit-a and
+p4-otbr-a). No run on the NANO is recorded. To check on both kits, the NANO and the ESP32-P4-WIFI6-POE-ETH (lease each
+board, read `app.version` before every action). Record results here when done.
 
 - First install from the Flash page on each kit and the NANO, without erase, over the Waveshare factory firmware (v3
   chip and, where a board has one, a v1.3 chip); then a second board with erase. The page asks which board when
@@ -542,7 +595,10 @@ ESP-Hosted-MCU 2.12.9 with its partition table at 0xC000 and slots 0x20000 / 0x2
 0x2000 is 0x5D90 bytes. The ROM recovery over the jumper takes 26 s. A full backup of the factory C5 is in
 `~/esp/phase0/backup/nano-db-a-c5-factory-20261130.bin`.
 
-Built, host-tested and page-tested only otherwise; nothing below has been run on a board, and no result is recorded yet. To check
+The check list. Parts of it have been run since: updates and dongles ([dependency
+update](#dependency-update-2026-12-26-to-2026-12-28)), the jumper repair ([radio
+recovery](#radio-recovery-with-esp-serial-flasher-220-2026-12-29)), a POE-ETH upgrade without the jumper
+([above](#the-dev-kits-and-the-nano)) and the [soak test](#soak-test). The other points have no recorded result. Check
 on the NANO-WIFI6-DB, the POE-ETH and a C6 kit (lease each board, read `app.version` before every action). Record
 results here, and commit them as `docs: part B on-board results`.
 
@@ -554,11 +610,11 @@ results here, and commit them as `docs: part B on-board results`.
 - Maintenance jumper (three wires P1-12 to P2-22, P1-11 to P2-20, P1-16 to P2-24): repair at boot (bootloader at
   0x2000, 115200 baud, about 27 s) and the radio log.
 - Self-update to its own bundle; a kit's bundle is refused with `wrong_board` (or the "another board" web detail).
-- Wrong pick: flash a NANO image on the NANO-DB from the Flash page. The radio step and the Status page give the "other
+- Wrong pick: flash a NANO image on the NANO-DB from the Flash page. The radio step and the Overview give the "other
   radio chip" advice; reflash the right image. **Known limit to confirm:** with the wrong chip's firmware, a C5 that runs
   no ESP-Hosted and no jumper fitted shows only "updater not responding".
 - Field upgrade on a POE-ETH: install the latest release from before this branch, then update to this build, once with
-  the jumper (the C6 base is rewritten once at boot, then stable across a reboot) and once without (the Status page
+  the jumper (the C6 base is rewritten once at boot, then stable across a reboot) and once without (the About page
   shows the expected base; `c6_rcp.bin` of this build installs through the old updater).
 - A C6 kit on the same build: `builtin-c6`, ROM recovery, the factory handover as before.
 
@@ -762,9 +818,10 @@ other network's /64 must get the backbone's roles (`netcfg_client_allowed` is fo
 
 ### Radio firmware from the browser flasher
 
-Built and tested on the host (`radio_console` host tests, `tools/tests/test_flash_page.py` against a scripted board),
-never run on a board. To check on the rev3 board with a factory C6 (from the docs preview with a published release, or
-the `radio-fw` commands by hand in a serial terminal):
+Built and tested on the host (`radio_console` host tests, `tools/tests/test_flash_page.py` against a scripted board). Run
+once end to end on a factory C6 (WIFI6-DEV-KIT, 2026-12-03, [above](#the-dev-kits-and-the-nano)). To check on the rev3
+board with a factory C6 (from the docs preview with a published release, or the `radio-fw` commands by hand in a serial
+terminal):
 
 - Factory C6 end to end from the flasher: installer, the updater answering, then the RCP; `/device/status` afterwards.
 - C6 with the updater: RCP only; the release's RCP already installed (**Install it anyway**).
@@ -882,7 +939,8 @@ syslog test needs the test host reachable from the board over UDP, the `403` tes
 put the logging settings and the Thread console's setting back as they found them and never erase NVS. The host tests
 are in `p4/components/logging/test_host/` and `p4/components/device_api/test_host/` (`test_logging_json.c`); the
 Logs page's in `p4/web/tests/pages/logs/` and `p4/web/e2e/logs.spec.ts`. The rules they check are in
-[Internals](reference/internals.md#logging). Not run on hardware yet; beyond the tests, check on the board:
+[Internals](reference/internals.md#logging). Run on a board while it was written (2026-11-10). Beyond the tests, check
+on the board:
 
 - `stack_free_min_bytes` of `log_out` (5120) and of the short-lived `log_dns` (4096) in `/device/diag` after a syslog
   name lookup and a debug-level session; trim both.
@@ -929,14 +987,13 @@ back; 2026-11-03):
 
 ### Core dumps
 
-After a supervisor reboot (`supervisor: the OpenThread lock is stuck` or `... the HTTP server task is stuck`), read the
-core dump over USB with `idf.py -C p4 coredump-info`.
+After a supervisor reboot (`supervisor: ... is stuck` or `supervisor: stuck in <step> for <s> s`), read the core dump over USB with `idf.py -C p4 coredump-info`.
 
 ## CI and releases
 
 `.github/workflows/build.yml` runs on every push to `master` and every pull request, in the `espressif/idf` container of
-`IDF_VERSION`: `make test-host`, `make test-tools`, `make build-release`, `make test-vendored` and `make package`. A `web` job
-runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
+`IDF_VERSION`: `make test-host`, `make test-tools`, `make build-release`, `tools/tests/test_target_images.py` on the
+built images, `make test-vendored` and `make package`. A `web` job runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
 the packaged files as the `firmware` artifact of the run. No board is involved; the on-board tests stay on the bench.
 A pull request that changes only documentation (Markdown files, `docs/` except `docs/assets/flasher.js` and
 `docs/overrides/flash.html`, `mkdocs.yml`, `tools/docs_hooks.py`, the docs workflow) skips the tests and the build; the

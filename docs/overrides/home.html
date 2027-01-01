@@ -22,10 +22,10 @@
   </div>
   <nav class="news" aria-label="New features">
     <span class="new">New</span>
-    <a href="{{ 'zigbee/#thread-and-zigbee-together' | url }}">Thread and Zigbee together</a>
-    <a href="{{ 'usbip/' | url }}">USB/IP</a>
-    <a href="{{ 'logging/' | url }}">Live logs and syslog</a>
-    <a href="{{ 'flash/' | url }}">Firmware picked for your chip</a>
+    <a href="{{ 'sniffer/' | url }}">Packet capture in the browser</a>
+    <a href="{{ 'security/' | url }}">Login and API tokens</a>
+    <a href="{{ 'networking/#networks-and-roles' | url }}">Networks and roles</a>
+    <a href="{{ 'wired-radios/' | url }}">Wired radios</a>
   </nav>
   <p class="price">Under $30 · Open source · Works with Home Assistant</p>
 
@@ -172,7 +172,7 @@
     <div class="tile w4">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
       <h3>First-class with Home Assistant.</h3>
-      <p>Plug it in. Home Assistant spots it on your network and sets up Thread for you. Nothing to type.</p>
+      <p>Add the board's address to Home Assistant's OpenThread Border Router integration. It sets up the Thread network for you.</p>
     </div>
     <div class="tile w2">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg>
@@ -202,7 +202,7 @@
     <div class="tile w2">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
       <h3>Yours, not the cloud's.</h3>
-      <p>Free, open-source firmware. No account, no app, nothing leaves your home.</p>
+      <p>Free, open-source firmware. No account, no app, no cloud service.</p>
     </div>
   </div>
 </section>
@@ -283,7 +283,7 @@
   <div class="feats">
     <a class="feat" href="{{ 'usbip/' | url }}">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13"/><path d="M9 6l3-3 3 3"/><path d="M12 12l-5-3V6.5M12 10l5-3V5"/><rect x="5.5" y="5" width="3" height="2" rx=".5"/><circle cx="17" cy="4" r="1.2"/><circle cx="12" cy="18.5" r="2.5"/></svg>
-      <h3>USB/IP server <span class="tag new">new</span></h3>
+      <h3>USB/IP server</h3>
       <p>Use the device on the board's USB port from a Linux or Windows PC, as if it were plugged in there.</p>
       <span class="more">USB/IP server</span>
     </a>
@@ -293,10 +293,10 @@
       <p>Announce the mesh's prefix with BGP or RIPng, take one by DHCPv6 prefix delegation, or set your own.</p>
       <span class="more">Routing</span>
     </a>
-    <a class="feat" href="{{ 'networking/#single-port-or-split-vlans' | url }}">
+    <a class="feat" href="{{ 'networking/#networks-and-roles' | url }}">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>
-      <h3>Split VLANs</h3>
-      <p>Keep management and the Thread backbone apart. Confirm-or-revert undoes a change that locks you out.</p>
+      <h3>Networks and roles <span class="tag new">new</span></h3>
+      <p>Up to two networks (VLANs), each with the services you pick. Confirm-or-revert undoes a change that locks you out.</p>
       <span class="more">Networking</span>
     </a>
     <a class="feat" href="{{ 'networking/#trel-thread-over-ethernet' | url }}">
@@ -319,8 +319,8 @@
     </a>
     <a class="feat" href="{{ 'sniffer/' | url }}">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg>
-      <h3>Packet capture</h3>
-      <p>Record a Thread or Zigbee channel's radio traffic into Wireshark, live or as a file.</p>
+      <h3>Packet capture <span class="tag new">new</span></h3>
+      <p>See a Thread or Zigbee channel's radio traffic live and decoded in the browser, or record it for Wireshark.</p>
       <span class="more">Packet capture</span>
     </a>
     <a class="feat" href="{{ 'diagnostics/' | url }}">
@@ -337,9 +337,27 @@
     </a>
     <a class="feat" href="{{ 'logging/' | url }}">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 13.5h8M8 17h5"/></svg>
-      <h3>Logging <span class="tag new">new</span></h3>
+      <h3>Logging</h3>
       <p>Levels per component, syslog to your server and a live log in the browser.</p>
       <span class="more">Logging</span>
+    </a>
+    <a class="feat" href="{{ 'security/' | url }}">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></svg>
+      <h3>Login and API tokens <span class="tag new">new</span></h3>
+      <p>An optional password for the web UI, and tokens for Home Assistant, Prometheus and scripts.</p>
+      <span class="more">Security</span>
+    </a>
+    <a class="feat" href="{{ 'wired-radios/' | url }}">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="7" height="10" rx="1.5"/><path d="M10 10h5M10 14h5"/><rect x="15" y="7" width="6" height="10" rx="1.5"/></svg>
+      <h3>Wired radios <span class="tag new">new</span></h3>
+      <p>Connect up to two radio modules to the board's header pins and use them like a USB dongle.</p>
+      <span class="more">Wired radios</span>
+    </a>
+    <a class="feat" href="{{ 'thread-network/#keeping-a-device-from-routing' | url }}">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+      <h3>Router bans <span class="tag new">new</span></h3>
+      <p>Keep devices that route badly from becoming routers while this board leads the network.</p>
+      <span class="more">Router bans</span>
     </a>
     <a class="feat" href="{{ 'updates/' | url }}">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
@@ -422,7 +440,7 @@
 <section class="wrap final" id="get">
   <p class="eyebrow">Get started</p>
   <h2>Set it up from<br>your browser.</h2>
-  <p class="lede">Plug the board into your computer, press Detect board, then Install: it picks the firmware for your chip. Then add the radio firmware from the board's own web page.</p>
+  <p class="lede">Plug the board into your computer, press Detect board, then Install: it picks the firmware for your chip. Then let the page install the radio firmware over the same cable.</p>
   <div class="ctas">
     <a class="btn primary" href="{{ 'flash/' | url }}">Install now</a>
     <a class="btn ghost" href="{{ 'first-install/' | url }}">First install guide</a>

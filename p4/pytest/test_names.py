@@ -112,6 +112,7 @@ def put_names(http, **changes):
 @pytest.fixture
 def default_names(http):
     yield
+    http.close()  # a connection kept from before a reboot of the board would answer with a reset
     http.put("/device/names", json=DEFAULTS)
 
 

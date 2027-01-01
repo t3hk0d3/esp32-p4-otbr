@@ -1,25 +1,32 @@
 # Zigbee coordinator (experimental)
 
 !!! warning "Experimental"
-    Zigbee mode is new and not yet tested much on real boards. Expect rough edges, and don't rely on it for a network
-    you can't afford to lose. Keep ZHA's backups.
+    Pairing a device and controlling a sleepy one worked in our tests with the built-in C6, the built-in C5 and an
+    nRF52840 USB dongle. ZHA in Home Assistant was not tested with the Ziggurat version in this release. On the built-in
+    C6, about one request in 2,400 to 3,500 gets no answer from the radio, for a reason we don't know yet: the command
+    fails, the board resets the radio, and Zigbee goes on. Don't rely on Zigbee mode for a network you can't afford to
+    lose, and keep ZHA's backups.
 
 In Zigbee mode a radio of the board is a Zigbee coordinator for Home Assistant's ZHA integration. The other radio can
-keep running the Thread border router (see [Thread and Zigbee together](#thread-and-zigbee-together)). The Zigbee stack (Ziggurat) runs on the board itself; ZHA talks to it over the network. The radio is the C6 or a
-USB dongle with OpenThread RCP firmware: the same radio hardware serves both Thread and Zigbee. Ethernet, the web UI,
-updates and the diagnostics work as before.
+keep running the Thread border router (see [Thread and Zigbee together](#thread-and-zigbee-together)). The Zigbee stack
+(Ziggurat) runs on the board itself; ZHA talks to it over the network. The radio is the built-in one (a C6, or the C5 of
+the NANO-WIFI6-DB), or a USB dongle or [wired radio](wired-radios.md) with OpenThread RCP firmware: the same radio
+hardware serves both Thread and Zigbee. Ethernet, the web UI, updates and the diagnostics work as before.
 
 
 ## Choosing it
 
-On **Hardware › Radios** set the mode of the radio to **Zigbee (Ziggurat)** (`ziggurat`), or `PUT /device/channels/<id>` with
-`{"mode": "ziggurat"}` (the C6 is `builtin-c6`, a USB dongle `usb-<vid>-<pid>[-<serial>]`). Changing into or out of Zigbee
-mode reboots the board. When the board is back, **Zigbee › Coordinator** and the status strip's Zigbee light show the coordinator running.
+On **Hardware › Radios** set the mode of the radio to **Zigbee (Ziggurat)** (`ziggurat`), or `PUT /device/channels/<id>`
+with `{"mode": "ziggurat"}` (the built-in radio is `builtin-c6` or `builtin-c5`, a USB dongle
+`usb-<vid>-<pid>[-<serial>]`, a wired radio `uart-1` or `uart-2`). Changing into or out of Zigbee mode reboots the
+board. When the board is back, **Zigbee › Coordinator** and the status strip's Zigbee light show the coordinator
+running.
 
-A radio in Zigbee mode is not a Thread radio. When no other radio runs Thread (the C6 is the Zigbee radio and no
-dongle is set to `otbr`), Thread does not run on the board: the Thread menu group is dimmed, its pages say there is no Thread network, and the Thread REST API
-does not serve a network, so Home Assistant's OpenThread Border Router integration has nothing to talk to. Setting a
-radio to `otbr` (the C6 back, or a dongle) brings Thread back with the dataset the board had stored.
+A radio in Zigbee mode is not a Thread radio. When no other radio runs Thread (for example, the built-in radio is the
+Zigbee radio and no other radio is set to `otbr`), Thread does not run on the board: the Thread menu group is dimmed,
+its pages say there is no Thread network, and the Thread REST API does not serve a network, so Home Assistant's
+OpenThread Border Router integration has nothing to talk to. Setting a radio to `otbr` (the built-in one, a dongle or a
+wired radio) brings Thread back with the dataset the board had stored.
 
 ## Connecting Home Assistant
 
@@ -74,7 +81,7 @@ one.
 ### Good to know
 
 Other zigpy-based software works the same way if it has the Ziggurat adapter. Zigbee2MQTT is not zigpy-based and has no
-Ziggurat adapter: give it a USB dongle with Z-Stack or EZSP firmware in `rcp-proxy` mode instead (see
+Ziggurat adapter: give it a USB dongle or a wired radio with Z-Stack or EZSP firmware in `rcp-proxy` mode instead (see
 [RCP proxy](radios.md#rcp-proxy)).
 
 One client at a time. A second client that connects takes the connection over: the first one is dropped. The Coordinator

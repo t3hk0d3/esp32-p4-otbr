@@ -13,8 +13,9 @@ this section uses the API's words.
 
 | Channel | Id | Notes |
 | --- | --- | --- |
-| ESP32-C6 (built-in) | `builtin-c6` (kind `builtin`; `c6` before) | Always listed. Its line is fixed (no baud setting). `off` holds it in reset. |
+| Built-in radio | `builtin-c6`, or `builtin-c5` on the NANO-WIFI6-DB (kind `builtin`; `c6` before) | Always listed. Its line is fixed (no baud setting). `off` holds it in reset. |
 | USB dongle | `usb-<vid>-<pid>`, plus `-<serial>` when the device reports a serial number | Listed while attached, and afterwards as `unavailable` (not detected) with its settings until you forget it. |
+| Wired radio | `uart-1`, `uart-2` (kind `uart`) | A module on the header pins, added by hand; see [Wired radios](../wired-radios.md). |
 
 - Ids are lowercase hex (`usb-10c4-ea60-abc123`); characters outside letters and digits are dropped from the serial,
   and an id has at most 47 characters. A stored mode follows the id, so the same dongle gets its settings back.
@@ -30,7 +31,8 @@ this section uses the API's words.
   takes the whole USB host at boot, so every USB channel shows `usbip` while it is on. Two identical bridges without
   serial numbers share an id; the second is refused, with a log line.
 - Deferred (not built): more than one open USB device (`RADIO_MUX_USB_OPEN_MAX` above 1), which needs more eventfds
-  (`RADIO_MUX_EVENTFD_COUNT`, 2 today, and the VFS total in `app_main.c`), one frame pool and PSRAM buffer set per slot
+  (`RADIO_MUX_EVENTFD_COUNT`, 4 today: the built-in radio, one USB device and two wired radios; and the VFS total in
+  `app_main.c`), one frame pool and PSRAM buffer set per slot
   (memory unmeasured), and a check that two CDC-ACM devices and their bandwidth work through a Full-Speed hub; USB/IP
   borrowing one device from a host shared with the mux; live moves of Thread or Zigbee between two USB dongles (a
   stop-swap-detect-lease sequence with rollback).
@@ -42,8 +44,8 @@ this section uses the API's words.
   not confirmed against a datasheet; confirm it on a board.
 - A channel's `state` is `idle` (mode `off`), `starting`, `running`, `fault` (with a reason) or `busy` (the C6's
   maintenance: its boot steps, a firmware push or a ROM recovery).
-- There are two kinds of channel: the board's built-in RCP (`builtin`: the C6 over SPI here, its maintenance done by the
-  board) and USB dongles (`usb`). `channel_state` (`absent`, `reinit`, `ready`, `fault`) is the channel's own lifecycle;
+- There are three kinds of channel: the board's built-in RCP (`builtin`: over SPI, its maintenance done by the board),
+  USB dongles (`usb`) and radios wired to the header (`uart`). `channel_state` (`absent`, `reinit`, `ready`, `fault`) is the channel's own lifecycle;
   `mode_state` is the state of the mode bound to it in that mode's words (see [API](../api.md#radio-channels)).
 - `DELETE /device/channels/{id}` (the page's "Forget this radio") removes an unplugged dongle and its settings. The C6
   and attached radios cannot be forgotten (409 `in_use`).
@@ -75,7 +77,7 @@ Every time a dongle appears (plugged in, or attached at boot) the board runs the
 1. The channel starts as `off`. Nothing else uses an `off` channel, so probing cannot disturb a stack or a client.
 2. It probes the firmware, in this order, and the first answer wins: spinel at 460800 then 115200; Z-Stack ZNP
    (`SYS_PING`, then the version) at 115200; EZSP (an ASH reset) at 115200 then 460800. The whole detection is capped at
-   **3 s**. Bootloaders are never probed.
+   **4.5 s** (an EZSP stick answers only after it rebooted, up to 1.6 s). Bootloaders are never probed.
 3. It closes and reopens the device, so probe bytes leave nothing behind.
 4. If the detected firmware fits the stored mode, the channel switches to that mode. If not, it stays `off` and keeps
    the stored mode, with a reason such as "stored mode otbr needs spinel; detected znp". A radio reflashed elsewhere is
@@ -167,11 +169,11 @@ a frame byte (`0x7E` spinel, `0xFE` ZNP, ASH (EZSP) with `0x1A` cancel or the `0
 never with a letter, and pass at their first byte. UDP and `connect` are not checked: a browser can send UDP only
 inside STUN/DTLS (WebRTC), not bytes it chooses, and `connect` dials a host you chose.
 
-**One task for both channels.** A single proxy task serves the C6 and the dongle. Work that blocks it holds up the other
-channel for that time: resolving a `connect` host (DNS, or mDNS for `.local` names: up to about 2 s per try, again at
+**One task for all channels.** A single proxy task serves the built-in radio, the dongle and the wired radios. Work that
+blocks it holds up the other channels for that time: resolving a `connect` host (DNS, or mDNS for `.local` names: up to about 2 s per try, again at
 every back-off) and writing a large raw chunk to a slow dongle (a 4 KB chunk at 38400 baud takes about 1 s; the write
-gives up after its timeout). Prefer an address over a name for `connect`, and a high baud on a raw channel, when both
-channels run `rcp-proxy`.
+gives up after its timeout). Prefer an address over a name for `connect`, and a high baud on a raw channel, when
+several channels run `rcp-proxy`.
 
 ### Moving Thread
 
@@ -292,7 +294,7 @@ bootloader and the C6 partition table together are the **base image**; the P4 ap
   `sdkconfig.defaults.esp32c5` joins its hash, and a board embeds the base image of its own radio. The C6's base version
   changes once with the release that adds the C5 (`base-d0c56989` up to v0.7.0, `base-c697b63d` after: the rename to
   `radio_` and the new constants changed the hash). By design a board with the jumper rewrites its C6 base once at the
-  next boot, and a board without it shows "expected ..." on the Status page while RCP installs keep going through its
+  next boot, and a board without it shows "unknown (expected ...)" on the About page while RCP installs keep going through its
   frozen updater; an older P4 firmware refuses the new `c6_installer.bin` (another base version) until the board
   firmware is updated first ([Updates](../updates.md)). The rewrite with the jumper was checked on a board (2026-12-29), the
   path without it was not. Only a P4 release
@@ -385,7 +387,7 @@ bootloader at 0x2000 has 24 KB before the table, so the C5 updater logs errors o
   `wrong_radio_chip` (400) on both radio chips.
 - **A wrong radio chip.** When ESP-Hosted reports the other chip id, or the ROM loader reports the other target, the
   board's `fault_reason` is `wrong radio chip` and `GET /device/status` has `radio_wrong_chip` with the chip found;
-  the status page and the Firmware page tell the user to install the right board's firmware. **Known limit:** a board
+  the Overview and the Firmware page tell the user to install the right board's firmware. **Known limit:** a board
   with the wrong chip's firmware whose radio runs no ESP-Hosted, with no maintenance jumper fitted, cannot be told from a
   dead radio and shows only "updater not responding".
 
@@ -431,8 +433,9 @@ version that has it.
 
 ## Self-update
 
-- **The check** reads `versions.txt` of the latest release (`.../releases/latest/download/versions.txt`, about 120
-  bytes, no GitHub API): the release tag, the P4 app version and the `c6_rcp` version. The Firmware page starts a check
+- **The check** reads `versions.txt` of the latest release (`.../releases/latest/download/versions.txt`, about 200
+  bytes, no GitHub API): the release tag, the P4 app version and the version of the board's own radio firmware (`c6_rcp`
+  or `c5_rcp`). The Firmware page starts a check
   when it opens and the last one is older than an hour; nothing runs in the background. The result is cached until the
   next check or reboot, and a failed check keeps the last good result.
 - **Comparison.** The first 16 characters of a version (`YYYYMMDDTHHMMSSZ`) are the build time, and versions are

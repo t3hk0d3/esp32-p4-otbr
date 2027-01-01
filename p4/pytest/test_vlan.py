@@ -10,7 +10,10 @@ Environment:
   `macvlan` containers on them (the networks `otbr-vlan-mgmt` / `otbr-vlan-thread` are created when missing), IPv6 with
   `accept_ra=2`, so the host itself needs no address there. The board is reached on its IPv6 link-local address, which
   both of its interfaces share: the zone of the container's interface tells them apart.
-- HOST_TRUNK_IF (optional): the untagged parent interface of the trunk, for the unknown-VLAN test.
+- HOST_TRUNK_IF (optional): the untagged parent interface of the trunk, for the unknown-VLAN test. Its frames come from a
+  container on a macvlan network whose parent is `<HOST_TRUNK_IF>.<VLAN ID>`, so docker tags them and no root is needed.
+- VLAN_UNKNOWN (optional): the VLAN ID of that test, one that the switch carries to the board and that is neither of the
+  two above. Without it the test takes the lowest free ID, which a switch may drop before the board.
 - MGMT_HOST_ADDR (optional): an IPv6 address of a host on the mgmt segment, the target of the thread-to-mgmt probe.
 - The default single-mode board needs the usual rig (DHCP on the untagged LAN, `board_ip`).
 
@@ -38,6 +41,7 @@ from conftest import BOOT_TIMEOUT_S, CONSOLE_READY, ROM_BANNER, ot, wait_ot_stat
 from console_patterns import MODE_LOG
 from test_br_boot import MDNS_IMAGE
 from test_latency import thread_peer_address  # noqa: F401  (fixture)
+from test_multicast_ra import lan_network
 from test_pd import (
     DELEGATED_LENGTH,
     DELEGATION_TIMEOUT_S,
@@ -54,7 +58,8 @@ OTBR_COMPAT = REPO / "tools" / "otbr_compat.py"
 NETWORK = {"mgmt": "otbr-vlan-mgmt", "thread": "otbr-vlan-thread"}
 CONTAINER_SUBNET = {"mgmt": "fd5a:7e57:a::/64", "thread": "fd5a:7e57:b::/64"}
 CONFIRM_WINDOW_S = 300
-UNKNOWN_VLAN_FRAMES = 20
+# Well above what the LAN's other VLANs add to the same counter while the container starts (about 15 frames a second).
+UNKNOWN_VLAN_FRAMES = 200
 SNIFF_SECONDS = 12
 RENAME_WATCH_S = 60
 LEADER_TIMEOUT_S = 90
@@ -684,9 +689,11 @@ class TestSplitInterfaces:
         trunk = os.environ.get("HOST_TRUNK_IF")
         if not trunk:
             pytest.skip("HOST_TRUNK_IF (untagged trunk parent) not set")
-        unknown = next(
-            v for v in range(2, 4094) if v not in (split_board_vlans(split_board))
+        known = split_board_vlans(split_board)
+        unknown = int(os.environ.get("VLAN_UNKNOWN") or 0) or next(
+            v for v in range(2, 4094) if v not in known
         )
+        assert unknown not in known, "VLAN_UNKNOWN is a VLAN of the board"
         before = net_show(send)["vlan_rx_dropped"]
         send_tagged_frames(trunk, unknown, UNKNOWN_VLAN_FRAMES)
         assert net_show(send)["vlan_rx_dropped"] >= before + UNKNOWN_VLAN_FRAMES
@@ -828,16 +835,26 @@ def split_board_vlans(state):
 
 
 def send_tagged_frames(trunk, vlan, count):
-    """Send `count` broadcast ARP-sized frames tagged with `vlan` on the trunk parent interface (host side, needs root)."""
+    """Send `count` broadcast ARP-sized frames on the VLAN `vlan` of the trunk parent interface, from a container on a
+    macvlan network of that VLAN: docker creates the tagged sub-interface with the network and removes it with it."""
     code = textwrap.dedent(f"""
-        import socket, struct
+        import socket, time
         sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
-        sock.bind(("{trunk}", 0))
-        frame = b"\\xff" * 6 + b"\\x02\\x00\\x00\\x00\\x00\\x01" + struct.pack(">HHH", 0x8100, {vlan}, 0x0806) + bytes(46)
+        sock.bind(("eth0", 0))
+        frame = b"\\xff" * 6 + b"\\x02\\x00\\x00\\x00\\x00\\x01" + b"\\x08\\x06" + bytes(46)
         for _ in range({count}):
             sock.send(frame)
+            time.sleep(0.002)  # in one burst most of them never reach the board's counter
     """)
-    subprocess.run(["python3", "-c", code], check=True, timeout=30)
+    network = lan_network(f"{trunk}.{vlan}", name="otbr-vlan-unknown")
+    try:
+        subprocess.run(
+            ["docker", "run", "--rm", "--network", network, "--cap-add", "NET_RAW", MDNS_IMAGE, *sh(code)],
+            check=True,
+            timeout=90,
+        )  # fmt: skip
+    finally:
+        subprocess.run(["docker", "network", "rm", network], check=False)
 
 
 def ra_seen(side, seconds=SNIFF_SECONDS, mac=""):

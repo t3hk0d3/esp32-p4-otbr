@@ -13,14 +13,14 @@
     - Docker: without the target `p4/components/zigbee/tools/build_staticlib.sh` runs cargo in the `rust:1.100-slim`
       image instead, so Docker alone is enough (the image is pulled on first use).
 - `uv` for the tools that are not installed globally (`make lint`, `make test-tools`).
-- `node` 22 or newer: the firmware build compiles the web UI (`p4/web`) with it, and `make test-tools` runs the device page
-  tests under it. The build stops at configuration with "Node 22 is required" when it is missing or older.
+- `node` 22 or newer: the firmware build compiles the web UI (`p4/web`) with it, and `make test-tools` runs the browser
+  flasher's tests under it. The build stops at configuration with "Node 22 is required" when it is missing or older.
 - `clang++` (optional): runs `make test-vendored`.
 - For the on-board tests: a Python virtualenv with `p4/pytest/requirements.txt` (`uv venv .venv` and
   `uv pip install -r p4/pytest/requirements.txt`).
 
-`make help` lists every target and the variables they take (`PORT`, `BOARD`, `C6_PORT`, `DIST`, `TEST`, `MARK`,
-`TOKEN`). The targets that call a board (`make ota`, `radio`, `recover`, `status`) send `TOKEN`, from the command line
+`make help` lists every target and the variables they take (`PORT`, `C6_PORT`, `BOARD`, `BOARD_ID`,
+`CHIP_ID`, `RADIO_CHIP`, `DIST`, `TEST`, `MARK`, `TOKEN`). The targets that call a board (`make ota`, `radio`, `recover`, `status`) send `TOKEN`, from the command line
 or the environment, as an API token; a board whose [login](security.md) is on needs it.
 
 ## Build
@@ -55,8 +55,9 @@ configure time, and a new commit, checkout or reset triggers a reconfigure by it
 stamp. Only `-dirty` is as of the last configure: uncommitted edits made after it do not change the stamp
 (`make reconfigure` refreshes it).
 
-Releases consist of two independent artifacts with independent versions: the P4 OTA bundle `otbr.bundle` (web UI and P4
-app) and `c6_rcp.bin`. The frozen C6 updater (the base image the P4 embeds) is the exception: its version is
+A release has two kinds of artifacts with independent versions: the P4 OTA bundles (web UI and P4 app), one
+`<board_id>_<chip_id>.ota` per firmware target (`otbr.bundle` is a copy of the default target's), and the radio
+firmware, `c6_rcp.bin` and `c5_rcp.bin`. The frozen radio updater (the base image the P4 embeds) is the exception: its version is
 content-addressed, `base-<8 hex>` from a hash of the sources that define it (`tools/base_version.cmake`), so it does not
 change with the build time or with commits that leave those sources alone (an IDF patch-level upgrade or a local
 menuconfig edit of the generated `sdkconfig` does not change it, deliberately).

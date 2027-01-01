@@ -7,6 +7,19 @@ release's `versions.txt`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-01
+
+The first major release: a new web UI, an optional login, up to two networks with their own roles, packet capture in the
+browser, and radios wired to the header.
+
+Before you update from 0.8.0 or older:
+
+- The update keeps your settings and the Thread network, and the login stays off until you turn it on.
+- Scripts that read `GET /device/network` need a change, and a browser tool that calls the Thread REST API from another
+  address stops working. Home Assistant is not affected. See "Changed" below.
+- Before you go back to an older release, read "Going back to an older release" in `docs/updates.md`: older firmware has
+  no login, does not know wired radios and cannot read every network setting.
+
 ### Added
 
 - Packet capture in the browser: **System › Packet capture** shows Thread and Zigbee frames live, decoded and decrypted,
@@ -44,6 +57,23 @@ release's `versions.txt`.
   this board is the Thread leader it refuses router IDs to the devices on the list, and can release a router ID the
   device holds. In the web UI: the Router bans section of Thread › Mesh tools, and Ban as router in a device's details
   on Thread › Topology.
+- Wired radios: a radio module connected to the board's header over a serial line (UART) is a radio channel of kind
+  `uart` (`uart-1`, `uart-2`; at most 2, counted in the 8 remembered channels). Firmware is detected as on a USB
+  dongle; a spinel RCP runs Thread, Zigbee or the RCP proxy, EZSP or ZNP firmware the RCP proxy. Optional RTS/CTS flow
+  control and an open-drain active-low reset pin. Add, rewire, rename and delete one on the Radios page or over the API
+  (`POST /device/channels`, `label` and `pins` on `PUT`, `GET /device/pins`, `uart` and `uart_max` in
+  `GET /device/channels`). Every pin is checked against a per-board table of the header, read from the schematics; only
+  a few pins of the ESP32-P4-WIFI6-POE-ETH were tried on a board. `uart_errors` also counts a wired radio's receive FIFO
+  overflows. See `docs/wired-radios.md`. Before going back to an older release, set wired radios off: an older build
+  never sees them, and they come back after updating again.
+- Maintenance jumper setting, in the built-in radio's Configure dialog on the Radios page and as
+  `PUT /device/radio/jumper` (`jumper.enabled` and `jumper.restart_required` in `GET /device/status`): on by default,
+  also after updating; it applies at the next restart. Off, the board never uses GPIO 4, 5 and 22 for the jumper (no
+  detection, radio log or recovery: 412 `no_jumper`), and a wired radio may use them. On, those pins are refused for
+  wired radios; one already on them is locked (mode off, in fault, `uart.locked`) at the restart. Remove the jumper
+  wires before turning it off.
+- `GET /device/status` has `uptime_s` and `thread` (role, network name, channel, PAN ID and extended PAN ID; `null` when
+  Thread does not run). See `docs/api.md`.
 
 ### Changed
 
@@ -63,6 +93,7 @@ release's `versions.txt`.
   on the device's poll only when the radio told it to stay awake, so it no longer goes to a device that sleeps again.
   Radio frames longer than the standard allows are ignored. A packet capture through zigpy is refused while a Zigbee
   network runs; the board's own packet capture is not affected. The protocol to ZHA and zigpy keeps its version.
+- Building the firmware needs Node 22 or newer: the build compiles the web UI (`p4/web`).
 - Recovery of the built-in radio over the maintenance jumper uses esp-serial-flasher 2.2.0 (1.11.0 before).
 - The Topology page needs less memory on the board in a large network: it is sent one router at a time.
 - **Breaking for scripts:** `active` and `trial` of `GET /device/network` are in the new shape, `{"vlans": [...],
@@ -76,10 +107,10 @@ release's `versions.txt`.
   a fallback after the IPv4 DNS servers, and for the lookups of Thread devices when there is no IPv4 DNS server. Any
   host on that network can advertise one.
 - A new web UI, served under `/ui/`: Overview, Board, the Thread pages (Network, Topology, Routing, Mesh tools,
-  Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Logs, Packet capture and About. It has a status
-  strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for phones.
-  Mesh tools replaces the Commissioner, Addresses and Tools pages; Board replaces Diagnostics. The old pages are gone:
-  `/` and their addresses (`/index.html`, `/network.html`, `/firmware.html` and the others) answer 302 to the new
+  Console), Zigbee › Coordinator, Radios, Ethernet, USB/IP, Firmware, Security, Logs, Packet capture and About. It has a
+  status strip for the board, Thread and Zigbee, a light and dark theme, page search (`/` or Ctrl+K) and a layout for
+  phones. Mesh tools replaces the Commissioner, Addresses and Tools pages; Board replaces Diagnostics. The old pages are
+  gone: `/` and their addresses (`/index.html`, `/network.html`, `/firmware.html` and the others) answer 302 to the new
   page, so bookmarks keep working. Any other unknown path outside `/ui/` answers 404. See `docs/web-ui.md`.
 - The web UI shows the project's own icon instead of the Espressif logo, and the documentation site has it as its
   favicon and logo.
@@ -112,6 +143,11 @@ release's `versions.txt`.
   Thread and says why (`fault_reason` is `storage full`). See `docs/troubleshooting.md`.
 - Updated USB host library: a device behind an external hub gets its recovery time after a port reset, and USB/IP no
   longer reports more data than arrived for an interrupt IN transfer.
+- `POST /add_prefix` and `POST /delete_prefix` with a prefix of 42 or 43 characters and no `/` wrote past a buffer, and
+  `POST /form_network` with a value that is not a string read a NULL pointer. Any device on the network could send such a
+  request. Both are now refused or ignored.
+- Commissioning a device (Thread › Mesh tools) registers the device's code at the first press. Before, the first press
+  only started the commissioner and still reported success.
 - An RCP proxy target given as a `.local` name that only has an IPv6 link-local address is addressed on the network
   that answered.
 
@@ -133,19 +169,6 @@ release's `versions.txt`.
   that stops answering by switching the port off and on.
 - Several USB radios at once: one is open, the others wait in standby and take over when it is unplugged; switching
   between them in `rcp-proxy` takes no restart. Hubs (also two levels) are supported.
-- Wired radios: a radio module connected to the board's header over a serial line (UART) is a radio channel of kind
-  `uart` (`uart-1`, `uart-2`; at most 2, counted in the 8 remembered channels). Firmware is detected as on a USB
-  dongle; a spinel RCP runs Thread, Zigbee or the RCP proxy, EZSP or ZNP firmware the RCP proxy. Optional RTS/CTS flow
-  control and an open-drain active-low reset pin. Added over the API for now (`POST /device/channels`, `label` and
-  `pins` on `PUT`, `GET /device/pins`, `uart` and `uart_max` in `GET /device/channels`); every pin is checked against a
-  per-board table of the header, read from the schematics and not yet checked on a board. `uart_errors` also counts a
-  wired radio's receive FIFO overflows. See `docs/wired-radios.md`. Before going back to an older release, set wired
-  radios off: an older build never sees them, and they come back after updating again.
-- Maintenance jumper setting (`PUT /device/radio/jumper`, API only for now; `jumper.enabled` and `restart_required` in
-  `GET /device/status`): on by default, also after updating; it applies at the next restart. Off, the board never uses
-  GPIO 4, 5 and 22 for the jumper (no detection, radio log or recovery: 412 `no_jumper`), and a wired radio may use
-  them. On, those pins are refused for wired radios; one already on them is locked (mode off, in fault, `uart.locked`)
-  at the restart. Remove the jumper wires before turning it off. Not checked on a board.
 - 3D-printable case for the board (`case/`, `make case`): a one-piece base with keyholes for two wall screws and a
   honeycomb lid on snap-in corner tabs, checked against the vendor 3D model for fit and printability. See
   `docs/case.md`.
@@ -481,7 +504,8 @@ on-board ESP32-C6 as the radio co-processor over SPI.
 
 See `docs/troubleshooting.md` for the full list.
 
-[Unreleased]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/t3hk0d3/esp32-p4-otbr/compare/v0.5.0...v0.6.0
