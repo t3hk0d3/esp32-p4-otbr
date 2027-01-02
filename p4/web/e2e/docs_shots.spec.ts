@@ -46,6 +46,7 @@
 // | menu-phone.png (new) (3)   | /ui/ (375x1400)     | page search open, empty: all 16 pages         | the search dialog  |
 // | overview-dark.png (new)    | /ui/ (dark)         | recording                                     | full page          |
 // | home/dashboard.webp        | /ui/                | recording                                     | viewport 1280x900  |
+// | home/capture.webp (new)    | /ui/capture         | as capture-live.png                           | viewport 1280x900  |
 // | home/topology.webp         | /ui/thread/topology | sample loaded                                 | viewport 1280x900  |
 // | home/diagnostics.webp (2)  | /ui/board           | recording                                     | viewport 1280x900  |
 // | home/ethernet.webp         | /ui/ethernet        | recording                                     | viewport 1280x900  |
@@ -404,6 +405,26 @@ async function startCapture(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
+/** As startCapture(), with the list stopped at its first frames and one frame opened. */
+async function openFrame(p: Page): Promise<void> {
+  await startCapture(p);
+  // The list stops following the newest frames, so the row stays under the click.
+  const list = main(p).getByRole('grid');
+  await list.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(list.getByRole('gridcell', { name: '1', exact: true })).toBeVisible();
+  await list.getByRole('gridcell', { name: 'MLE' }).first().click();
+  await main(p)
+    .getByText(/^Command: /)
+    .first()
+    .click();
+  await expect(main(p).getByRole('treeitem', { selected: true })).toBeVisible();
+  await expect(main(p).getByRole('button', { name: 'Follow new frames' })).toBeVisible();
+  // The status sticks to the top of the window, which the clicks have scrolled.
+  await p.evaluate(() => window.scrollTo(0, 0));
+}
+
 /** The roles of the untagged network in issue 83's setup: everything but the Thread backbone. */
 const ISSUE83_ROLES = ['admin', 'thread-mgmt', 'rcp-proxy', 'usb-ip', 'zigbee'];
 
@@ -719,24 +740,7 @@ const SHOTS: Shot[] = [
     route: '/ui/capture',
     stub: captureLive,
     streams: true,
-    open: async (p) => {
-      await startCapture(p);
-      // The list stops following the newest frames, so the row stays under the click.
-      const list = main(p).getByRole('grid');
-      await list.evaluate((el) => {
-        el.scrollTop = 0;
-      });
-      await expect(list.getByRole('gridcell', { name: '1', exact: true })).toBeVisible();
-      await list.getByRole('gridcell', { name: 'MLE' }).first().click();
-      await main(p)
-        .getByText(/^Command: /)
-        .first()
-        .click();
-      await expect(main(p).getByRole('treeitem', { selected: true })).toBeVisible();
-      await expect(main(p).getByRole('button', { name: 'Follow new frames' })).toBeVisible();
-      // The status sticks to the top of the window, which the clicks have scrolled.
-      await p.evaluate(() => window.scrollTo(0, 0));
-    },
+    open: openFrame,
     target: () => 'page',
   },
   {
@@ -853,6 +857,15 @@ const SHOTS: Shot[] = [
     stub: scanned,
     size: 'home',
     open: (p) => expect(main(p).getByText('Shown as')).toBeVisible(),
+    target: () => 'viewport',
+  },
+  {
+    file: 'home/capture.webp',
+    route: '/ui/capture',
+    size: 'home',
+    stub: captureLive,
+    streams: true,
+    open: openFrame,
     target: () => 'viewport',
   },
   {

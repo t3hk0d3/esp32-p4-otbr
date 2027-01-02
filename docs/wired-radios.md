@@ -172,8 +172,9 @@ The board then stops resetting it. The same happens with nothing wired at all. C
 
 1. TX and RX are crossed: board TX to module RX, board RX to module TX.
 2. The ground is shared, and the module has power.
-3. The module's firmware runs at 460800 or 115200: the firmware check tries no other speed. In `rcp-proxy` mode, `baud`
-   must be the speed the firmware uses.
+3. The module's firmware runs at 460800 or 115200: the firmware check tries no other speed. If you set
+   `baud` yourself, it must be the speed the firmware uses, in every mode: the check can find the firmware at the other
+   speed, but the board then goes back to yours.
 4. With flow control on, RTS and CTS are wired, and cross like TX and RX.
 5. The reset pin goes to the module's reset input, not to a boot pin.
 

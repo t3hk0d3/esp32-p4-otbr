@@ -21,7 +21,8 @@
     <a class="btn ghost" href="{{ 'overview/' | url }}">Read the docs</a>
   </div>
   <nav class="news" aria-label="New features">
-    <span class="new">New</span>
+    <a class="new" href="https://github.com/t3hk0d3/esp32-p4-otbr/releases/tag/v1.0.0">New in 1.0</a>
+    <a href="{{ 'web-ui/' | url }}">New web UI</a>
     <a href="{{ 'sniffer/' | url }}">Packet capture in the browser</a>
     <a href="{{ 'security/' | url }}">Login and API tokens</a>
     <a href="{{ 'networking/#networks-and-roles' | url }}">Networks and roles</a>
@@ -211,10 +212,10 @@
   <div class="head">
     <p class="eyebrow">Radios</p>
     <h2>One board.<br>Every radio.</h2>
-    <p class="lede">Plug a radio stick into the USB port and give each radio a job. Switch it from the browser.</p>
+    <p class="lede">Plug a radio stick into the USB port, or wire a radio module to the header pins, and give each radio a job. Switch it from the browser.</p>
   </div>
   <figure class="radios-diag">
-    <svg viewBox="0 0 1100 380" role="img" aria-label="The built-in ESP32-C6 and a USB radio dongle connect to the ESP32-P4, which runs each radio as Thread, Zigbee, a network proxy or off. Thread serves Home Assistant (Thread and ESPHome devices) and Matter controllers. The on-board Zigbee coordinator serves Home Assistant's ZHA; Zigbee2MQTT reaches a dongle through the proxy. Thread and the on-board Zigbee coordinator run side by side, one on each radio; a proxy runs beside either.">
+    <svg viewBox="0 0 1100 380" role="img" aria-label="The built-in ESP32-C6 and a USB radio dongle or a wired radio module connect to the ESP32-P4, which runs each radio as Thread, Zigbee, a network proxy or off. Thread serves Home Assistant (Thread and ESPHome devices) and Matter controllers. The on-board Zigbee coordinator serves Home Assistant's ZHA; Zigbee2MQTT reaches a dongle through the proxy. Thread and the on-board Zigbee coordinator run side by side, one on each radio; a proxy runs beside either.">
       <g class="rd-radio">
         <rect class="thread" x="40" y="70" width="240" height="90" rx="18"/>
         <g class="rd-ico thread" transform="translate(60 101) scale(1.15)"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></g>
@@ -222,8 +223,8 @@
         <text class="t2" x="102" y="134">built in, on SPI</text>
         <rect class="zigbee" x="40" y="220" width="240" height="90" rx="18"/>
         <g class="rd-ico zigbee" transform="translate(60 251) scale(1.15)"><rect x="2" y="9" width="14" height="7" rx="1.5"/><path d="M16 10.5h5v4h-5M6 9V4"/></g>
-        <text class="t1" x="102" y="258">USB radio dongle</text>
-        <text class="t2" x="102" y="284">plug in, firmware detected</text>
+        <text class="t1" x="102" y="258">USB or wired radio</text>
+        <text class="t2" x="102" y="284">firmware checked</text>
       </g>
       <line class="rd-air thread" x1="280" y1="115" x2="420" y2="160"/>
       <line class="rd-air zigbee" x1="280" y1="265" x2="420" y2="220"/>
@@ -421,6 +422,7 @@
   <div class="screens">
     <div class="shot-tabs" role="tablist" aria-label="Web UI pages">
       <button role="tab" aria-selected="true">Overview</button>
+      <button role="tab" aria-selected="false">Packet capture</button>
       <button role="tab" aria-selected="false">Topology</button>
       <button role="tab" aria-selected="false">Board</button>
       <button role="tab" aria-selected="false">Ethernet</button>
@@ -429,6 +431,7 @@
       <div class="chrome"><i></i><i></i><i></i><span id="shot-url">esp-otbr-a1b2c3.local/ui/</span></div>
       <div class="shots">
         <img class="on" data-url="esp-otbr-a1b2c3.local/ui/" alt="Overview: the status strip with Board OK, Thread router and Zigbee off, and panels for Home Assistant, the Thread network, the hardware and the board" src="{{ 'images/home/dashboard.webp' | url }}">
+        <img data-url="esp-otbr-a1b2c3.local/ui/capture" alt="Packet capture: a live capture on channel 26 with the list of decoded Thread frames and one frame opened into its protocol fields and bytes" src="{{ 'images/home/capture.webp' | url }}" loading="lazy">
         <img data-url="esp-otbr-a1b2c3.local/ui/thread/topology" alt="Topology: the network, device count, leader and routable prefixes, and the map of the Thread mesh with routers, end devices and link quality" src="{{ 'images/home/topology.webp' | url }}" loading="lazy">
         <img data-url="esp-otbr-a1b2c3.local/ui/board" alt="Board: status with uptime and Reboot, CPU load per core, memory, chip temperature and tasks" src="{{ 'images/home/diagnostics.webp' | url }}" loading="lazy">
         <img data-url="esp-otbr-a1b2c3.local/ui/ethernet" alt="Ethernet: single port setup with the Ethernet port's addresses and DNS servers, and the start of Thread over Ethernet" src="{{ 'images/home/ethernet.webp' | url }}" loading="lazy">
@@ -446,7 +449,7 @@
     <a class="btn ghost" href="{{ 'first-install/' | url }}">First install guide</a>
     <a class="btn ghost" href="https://github.com/t3hk0d3/esp32-p4-otbr">GitHub</a>
   </div>
-  <p class="buy">Get the board from <a href="https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm">Waveshare</a>, <a href="https://a.aliexpress.com/_Ev2qYJC">AliExpress</a> or <a href="https://a.co/d/0hmmgSAF">Amazon</a>.</p>
+  <p class="buy">Get the board from <a href="https://www.waveshare.com/esp32-p4-wifi6-poe-eth.htm">Waveshare</a>, <a href="https://a.aliexpress.com/_Ev2qYJC">AliExpress</a> or <a href="https://a.co/d/0hmmgSAF">Amazon</a>. <a href="{{ 'first-install/#supported-boards' | url }}">Four more Waveshare boards</a> work too.</p>
   <p class="note">Made for trusted home networks: the board's login is off until you turn it on, and there is no HTTPS.</p>
 </section>
 
