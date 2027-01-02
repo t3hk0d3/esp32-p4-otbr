@@ -133,19 +133,19 @@ ziggurat build
             - rebuilds the library
 ```
 
-- [ ] **Step 1:** add the section "Rust (`p4/components/rust_core/`)" to `STYLEGUIDE.md` with the rules of S 5.1, the
+- [x] **Step 1:** add the section "Rust (`p4/components/rust_core/`)" to `STYLEGUIDE.md` with the rules of S 5.1, the
   layout of S 5.2 and the boundary rules of S 5.3, as short bullets. Reword the two bullets "Functions return `esp_err_t`"
   and "Host tests live in ..." only if they contradict it.
-- [ ] **Step 2:** build Ziggurat's library on the unchanged branch and save its lists of defined and undefined symbols.
-- [ ] **Step 3:** write `test_rust_archive.py` from the skeleton, with small objects compiled by `riscv32-esp-elf-gcc`.
+- [x] **Step 2:** build Ziggurat's library on the unchanged branch and save its lists of defined and undefined symbols.
+- [x] **Step 3:** write `test_rust_archive.py` from the skeleton, with small objects compiled by `riscv32-esp-elf-gcc`.
   Without that compiler the tests skip. Run it: it fails, the script is missing.
-- [ ] **Step 4:** create `tools/rust_archive.sh` by moving the code out of `build_staticlib.sh`; source it there. The
+- [x] **Step 4:** create `tools/rust_archive.sh` by moving the code out of `build_staticlib.sh`; source it there. The
   radium edit, the patches, the heap rename and the two Ziggurat-only checks stay where they are.
-- [ ] **Step 5:** move the pin file, add `components = ["rustfmt", "clippy"]`, and change the three places that read it:
+- [x] **Step 5:** move the pin file, add `components = ["rustfmt", "clippy"]`, and change the three places that read it:
   the script, `build_ziggurat.cmake` (`DEPENDS`) and the CI step "Install Rust for ziggurat" (now `cd p4`). Update the
   path in `docs/building.md`.
-- [ ] **Step 6:** run the tests and a P4 build. Expected: pass, and both symbol lists equal those of Step 2.
-- [ ] **Step 7:** `make lint`; commit `build(zigbee): one Rust pin and shared archive steps`.
+- [x] **Step 6:** run the tests and a P4 build. Expected: pass, and both symbol lists equal those of Step 2.
+- [x] **Step 7:** `make lint`; commit `build(zigbee): one Rust pin and shared archive steps`.
 
 ### Task 2: The `rust_core` component with an empty library
 
@@ -224,21 +224,21 @@ built P4 image
             - memcpy, memmove, memset and memcmp do not come from a Rust library
 ```
 
-- [ ] **Step 1:** write `test_rust_check_archive.py` from the skeleton (objects from `riscv32-esp-elf-gcc`); run, it
+- [x] **Step 1:** write `test_rust_check_archive.py` from the skeleton (objects from `riscv32-esp-elf-gcc`); run, it
   fails. Write `check_archive.sh`; run, it passes. A panic function is any symbol whose name contains `core9panicking`,
   `rust_begin_unwind` or `panic_fmt`.
-- [ ] **Step 2:** write the `build.sh` cases of `test_rust_core_build.py` with fake `cargo`, `rustup`, `docker` and
+- [x] **Step 2:** write the `build.sh` cases of `test_rust_core_build.py` with fake `cargo`, `rustup`, `docker` and
   `uname` on `PATH`, as `test_build_all.py` does for `idf.py`; run, they fail. Write the workspace and `build.sh`; run,
   they pass.
-- [ ] **Step 3:** write the component's CMake file. Use `CONFIGURE_DEPENDS` globs as `build_ziggurat.cmake` does, and
+- [x] **Step 3:** write the component's CMake file. Use `CONFIGURE_DEPENDS` globs as `build_ziggurat.cmake` does, and
   `add_prebuilt_library`. Add `rust_core` to netcfg's `PRIV_REQUIRES` on both targets and to `EXTRA_COMPONENT_DIRS` of
   the six projects.
-- [ ] **Step 4:** run `make test-host`. Expected: every project passes. Run it again with the network off. Expected: the
+- [x] **Step 4:** run `make test-host`. Expected: every project passes. Run it again with the network off. Expected: the
   same, with no cargo output. Touch one Rust file: the library is rebuilt.
-- [ ] **Step 5:** write `test_rust_link.py`. It reads the `p4.map` of every target and skips those not built; run it in
+- [x] **Step 5:** write `test_rust_link.py`. It reads the `p4.map` of every target and skips those not built; run it in
   CI's "Board descriptor and radio chip" step, where a skip already counts as a failure. Run `make build`, then the
   test. Expected: pass for the default target.
-- [ ] **Step 6:** `make lint`; commit `build(rust_core): component for Rust code, with a checked library`.
+- [x] **Step 6:** `make lint`; commit `build(rust_core): component for Rust code, with a checked library`.
 
 ### Task 3: Lint and CI
 
@@ -259,15 +259,15 @@ lint.sh
         - runs in Docker
 ```
 
-- [ ] **Step 1:** write `lint.sh`: `cargo fmt --check`, then `clippy -D warnings` for the P4 target. Same choice of host
+- [x] **Step 1:** write `lint.sh`: `cargo fmt --check`, then `clippy -D warnings` for the P4 target. Same choice of host
   or Docker as `build.sh`.
-- [ ] **Step 2:** check each failing case once by hand with a temporary edit, and undo it. No automated test: it would
+- [x] **Step 2:** check each failing case once by hand with a temporary edit, and undo it. No automated test: it would
   only test rustfmt and clippy.
-- [ ] **Step 3:** add the make target and the hook. In CI, install the pinned toolchain in the `host-tests` job too, and
+- [x] **Step 3:** add the make target and the hook. In CI, install the pinned toolchain in the `host-tests` job too, and
   run `make rust-lint` there, because CI has no lint job.
-- [ ] **Step 4:** document the Rust build: what is needed (building.md), and how to add a module (development.md, a short
+- [x] **Step 4:** document the Rust build: what is needed (building.md), and how to add a module (development.md, a short
   list after S 5.5).
-- [ ] **Step 5:** `make lint`; commit `ci: lint and build Rust in both jobs`.
+- [x] **Step 5:** `make lint`; commit `ci: lint and build Rust in both jobs`.
 
 ### Task 4: Missing tests, generator and comparison, against the C version
 
@@ -315,16 +315,16 @@ compare
             - compares result, length, output bytes, statistics and every entry the callback gets
 ```
 
-- [ ] **Step 1:** add the filter cases and run them against C. Expected: pass. A failure is a bug in the C version: stop
+- [x] **Step 1:** add the filter cases and run them against C. Expected: pass. A failure is a bug in the C version: stop
   and report it, the fix is a commit of its own.
-- [ ] **Step 2:** write `test_rust_compare.py` with tiny fake modules; run, it fails. Write the driver and `run.sh`
+- [x] **Step 2:** write `test_rust_compare.py` with tiny fake modules; run, it fails. Write the driver and `run.sh`
   (address and undefined-behaviour sanitizers on the C side); run, it passes.
-- [ ] **Step 3:** write the generator: questions and records of types A, PTR, TXT, AAAA, SRV, NSEC and an unknown one;
+- [x] **Step 3:** write the generator: questions and records of types A, PTR, TXT, AAAA, SRV, NSEC and an unknown one;
   pointers mostly to real names; then random byte changes and cuts for a part of the packets. Output sizes vary from
   too small to ample.
-- [ ] **Step 4:** write the dns module with C on both sides and run 1,000,000 inputs. Expected: no difference, at least
+- [x] **Step 4:** write the dns module with C on both sides and run 1,000,000 inputs. Expected: no difference, at least
   half valid, each of the four results and left-out records seen.
-- [ ] **Step 5:** `make lint`, `make test-tools`; commit `test(netcfg): DNS filter cases, generator and comparison`.
+- [x] **Step 5:** `make lint`, `make test-tools`; commit `test(netcfg): DNS filter cases, generator and comparison`.
 
 ### Task 5: The filter in Rust
 
@@ -354,18 +354,18 @@ netcfg_dns_filter at the boundary
         - returns UNCHANGED, EMPTY or MALFORMED as the packet demands, writes nothing
 ```
 
-- [ ] **Step 1:** add the two boundary cases to the Unity tests; they pass with C.
-- [ ] **Step 2:** write `dns.rs`, starting from the spike's `netcfg/dns_rs/src/filter.rs` (uncommitted in this worktree), with checked arithmetic so
+- [x] **Step 1:** add the two boundary cases to the Unity tests; they pass with C.
+- [x] **Step 2:** write `dns.rs`, starting from the spike's `netcfg/dns_rs/src/filter.rs` (uncommitted in this worktree), with checked arithmetic so
   that `make rust-lint` passes without an `allow`.
-- [ ] **Step 3:** write the boundary and the assertions, and list `netcfg_dns.h` in `RUST_CORE_HEADERS`. Check both
+- [x] **Step 3:** write the boundary and the assertions, and list `netcfg_dns.h` in `RUST_CORE_HEADERS`. Check both
   callers again for overlapping buffers; on 2027-01-02 both use separate static ones.
-- [ ] **Step 4:** drop `dns_packet.c` from netcfg's sources on both targets (the file stays for the comparison). Run
+- [x] **Step 4:** drop `dns_packet.c` from netcfg's sources on both targets (the file stays for the comparison). Run
   `make test-host`. Expected: every project passes. Check in the map file that `librust_core.a` provides the function.
-- [ ] **Step 5:** change one field's order on the Rust side by hand. Expected: the host build and the P4 build fail. Undo.
-- [ ] **Step 6:** `make rust-compare MODULE=dns`. Expected: 10,000,000 inputs, no difference. A difference is settled by
+- [x] **Step 5:** change one field's order on the Rust side by hand. Expected: the host build and the P4 build fail. Undo.
+- [x] **Step 6:** `make rust-compare MODULE=dns`. Expected: 10,000,000 inputs, no difference. A difference is settled by
   the header.
-- [ ] **Step 7:** `make build`, `make sizes`. Expected: at most +2 KB, no static RAM growth.
-- [ ] **Step 8:** commit `feat(netcfg): mDNS packet filter in Rust`.
+- [x] **Step 7:** `make build`, `make sizes`. Expected: at most +2 KB, no static RAM growth.
+- [x] **Step 8:** commit `feat(netcfg): mDNS packet filter in Rust`.
 
 ### Task 6: Remove the C version
 
@@ -381,28 +381,28 @@ netcfg::dns with generated packets
             - statistics are zero for every MALFORMED result
 ```
 
-- [ ] **Step 1:** add the test, built on the generator. Run it with the Rust filter. Expected: pass, in under 5 seconds.
-- [ ] **Step 2:** delete the files. The driver and its tests stay for phase 2.
-- [ ] **Step 3:** changelog, under Changed: the mDNS filter for split networks is now written in Rust; no change in
+- [x] **Step 1:** add the test, built on the generator. Run it with the Rust filter. Expected: pass, in under 5 seconds.
+- [x] **Step 2:** delete the files. The driver and its tests stay for phase 2.
+- [x] **Step 3:** changelog, under Changed: the mDNS filter for split networks is now written in Rust; no change in
   behaviour.
-- [ ] **Step 4:** `make test`, `make lint`, `git grep dns_packet.c` outside `docs/superpowers`. Expected: pass, no hit.
-- [ ] **Step 5:** commit `refactor(netcfg): drop the C version of the mDNS filter`.
+- [x] **Step 4:** `make test`, `make lint`, `git grep dns_packet.c` outside `docs/superpowers`. Expected: pass, no hit.
+- [x] **Step 5:** commit `refactor(netcfg): drop the C version of the mDNS filter`.
 
 ### Task 7: Every target, review, board pass, pull request
 
 No BDD skeleton: this task adds no code.
 
-- [ ] **Step 1:** `make build-release`, then `test_rust_link.py` and `test_target_images.py`. Expected: pass, nothing
+- [x] **Step 1:** `make build-release`, then `test_rust_link.py` and `test_target_images.py`. Expected: pass, nothing
   skipped. Note the image sizes against master.
-- [ ] **Step 2:** review the branch, with a separate look at `ffi/` alone (S 8). Fix what it finds.
-- [ ] **Step 3:** board pass on `p4-otbr-a`, leased through the clerk. Note the version, back up the flash, and restore it
+- [x] **Step 2:** review the branch, with a separate look at `ffi/` alone (S 8). Fix what it finds.
+- [x] **Step 3:** board pass on `p4-otbr-a`, leased through the clerk. Note the version, back up the flash, and restore it
   at the end. Build a test image of master and one of the branch, and on both:
     - run the mDNS cases of `p4/pytest/test_vlan.py`, including the two of pull request 95 and, if the C6 peer is free and
       you agree to its use, those that need a Thread peer;
     - apply the load of phase 0 (40 queries/s and 100 reflected packets/s for 75 s), then 20,000 mangled packets;
     - read stack and CPU from `GET /device/diag`.
   Expected: the limits above, equal malformed counts, no restart, both networks still answer.
-- [ ] **Step 4:** write the results into S section 6 and set its next step to phase 2.
+- [x] **Step 4:** write the results into S section 6 and set its next step to phase 2.
 - [ ] **Step 5:** ask before pushing and opening the pull request.
 
 ## Spec coverage

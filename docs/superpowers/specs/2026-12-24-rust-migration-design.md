@@ -1,6 +1,7 @@
 # Moving the P4 firmware from C to Rust: phased plan
 
-Status: approved 2026-12-25. Phase 0 is done, its results are in section 6. Phase 1 is next and gets its own plan.
+Status: approved 2026-12-25. Phases 0 and 1 are done, their results are in section 6. Phase 2 is next and gets its own
+plan.
 
 This is the plan for the whole move. Each phase gets its own implementation plan in `docs/superpowers/plans/` when it
 is next, written against the code as it is then, and is approved on its own.
@@ -116,7 +117,8 @@ One component, `p4/components/rust_core/`, holding one cargo workspace and produ
   `netcfg::dns`, `routing::bgp_msg`, `usbip::proto`, `radio::hdlc`.
 - `ffi/`: the boundary, the only crate with `unsafe`, built as `staticlib` only. One file per C header. It checks pointers
   and lengths, builds slices, calls `core`, converts the result.
-- `compare/`: runs on the host only. It feeds the same generated input to the C and the Rust version.
+- `compare/`: runs on the host only. It feeds the same generated input to the C and the Rust version. (As built: a C
+  program, not a crate; a crate would need a third-party helper to compile the old C code.)
 - The component's CMake file and build script. The component requires no other component, so any component can require
   it without a cycle.
 
@@ -240,6 +242,25 @@ Steps:
 6. Build every firmware target. Describe the Rust build in `docs/building.md` and `docs/development.md`.
 
 **If it stops here:** one parser is safe and the build is ready for new Rust code.
+
+**Result (2027-01-02, `p4-otbr-a`, P4 rev 1.3): done.** Two test builds, master 61b21aa (C) and the branch at db10069
+(Rust), with the load of phase 0, which had been run on older code.
+
+| | C | Rust | Limit |
+|---|---:|---:|---|
+| mDNS cases of `test_vlan.py` that need no Thread peer, with the two of PR 95 | 11 of 11 | 11 of 11 | pass |
+| Smallest free stack, `mdns` | 2,148 bytes | 1,968 bytes | at least 1 KB |
+| Smallest free stack, `tcpip` | 2,108 bytes | 2,028 bytes | at least 1 KB |
+| CPU under load (60 s), `mdns` | 3.8 % | 3.8 % | +1 point |
+| CPU under load (60 s), `tcpip` | 3.0 % | 3.1 % | +1 point |
+| Mangled packets counted as malformed, of 20,000 | 13,940 | 13,940 | same |
+| Release image | 3,036.3 KiB | 3,037.7 KiB | +2 KB |
+| Panics or unexpected restarts | none | none | none |
+
+- 10 million generated packets without a difference, 81 % of them valid. Static RAM did not grow.
+- **Found in review:** the library also brought Rust's runtime, and unrelated C code took number conversions from it. The
+  P4 library now holds our own code only; libc and libgcc give the rest.
+- Not run: the cases that need a Thread peer, and a board with a P4 rev 3 chip.
 
 ### Phase 2: BGP and RIPng messages
 
@@ -699,4 +720,4 @@ phase's own plan writes its skeleton. Every one of them gets at least this block
 
 ## 10. Next step after approval
 
-The implementation plan for phase 1: `docs/superpowers/plans/2027-01-02-rust-core-phase1.md`, to be approved.
+The implementation plan for phase 2 (BGP and RIPng messages), once phase 1 is merged.
