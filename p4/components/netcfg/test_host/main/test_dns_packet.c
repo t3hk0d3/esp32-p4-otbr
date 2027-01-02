@@ -756,7 +756,103 @@ TEST_CASE("On DNS counts larger than the packet holds: malformed", "[netcfg]")
     }
 }
 
+TEST_CASE("On a DNS packet that breaks off behind refused entries: malformed, no statistics, no length", "[netcfg]")
+{
+    sections(&s_in, true, 1, 1, 1);
+    s_in.len--;
+    TEST_ASSERT_EQUAL(NETCFG_DNS_MALFORMED, run(&s_in, refuse_text, "refused"));
+    TEST_ASSERT_EACH_EQUAL_UINT16(0, s_run.stats.removed, 4);
+    TEST_ASSERT_EQUAL(0, s_run.stats.left_out);
+    TEST_ASSERT_EQUAL(SIZE_MAX, s_run.len);
+}
+
+// An answer whose data is the name "x" and `chain` pointers, each to the one before, then an answer whose name points to
+// the last of them: reading that name follows `chain` + 1 pointers.
+static void pointer_chain(packet_t *p, int chain)
+{
+    begin(p, false, 0, 0);
+    begin_record(p, NETCFG_DNS_ANSWER, "", 0, 0, TYPE_TXT, CLASS_IN, 120);
+    size_t last = put_name(p, "x", ALL_LABELS, 0);
+    for (int i = 0; i < chain; i++) {
+        last = put_name(p, "", 0, last);
+    }
+    end_record(p);
+    begin_record(p, NETCFG_DNS_ANSWER, "", 0, last, TYPE_TXT, CLASS_IN, 120);
+    end_record(p);
+}
+
+TEST_CASE("On a DNS name behind 127 pointers: it is read", "[netcfg]")
+{
+    pointer_chain(&s_in, 126);
+    memset(&s_seen, 0, sizeof(s_seen));
+    TEST_ASSERT_EQUAL(NETCFG_DNS_UNCHANGED, run(&s_in, keep_and_log, &s_seen));
+    TEST_ASSERT_EQUAL_STRING("x", s_seen.entry[1].name);
+}
+
+TEST_CASE("On a DNS name behind 128 pointers: malformed", "[netcfg]")
+{
+    pointer_chain(&s_in, 127);
+    assert_malformed(&s_in);
+}
+
+TEST_CASE("On kept DNS questions and no record that fits: re-written, the header and the questions only", "[netcfg]")
+{
+    sections(&s_in, true, 1, 0, 0);
+    sections(&s_expected, false, 0, 0, 0);
+    run_capped(&s_in, refuse_text, "refused", s_expected.len + 1);
+    assert_output(&s_expected);
+    TEST_ASSERT_EQUAL(1, s_run.stats.left_out);
+}
+
 // ---- The callback ----
+
+// A name with a label that holds a dot and a NUL, in wire form and as the callback gets it.
+static const uint8_t ODD_NAME[] = {5, 'a', '.', 'B', 0, 'c', 5, 'l', 'o', 'c', 'a', 'l', 0};
+static const char ODD_TEXT[] = "a.b\0c.local";
+
+static bool refuse_question_expect_odd_text(const netcfg_dns_entry_t *entry, void *ctx)
+{
+    if (entry->section == NETCFG_DNS_QUESTION) {
+        return false;
+    }
+    TEST_ASSERT_EQUAL_MEMORY(ODD_TEXT, entry->name, sizeof(ODD_TEXT));
+    (*(int *)ctx)++;
+    return true;
+}
+
+TEST_CASE("On a DNS label that holds a dot and a NUL: the callback gets the bytes, the label is written unchanged", "[netcfg]")
+{
+    int asked = 0;
+
+    begin(&s_in, false, 0, 0);
+    put_question(&s_in, "q.local", ALL_LABELS, 0, NETCFG_DNS_TYPE_A);
+    begin(&s_expected, true, 0, 0);
+    for (int i = 0; i < 2; i++) {
+        packet_t *p = i ? &s_expected : &s_in;
+
+        put_bytes(p, ODD_NAME, sizeof(ODD_NAME));
+        put_bytes(p, "\0\20\0\1\0\0\0\0\0\0", 10); // a TXT record without data
+        add_to_count(p, NETCFG_DNS_ANSWER);
+    }
+    run(&s_in, refuse_question_expect_odd_text, &asked);
+    assert_output(&s_expected);
+    TEST_ASSERT_EQUAL(2, asked);
+}
+
+static bool log_and_refuse_text(const netcfg_dns_entry_t *entry, void *ctx)
+{
+    keep_and_log(entry, ctx);
+    return refuse_text(entry, "refused");
+}
+
+TEST_CASE("On a re-written DNS packet: the callback is asked for every entry a second time, in the same order", "[netcfg]")
+{
+    sections(&s_in, true, 1, 1, 1);
+    memset(&s_seen, 0, sizeof(s_seen));
+    TEST_ASSERT_EQUAL(NETCFG_DNS_REWRITTEN, run(&s_in, log_and_refuse_text, &s_seen));
+    TEST_ASSERT_EQUAL(2 * 5, s_seen.count);
+    TEST_ASSERT_EQUAL_MEMORY(&s_seen.entry[0], &s_seen.entry[5], 5 * sizeof(s_seen.entry[0]));
+}
 
 TEST_CASE("On a DNS packet with all sections: the callback gets each entry once, with its section and type", "[netcfg]")
 {
