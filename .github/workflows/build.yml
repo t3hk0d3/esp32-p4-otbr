@@ -30,6 +30,7 @@ jobs:
       pull-requests: read
     outputs:
       firmware: ${{ steps.filter.outputs.firmware }}
+      screenshots: ${{ steps.filter.outputs.screenshots }}
     steps:
       - id: filter
         env:
@@ -40,10 +41,14 @@ jobs:
             echo "firmware=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          # Documentation only: Markdown anywhere, docs/, the site config and its hook, the docs workflow. The flasher
+          # Documentation only: Markdown anywhere, docs/, the site config and its hook, the docs workflow, and what makes
+          # the docs' images (the diagrams script, the screenshots spec, which `make web-e2e` leaves out). The flasher
           # page script and template under docs/ are code with tests (tools/tests/test_flash_page.py), so they count.
-          docs='^(?!docs/(assets/flasher\.js|overrides/flash\.html)$)(docs/.*|.*\.md|mkdocs\.yml|tools/docs_hooks\.py|\.github/workflows/docs\.yml)$'
-          other="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' | grep -Pv "$docs" || true)"
+          shots='p4/web/e2e/docs_shots.spec.ts'
+          docs='^(?!docs/(assets/flasher\.js|overrides/flash\.html)$)(docs/.*|.*\.md|mkdocs\.yml|tools/docs_(hooks|diagrams)\.py|p4/web/e2e/docs_shots\.spec\.ts|\.github/workflows/docs\.yml)$'
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
+          if grep -qxF "$shots" <<<"$files"; then echo "screenshots=true" >>"$GITHUB_OUTPUT"; fi
+          other="$(grep -Pv "$docs" <<<"$files" || true)"
           if [[ -n "$other" ]]; then
             echo "firmware=true" >>"$GITHUB_OUTPUT"
             printf 'non-documentation changes:\n%s\n' "$other"
@@ -92,6 +97,19 @@ jobs:
         run: npx --prefix p4/web playwright install --with-deps chromium
       - name: End-to-end tests
         run: make web-e2e
+
+  # The screenshots spec is documentation, but the web job's lint covers it: without that job, only the lint runs.
+  screenshots-lint:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'false' && needs.changes.outputs.screenshots == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Lint and type check
+        run: make web-install web-lint
 
   build:
     needs: changes
