@@ -16,11 +16,12 @@ die() {
 lib="$1"
 shift
 [[ -f "$lib" ]] || die "no such library: $lib"
-nm="$(rust_binutil nm)" readelf="$(rust_binutil readelf)"
+gcc="$(rust_binutil gcc)" nm="$(rust_binutil nm)" readelf="$(rust_binutil readelf)"
 "$(rust_binutil ar)" t "$lib" >/dev/null || die "not a library: $lib"
 
 # A call that can panic leaves the panic function in the library, as a definition or as an import.
-panics="$("$nm" --format=just-symbols "$lib" | grep -E 'core9panicking|rust_begin_unwind|panic_fmt' | sort -u || true)"
+symbols="$("$nm" --format=just-symbols "$lib")" || die "nm cannot read $lib"
+panics="$(grep -E 'core9panicking|rust_begin_unwind|panic_fmt' <<<"$symbols" | sort -u || true)"
 [[ -z "$panics" ]] || die "the library can panic: $(tr '\n' ' ' <<<"$panics")"
 
 imports="$(rust_imports "$lib")"
@@ -29,11 +30,12 @@ rust_forbid_allocator "$imports"
 # Strong symbols that C could name. Rust's own runtime has weak ones, names that begin with an underscore (mangled or
 # reserved) and names with dots.
 exports="$("$nm" --extern-only --defined-only "$lib" | awk 'NF == 3 && $2 !~ /[WVwv]/ && $3 ~ /^[A-Za-z][A-Za-z0-9_]*$/ { print $3 }' | sort -u)"
-# The headers without comments: a function that is only mentioned is not declared.
+# The headers without comments (the compiler strips them and does nothing else): a function that is only mentioned is not
+# declared.
 declared=""
-if [[ $# -gt 0 ]]; then
-    declared="$(cat "$@" | sed -e 's://.*$::' -e 's:/\*[^*]*\*/::g' -e '/\/\*/,/\*\//d')"
-fi
+for header in "$@"; do
+    declared+="$("$gcc" -w -fpreprocessed -dD -E -P -x c "$header")"$'\n' || die "cannot read $header"
+done
 for name in $exports; do
     grep -qE "(^|[^A-Za-z0-9_])$name *\(" <<<"$declared" || die "exports $name, which no C header given here declares"
 done

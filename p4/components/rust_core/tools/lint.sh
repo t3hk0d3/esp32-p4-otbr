@@ -18,16 +18,16 @@ pc_has_lints() {
     [[ "$installed" == *clippy* && "$installed" == *rustfmt* ]]
 }
 
-# CARGO is "cargo +<channel>" on the PC and "cargo" in the image.
+# RUN_CARGO is "rustup run <channel> cargo" on the PC and "cargo" in the image.
 run_lints() {
-    $CARGO fmt --all --check
-    $CARGO clippy --workspace --locked --offline --target "$TRIPLE" -- -D warnings
+    $RUN_CARGO fmt --all --check
+    $RUN_CARGO clippy --workspace --locked --offline --target "$TRIPLE" -- -D warnings
 }
 
 if pc_has_lints; then
     target_dir="$(mktemp -d)"
     trap 'rm -rf "$target_dir"' EXIT
-    export CARGO="cargo +$channel" TRIPLE="$triple" CARGO_TARGET_DIR="$target_dir"
+    export RUN_CARGO="rustup run $channel cargo" TRIPLE="$triple" CARGO_TARGET_DIR="$target_dir"
     run_lints
 elif command -v docker >/dev/null; then
     image="otbr-rust-lint:$channel"
@@ -36,7 +36,7 @@ elif command -v docker >/dev/null; then
 FROM rust:$channel-slim
 RUN rustup component add rustfmt clippy && rustup target add $triple
 DOCKERFILE
-    docker run --rm --network none -v "$component:/src:ro" -w /src -e CARGO=cargo -e TRIPLE="$triple" -e CARGO_TARGET_DIR=/tmp/target \
+    docker run --rm --network none -v "$component:/src:ro" -w /src -e RUN_CARGO=cargo -e TRIPLE="$triple" -e CARGO_TARGET_DIR=/tmp/target \
         "$image" bash -c "set -euo pipefail; $(declare -f run_lints); run_lints"
 else
     echo "lint.sh: needs rustup with toolchain $channel, rustfmt, clippy and $triple, or Docker (docs/building.md)" >&2

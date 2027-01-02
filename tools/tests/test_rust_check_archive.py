@@ -8,8 +8,15 @@ from rust_objects import SOFT, archive, compile_object, needs_riscv
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "p4/components/rust_core/tools/check_archive.sh"
-HEADER = """// not_declared() is only mentioned here
+HEADER = """#pragma once
+#include <no_such_file.h>
+// not_declared() is only mentioned here
 /* nor is also_not_declared() declared */
+typedef struct {
+    int a; /**< the first */
+} foo_t;
+int after_a_doc_comment(foo_t *foo);
+/** Another comment. */
 bool good_filter(const uint8_t *in);
 """
 
@@ -62,6 +69,10 @@ class TestCheckArchive:
         result = check(f"void {name}(void); void _f(void) {{ {name}(); }}")
         assert result.returncode != 0
         assert name in result.stderr
+
+    def test_on_an_export_declared_behind_a_doc_comment_succeeds(self, check):
+        result = check("void after_a_doc_comment(void) {}")
+        assert result.returncode == 0, result.stderr
 
     @pytest.mark.parametrize("name", ["not_declared", "also_not_declared", "good"])
     def test_on_an_undeclared_export_fails_and_names_it(self, check, name):

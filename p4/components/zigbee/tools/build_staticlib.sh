@@ -43,12 +43,12 @@ source "$component/../../../tools/rust_archive.sh"
 channel="$(rust_channel)"
 objcopy="$(rust_binutil objcopy)" ranlib="$(rust_binutil ranlib)"
 
-# Runs inside the container or on the host, with WORK, CARGO_HOME and CARGO_TARGET_DIR set (and CARGO_TOOLCHAIN, e.g.
-# +1.100, on the host).
+# Runs inside the container or on the host, with WORK, CARGO_HOME and CARGO_TARGET_DIR set (and RUN_CARGO,
+# "rustup run <channel> cargo", on the host).
 build_crate() {
     local radium="$CARGO_HOME/radium-0.7.0-p4" original
     cd "$WORK/crates/ziggurat-ot"
-    cargo ${CARGO_TOOLCHAIN:+"$CARGO_TOOLCHAIN"} fetch --locked
+    ${RUN_CARGO:-cargo} fetch --locked
     set -- "$CARGO_HOME"/registry/src/*/radium-0.7.0
     [[ $# -eq 1 && -d "$1" ]] || { echo "radium-0.7.0 is not in the cargo registry" >&2; return 1; }
     original="$1"
@@ -57,7 +57,7 @@ build_crate() {
     sed -i 's/| "riscv32imac" |/| "riscv32imac" | "riscv32imafc" |/' "$radium/build.rs"
     grep -q '"riscv32imafc"' "$radium/build.rs" || { echo "the radium patch did not apply" >&2; return 1; }
     # The patch makes cargo rewrite that one Cargo.lock entry (of the copy), hence no --locked on the build.
-    cargo ${CARGO_TOOLCHAIN:+"$CARGO_TOOLCHAIN"} build --release --target "$TARGET" --features esp-idf \
+    ${RUN_CARGO:-cargo} build --release --target "$TARGET" --features esp-idf \
         --config "patch.crates-io.radium.path=\"$radium\""
 }
 
@@ -85,7 +85,7 @@ echo "ziggurat version $git_version"
 
 if rust_host_has "$target"; then
     echo "cargo on the host (toolchain $channel)"
-    WORK="$work" CARGO_HOME="$out/cargo-home" CARGO_TARGET_DIR="$out/target" TARGET="$target" CARGO_TOOLCHAIN="+$channel" \
+    WORK="$work" CARGO_HOME="$out/cargo-home" CARGO_TARGET_DIR="$out/target" TARGET="$target" RUN_CARGO="rustup run $channel cargo" \
         ZIGGURAT_GIT_VERSION="$git_version" SOURCE_DATE_EPOCH="$source_date_epoch" bash -c "set -euo pipefail; $(declare -f build_crate); build_crate"
 else
     echo "cargo in Docker (rust:$channel-slim)"

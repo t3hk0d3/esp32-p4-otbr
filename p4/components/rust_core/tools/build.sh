@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds the Rust library of this component. The CMake step runs this.
 # Usage: tools/build.sh <out dir> <linux|esp32p4> [<C header>...]
-# Output: <out dir>/librust_core.a; for the P4 without soft-float members and checked against the headers
+# Output: <out dir>/librust_core.a; for the P4 with this component's own code only, and checked against the headers
 # (check_archive.sh).
 #
 # Cargo runs on the PC when rustup has the pinned toolchain (p4/rust-toolchain.toml) with the needed target, else in the
-# matching rust:<channel>-slim Docker image. A cargo that is not rustup's is never used: its version is not the pinned one.
+# matching rust:<channel>-slim Docker image. A cargo that is not rustup's is never used, also when it comes first on PATH:
+# its version is not the pinned one.
 set -euo pipefail
 
 component="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,7 +43,7 @@ rm -f "$lib" # a failed build leaves none
 cargo_args=(build --release --locked --offline --target "$triple")
 if rust_host_has "$triple"; then
     echo "cargo on the PC (toolchain $channel)"
-    (cd "$component" && CARGO_TARGET_DIR="$out/target" cargo "+$channel" "${cargo_args[@]}")
+    (cd "$component" && CARGO_TARGET_DIR="$out/target" rustup run "$channel" cargo "${cargo_args[@]}")
 elif ! command -v docker >/dev/null; then
     die "needs rustup with toolchain $channel and target $triple, or Docker (docs/building.md)"
 elif [[ "$idf_target" == linux && "$(uname -s)" != Linux ]]; then
@@ -63,7 +64,12 @@ fi
 built="$out/target/$triple/release/librust_core.a"
 if [[ "$idf_target" == esp32p4 ]]; then
     cp "$built" "$lib.tmp"
-    rust_drop_soft_float "$lib.tmp"
+    # Link-time optimisation leaves one member of our own. The others are Rust's runtime: soft-float ones that ld refuses,
+    # and weak copies of memcpy, number conversions and more, which C code would pick up. libc and libgcc have them all.
+    ar="$(rust_binutil ar)"
+    members="$("$ar" t "$lib.tmp")"
+    grep -q '^rust_core-' <<<"$members" || die "no member rust_core-* in $built"
+    grep -v '^rust_core-' <<<"$members" | sort -u | xargs "$ar" d "$lib.tmp"
     "$component/tools/check_archive.sh" "$lib.tmp" "$@"
     mv "$lib.tmp" "$lib"
 else

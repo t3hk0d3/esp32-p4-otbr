@@ -32,12 +32,14 @@ TOOLS = [
     "sort",
     "tr",
     "uniq",
+    "xargs",
 ]
 FAKES = {
-    "rustup": 'echo "rustup $*" >>"$LOG"; printf "%s\\n" $RUSTUP_TARGETS',
-    "cargo": 'echo "cargo $*" >>"$LOG"\n'
+    "rustup": 'echo "rustup $*" >>"$LOG"\n'
+    'if [[ "$1" != run ]]; then printf "%s\\n" $RUSTUP_TARGETS; exit; fi\n'
     'mkdir -p "$CARGO_TARGET_DIR/$TRIPLE/release"\n'
     'cp "$FAKE_LIB" "$CARGO_TARGET_DIR/$TRIPLE/release/librust_core.a"',
+    "cargo": 'echo "cargo $*" >>"$LOG"; exit 1',  # a distribution's: must not run
     "docker": 'echo "docker $*" >>"$LOG"\n'
     'for arg; do case "$arg" in *:/out) out="${arg%:/out}" ;; esac; done\n'
     'mkdir -p "$out/target/$TRIPLE/release"\n'
@@ -102,8 +104,9 @@ def build(tmp_path):
 def p4_library(tmp_path):
     return archive(
         tmp_path / "p4.a",
-        compile_object(tmp_path / "code.o", "void some_export(void) {}"),
-        compile_object(tmp_path / "soft.o", "int __b;", SOFT),
+        compile_object(tmp_path / "rust_core-1.o", "void some_export(void) {}"),
+        compile_object(tmp_path / "compiler_builtins-2.o", "int __a;"),
+        compile_object(tmp_path / "3-bswapsi2.o", "int __b;", SOFT),
     )
 
 
@@ -124,14 +127,23 @@ class TestLinuxTarget:
 class TestP4Target:
     """build.sh <out> esp32p4"""
 
-    def test_drops_soft_float_members_and_checks_the_exports(
+    def test_keeps_only_our_own_code_and_checks_the_exports(
         self, build, p4_library, tmp_path
     ):
         header = tmp_path / "some.h"
         header.write_text("void some_export(void);\n")
         result, _, lib = build("esp32p4", lib=p4_library, args=[header])
         assert result.returncode == 0, result.stderr
-        assert members(lib) == ["code.o"]
+        assert members(lib) == ["rust_core-1.o"]
+
+    def test_on_a_library_without_our_own_code_fails(self, build, tmp_path):
+        lib = archive(
+            tmp_path / "odd.a", compile_object(tmp_path / "other.o", "int __a;")
+        )
+        result, _, built = build("esp32p4", lib=lib)
+        assert result.returncode != 0
+        assert "rust_core-" in result.stderr
+        assert not built.exists()
 
     def test_on_a_failed_check_fails_and_leaves_no_library(self, build, p4_library):
         result, _, lib = build("esp32p4", lib=p4_library)
@@ -144,10 +156,16 @@ class TestWhereCargoRuns:
     """build.sh: the PC or Docker"""
 
     def test_with_the_pinned_toolchain_runs_it_on_the_pc(self, build):
-        _, log, _ = build("linux", ("rustup", "cargo", "docker"), PC_TRIPLE)
-        assert f"cargo +{CHANNEL} build" in log
+        result, log, _ = build("linux", ("rustup", "docker"), PC_TRIPLE)
+        assert result.returncode == 0, result.stderr
+        assert f"rustup run {CHANNEL} cargo build" in log
         assert f"--target {PC_TRIPLE}" in log
         assert "docker" not in log
+
+    def test_with_another_cargo_first_on_path_uses_rustups(self, build):
+        result, log, _ = build("linux", ("rustup", "cargo", "docker"), PC_TRIPLE)
+        assert result.returncode == 0, result.stderr
+        assert not any(line.startswith("cargo") for line in log.splitlines())
 
     def test_with_a_cargo_that_is_not_rustups_builds_in_docker(self, build):
         _, log, _ = build("linux", ("cargo", "docker"))

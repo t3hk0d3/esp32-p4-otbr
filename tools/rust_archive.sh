@@ -72,13 +72,17 @@ rust_drop_soft_float() {
 
 # $1 is --defined-only or --undefined-only; archive listings carry "member:" header lines.
 rust_symbols() {
-    local nm
+    local nm listing
     nm="$(rust_binutil nm)" || exit 1
-    "$nm" --format=just-symbols "$1" "$2" | grep -v ':$' | sort -u
+    listing="$("$nm" --format=just-symbols "$1" "$2")" || rust_die "nm cannot read $2"
+    sed '/:$/d; /^$/d' <<<"$listing" | sort -u
 }
 
 rust_imports() {
-    comm -23 <(rust_symbols --undefined-only "$1") <(rust_symbols --defined-only "$1")
+    local undefined defined # not comm <(...) <(...): that hides a failure
+    undefined="$(rust_symbols --undefined-only "$1")" || exit 1
+    defined="$(rust_symbols --defined-only "$1")" || exit 1
+    comm -23 <(echo "$undefined") <(echo "$defined") | sed '/^$/d'
 }
 
 rust_forbid_allocator() {

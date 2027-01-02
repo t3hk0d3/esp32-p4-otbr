@@ -142,6 +142,13 @@ class TestImports:
         )
         assert call("rust_imports", lib).stdout == "out\n"
 
+    def test_on_a_file_that_nm_cannot_read_fails(self, tmp_path):
+        lib = tmp_path / "lib.a"
+        lib.write_text("not a library")
+        result = call("rust_imports", lib)
+        assert result.returncode != 0
+        assert str(lib) in result.stderr
+
 
 class TestForbidAllocator:
     """rust_forbid_allocator"""
