@@ -194,7 +194,7 @@ is left.
    (`-Wl,-u,__wrap_mdns_priv_if_write` keeps the archive member) and `p4/components/netcfg/mdns_tx_filter.c`. The library announces
    every service on every registered interface; on a VLAN that lacks `thread-backbone` or `thread-mgmt` the filter takes out the
    questions and records its roles do not carry (`netcfg_mdns_record_class`, `netcfg_mdns_record_allowed` in `mdns_rules.c`,
-   `netcfg_dns_filter` in `dns_packet.c`, all host-tested) and does not send a packet left empty. A packet it cannot parse, or
+   `netcfg_dns_filter` in `rust_core`, all host-tested) and does not send a packet left empty. A packet it cannot parse, or
    larger than the work buffer, is counted as malformed and sent as it is on a VLAN with `thread-backbone`; on a VLAN without
    it the packet is not sent (`netcfg_mdns_tx_send_unparsed`). Reason: the library does not roll its write index back when a
    record does not fit (`append_*` in `mdns_send.c`), so an overfull packet can hold damaged bytes after good records, and

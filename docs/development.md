@@ -110,7 +110,10 @@ To move a C module to Rust:
    `CMakeLists.txt`.
 3. Name `rust_core` in the C component's `PRIV_REQUIRES`, and add `rust_core` to `EXTRA_COMPONENT_DIRS` of every host test
    project that builds that component.
-4. Delete the C file in the same pull request.
+4. Add a module to `compare/` that runs the C and the Rust version on the same generated input (`compare/run.sh` says what
+   it consists of), and run `make rust-compare MODULE=<name>`: 10 million inputs, no difference.
+5. Delete the C file and the comparison module in the same pull request. The generator stays, for a host test with a fixed
+   seed.
 
 ### Web UI
 

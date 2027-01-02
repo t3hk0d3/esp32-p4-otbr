@@ -7,6 +7,12 @@ release's `versions.txt`.
 
 ## [Unreleased]
 
+### Changed
+
+- The filter that keeps the mDNS of two networks apart is written in Rust now: a damaged or hostile packet cannot make it
+  read or write outside its buffers. It behaves as before.
+- Building the firmware's host tests (`make test-host`) needs Rust: `rustup` or Docker, see `docs/building.md`.
+
 ## [1.0.0] - 2027-01-01
 
 The first major release: a new web UI, an optional login, up to two networks with their own roles, packet capture in the

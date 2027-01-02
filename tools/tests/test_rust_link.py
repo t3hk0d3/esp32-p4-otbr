@@ -1,5 +1,5 @@
 """The built p4.map of each target: the C library's memory functions do not come from a Rust library, which brings weak
-copies of its own. Skipped for an image that is not built (CI's no-build job)."""
+copies of its own, and rust_core adds no other part of Rust's runtime. Skipped for an image that is not built (CI's no-build job)."""
 
 import re
 import sys
@@ -73,3 +73,4 @@ def test_memory_functions_do_not_come_from_rust(target):
     text = map_file.read_text(errors="replace")
     assert set(providers(text)) == set(MEMORY_FUNCTIONS)
     assert from_rust(text) == {}
+    assert set(re.findall(r"librust_core\.a\(([\w]+)-", text)) == {"rust_core"}

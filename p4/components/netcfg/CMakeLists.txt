@@ -1,14 +1,14 @@
 if(IDF_TARGET STREQUAL "linux")
     # Host tests cover the pure files: configuration, policy, confirm-or-revert state machine, VLAN frame demux, multicast group
-    # table, DNS packet filter, IPv6 rules (modes, static address, DNS slots).
-    idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "dns_packet.c" "ip6_rules.c"
+    # table, DNS packet filter (in rust_core), IPv6 rules (modes, static address, DNS slots).
+    idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "rust_layout.c" "ip6_rules.c"
                            INCLUDE_DIRS "include" "."
                            REQUIRES esp_netif
                            PRIV_REQUIRES rust_core)
     return()
 endif()
 
-idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "dns_packet.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c" "mdns_tx_filter.c" "mcast_glue.c"
+idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "rust_layout.c" "netcfg.c" "ifaces.c" "vlan_glue.c" "ip6_hooks.c" "mdns_filter.c" "mdns_tx_filter.c" "mcast_glue.c"
                               "console.c" "ip6_rules.c" "dns_glue.c"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."

@@ -1,7 +1,7 @@
 # The firmware's own Rust code (STYLEGUIDE.md, "Rust"): tools/build.sh builds it with cargo into <build>/rust_core, and a
 # C component that hands work to it names rust_core in PRIV_REQUIRES. This component requires no other one.
 # The C headers whose functions the library defines; check_archive.sh refuses any other export. Paths from here.
-set(RUST_CORE_HEADERS)
+set(RUST_CORE_HEADERS "../netcfg/include/netcfg_dns.h")
 
 idf_component_register()
 
