@@ -420,6 +420,35 @@ TEST_CASE("On no place for DNS statistics: the packet is filtered the same", "[n
     TEST_ASSERT_EQUAL_HEX8_ARRAY(s_expected.buf, out, len);
 }
 
+TEST_CASE("On no DNS packet (NULL, length 0): malformed", "[netcfg]")
+{
+    netcfg_dns_stats_t stats = {.left_out = 1};
+    uint8_t out[HEADER_LEN];
+    size_t len = SIZE_MAX;
+
+    TEST_ASSERT_EQUAL(NETCFG_DNS_MALFORMED, netcfg_dns_filter(NULL, 0, out, sizeof(out), &len, keep_all, NULL, &stats));
+    TEST_ASSERT_EQUAL(0, stats.left_out);
+    TEST_ASSERT_EQUAL(SIZE_MAX, len);
+}
+
+TEST_CASE("On no output for a DNS packet (NULL, size 0): only the result", "[netcfg]")
+{
+    static const struct {
+        netcfg_dns_keep_fn keep;
+        netcfg_dns_result_t result;
+    } CASES[] = {
+        {keep_all, NETCFG_DNS_UNCHANGED}, {refuse_all, NETCFG_DNS_EMPTY}, {refuse_questions, NETCFG_DNS_MALFORMED},
+    };
+
+    sections(&s_in, false, 1, 0, 0);
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        size_t len = SIZE_MAX;
+
+        TEST_ASSERT_EQUAL(CASES[i].result, netcfg_dns_filter(s_in.buf, s_in.len, NULL, 0, &len, CASES[i].keep, NULL, NULL));
+        TEST_ASSERT_EQUAL(SIZE_MAX, len);
+    }
+}
+
 // ---- Names and data ----
 
 TEST_CASE("On a kept DNS name that points into a refused record: the name is written out in full", "[netcfg]")

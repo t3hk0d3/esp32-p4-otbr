@@ -2,3 +2,5 @@
 //! cannot panic; `ffi` gives it to C.
 #![no_std]
 #![forbid(unsafe_code)]
+
+pub mod netcfg;
