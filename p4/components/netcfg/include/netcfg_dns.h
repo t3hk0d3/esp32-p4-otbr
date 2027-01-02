@@ -50,7 +50,7 @@ typedef struct {
 
 /**
  * Keep this entry? Asked for every entry in packet order, and for all of them a second time when the packet is
- * re-written: the answer must depend on the entry only.
+ * re-written: the answer must depend on the entry only. It changes neither the input nor the output.
  */
 typedef bool (*netcfg_dns_keep_fn)(const netcfg_dns_entry_t *entry, void *ctx);
 
@@ -60,8 +60,8 @@ typedef struct {
 } netcfg_dns_stats_t;
 
 /**
- * Filter the DNS packet `in` into `out` (the two must not overlap). `out_len` is set for NETCFG_DNS_REWRITTEN only; `stats`
- * may be NULL and is all zero for NETCFG_DNS_MALFORMED.
+ * Filter the DNS packet `in` into `out`, which is initialised memory and does not overlap `in`. `out_len` is set for
+ * NETCFG_DNS_REWRITTEN only; `stats` may be NULL and is all zero for NETCFG_DNS_MALFORMED.
  *
  * A re-written packet has no name compression (owner names and the names in PTR, SRV and NSEC data are written out), so
  * it can be larger than the input. Entries that do not fit are left out from the end: additional records first, then

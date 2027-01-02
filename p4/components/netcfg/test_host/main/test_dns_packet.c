@@ -424,7 +424,7 @@ TEST_CASE("On no place for DNS statistics: the packet is filtered the same", "[n
 TEST_CASE("On no DNS packet (NULL, length 0): malformed", "[netcfg]")
 {
     netcfg_dns_stats_t stats = {.left_out = 1};
-    uint8_t out[HEADER_LEN];
+    uint8_t out[HEADER_LEN] = {0};
     size_t len = SIZE_MAX;
 
     TEST_ASSERT_EQUAL(NETCFG_DNS_MALFORMED, netcfg_dns_filter(NULL, 0, out, sizeof(out), &len, keep_all, NULL, &stats));
