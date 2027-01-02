@@ -2,6 +2,7 @@
 #include <string.h>
 #include "unity.h"
 #include "unity_test_runner.h"
+#include "dns_gen.h"
 #include "netcfg_dns.h"
 
 #define PACKET_MAX 2048
@@ -986,5 +987,58 @@ TEST_CASE("On A and AAAA records with data of another length: the callback gets 
     for (size_t i = 0; i < s_seen.count; i++) {
         TEST_ASSERT_FALSE(s_seen.entry[i].has_addr);
         TEST_ASSERT_EQUAL(0, s_seen.entry[i].addr_len);
+    }
+}
+
+// ---- Generated packets ----
+
+#define GENERATED_PACKETS 100000
+#define GENERATED_OUT_MAX (4 * DNS_GEN_PACKET_MAX)
+
+// Refuses about half of the entries; the answer depends on the entry only.
+static bool refuse_half(const netcfg_dns_entry_t *entry, void *ctx)
+{
+    uint32_t hash = entry->type;
+
+    for (const char *c = entry->name; *c; c++) {
+        hash = hash * 31 + (uint8_t) * c;
+    }
+    return (hash >> 3) & 1;
+}
+
+TEST_CASE("On 100000 generated DNS packets: bounds, statistics and re-written packets are right", "[netcfg]")
+{
+    static uint8_t in[DNS_GEN_PACKET_MAX];
+    static uint8_t out[GENERATED_OUT_MAX + GUARD_LEN];
+    static uint8_t again[GENERATED_OUT_MAX];
+    size_t results[4] = {0};
+    dns_gen_t gen;
+
+    dns_gen_init(&gen, 1);
+    for (int i = 0; i < GENERATED_PACKETS; i++) {
+        const size_t in_len = dns_gen_packet(&gen, in, sizeof(in));
+        const size_t cap = dns_gen_next(&gen) % 3 ? GENERATED_OUT_MAX : dns_gen_next(&gen) % (2 * in_len + 20);
+        size_t len = SIZE_MAX;
+        netcfg_dns_stats_t stats;
+
+        memset(&stats, 0xff, sizeof(stats));
+        memset(out + cap, GUARD_BYTE, GUARD_LEN);
+        const netcfg_dns_result_t result = netcfg_dns_filter(in, in_len, out, cap, &len, refuse_half, NULL, &stats);
+
+        results[result]++;
+        for (size_t k = 0; k < GUARD_LEN; k++) {
+            TEST_ASSERT_EQUAL_MESSAGE(GUARD_BYTE, out[cap + k], "written behind the output");
+        }
+        if (result == NETCFG_DNS_MALFORMED) {
+            TEST_ASSERT_EACH_EQUAL_UINT16(0, stats.removed, 4);
+            TEST_ASSERT_EQUAL(0, stats.left_out);
+        }
+        if (result == NETCFG_DNS_REWRITTEN) {
+            TEST_ASSERT_LESS_OR_EQUAL(cap, len);
+            TEST_ASSERT_EQUAL(NETCFG_DNS_UNCHANGED, netcfg_dns_filter(out, len, again, sizeof(again), &len, keep_all, NULL, NULL));
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_GREATER_THAN(GENERATED_PACKETS / 50, results[i]); // the generator still reaches every result
     }
 }

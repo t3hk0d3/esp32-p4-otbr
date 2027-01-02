@@ -1,7 +1,7 @@
 #pragma once
 
 // Generator of DNS packets for tests of netcfg_dns_filter: mostly valid ones in the style of mDNS, with name compression,
-// and some of them damaged. Pure C without Unity; the comparison of C with Rust uses it too.
+// and some of them damaged. Pure C without Unity.
 
 #include <stddef.h>
 #include <stdint.h>
