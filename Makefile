@@ -49,7 +49,7 @@ BOARD_CURL := tools/board_curl.sh
 board_url = $(if $(BOARD),http://$(BOARD),$(error set BOARD=<board address>, e.g. make $@ BOARD=192.168.1.50))
 
 .PHONY: help build build-test build-release reconfigure clean flash monitor erase radio-flash-base bundle package sizes sizes-report ota radio recover \
-	status zigbee-test-device docs flash-outlines icons docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint rust-lint routing-vectors ip6-vectors captures \
+	status zigbee-test-device docs flash-outlines icons docs-serve docs-firmware test test-host test-vendored test-tools test-target lan-ping-up lan-ping-down lint rust-lint rust-compare routing-vectors ip6-vectors captures \
 	case-board case case-test web-install web-dev web-lint web-test web-build web-size web-e2e docs-screenshots
 
 help: ## List the targets
@@ -195,6 +195,10 @@ lint: ## Format and lint checks (pre-commit)
 
 rust-lint: ## Format and lint checks of the Rust code alone (rustfmt, clippy); part of make lint
 	p4/components/rust_core/tools/lint.sh
+
+rust-compare: ## Old C version against the Rust version on generated input: MODULE=<name> COUNT=<inputs> (needs clang)
+	$(if $(MODULE),,$(error set MODULE=<a folder of p4/components/rust_core/compare>))
+	p4/components/rust_core/compare/run.sh $(MODULE) $(COUNT)
 
 web-install: ## Install the web UI's npm dependencies from the lockfiles (p4/web, needs node 22), and the packet analyzer its tests use
 	cd p4/web && npm ci

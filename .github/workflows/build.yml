@@ -77,6 +77,8 @@ jobs:
           "$HOME/.cargo/bin/rustup" toolchain install
       - name: Rust format and lint
         run: make rust-lint
+      - name: Install clang # tools/tests/test_rust_compare.py
+        run: apt-get update -qq && apt-get install -y -qq clang >/dev/null
       - name: Component host tests
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
