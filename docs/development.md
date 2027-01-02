@@ -996,8 +996,9 @@ After a supervisor reboot (`supervisor: ... is stuck` or `supervisor: stuck in <
 built images, `make test-vendored` and `make package`. A `web` job runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
 the packaged files as the `firmware` artifact of the run. No board is involved; the on-board tests stay on the bench.
 A pull request that changes only documentation (Markdown files, `docs/` except `docs/assets/flasher.js` and
-`docs/overrides/flash.html`, `mkdocs.yml`, `tools/docs_hooks.py`, the docs workflow) skips the tests and the build; the
-skipped jobs still pass as status checks. Pushes always build.
+`docs/overrides/flash.html`, `mkdocs.yml`, `tools/docs_hooks.py`, `tools/docs_diagrams.py`, the screenshots spec
+`p4/web/e2e/docs_shots.spec.ts`, the docs workflow) skips the tests and the build; the skipped jobs still pass as status
+checks. If it changes the screenshots spec, a `screenshots-lint` job still runs `make web-lint`. Pushes always build.
 
 `make sizes` (also run by the workflow, into the job summary) lists each image's size, its flash region and the space left
 there. The run keeps the numbers as the `sizes` artifact; on a pull request a follow-up job compares them with the
