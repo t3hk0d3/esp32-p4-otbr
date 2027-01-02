@@ -130,11 +130,11 @@ jobs:
           apt-get install -y -qq zip clang >/dev/null
       - name: Install Rust for ziggurat
         run: |
-          # The IDF container has no Rust. rust-toolchain.toml (p4/components/zigbee) pins the toolchain; the Docker
+          # The IDF container has no Rust. p4/rust-toolchain.toml pins the toolchain; the Docker
           # fallback of the build script is not available inside the container.
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
           echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
-          cd p4/components/zigbee
+          cd p4
           "$HOME/.cargo/bin/rustup" toolchain install
           "$HOME/.cargo/bin/rustup" target add riscv32imafc-unknown-none-elf
       - name: Build radio_updater, radio_rcp, radio_installer (every radio chip), p4 (every firmware target)

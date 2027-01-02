@@ -44,9 +44,10 @@ endif()
 add_custom_command(
     OUTPUT "${ZIGGURAT_LIB}" "${ZIGGURAT_HEADER}"
     COMMAND "${ziggurat_script}" "${ZIGGURAT_OUT_DIR}"
-    # The submodule's commit and its Rust sources and manifests, the script, the toolchain file and this file.
+    # The submodule's commit and its Rust sources and manifests, the scripts, the toolchain file and this file.
     DEPENDS "${ziggurat_stamp}" ${ziggurat_inputs} "${ziggurat_script}"
-            "${CMAKE_CURRENT_LIST_DIR}/rust-toolchain.toml" "${CMAKE_CURRENT_LIST_FILE}"
+            "${CMAKE_CURRENT_LIST_DIR}/../../../tools/rust_archive.sh" "${CMAKE_CURRENT_LIST_DIR}/../../rust-toolchain.toml"
+            "${CMAKE_CURRENT_LIST_FILE}"
     COMMENT "Building ziggurat (Rust staticlib)"
     VERBATIM)
 add_custom_target(ziggurat_staticlib DEPENDS "${ZIGGURAT_LIB}" "${ZIGGURAT_HEADER}")

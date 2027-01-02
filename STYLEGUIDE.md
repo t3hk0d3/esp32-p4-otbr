@@ -82,6 +82,26 @@ see `.pre-commit-config.yaml`).
   `OTBR_TEST_BUILD=1` for all components. `tools/build_all.sh` passes `-DOTBR_TEST_BUILD=0|1` on
   every run, so the cached value never sticks. Test-only code is guarded by `#ifdef OTBR_TEST_BUILD`.
 
+## Rust (`p4/components/rust_core/`)
+
+- **Place:** one component and one cargo workspace, linked as one static library. `core/` holds the logic, one module per C
+  component (`netcfg::dns`), and forbids `unsafe`. `ffi/` holds the C entry points, one file per C header, and is the only
+  crate with `unsafe`; every block has a `SAFETY:` comment.
+- **Compiler:** pinned in `p4/rust-toolchain.toml` for this component and for Ziggurat.
+- **Format and lint:** `rustfmt` with default settings; `clippy` with warnings as errors and the lints of the workspace's
+  `Cargo.toml`, which reject what could panic. Both run in `make lint` and `make rust-lint`.
+- **Naming:** Rust's own (`snake_case` functions and files, `PascalCase` types). An exported function keeps its C name and
+  component prefix.
+- **Errors:** `core` returns `Option` or `Result` with a small error type per module. Only `ffi` turns them into what the C
+  header promises.
+- **The C header is the contract** and is written by hand. Size, field offsets and enum values of every type that crosses
+  are asserted at compile time in both languages.
+- **At the boundary:** an enum or number from C is converted with a check, all-zero memory is a valid value of every struct
+  C allocates, input and output do not overlap, and no mutable borrow is held across a callback that can call back in.
+- **No panics, allocation, logging or third-party crates.** `tools/check_archive.sh` fails the build on the first two.
+- **Tests:** the Unity tests of the C component stay the contract and call Rust through the C header. A Rust unit test is
+  added only for what a C test cannot reach, nested module > function > scenario, one test per effect.
+
 ## Web UI (`p4/web/`)
 
 - **Location:** `p4/web/`, Node 22. `package-lock.json` is committed and installs use `npm ci` (`make web-install`).

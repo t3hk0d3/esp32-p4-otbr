@@ -4,14 +4,13 @@
 # Usage: tools/build_staticlib.sh <out dir>
 # Writes <out dir>/libziggurat_ot.a and <out dir>/ziggurat.h (cbindgen's header); the scratch (source copy, cargo cache,
 # target dir) stays in <out dir> too, so the submodule is never modified.
-# Cargo runs on the host when rustup has the target installed for the pinned toolchain (rust-toolchain.toml), else in the
+# Cargo runs on the host when rustup has the target installed for the pinned toolchain (p4/rust-toolchain.toml), else in the
 # rust:<channel>-slim Docker image. Needs the riscv32-esp-elf binutils (on PATH with ESP-IDF activated, else from
 # $IDF_TOOLS_PATH or ~/.espressif).
 # Fixes applied to the archive, each checked:
 #   - radium 0.7 (via bitvec) lists the RISC-V targets without 64-bit atomics by name and misses riscv32imafc: a copy
 #     with the P4's target added replaces it. The build fails if the edit did not apply.
-#   - The target's prebuilt compiler-rt C objects (__bswapsi2, __popcountsi2) are soft-float ABI, which ld refuses next to
-#     ESP-IDF's single-float code; libgcc has the same functions, so those members are deleted.
+#   - The target's prebuilt compiler-rt C objects are soft-float ABI: those members are deleted (tools/rust_archive.sh).
 #   - The esp-idf feature allocates through heap_caps_aligned_alloc / heap_caps_realloc / heap_caps_free; they are
 #     renamed to zigbee_heap_* (implemented by the zigbee component, which owns the placement policy).
 #   - The build fails if the archive still imports any other heap_caps_* or malloc, calloc, realloc, free.
@@ -39,23 +38,10 @@ fi
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 [[ -f "$src/crates/ziggurat-ot/Cargo.toml" ]] || die "the ziggurat submodule is empty: git submodule update --init"
 
-channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$component/rust-toolchain.toml")"
-[[ -n "$channel" ]] || die "no channel in rust-toolchain.toml"
-
-# The riscv32-esp-elf binutils; the host's cannot read RISC-V objects.
-tool() {
-    local name="riscv32-esp-elf-$1" found="" cand
-    if command -v "$name" >/dev/null; then
-        command -v "$name"
-        return
-    fi
-    for cand in "${IDF_TOOLS_PATH:-$HOME/.espressif}"/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/"$name"; do
-        [[ -x "$cand" ]] && found="$cand" # the last, i.e. highest version
-    done
-    [[ -n "$found" ]] || die "$name not found: activate ESP-IDF or install its toolchain"
-    echo "$found"
-}
-ar="$(tool ar)" objcopy="$(tool objcopy)" nm="$(tool nm)" readelf="$(tool readelf)" ranlib="$(tool ranlib)"
+# shellcheck source=tools/rust_archive.sh
+source "$component/../../../tools/rust_archive.sh"
+channel="$(rust_channel)"
+objcopy="$(rust_binutil objcopy)" ranlib="$(rust_binutil ranlib)"
 
 # Runs inside the container or on the host, with WORK, CARGO_HOME and CARGO_TARGET_DIR set (and CARGO_TOOLCHAIN, e.g.
 # +1.100, on the host).
@@ -97,8 +83,7 @@ fi
 source_date_epoch="$(git -C "$src" log -1 --format=%ct 2>/dev/null)" || source_date_epoch="$(date +%s)"
 echo "ziggurat version $git_version"
 
-cd "$component" # rust-toolchain.toml applies here
-if command -v rustup >/dev/null && rustup target list --installed 2>/dev/null | grep -qx "$target"; then
+if rust_host_has "$target"; then
     echo "cargo on the host (toolchain $channel)"
     WORK="$work" CARGO_HOME="$out/cargo-home" CARGO_TARGET_DIR="$out/target" TARGET="$target" CARGO_TOOLCHAIN="+$channel" \
         ZIGGURAT_GIT_VERSION="$git_version" SOURCE_DATE_EPOCH="$source_date_epoch" bash -c "set -euo pipefail; $(declare -f build_crate); build_crate"
@@ -115,51 +100,19 @@ lib="$out/libziggurat_ot.a"
 cp "$out/target/$target/release/libziggurat_ot.a" "$lib"
 cp "$work/crates/ziggurat-ot/include/ziggurat.h" "$out/ziggurat.h"
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-
-# Deletes the soft-float members of the archive $1, then scans every member again and dies if one is left. Members are
-# found by name (ar p, ar d), so a duplicate name would hide one from both: it is fatal. A member readelf cannot read is
-# fatal too, as is anything that is not an ELF object.
-drop_soft_float() {
-    local lib="$1" member names
-    names="$("$ar" t "$lib")"
-    [[ -z "$(sort <<<"$names" | uniq -d)" ]] || die "archive members share a name: $(sort <<<"$names" | uniq -d | tr '\n' ' ')"
-    while read -r member; do
-        if is_soft_float "$lib" "$member"; then
-            "$ar" d "$lib" "$member"
-            echo "dropped soft-float $member"
-        fi
-    done <<<"$names"
-    while read -r member; do
-        ! is_soft_float "$lib" "$member" || die "soft-float member left in the archive: $member"
-    done < <("$ar" t "$lib")
-}
-
-# Whether member $2 of archive $1 is compiled for the soft-float ABI; dies when its ELF header cannot be read.
-is_soft_float() {
-    local header
-    "$ar" p "$1" "$2" >"$tmp/m.o" || die "cannot extract archive member $2"
-    header="$("$readelf" -h "$tmp/m.o")" || die "readelf cannot read archive member $2"
-    grep -q "soft-float ABI" <<<"$header"
-}
-
-drop_soft_float "$lib"
+rust_drop_soft_float "$lib"
 
 "$objcopy" --redefine-sym heap_caps_aligned_alloc=zigbee_heap_aligned_alloc \
     --redefine-sym heap_caps_realloc=zigbee_heap_realloc \
     --redefine-sym heap_caps_free=zigbee_heap_free "$lib"
 "$ranlib" "$lib"
 
-# The imports: symbols some member needs and no member defines. Archive listings carry "member:" header lines.
-symbols() { "$nm" --format=just-symbols "$@" "$lib" | grep -v ':$' | sort -u; }
-imports="$(comm -23 <(symbols --undefined-only) <(symbols --defined-only))"
+imports="$(rust_imports "$lib")"
 echo "imports of $lib:"
 echo "$imports" | sed 's/^/  /'
-forbidden="$(grep -E '^(heap_caps_.*|malloc|calloc|realloc|free)$' <<<"$imports" || true)"
-[[ -z "$forbidden" ]] || die "the archive imports allocator symbols the IDF heap rename leaves out: $(tr '\n' ' ' <<<"$forbidden")"
+rust_forbid_allocator "$imports" # other than the three renamed above
 grep -qx zigbee_heap_aligned_alloc <<<"$imports" || die "the heap rename did not apply (no zigbee_heap_aligned_alloc import)"
 grep -qx ziggurat_platform_log <<<"$imports" || die "the log patch did not apply (no ziggurat_platform_log import)"
-grep -qx ziggurat_log_set_level <<<"$(symbols --defined-only)" \
+grep -qx ziggurat_log_set_level <<<"$(rust_symbols --defined-only "$lib")" \
     || die "the log patch did not apply (no ziggurat_log_set_level export)"
 echo "built $lib"
