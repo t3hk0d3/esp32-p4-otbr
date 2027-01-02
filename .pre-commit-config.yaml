@@ -30,3 +30,9 @@ repos:
           node_modules/.bin/biome check .'
         files: ^p4/web/
         pass_filenames: false
+      - id: rust-lint
+        name: rustfmt and clippy (p4/components/rust_core)
+        language: system
+        entry: p4/components/rust_core/tools/lint.sh
+        files: ^p4/(components/rust_core/|rust-toolchain\.toml$)
+        pass_filenames: false

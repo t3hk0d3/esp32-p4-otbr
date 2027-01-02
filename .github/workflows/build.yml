@@ -67,6 +67,16 @@ jobs:
       - uses: actions/setup-node@v7 # the flasher page tests run docs/assets/flasher.js under node
         with:
           node-version: 22
+      - name: Install Rust
+        run: |
+          # The IDF container has no Rust. p4/rust-toolchain.toml pins the toolchain, with rustfmt and clippy; the Docker
+          # fallback of the build scripts is not available inside the container.
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          cd p4
+          "$HOME/.cargo/bin/rustup" toolchain install
+      - name: Rust format and lint
+        run: make rust-lint
       - name: Component host tests
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -128,7 +138,7 @@ jobs:
           apt-get update -qq
           # clang++: the vendored REST tests read the OpenThread declarations from a clang AST dump
           apt-get install -y -qq zip clang >/dev/null
-      - name: Install Rust for ziggurat
+      - name: Install Rust for ziggurat and rust_core
         run: |
           # The IDF container has no Rust. p4/rust-toolchain.toml pins the toolchain; the Docker
           # fallback of the build script is not available inside the container.
@@ -142,11 +152,11 @@ jobs:
           # version.cmake reads the git hash; the checkout belongs to another user than the container's root
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make build-release
-      - name: Board descriptor and radio chip of every built image
+      - name: Board descriptor, radio chip and memory functions of every built image
         run: |
           # The no-build jobs skip these tests: here every target is built, so a skip means a missing image (fail).
           . "$IDF_EXPORT" >/dev/null && python3 -m pip install -q pytest
-          python3 -m pytest tools/tests/test_target_images.py -q -rs | tee target_images.log
+          python3 -m pytest tools/tests/test_target_images.py tools/tests/test_rust_link.py -q -rs | tee target_images.log
           ! grep -q skipped target_images.log
       - name: Vendored REST host tests
         run: make test-vendored
