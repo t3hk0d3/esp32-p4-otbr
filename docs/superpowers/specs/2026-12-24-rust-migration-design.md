@@ -221,9 +221,10 @@ was 40 mDNS queries/s on one VLAN and 100 reflected packets/s on the other for 7
   before the board had one. It passed when repeated.
 - Not run: the cases that need a Thread peer. No Thread device's service was therefore checked on the wire.
 - **Found on both builds, not caused by the port:** after the mangled packets the board had renamed itself to `...-2` and
-  no longer answered mDNS on the Thread backbone VLAN, for at least a minute. The likely cause, from reading the code and
-  not proven: a packet that the filter calls malformed is handed on unchanged, and the mDNS library then takes the two
-  VLANs for one network and switches one of them off (`mdns_priv_pcb_set_duplicate`).
+  no longer answered mDNS on the Thread backbone VLAN, for at least a minute. The cause was confirmed the same day: the mDNS
+  library takes the second VLAN for a duplicate of the first when a record gives a name of the board the first VLAN's
+  address, and switches it off (`mdns_priv_pcb_set_duplicate`). A well-formed record under a service name is enough. The
+  fix is in `mdns_filter.c`, outside the ported filter, so it holds with either (`p4/components/PATCHES.md`, patch 13).
 
 ### Phase 1: foundation, and the mDNS filter done properly
 
