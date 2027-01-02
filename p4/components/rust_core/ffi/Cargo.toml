@@ -1,0 +1,19 @@
+# The C entry points: the only crate with unsafe code.
+[package]
+name = "rust_core_ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "rust_core"
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+rust_core_logic = { path = "../core" }
+
+[lints]
+workspace = true

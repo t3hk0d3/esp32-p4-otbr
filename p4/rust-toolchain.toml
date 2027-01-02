@@ -1,0 +1,7 @@
+# The compiler of every Rust library in the P4 firmware: rust_core and zigbee's ziggurat. Without rustup their build
+# scripts use the matching rust:<channel>-slim Docker image (tools/rust_archive.sh reads the channel from here).
+[toolchain]
+channel = "1.100"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["riscv32imafc-unknown-none-elf"]

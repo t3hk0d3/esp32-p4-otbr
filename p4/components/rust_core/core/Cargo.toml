@@ -1,0 +1,10 @@
+# The logic, without unsafe code. Not named "core": that is Rust's own library.
+[package]
+name = "rust_core_logic"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

@@ -11,7 +11,8 @@ no-wires first install through ESP-Hosted).
   `radio_hosted` (just enough of the ESP-Hosted protocol to send `c6_installer.bin` or `c5_installer.bin` to a factory
   radio), `radio_console`, `zigbee`, `usbip`, `usb_port`, `netcfg`, `netnames` (mDNS and DHCP names), `routing`,
   `timesync`, `auth`, `device_api`, `self_update`, `logging`, `diag`, `metrics`, `supervisor`, `reboot_gate`, `sniffer`,
-  `mesh_scan`, `netdiag_mux`, `ot_console`, `board_desc`, `board_header`, and the vendored `esp_ot_br_server`,
+  `mesh_scan`, `netdiag_mux`, `ot_console`, `board_desc`, `board_header`, `rust_core` (the firmware's own Rust code, see
+  [Rust code](#rust-code)), and the vendored `esp_ot_br_server`,
   `esp_br_http_ota` and `usb_host_cdc_acm`. `p4/ot_port/` connects OpenThread to the radio mux, `p4/targets/` holds the
   boards and chips, `p4/pytest/` the on-board tests.
 - `p4/web/`: the web UI, a Preact single-page app built with Vite into `p4/web/dist/ui` and packed into the web image
@@ -76,6 +77,7 @@ build, below Verbose in a test build). `netcfg/dns_glue.c` stops it when the fil
 ```
 make test            # all host-side tests: test-host, test-tools, test-vendored (no board)
 make lint            # formatting and lint (pre-commit)
+make rust-lint       # the Rust part of it alone
 ```
 
 - `make test-host`: the component host tests on the ESP-IDF linux target. Projects build and run `HOST_TEST_JOBS` at
@@ -91,6 +93,24 @@ make lint            # formatting and lint (pre-commit)
   running for N polls, to see the loading view.
 - `make case-test`: the case model's tests and fit checks (downloads the vendor board model once; not part of
   `make test` or CI).
+
+### Rust code
+
+`p4/components/rust_core` is a cargo workspace that becomes one static library: `core/` holds the logic and no unsafe
+code, `ffi/` the functions C calls. The C headers stay as they are, so callers and host tests do not see the difference.
+The rules are in `STYLEGUIDE.md`, section Rust. The firmware and host test builds run `tools/build.sh` of the component
+by themselves. For the P4 it ends with `tools/check_archive.sh`, which fails the build when the library can panic,
+allocates, or exports a function that no C header declares.
+
+To move a C module to Rust:
+
+1. Check that its host tests cover every sentence of the C header; add missing cases while the C version is in place.
+2. Write the logic in `core/src/<component>/<module>.rs` and the entry points in `ffi/src/<header>.rs`, with size, offsets
+   and enum values of shared types asserted in both languages. Add the header to `RUST_CORE_HEADERS` in the component's
+   `CMakeLists.txt`.
+3. Name `rust_core` in the C component's `PRIV_REQUIRES`, and add `rust_core` to `EXTRA_COMPONENT_DIRS` of every host test
+   project that builds that component.
+4. Delete the C file in the same pull request.
 
 ### Web UI
 
@@ -992,8 +1012,8 @@ After a supervisor reboot (`supervisor: ... is stuck` or `supervisor: stuck in <
 ## CI and releases
 
 `.github/workflows/build.yml` runs on every push to `master` and every pull request, in the `espressif/idf` container of
-`IDF_VERSION`: `make test-host`, `make test-tools`, `make build-release`, `tools/tests/test_target_images.py` on the
-built images, `make test-vendored` and `make package`. A `web` job runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
+`IDF_VERSION`: `make rust-lint`, `make test-host`, `make test-tools`, `make build-release`,
+`tools/tests/test_target_images.py` and `test_rust_link.py` on the built images, `make test-vendored` and `make package`. A `web` job runs `make web-install web-lint web-test web-build web-size`, then `make web-e2e` in Chromium. The workflow keeps
 the packaged files as the `firmware` artifact of the run. No board is involved; the on-board tests stay on the bench.
 A pull request that changes only documentation (Markdown files, `docs/` except `docs/assets/flasher.js` and
 `docs/overrides/flash.html`, `mkdocs.yml`, `tools/docs_hooks.py`, `tools/docs_diagrams.py`, the screenshots spec

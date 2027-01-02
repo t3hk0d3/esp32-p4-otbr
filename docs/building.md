@@ -7,11 +7,12 @@
   lives elsewhere.
 - The ziggurat submodule (`git clone --recurse-submodules`, or `git submodule update --init` in an existing clone): the P4
   build compiles its Zigbee stack from source.
-- Rust for that build, either of:
-    - `rustup` with the target of the toolchain pinned in `p4/components/zigbee/rust-toolchain.toml`
-      (`cd p4/components/zigbee && rustup target add riscv32imafc-unknown-none-elf`); cargo then runs on the host.
-    - Docker: without the target `p4/components/zigbee/tools/build_staticlib.sh` runs cargo in the `rust:1.100-slim`
-      image instead, so Docker alone is enough (the image is pulled on first use).
+- Rust for the firmware build (the Zigbee stack and `p4/components/rust_core`), for `make test-host` and for `make lint`,
+  either of:
+    - `rustup` with the toolchain pinned in `p4/rust-toolchain.toml` (`cd p4 && rustup toolchain install`, which also
+      installs its targets, rustfmt and clippy); cargo then runs on the host. A cargo from your distribution is not used.
+    - Docker: without that toolchain the build scripts run cargo in the `rust:1.100-slim` image instead, so Docker alone
+      is enough (the image is pulled on first use). On macOS `make test-host` needs rustup.
 - `uv` for the tools that are not installed globally (`make lint`, `make test-tools`).
 - `node` 22 or newer: the firmware build compiles the web UI (`p4/web`) with it, and `make test-tools` runs the browser
   flasher's tests under it. The build stops at configuration with "Node 22 is required" when it is missing or older.

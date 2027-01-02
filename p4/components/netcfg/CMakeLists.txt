@@ -3,7 +3,8 @@ if(IDF_TARGET STREQUAL "linux")
     # table, DNS packet filter, IPv6 rules (modes, static address, DNS slots).
     idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isolation.c" "mdns_rules.c" "mcast_table.c" "dns_packet.c" "ip6_rules.c"
                            INCLUDE_DIRS "include" "."
-                           REQUIRES esp_netif)
+                           REQUIRES esp_netif
+                           PRIV_REQUIRES rust_core)
     return()
 endif()
 
@@ -12,7 +13,7 @@ idf_component_register(SRCS "config.c" "policy.c" "trial.c" "vlan_frame.c" "isol
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
                        REQUIRES esp_eth esp_netif esp_http_server
-                       PRIV_REQUIRES board_cores mdns nvs_flash esp_timer esp_event esp_system lwip console log reboot_gate)
+                       PRIV_REQUIRES board_cores mdns nvs_flash esp_timer esp_event esp_system lwip console log reboot_gate rust_core)
 
 # --wrap=udp_recv puts mdns_filter.c in front of the receive callback of the mDNS library (own announcements, spec 5.13); -u pulls
 # its archive member in, nothing else references it.

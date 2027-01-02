@@ -1,6 +1,7 @@
 dist/
 build/
 build_*/
+p4/components/rust_core/target/
 sdkconfig
 sdkconfig.old
 sdkconfig.test
