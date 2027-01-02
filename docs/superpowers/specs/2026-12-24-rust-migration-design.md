@@ -695,8 +695,8 @@ phase's own plan writes its skeleton. Every one of them gets at least this block
 - No third-party crates in phases 1 to 5.
 - `br_core/otbr_probe.c` moved into phase 4, since it reads radio answers. The other parsers became phase 5, ahead of the
   logic-only modules.
-- Phase 1 waits for PR 93 and PR 94; phase 0 does not.
+- Phase 1 waits for PR 93 and PR 94 (both merged 2026-12-26); phase 0 does not.
 
 ## 10. Next step after approval
 
-The implementation plan for phase 1, written once PR 93 and PR 94 are merged.
+The implementation plan for phase 1: `docs/superpowers/plans/2027-01-02-rust-core-phase1.md`, to be approved.
